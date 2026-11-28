@@ -90,6 +90,17 @@ public class BazaarController : ControllerBase
         return Ok(new BazaarTradeResponse(await _gold.BalanceAsync(gameInstanceId, userId!), ListingId: listing!.Id, Quantity: 1));
     }
 
+    /// <summary>Lists many pieces at once (design 18e). Refused pieces come back in <c>refused</c>; the rest are listed.</summary>
+    [HttpPost("list-items")]
+    public async Task<ActionResult<BazaarListItemsResponse>> ListItems(Guid gameInstanceId, [FromBody] BazaarListItemsRequest request)
+    {
+        var (userId, refusal) = await GateAsync(gameInstanceId, request.SharedContractVersion);
+        if (refusal != null) return refusal;
+
+        var (listed, refused) = await _bazaar.ListEquipmentManyAsync(gameInstanceId, userId!, request.ItemIds);
+        return Ok(new BazaarListItemsResponse(await _gold.BalanceAsync(gameInstanceId, userId!), listed, refused));
+    }
+
     [HttpPost("list-material")]
     public async Task<ActionResult<BazaarTradeResponse>> ListMaterial(Guid gameInstanceId, [FromBody] BazaarListMaterialRequest request)
     {

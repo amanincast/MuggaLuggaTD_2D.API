@@ -363,6 +363,28 @@ public class BazaarService
     }
 
     /// <summary>
+    /// Lists many pieces at once (design 18e): each exactly as <see cref="ListEquipmentAsync"/> would, so a locked
+    /// or worn piece, or one the deposit can't be paid for, is refused alone. At the listing cap the rest are refused
+    /// with it. Returns the listing ids made and the pieces refused.
+    /// </summary>
+    public async Task<(List<string> Listed, List<BulkRefusal> Refused)> ListEquipmentManyAsync(
+        Guid realmId, string sellerId, IEnumerable<string>? itemIds)
+    {
+        var listed = new List<string>();
+        var refused = new List<BulkRefusal>();
+        bool full = false;
+        foreach (var id in ForgeService.Distinct(itemIds))
+        {
+            if (full) { refused.Add(new BulkRefusal(id, TooManyListings.Message ?? "Too many listings.")); continue; }
+            var (outcome, _) = await ListEquipmentAsync(realmId, sellerId, id);
+            if (outcome.Succeeded) { listed.Add(id); continue; }
+            refused.Add(new BulkRefusal(id, outcome.Message ?? "The Bazaar refused."));
+            if (outcome.Error == BazaarError.TooMany) full = true;
+        }
+        return (listed, refused);
+    }
+
+    /// <summary>
     /// Lists a quantity of a material. It leaves the seller's wallet, and the deposit their purse. Units
     /// sell at once into any open orders for it, oldest first; the rest wait in the queue.
     /// </summary>
