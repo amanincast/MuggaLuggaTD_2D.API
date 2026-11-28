@@ -8,6 +8,9 @@ namespace MuggaLuggaTD_2D.API.Controllers;
 /// <summary>A Forge action's body: the piece, the piece Ascend eats, and the affinity Imbue adds.</summary>
 public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes? Affinity = null);
 
+/// <summary>A bulk action's body (design 18e): the pieces.</summary>
+public record ForgeManyRequest(List<string>? ItemIds);
+
 /// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Reforge and Salvage, and the debug hooks.</summary>
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/forge")]
@@ -58,6 +61,15 @@ public class ForgeController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         return userId == null ? Forbid() : Answer(await _forge.SalvageAsync(gameInstanceId, userId, request.ItemId));
+    }
+
+    /// <summary>Breaks many pieces down at once (design 18e). Refused pieces come back in <c>refused</c>; the rest go.</summary>
+    [HttpPost("salvage-many")]
+    public async Task<ActionResult<ForgeManyResponse>> SalvageMany(Guid gameInstanceId, [FromBody] ForgeManyRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        return Ok(await _forge.SalvageManyAsync(gameInstanceId, userId, request.ItemIds));
     }
 
     /// <summary>Development only (Combat Debug): essences, shards, crystals of every grade and 5,000 gold.</summary>

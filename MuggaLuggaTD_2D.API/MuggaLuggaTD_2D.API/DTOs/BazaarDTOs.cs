@@ -30,6 +30,12 @@ public record BazaarMineResponse(List<BazaarMyListing> Listings, long Owed, List
 
 public record BazaarListItemRequest([Required] string ItemId, [Required] string SharedContractVersion);
 
+/// <summary>Many pieces listed at once (design 18e).</summary>
+public record BazaarListItemsRequest(List<string>? ItemIds, [Required] string SharedContractVersion);
+
+/// <summary>What listing many did: the pieces now listed, those refused and why, and the purse afterwards.</summary>
+public record BazaarListItemsResponse(long Gold, List<string> Listed, List<MuggaLuggaTD_2D.API.Services.BulkRefusal> Refused);
+
 public record BazaarListMaterialRequest(
     [Required] string MaterialName, int Quantity, [Required] string SharedContractVersion);
 

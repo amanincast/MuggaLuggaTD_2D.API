@@ -13,6 +13,13 @@ public record ForgeResponse(
     ItemSaveData? Item, string? RemovedItemId, List<MaterialGrant> Spent, long GoldSpent,
     List<MaterialGrant> Gained, long GoldBalance, string Message);
 
+/// <summary>One piece a bulk action left alone, and why (design 18e).</summary>
+public record BulkRefusal(string ItemId, string Reason);
+
+/// <summary>What breaking down many pieces did: the pieces gone, everything they gave (summed), and those refused.</summary>
+public record ForgeManyResponse(
+    List<string> RemovedItemIds, List<MaterialGrant> Gained, long GoldBalance, List<BulkRefusal> Refused, string Message);
+
 public record ForgeOutcome(ForgeError Error, string? Message = null, ForgeResponse? Response = null)
 {
     public bool Succeeded => Error == ForgeError.None;
@@ -161,6 +168,43 @@ public class ForgeService
             return await DoneAsync(realm, userId, null, item.Id, new ForgeCost(), gained,
                 $"Broken down: {item.ItemName} gave {string.Join(", ", gained.Select(g => $"{g.Quantity} {g.MaterialName}"))}.");
         });
+
+    /// <summary>The most pieces one bulk action takes.</summary>
+    public const int MostInOneGo = 200;
+
+    /// <summary>
+    /// Breaks many pieces down (design 18e): each one exactly as <see cref="SalvageAsync"/> would, in its own
+    /// transaction, so a locked, worn or listed piece is refused alone and the rest still go.
+    /// </summary>
+    public async Task<ForgeManyResponse> SalvageManyAsync(Guid realm, string userId, IEnumerable<string>? itemIds)
+    {
+        var removed = new List<string>();
+        var gained = new List<MaterialGrant>();
+        var refused = new List<BulkRefusal>();
+        foreach (var id in Distinct(itemIds))
+        {
+            var outcome = await SalvageAsync(realm, userId, id);
+            if (outcome.Succeeded && outcome.Response != null)
+            {
+                removed.Add(id);
+                gained.AddRange(outcome.Response.Gained);
+            }
+            else refused.Add(new BulkRefusal(id, outcome.Message ?? "The Forge refused."));
+        }
+
+        var summed = gained.GroupBy(g => g.MaterialName)
+            .Select(g => new MaterialGrant { MaterialName = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .OrderBy(g => g.MaterialName).ToList();
+        string message = removed.Count == 0
+            ? "Nothing was broken down."
+            : $"Broke down {removed.Count} piece{(removed.Count == 1 ? "" : "s")}: {string.Join(", ", summed.Select(g => $"{g.Quantity} {g.MaterialName}"))}."
+              + (refused.Count > 0 ? $" {refused.Count} refused." : "");
+        return new ForgeManyResponse(removed, summed, await _gold.BalanceAsync(realm, userId), refused, message);
+    }
+
+    /// <summary>The ids named, once each, blanks dropped, at most <see cref="MostInOneGo"/>.</summary>
+    public static List<string> Distinct(IEnumerable<string>? ids) =>
+        (ids ?? Enumerable.Empty<string>()).Where(i => !string.IsNullOrWhiteSpace(i)).Distinct().Take(MostInOneGo).ToList();
 
     // -----------------------------------------------------------------
 

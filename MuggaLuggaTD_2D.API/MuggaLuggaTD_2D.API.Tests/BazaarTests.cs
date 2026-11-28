@@ -255,6 +255,18 @@ public class BazaarTests : IDisposable
     }
 
     [Fact]
+    public async Task ListingMany_ListsEachAsOne_AndRefusesTheLockedAlone()
+    {
+        await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("s-1"), Sword("s-2"), Sword("s-3") }, "test");
+        await Ledger.SetLockedAsync(Emberhold, Seller, "s-2", true);
+        var (listed, refused) = await Bazaar.ListEquipmentManyAsync(Emberhold, Seller, new[] { "s-1", "s-2", "s-3", "s-1" });
+        Assert.Equal(new[] { "s-1", "s-3" }, listed);
+        Assert.Equal("s-2", Assert.Single(refused).ItemId);
+        Assert.True((await Ledger.FindAsync(Emberhold, Seller, "s-1"))?.Listed);
+        Assert.False((await Ledger.FindAsync(Emberhold, Seller, "s-2"))?.Listed);
+    }
+
+    [Fact]
     public async Task EquipmentCrossesWorlds_AndArrivesInTheBuyersLedger()
     {
         await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("blade-1") }, "test");

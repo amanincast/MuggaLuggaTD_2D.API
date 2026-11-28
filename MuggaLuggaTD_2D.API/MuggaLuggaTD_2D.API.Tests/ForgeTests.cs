@@ -337,6 +337,25 @@ public class ForgeTests : IDisposable
     }
 
     [Fact]
+    public async Task BreakingDownMany_SumsWhatTheyGive_AndRefusesTheLockedAndWornAlone()
+    {
+        await RealmAsync(12, Blade("a", ItemRarityTypes.Magic, tier: 4), Blade("b", ItemRarityTypes.Magic, tier: 4),
+            Blade("keep"), Blade("worn", wornBy: "hero-1"));
+        await Ledger.SetLockedAsync(_realm, Me, "keep", true);
+
+        var many = await Forge.SalvageManyAsync(_realm, Me, new[] { "a", "b", "keep", "worn", "a", "", "nobody" });
+        Assert.Equal(new[] { "a", "b" }, many.RemovedItemIds);
+        Assert.Equal(new[] { "keep", "worn", "nobody" }, many.Refused.Select(r => r.ItemId));
+        Assert.Equal(ItemLedgerService.LockedRefusal, many.Refused[0].Reason);
+        Assert.Equal(4, many.Gained.Single(g => g.MaterialName == "Lesser Essence").Quantity);
+        Assert.Equal(2, many.Gained.Single(g => g.MaterialName == "Common Shard").Quantity);
+        Assert.Equal(4, await Held("Lesser Essence"));
+        Assert.Null(await Ledger.FindAsync(_realm, Me, "a"));
+        Assert.NotNull(await Ledger.FindAsync(_realm, Me, "keep"));
+        Assert.NotNull(await Ledger.FindAsync(_realm, Me, "worn"));
+    }
+
+    [Fact]
     public async Task APieceOnTheBazaar_OrNotHeld_CannotBeTouched()
     {
         await RealmAsync(12, Blade("blade"));
