@@ -37,4 +37,44 @@ public class ItemsController : ControllerBase
         var held = await _items.HeldAsync(gameInstanceId, userId);
         return Ok(new { items = held.Select(g => JsonSerializer.Deserialize<JsonElement>(g.ItemJson)).ToList() });
     }
+
+    /// <summary>The ids of the pieces the player has locked (design 18e). The Hall reads it with the stash.</summary>
+    [HttpGet("locks")]
+    public async Task<IActionResult> Locks(Guid gameInstanceId)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        return Ok(new { itemIds = await _items.LockedIdsAsync(gameInstanceId, userId) });
+    }
+
+    public record LockRequest(bool Locked);
+
+    /// <summary>Locks or unlocks one piece the player holds.</summary>
+    [HttpPut("{itemId}/lock")]
+    public async Task<IActionResult> Lock(Guid gameInstanceId, string itemId, [FromBody] LockRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        if (!await _items.SetLockedAsync(gameInstanceId, userId, itemId, request.Locked))
+            return NotFound(new { error = "You do not hold that piece, or it is on the Bazaar." });
+        return Ok(new { itemId, locked = request.Locked });
+    }
+
+    /// <summary>A piece's story, oldest first (design 18a, ITS STORY).</summary>
+    [HttpGet("{itemId}/story")]
+    public async Task<IActionResult> Story(Guid gameInstanceId, string itemId)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        var story = await _items.StoryAsync(gameInstanceId, userId, itemId);
+        if (story == null) return NotFound(new { error = "You do not hold that piece." });
+        return Ok(new
+        {
+            itemId,
+            entries = story.Select(e => new { kind = e.Kind, at = e.At, siteId = e.SiteId, company = e.Company, detail = e.Detail }).ToList(),
+        });
+    }
 }

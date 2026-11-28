@@ -322,6 +322,21 @@ public class ForgeTests : IDisposable
     }
 
     [Fact]
+    public async Task ALockedPiece_IsNotBrokenDown_NorFedToAscend()
+    {
+        await RealmAsync(12, Blade("keep"), Blade("spare"));
+        await Ledger.SetLockedAsync(_realm, Me, "keep", true);
+        var salvage = await Forge.SalvageAsync(_realm, Me, "keep");
+        Assert.Equal(ForgeError.Refused, salvage.Error);
+        Assert.Equal(ItemLedgerService.LockedRefusal, salvage.Message);
+        Assert.NotNull(await Ledger.FindAsync(_realm, Me, "keep"));
+
+        var ascend = await Forge.AscendAsync(_realm, Me, "spare", "keep");
+        Assert.Equal(ForgeError.Refused, ascend.Error);
+        Assert.NotNull(await Ledger.FindAsync(_realm, Me, "keep"));
+    }
+
+    [Fact]
     public async Task APieceOnTheBazaar_OrNotHeld_CannotBeTouched()
     {
         await RealmAsync(12, Blade("blade"));

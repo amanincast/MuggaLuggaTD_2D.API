@@ -24,6 +24,9 @@ public enum BazaarError
     /// <summary>The piece is on a character; take it off before selling it.</summary>
     Equipped,
 
+    /// <summary>The player locked the piece (design 18e); unlock it before selling it.</summary>
+    Locked,
+
     /// <summary>At the cap of listings or orders from this realm (Marketplace M2).</summary>
     TooMany
 }
@@ -313,6 +316,8 @@ public class BazaarService
         // The server's own check (Hardening 5): only the client used to refuse a worn piece.
         if (await _items.IsEquippedAsync(realmId, sellerId, itemId))
             return (new BazaarOutcome(BazaarError.Equipped, "Take that off first: a hero is wearing it."), null);
+        if (await _items.IsLockedAsync(realmId, sellerId, itemId))
+            return (new BazaarOutcome(BazaarError.Locked, ItemLedgerService.LockedRefusal), null);
 
         await TradeLock.WaitAsync();
         try
