@@ -32,6 +32,13 @@ docker compose --env-file .env run --rm api invite-codes --list
 docker compose --env-file .env run --rm api invite-codes --revoke ABCD-EFGH
 ```
 
+**Who is online** (read from the live server, so `exec`, not `run`):
+```bash
+docker compose --env-file .env exec api dotnet MuggaLuggaTD_2D.API.dll online              # now + left in the last 30 min
+docker compose --env-file .env exec api dotnet MuggaLuggaTD_2D.API.dll online --minutes 240
+docker compose --env-file .env logs --since 24h api | grep PRESENCE                         # every join and leave
+```
+
 **Turning away old game builds:** set `CLIENT_MINIMUM_VERSION` in `.env` (builds are `0.1.<commit
 count>`), then `up -d`. Builds older than it are told to open the launcher.
 

@@ -10,6 +10,11 @@ using MuggaLuggaTD_2D.API.Hubs;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
 
+// `online [--minutes N]`: who is in each realm now, read from the live server's presence file (run it with
+// docker compose exec, inside that container). Before anything is built: it needs no services. See PresenceReport.
+if (args.Contains(PresenceReport.Command))
+    return await PresenceReport.RunFromCommandLineAsync(args);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add DbContext with PostgreSQL
@@ -117,7 +122,7 @@ builder.Services.AddScoped<TreasureMapService>();
 builder.Services.AddScoped<ForgeService>();
 builder.Services.AddScoped<LeaderboardService>();
 builder.Services.AddScoped<TrialService>();
-builder.Services.AddSingleton<RealmPresence>();
+builder.Services.AddSingleton(new RealmPresence(RealmPresence.DefaultSnapshotPath));
 
 // Hardening 8: per-player token buckets, with every refusal tallied for review (RateLimits).
 builder.Services.AddSingleton<RateLimitTally>();
@@ -240,6 +245,9 @@ app.UseAuthorization();
 app.MapControllers();
 app.MapHub<GameHub>("/hubs/game");
 app.MapGet("/healthz", () => Results.Text("healthy")).AllowAnonymous();
+
+// A fresh server holds nobody: blank the presence file the last process left (RealmPresence).
+app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<RealmPresence>().ServerStarted());
 
 app.Run();
 return 0;
