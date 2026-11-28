@@ -13,11 +13,13 @@ public class GameHub : Hub
 {
     private readonly ApplicationDbContext _context;
     private readonly RealmPresence? _presence;
+    private readonly ILogger<GameHub>? _logger;
 
-    public GameHub(ApplicationDbContext context, RealmPresence? presence = null)
+    public GameHub(ApplicationDbContext context, RealmPresence? presence = null, ILogger<GameHub>? logger = null)
     {
         _context = context;
         _presence = presence;
+        _logger = logger;
     }
 
     public async Task JoinGameInstance(Guid gameInstanceId)
@@ -35,19 +37,31 @@ public class GameHub : Hub
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, gameInstanceId.ToString());
-        _presence?.Joined(Context.ConnectionId, gameInstanceId, userId);
+        // Named, so the presence report and the log read as people (who's online, Mike 2026-11-29).
+        var name = await _context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName).FirstOrDefaultAsync();
+        _presence?.Joined(Context.ConnectionId, gameInstanceId, userId, name, gameInstance.Name);
+        _logger?.LogInformation("PRESENCE join {Name} realm={Realm} ({Count} window(s))",
+            name ?? userId, gameInstance.Name, _presence?.ConnectionsOf(gameInstanceId, userId) ?? 1);
     }
 
     public async Task LeaveGameInstance(Guid gameInstanceId)
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, gameInstanceId.ToString());
-        _presence?.Left(Context.ConnectionId);
+        LogLeft(_presence?.Left(Context.ConnectionId), "left");
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        _presence?.Left(Context.ConnectionId);
+        LogLeft(_presence?.Left(Context.ConnectionId), exception == null ? "disconnected" : "dropped");
         return base.OnDisconnectedAsync(exception);
+    }
+
+    private void LogLeft(RealmPresence.Connection? who, string how)
+    {
+        if (who == null || _logger == null) return;
+        var stayed = DateTime.UtcNow - who.Since;
+        _logger.LogInformation("PRESENCE {How} {Name} realm={Realm} after {Minutes}m",
+            how, who.Name ?? who.UserId, who.RealmName, (int)stayed.TotalMinutes);
     }
 
     private async Task<bool> HasAccessToGameInstance(GameInstance gameInstance, string userId)
