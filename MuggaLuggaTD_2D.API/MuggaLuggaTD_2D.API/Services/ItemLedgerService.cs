@@ -34,7 +34,7 @@ public record ItemReconciliation(int Kept, int Corrected, int Dropped, IReadOnly
 /// so it happens once. Adopting from the incoming save would let the first post-ledger save launder
 /// anything into a grant.</para>
 /// </summary>
-public class ItemLedgerService
+public partial class ItemLedgerService
 {
     private const int MaterialItemType = (int)Enums.ItemTypes.Material;
     private const string EquippedField = "EquippedByCharacterId";
@@ -64,8 +64,13 @@ public class ItemLedgerService
         // items looking unearned at the next save.
         await EnsureAdoptedAsync(gameInstanceId, userId);
 
+        // ITS STORY (18a): how each piece arrived, and for a fight where and by whom.
+        string kind = KindOfSource(source);
+        var (site, company) = kind == ItemHistoryKinds.Dropped ? await OriginOfAsync(gameInstanceId, userId, source) : (null, null);
+
         foreach (var item in list)
         {
+            Note(gameInstanceId, item.Id, userId, kind, source, site, company);
             _context.ItemGrants.Add(new ItemGrant
             {
                 GameInstanceId = gameInstanceId,
@@ -295,6 +300,7 @@ public class ItemLedgerService
             grant.ItemJson = json;
             grant.Source = Trim(source);
         }
+        if (grants.Count > 0) Note(gameInstanceId, item.Id, userId, KindOfForge(source), source);
 
         var row = await _context.PlayerGameData.FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         var save = ParseOrNull(row?.GameData);
@@ -355,13 +361,28 @@ public class ItemLedgerService
                 item["Id"] = fresh;
                 grant.ItemJson = item.ToJsonString();
             }
+            // Its story goes with it, under the id it has now.
+            foreach (var row in await _context.ItemHistories.Where(h => h.GameInstanceId == gameInstanceId && h.ItemId == grant.ItemId).ToListAsync())
+            {
+                row.ItemId = fresh;
+                row.GameInstanceId = destination;
+            }
             grant.ItemId = fresh;
         }
+        else if (destination != gameInstanceId)
+        {
+            foreach (var row in await _context.ItemHistories.Where(h => h.GameInstanceId == gameInstanceId && h.ItemId == grant.ItemId).ToListAsync())
+                row.GameInstanceId = destination;
+        }
 
+        string seller = grant.UserId;
         _sessionLog.Log("ITEM-SOLD", $"item={grant.ItemId} from={grant.UserId} to={buyerId} listing={listingId} realm={destination}");
         grant.GameInstanceId = destination;
         grant.UserId = buyerId;
         grant.ListingId = null;
+        grant.Locked = false;
+        Note(destination, grant.ItemId, seller, ItemHistoryKinds.Sold, $"bazaar listing={listingId}");
+        Note(destination, grant.ItemId, buyerId, ItemHistoryKinds.Bought, $"bazaar listing={listingId}", at: DateTime.UtcNow.AddMilliseconds(1));
         grant.Source = Trim($"bazaar listing={listingId}");
         await _context.SaveChangesAsync();
         return grant.ItemJson;
@@ -441,5 +462,5 @@ public class ItemLedgerService
         catch (JsonException) { return null; }
     }
 
-    private static string Trim(string? s) => string.IsNullOrEmpty(s) ? "" : s.Length <= 200 ? s : s.Substring(0, 200);
+    private static string Trim(string? s, int max = 200) => string.IsNullOrEmpty(s) ? "" : s.Length <= max ? s : s.Substring(0, max);
 }

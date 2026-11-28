@@ -83,6 +83,8 @@ public class ForgeService
             if (second.Value.Listed) return new ForgeOutcome(ForgeError.Listed, "The second piece is on the Bazaar.");
             if (await _items.IsEquippedAsync(realm, userId, secondId))
                 return new ForgeOutcome(ForgeError.Worn, "The second piece is worn. Take it off first.");
+            if (await _items.IsLockedAsync(realm, userId, secondId))
+                return new ForgeOutcome(ForgeError.Refused, "The second piece is locked. Unlock it first.");
             if (ForgeRules.CantAscend(item, second.Value.Item) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
 
             var cost = ForgeRules.AscendCost(item);
@@ -149,6 +151,8 @@ public class ForgeService
             if (!ForgeRules.IsForgeable(item)) return new ForgeOutcome(ForgeError.Refused, "Only gear can be broken down.");
             if (await _items.IsEquippedAsync(realm, userId, itemId))
                 return new ForgeOutcome(ForgeError.Worn, "It is worn. Take it off first.");
+            if (await _items.IsLockedAsync(realm, userId, itemId))
+                return new ForgeOutcome(ForgeError.Refused, ItemLedgerService.LockedRefusal);
 
             var gained = ForgeRules.RollSalvage(ForgeRules.SalvageTable(item, MinorCrystalOf), Dice);
             await _items.RevokeAsync(realm, userId, item.Id, "forge salvage");

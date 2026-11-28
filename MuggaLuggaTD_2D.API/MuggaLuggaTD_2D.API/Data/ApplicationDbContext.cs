@@ -33,6 +33,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerMaterial> PlayerMaterials => Set<PlayerMaterial>();
     public DbSet<ItemGrant> ItemGrants => Set<ItemGrant>();
     public DbSet<ItemLedgerState> ItemLedgerStates => Set<ItemLedgerState>();
+    public DbSet<ItemHistory> ItemHistories => Set<ItemHistory>();
     public DbSet<PlayerGold> PlayerGold => Set<PlayerGold>();
     public DbSet<TavernRecruit> TavernRecruits => Set<TavernRecruit>();
     public DbSet<TavernLure> TavernLures => Set<TavernLure>();
@@ -327,6 +328,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId });
             entity.HasIndex(e => e.ListingId);
         });
+
+        // An item's story is read by realm and item, oldest first.
+        builder.Entity<ItemHistory>(entity => entity.HasIndex(e => new { e.GameInstanceId, e.ItemId, e.At }));
 
         // One adoption per player per realm.
         builder.Entity<ItemLedgerState>(entity =>

@@ -539,6 +539,13 @@ exists.**
   `ItemInventory.Items` until this change — a shape no client writes — so it never stripped anything;
   its tests had been built in the same wrong shape. `ItemLedgerService.SaveItems` reads both.
 - Not covered: **experience/level** is still client-written (bounded by `ClampLevels` only).
+- **Story and lock** (design 18a/18e, 2026-11-29, migration `AddItemLockAndHistory`): `ItemHistory` rows are
+  written at every grant (kind from the source: dropped / reward / starter / granted, with the run's site and the
+  company most of its fighters stand in), every Forge change and every sale (sold + bought; the rows follow a
+  cross-realm move). `ItemGrant.Source` is overwritten by the Forge and the Bazaar, so the history is the only record
+  of an origin; `StoryAsync` falls back to the grant row when no arrival row exists (adopted = "held since").
+  `ItemGrant.Locked`: Salvage, a Bazaar listing and Ascend's second piece refuse a locked piece; a sale unlocks it.
+  Routes: `GET items/locks`, `PUT items/{id}/lock`, `GET items/{id}/story`.
 
 ## The Crossroads Bazaar (`BazaarService`, `BazaarController`, design 12d)
 

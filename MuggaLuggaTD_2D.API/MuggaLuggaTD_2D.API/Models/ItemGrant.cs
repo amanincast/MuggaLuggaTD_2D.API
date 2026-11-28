@@ -53,6 +53,12 @@ public class ItemGrant
     /// that stayed wearable could be sold and still worn.
     /// </summary>
     public Guid? ListingId { get; set; }
+
+    /// <summary>
+    /// Kept out of every bulk action, and refused by Salvage, the Bazaar and Ascend's feed until unlocked (design 18e,
+    /// Mike 2026-11-28). On the server so it holds on every device. A sale unlocks it: the buyer starts afresh.
+    /// </summary>
+    public bool Locked { get; set; }
 }
 
 /// <summary>

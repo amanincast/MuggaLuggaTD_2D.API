@@ -245,6 +245,16 @@ public class BazaarTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
+    public async Task ALockedPiece_IsNotListed()
+    {
+        await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("blade-1") }, "test");
+        await Ledger.SetLockedAsync(Emberhold, Seller, "blade-1", true);
+        var (listed, listing) = await Bazaar.ListEquipmentAsync(Emberhold, Seller, "blade-1");
+        Assert.Equal(BazaarError.Locked, listed.Error);
+        Assert.Null(listing);
+    }
+
+    [Fact]
     public async Task EquipmentCrossesWorlds_AndArrivesInTheBuyersLedger()
     {
         await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("blade-1") }, "test");
