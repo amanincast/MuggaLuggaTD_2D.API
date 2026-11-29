@@ -348,6 +348,10 @@ namespace MuggaLuggaTD.Shared
         // 1.88.0 - The realm at 127: a faction is seated on at most 6 regions (WorldMapGenerator.MaximumFactionRegions; the
         //   rest of its rolled banners stay wild), and the Hall offers a third quest while fewer than 2 villages can give one
         //   (QuestRules.FewVillages).
-        public const string Version = "1.88.0";
+        // 1.89.0 - The Trainer redesigned (design 19): one tree per class (TalentRules.Trees), six rows with oaths at
+        //   10/20/30 spent (pick one of two). Talents shape the class basic and touch the signature through
+        //   TalentRules.UpgradesFor/CarryElements; new stats Dodge and StatusPotency. Old-tree ids fail IsLegal and are
+        //   unlearnt (TalentService.ResetIllegal) with a TalentsReset letter. LetterKind.TalentsReset.
+        public const string Version = "1.89.0";
     }
 }

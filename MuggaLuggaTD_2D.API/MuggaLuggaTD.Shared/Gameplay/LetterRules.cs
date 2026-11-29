@@ -111,6 +111,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// was cleansed (ticks).
         /// </summary>
         WildRegrown,
+
+        /// <summary>
+        /// The talent trees were redesigned (design 19, 2026-11-29): every hero's old talents were unlearnt and
+        /// their points given back. Detail: "heroes:points". Sent once a realm.
+        /// </summary>
+        TalentsReset,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -171,6 +177,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.TrialChest:
                 case LetterKind.RegionCleansed:
                 case LetterKind.WildRegrown:
+                case LetterKind.TalentsReset:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

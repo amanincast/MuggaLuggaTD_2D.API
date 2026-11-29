@@ -22,11 +22,15 @@ public class PlayerGameDataController : ControllerBase
 
     private readonly TavernService _tavern;
     private readonly ItemLedgerService _itemLedger;
+    private readonly IGameContentProvider? _content;
+    private readonly LetterService? _letters;
 
     public PlayerGameDataController(
         ApplicationDbContext context, PlayerSaveValidator saveValidator, TavernService tavern, ISessionLog sessionLog,
-        ItemLedgerService itemLedger)
+        ItemLedgerService itemLedger, IGameContentProvider? content = null, LetterService? letters = null)
     {
+        _content = content;
+        _letters = letters;
         _itemLedger = itemLedger;
         _context = context;
         _saveValidator = saveValidator;
@@ -189,6 +193,15 @@ public class PlayerGameDataController : ControllerBase
         int talents = TalentService.ReconcileTalents(saveNode, existingData?.GameData);
         if (talents > 0)
             _sessionLog.Log("SAVE-TALENTS", $"user={userId} corrected={talents}");
+
+        // The redesigned trees (design 19): talents an old tree gave are unlearnt and their points handed
+        // back, with one letter a realm saying so.
+        var talentsReset = TalentService.ResetIllegal(saveNode, _content?.Signatures);
+        if (talentsReset.Count > 0)
+        {
+            _sessionLog.Log("SAVE-TALENTS-RESET", $"user={userId} heroes={talentsReset.Count} points={talentsReset.Sum(r => r.Points)}");
+            await TalentService.SendResetLetterAsync(_letters, gameInstanceId, userId, talentsReset);
+        }
 
         var gameDataJson = saveNode?.ToJsonString() ?? JsonSerializer.Serialize(request.GameData);
 

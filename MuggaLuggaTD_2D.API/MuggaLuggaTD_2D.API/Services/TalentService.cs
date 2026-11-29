@@ -43,12 +43,55 @@ public class TalentService
     private readonly ApplicationDbContext _context;
     private readonly GoldService _gold;
     private readonly ISessionLog _sessionLog;
+    private readonly IGameContentProvider? _content;
+    private readonly LetterService? _letters;
 
-    public TalentService(ApplicationDbContext context, GoldService gold, ISessionLog sessionLog)
+    /// <summary>The letter's dedup key: one letter a realm for the redesign (design 19).</summary>
+    public const string ResetLetterKey = "talents:reset:19";
+
+    public TalentService(ApplicationDbContext context, GoldService gold, ISessionLog sessionLog,
+        IGameContentProvider? content = null, LetterService? letters = null)
     {
         _context = context;
         _gold = gold;
         _sessionLog = sessionLog;
+        _content = content;
+        _letters = letters;
+    }
+
+    /// <summary>A saved character's class, from its signature (the save holds no class of its own).</summary>
+    public static string? ClassOf(JsonObject character, IEnumerable<SignatureDefinition>? signatures)
+        => SignatureRules.Find(signatures, ReadString(character["SignatureId"]))?.Class;
+
+    /// <summary>
+    /// Unlearns the talents of every character whose ranks this class's tree could not have given (the old
+    /// one-tree ids, after the redesign), so their points are free to spend again. Returns each one reset,
+    /// with the points it got back.
+    /// </summary>
+    public static List<(string Name, int Points)> ResetIllegal(JsonNode? save, IEnumerable<SignatureDefinition>? signatures)
+    {
+        var reset = new List<(string, int)>();
+        if (save is not JsonObject root || root["Characters"] is not JsonArray characters) return reset;
+        foreach (var c in characters)
+        {
+            if (c is not JsonObject character) continue;
+            var ranks = ReadTalents(character);
+            if (ranks.Count == 0) continue;
+            if (TalentRules.IsLegal(ranks, LevelOf(character), ClassOf(character, signatures))) continue;
+            int points = ranks.Values.Sum();
+            WriteTalents(character, new Dictionary<string, int>());
+            reset.Add((ReadString(character["CharacterName"]) ?? "A hero", points));
+        }
+        return reset;
+    }
+
+    /// <summary>The letter that tells a player their heroes' talents were given back (once a realm).</summary>
+    public static async Task SendResetLetterAsync(LetterService? letters, Guid gameInstanceId, string userId,
+        List<(string Name, int Points)> reset)
+    {
+        if (letters == null || reset.Count == 0) return;
+        await letters.SendAsync(gameInstanceId, userId, LetterKind.TalentsReset, DateTime.UtcNow, ResetLetterKey,
+            detail: $"{reset.Count}:{reset.Sum(r => r.Points)}");
     }
 
     /// <summary>One rank of <paramref name="nodeId"/> for <paramref name="characterId"/>.</summary>
@@ -59,9 +102,10 @@ public class TalentService
 
         var (row, root, character) = (found.Row!, found.Root!, found.Character!);
         long level = LevelOf(character);
-        var ranks = ReadTalents(character);
+        string? className = ClassOf(character, _content?.Signatures);
+        var ranks = await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, className);
 
-        var why = TalentRules.WhyNot(ranks, level, nodeId);
+        var why = TalentRules.WhyNot(ranks, level, nodeId, className);
         if (why != null)
         {
             _sessionLog.Log("TALENT-REFUSE", $"user={userId} char={characterId} node={nodeId} level={level} why={why}");
@@ -86,7 +130,7 @@ public class TalentService
 
         var (row, root, character) = (found.Row!, found.Root!, found.Character!);
         long level = LevelOf(character);
-        var ranks = ReadTalents(character);
+        var ranks = await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, ClassOf(character, _content?.Signatures));
         if (TalentRules.Spent(ranks) == 0)
             return new TalentOutcome(TalentError.NothingToUnlearn, "There is nothing to unlearn.");
 
@@ -144,6 +188,34 @@ public class TalentService
     }
 
     // -----------------------------------------------------------------
+
+    /// <summary>
+    /// The character's ranks, after unlearning the whole roster's old-tree talents if they hold any (and
+    /// saving that, and sending the letter). A respec of old ranks would otherwise charge for a reset the
+    /// redesign owes them.
+    /// </summary>
+    private async Task<Dictionary<string, int>> ResetIfIllegalAsync(Guid gameInstanceId, string userId, JsonObject root,
+        JsonObject character, long level, string? className)
+    {
+        var ranks = ReadTalents(character);
+        if (TalentRules.IsLegal(ranks, level, className)) return ranks;
+
+        var reset = ResetIllegal(root, _content?.Signatures);
+        if (reset.Count > 0)
+        {
+            var row = await _context.PlayerGameData
+                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            if (row != null)
+            {
+                row.GameData = root.ToJsonString();
+                row.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+            }
+            _sessionLog.Log("TALENT-RESET", $"user={userId} heroes={reset.Count} points={reset.Sum(r => r.Points)}");
+            await SendResetLetterAsync(_letters, gameInstanceId, userId, reset);
+        }
+        return ReadTalents(character);
+    }
 
     private record Found(TalentError Error, string? Message,
         Models.PlayerGameData? Row = null, JsonObject? Root = null, JsonObject? Character = null);
