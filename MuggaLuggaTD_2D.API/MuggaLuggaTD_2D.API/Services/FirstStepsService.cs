@@ -197,6 +197,28 @@ public class FirstStepsService
         return (FirstStepsError.None, item);
     }
 
+    /// <summary>Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump).</summary>
+    public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step)
+    {
+        if (!GuidedPathRules.IsStep(step) || step == GuidedPathRules.Chest) return 0;
+        int count = 0;
+        foreach (var (key, _) in GuidedPathRules.Steps)
+        {
+            await RecordAsync(gameInstanceId, userId, key);
+            count++;
+            if (key == step) break;
+        }
+        return count;
+    }
+
+    /// <summary>Debug: forgets this player's path on this world, chest and named region included.</summary>
+    public async Task DebugResetAsync(Guid gameInstanceId, string userId)
+    {
+        var rows = await _context.FirstStepsProgress.Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).ToListAsync();
+        _context.FirstStepsProgress.RemoveRange(rows);
+        await _context.SaveChangesAsync();
+    }
+
     /// <summary>A season reset starts the world over, so everyone's First Steps start over with it.</summary>
     public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
     {

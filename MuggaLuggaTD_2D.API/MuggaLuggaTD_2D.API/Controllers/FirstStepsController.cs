@@ -18,9 +18,12 @@ public class FirstStepsController : ControllerBase
     private readonly ApplicationDbContext _context;
     private readonly FirstStepsService _steps;
     private readonly SeasonScoreService _seasons;
+    private readonly IWebHostEnvironment _environment;
 
-    public FirstStepsController(ApplicationDbContext context, FirstStepsService steps, SeasonScoreService seasons)
+    public FirstStepsController(ApplicationDbContext context, FirstStepsService steps, SeasonScoreService seasons,
+        IWebHostEnvironment environment)
     {
+        _environment = environment;
         _context = context;
         _steps = steps;
         _seasons = seasons;
@@ -66,6 +69,30 @@ public class FirstStepsController : ControllerBase
             FirstStepsError.AlreadyOpened => Conflict(new { error = "You have already opened this world's chest." }),
             _ => Conflict(new { error = "The chest is empty: there is no gear to give." })
         };
+    }
+
+    /// <summary>Debug, Development only: records every step up to and including the one named (Combat Debug).</summary>
+    [HttpPost("debug/complete")]
+    public async Task<ActionResult<FirstStepsResponse>> DebugComplete(Guid gameInstanceId, [FromBody] FirstStepsMarkRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = UserId();
+        if (userId == null) return Unauthorized();
+        if (!await HasAccess(gameInstanceId, userId)) return Forbid();
+        await _steps.DebugCompleteToAsync(gameInstanceId, userId, request.Step);
+        return Ok(await ProgressOf(gameInstanceId, userId));
+    }
+
+    /// <summary>Debug, Development only: forgets this player's path on this world (Combat Debug).</summary>
+    [HttpPost("debug/reset")]
+    public async Task<ActionResult<FirstStepsResponse>> DebugReset(Guid gameInstanceId)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = UserId();
+        if (userId == null) return Unauthorized();
+        if (!await HasAccess(gameInstanceId, userId)) return Forbid();
+        await _steps.DebugResetAsync(gameInstanceId, userId);
+        return Ok(await ProgressOf(gameInstanceId, userId));
     }
 
     private async Task<FirstStepsResponse> ProgressOf(Guid gameInstanceId, string userId)
