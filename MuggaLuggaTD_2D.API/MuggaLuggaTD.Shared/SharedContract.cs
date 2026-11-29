@@ -352,6 +352,9 @@ namespace MuggaLuggaTD.Shared
         //   10/20/30 spent (pick one of two). Talents shape the class basic and touch the signature through
         //   TalentRules.UpgradesFor/CarryElements; new stats Dodge and StatusPotency. Old-tree ids fail IsLegal and are
         //   unlearnt (TalentService.ResetIllegal) with a TalentsReset letter. LetterKind.TalentsReset.
-        public const string Version = "1.89.0";
+        // 1.90.0 - The Guided Path (phase 1): GuidedPathRules, 18 steps in 4 chapters replacing First Steps' seven; a step
+        //   is done when recorded or when the realm shows it (Derived), and the chest waits on ReadyForChest. New step keys
+        //   (p-walk, p-hiring, p-walk2 client-reported). Chapter 3 names a region (PickTarget).
+        public const string Version = "1.90.0";
     }
 }

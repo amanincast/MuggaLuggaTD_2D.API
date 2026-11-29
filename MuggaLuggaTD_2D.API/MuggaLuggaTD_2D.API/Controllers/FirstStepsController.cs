@@ -9,7 +9,7 @@ using MuggaLuggaTD_2D.API.Services;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
-/// <summary>First Steps (design 12c): the ledger's progress on this world, and its chest.</summary>
+/// <summary>The Guided Path (grown from First Steps, design 12c): the player's progress on this world, and its chest.</summary>
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/first-steps")]
 [Authorize]
@@ -43,7 +43,7 @@ public class FirstStepsController : ControllerBase
         var userId = UserId();
         if (userId == null) return Unauthorized();
         if (!await HasAccess(gameInstanceId, userId)) return Forbid();
-        if (!FirstStepsRules.MayClientReport(request.Step))
+        if (!GuidedPathRules.MayClientReport(request.Step))
             return BadRequest(new { error = "That step is recorded where it happens, not reported." });
 
         await _steps.RecordAsync(gameInstanceId, userId, request.Step);
@@ -70,8 +70,8 @@ public class FirstStepsController : ControllerBase
 
     private async Task<FirstStepsResponse> ProgressOf(Guid gameInstanceId, string userId)
     {
-        var progress = await _steps.ReadAsync(gameInstanceId, userId);
-        return new FirstStepsResponse(await _steps.DoneAsync(gameInstanceId, userId, progress), progress?.ChestOpenedAt != null);
+        var path = await _steps.PathAsync(gameInstanceId, userId);
+        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);

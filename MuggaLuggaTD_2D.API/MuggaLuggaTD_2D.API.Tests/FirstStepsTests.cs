@@ -3,6 +3,7 @@ using Items.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
@@ -11,9 +12,10 @@ using MuggaLuggaTD_2D.API.Tests.TestSupport;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// First Steps (design 12c). What is pinned: the chest is for all six steps and only once; it holds a
-/// Rare piece the ledger knows the player was granted; progress is per world, so a second world (and
-/// a reset one) has its own chest; and a client may only report the steps that grant nothing.
+/// The Guided Path (grown from First Steps, design 12c). What is pinned: the Rare chest waits for every step of the
+/// path and opens once; it holds a piece the ledger knows was granted; progress is per world, and a reset starts it
+/// over; a client may report only the steps that grant nothing; and a step the realm already shows is done and written
+/// down (row 8: grandfathering), including chapter 3's named region.
 /// </summary>
 public class FirstStepsTests : IDisposable
 {
@@ -44,15 +46,41 @@ public class FirstStepsTests : IDisposable
     private FirstStepsService Steps =>
         new(_db, _content, new ItemLedgerService(_db, _log, NullLogger<ItemLedgerService>.Instance), _log);
 
+    private static IEnumerable<string> PathSteps => GuidedPathRules.Steps.Select(s => s.Key).Where(k => k != GuidedPathRules.Chest);
+
     private async Task DoAll(Guid realm)
     {
-        foreach (var step in FirstStepsRules.Steps) await Steps.RecordAsync(realm, Player, step);
+        foreach (var step in PathSteps) await Steps.RecordAsync(realm, Player, step);
     }
 
-    [Fact]
-    public async Task TheChestWaitsForAllSix()
+    private async Task DoAllBut(Guid realm, string skipped)
     {
-        foreach (var step in FirstStepsRules.Steps.Take(5)) await Steps.RecordAsync(Emberhold, Player, step);
+        foreach (var step in PathSteps.Where(s => s != skipped)) await Steps.RecordAsync(realm, Player, step);
+    }
+
+    private async Task SeatAsync(Guid realm, bool overrun, params WorldRegionData[] more)
+    {
+        var seat = TestWorld.OwnedBy(Player, "r1", tier: 1);
+        seat.IsCapital = true;
+        if (overrun) seat.Horde = HordeRules.NewHorde(1);
+        await _db.AddWorldAsync(realm, TestWorld.Blob(new[] { seat }.Concat(more).ToArray()));
+    }
+
+    private static WorldRegionData Wild(string id, int q, int r, int tier)
+    {
+        var region = TestWorld.Region(id, q, r, tier: tier);
+        region.Horde = HordeRules.NewWildHorde(tier);
+        return region;
+    }
+
+    // ---------------------------------------------------------------
+    // The chest
+    // ---------------------------------------------------------------
+
+    [Fact]
+    public async Task TheChestWaitsForTheWholePath()
+    {
+        await DoAllBut(Emberhold, GuidedPathRules.Trade);
 
         var (error, item) = await Steps.OpenChestAsync(Emberhold, Player);
 
@@ -61,7 +89,7 @@ public class FirstStepsTests : IDisposable
     }
 
     [Fact]
-    public async Task AllSixOpenARareChest_ThatTheLedgerGranted()
+    public async Task ThePathDoneOpensARareChest_ThatTheLedgerGranted()
     {
         await DoAll(Emberhold);
 
@@ -71,44 +99,21 @@ public class FirstStepsTests : IDisposable
         Assert.Equal(ItemRarityTypes.Rare, item!.Rarity);
         Assert.True(await _db.ItemGrants.AnyAsync(g => g.GameInstanceId == Emberhold && g.UserId == Player && g.ItemId == item.Id),
             "an item the ledger did not record would vanish at the next save");
-    }
-
-    // Reclaiming phase 1c: "Reclaim your land" is a step, taken when the warlord falls.
-
-    private async Task SeatAsync(Guid realm, bool overrun)
-    {
-        var seat = TestWorld.OwnedBy(Player, "r1", tier: 1);
-        seat.IsCapital = true;
-        if (overrun) seat.Horde = HordeRules.NewHorde(1);
-        await _db.AddWorldAsync(realm, TestWorld.Blob(seat));
-    }
-
-    private async Task DoAllBut(Guid realm, string skipped)
-    {
-        foreach (var step in FirstStepsRules.Steps.Where(s => s != skipped)) await Steps.RecordAsync(realm, Player, step);
+        var path = await Steps.PathAsync(Emberhold, Player);
+        Assert.True(path.ChestOpened);
+        Assert.Null(path.Current);
     }
 
     [Fact]
     public async Task AnOverrunSeat_KeepsTheChestShut_UntilItIsReclaimed()
     {
         await SeatAsync(Emberhold, overrun: true);
-        await DoAllBut(Emberhold, FirstStepsRules.Reclaim);
+        await DoAllBut(Emberhold, GuidedPathRules.Reclaim);
 
-        Assert.DoesNotContain(FirstStepsRules.Reclaim, await Steps.DoneAsync(Emberhold, Player));
+        Assert.DoesNotContain(GuidedPathRules.Reclaim, (await Steps.PathAsync(Emberhold, Player)).Done);
         Assert.Equal(FirstStepsError.NotFinished, (await Steps.OpenChestAsync(Emberhold, Player)).Error);
 
-        await Steps.RecordAsync(Emberhold, Player, FirstStepsRules.Reclaim);
-        Assert.Equal(FirstStepsError.None, (await Steps.OpenChestAsync(Emberhold, Player)).Error);
-    }
-
-    [Fact]
-    public async Task ASeatThatWasNeverOverrun_HasReclaimedAlready()
-    {
-        // Seats made before Reclaiming have no horde: they must not lose their chest to a step they can't take.
-        await SeatAsync(Emberhold, overrun: false);
-        await DoAllBut(Emberhold, FirstStepsRules.Reclaim);
-
-        Assert.Contains(FirstStepsRules.Reclaim, await Steps.DoneAsync(Emberhold, Player));
+        await Steps.RecordAsync(Emberhold, Player, GuidedPathRules.Reclaim);
         Assert.Equal(FirstStepsError.None, (await Steps.OpenChestAsync(Emberhold, Player)).Error);
     }
 
@@ -151,23 +156,141 @@ public class FirstStepsTests : IDisposable
         Assert.Null(await Steps.ReadAsync(Emberhold, Player));
     }
 
+    // ---------------------------------------------------------------
+    // Recording and reporting
+    // ---------------------------------------------------------------
+
     [Fact]
     public async Task RecordingTwiceIsOneStep()
     {
-        await Steps.RecordAsync(Emberhold, Player, FirstStepsRules.Hire);
-        await Steps.RecordAsync(Emberhold, Player, FirstStepsRules.Hire);
+        await Steps.RecordAsync(Emberhold, Player, GuidedPathRules.Hire);
+        await Steps.RecordAsync(Emberhold, Player, GuidedPathRules.Hire);
         await Steps.RecordAsync(Emberhold, Player, "not-a-step");
 
         var progress = await Steps.ReadAsync(Emberhold, Player);
-        Assert.Equal(new[] { FirstStepsRules.Hire }, progress!.DoneSteps);
+        Assert.Equal(new[] { GuidedPathRules.Hire }, progress!.DoneSteps);
     }
 
     [Fact]
     public void AClientMayOnlyReportTheStepsThatGrantNothing()
     {
-        Assert.True(FirstStepsRules.MayClientReport(FirstStepsRules.Company));
-        Assert.True(FirstStepsRules.MayClientReport(FirstStepsRules.Equip));
-        foreach (var step in new[] { FirstStepsRules.Hire, FirstStepsRules.March, FirstStepsRules.Clear, FirstStepsRules.Garrison })
-            Assert.False(FirstStepsRules.MayClientReport(step), step);
+        foreach (var step in new[] { FirstStepsRules.Company, GuidedPathRules.Equip, GuidedPathRules.WalkSeat,
+                     GuidedPathRules.Hiring, GuidedPathRules.WalkOut })
+            Assert.True(GuidedPathRules.MayClientReport(step), step);
+        foreach (var step in new[] { GuidedPathRules.Reclaim, GuidedPathRules.Hire, GuidedPathRules.Talent,
+                     GuidedPathRules.Claim, GuidedPathRules.Garrison, GuidedPathRules.Quest, GuidedPathRules.Trade,
+                     GuidedPathRules.Auto, GuidedPathRules.Chest })
+            Assert.False(GuidedPathRules.MayClientReport(step), step);
+    }
+
+    [Fact]
+    public void EveryPathKey_FitsTheColumn()
+    {
+        // Done holds the path's keys and First Steps' older ones, comma-separated, in 500 characters.
+        var all = GuidedPathRules.Steps.Select(s => s.Key).Concat(FirstStepsRules.Steps).Distinct();
+        Assert.True(string.Join(',', all).Length < 500);
+    }
+
+    // ---------------------------------------------------------------
+    // Grandfathering (row 8): what the realm shows is done, and written down
+    // ---------------------------------------------------------------
+
+    [Fact]
+    public async Task AFreshOverrunSeat_StartsAtTakeItBack()
+    {
+        await SeatAsync(Emberhold, overrun: true);
+
+        var path = await Steps.PathAsync(Emberhold, Player);
+
+        Assert.Equal(GuidedPathRules.WalkSeat, path.Current);
+        Assert.Empty(path.Done);
+        Assert.Null(path.TargetRegionId);
+    }
+
+    [Fact]
+    public async Task AReclaimedSeat_HasDoneChapterOne_AndNamesItsNeighbour()
+    {
+        await SeatAsync(Emberhold, overrun: false, Wild("r2", 1, 0, tier: 2), Wild("r3", 0, 1, tier: 1), Wild("r9", 3, 0, tier: 1));
+
+        var path = await Steps.PathAsync(Emberhold, Player);
+
+        Assert.Equal(GuidedPathRules.StepsOf(1), path.Done);
+        Assert.Equal(GuidedPathRules.Equip, path.Current);
+        Assert.Equal("r3", path.TargetRegionId); // bordering, and the lowest tier of those that border
+        var progress = await Steps.ReadAsync(Emberhold, Player);
+        Assert.Equal("r3", progress!.TargetRegionId);
+        Assert.Contains(GuidedPathRules.Reclaim, progress.DoneSteps);
+    }
+
+    [Fact]
+    public async Task TheNamedRegion_IsKept_UntilSomeoneElseClaimsIt()
+    {
+        var near = Wild("r3", 0, 1, tier: 1);
+        await SeatAsync(Emberhold, overrun: false, near, Wild("r2", 1, 0, tier: 1));
+        Assert.Equal("r2", (await Steps.PathAsync(Emberhold, Player)).TargetRegionId); // r2 before r3 by id
+
+        // Another player claims r2: the path names the next one.
+        var world = await _db.WorldViewGameData.FirstAsync(w => w.GameInstanceId == Emberhold);
+        var regions = WorldRegionBlob.ReadAllRegions(System.Text.Json.Nodes.JsonNode.Parse(world.GameData)).ToList();
+        var r2 = regions.First(r => r.RegionId == "r2");
+        r2.Ownership = LocationOwnership.Player;
+        r2.OwnerUserId = "rival";
+        world.GameData = TestWorld.Blob(regions.ToArray()).ToJsonString();
+        await _db.SaveChangesAsync();
+
+        Assert.Equal("r3", (await Steps.PathAsync(Emberhold, Player)).TargetRegionId);
+    }
+
+    [Fact]
+    public async Task ASecondRegionHeld_HasDoneChapterThreesMarchToTheClaim()
+    {
+        await SeatAsync(Emberhold, overrun: false, TestWorld.OwnedBy(Player, "r2", tier: 1));
+
+        var path = await Steps.PathAsync(Emberhold, Player);
+
+        foreach (var step in new[] { GuidedPathRules.MarchOut, GuidedPathRules.WalkOut, GuidedPathRules.TargetBands,
+                     GuidedPathRules.Cleanse, GuidedPathRules.Claim })
+            Assert.Contains(step, path.Done);
+        Assert.DoesNotContain(GuidedPathRules.Garrison, path.Done);
+    }
+
+    [Fact]
+    public async Task WhatTheRealmShows_StaysDone_WhenItMovesOn()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        _db.PlayerQuests.Add(new PlayerQuest { GameInstanceId = Emberhold, UserId = Player, OfferId = "o1" });
+        await _db.SaveChangesAsync();
+        Assert.Contains(GuidedPathRules.Quest, (await Steps.PathAsync(Emberhold, Player)).Done);
+
+        // The quest is abandoned: the step was written down, so it stays done.
+        _db.PlayerQuests.RemoveRange(_db.PlayerQuests);
+        await _db.SaveChangesAsync();
+        Assert.Contains(GuidedPathRules.Quest, (await Steps.PathAsync(Emberhold, Player)).Done);
+    }
+
+    [Fact]
+    public async Task AHireBeyondTheFourStarters_IsTheTavernStep()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        for (int i = 0; i < CompanyRules.MaxSize; i++)
+            _db.HiredCharacters.Add(new HiredCharacter { GameInstanceId = Emberhold, UserId = Player, CharacterId = "s" + i });
+        await _db.SaveChangesAsync();
+        Assert.DoesNotContain(GuidedPathRules.Hire, (await Steps.PathAsync(Emberhold, Player)).Done);
+
+        _db.HiredCharacters.Add(new HiredCharacter { GameInstanceId = Emberhold, UserId = Player, CharacterId = "recruit" });
+        await _db.SaveChangesAsync();
+        Assert.Contains(GuidedPathRules.Hire, (await Steps.PathAsync(Emberhold, Player)).Done);
+    }
+
+    [Fact]
+    public async Task ALaterStepDoneEarly_WaitsItsTurn()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        await Steps.RecordAsync(Emberhold, Player, GuidedPathRules.Garrison);
+
+        var path = await Steps.PathAsync(Emberhold, Player);
+
+        Assert.Contains(GuidedPathRules.Garrison, path.Done);
+        Assert.Equal(GuidedPathRules.Equip, path.Current);
     }
 }

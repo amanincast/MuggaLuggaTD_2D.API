@@ -80,10 +80,14 @@ public class AutoFightService
     /// <summary>How many sites a company remembers having fought (it avoids the last three).</summary>
     private const int RecentKept = 6;
 
+    private readonly FirstStepsService? _firstSteps;
+
     public AutoFightService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet,
         GoldService gold, ItemLedgerService items, ISessionLog sessionLog, ILogger<AutoFightService> logger,
-        HiringService? hiring = null, QuestService? quests = null, LetterService? letters = null)
+        HiringService? hiring = null, QuestService? quests = null, LetterService? letters = null,
+        FirstStepsService? firstSteps = null)
     {
+        _firstSteps = firstSteps;
         _letters = letters;
         _quests = quests;
         _context = context;
@@ -161,6 +165,7 @@ public class AutoFightService
         party.UpdatedAt = now;
         await _context.SaveChangesAsync();
         _sessionLog.Log("AUTO-MODE", $"user={userId} party={party.Id} on={request.On}");
+        if (request.On && _firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Auto);
         return new AutoOutcome(AutoError.None);
     }
 

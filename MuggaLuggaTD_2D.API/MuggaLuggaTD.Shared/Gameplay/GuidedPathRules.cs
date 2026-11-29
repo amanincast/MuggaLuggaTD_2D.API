@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MuggaLuggaTD.Shared.World;
+
+namespace MuggaLuggaTD.Shared.Gameplay
+{
+    /// <summary>
+    /// The Guided Path (spec "Guided Path - One clear next step", Mike 2026-11-29): one fixed run of steps from the first
+    /// login to a working realm, in four chapters, with one NEXT objective on every screen. It replaces First Steps'
+    /// seven loose rows; its last step is First Steps' Rare chest.
+    ///
+    /// <para><b>A step is done when it is recorded, or when the realm's state already shows it</b> (row 8,
+    /// grandfathering): a reclaimed seat has done chapter 1, a second region held has done chapter 3's march to the
+    /// claim. Readers pass what they know as <see cref="Facts"/>; the server passes all of it and writes down what it
+    /// finds, so a step once done stays done when the state later moves on (a garrison recalled, auto mode switched
+    /// off).</para>
+    ///
+    /// <para><b>One current step</b> (§4): the first not done, in order. A later step done early counts as soon as its
+    /// turn comes, so nothing is asked twice. There is no skip (row 7, Mike: every player walks it on each new realm).</para>
+    /// </summary>
+    public static class GuidedPathRules
+    {
+        // Chapter 1: Take back your land.
+        public const string WalkSeat = "p-walk";
+        public const string SeatBands = "p-bands";
+        public const string SeatSites = "p-sites";
+        public const string Reclaim = FirstStepsRules.Reclaim;
+
+        // Chapter 2: Make it yours.
+        public const string Equip = FirstStepsRules.Equip;
+        public const string Hiring = "p-hiring";
+        public const string Hire = FirstStepsRules.Hire;
+        public const string Talent = "p-talent";
+
+        // Chapter 3: Beyond the border.
+        public const string MarchOut = "p-march";
+        public const string WalkOut = "p-walk2";
+        public const string TargetBands = "p-bands2";
+        public const string Cleanse = "p-cleanse";
+        public const string Claim = "p-claim";
+        public const string Garrison = FirstStepsRules.Garrison;
+
+        // Chapter 4: The realm's business.
+        public const string Quest = "p-quest";
+        public const string Trade = "p-trade";
+        public const string Auto = "p-auto";
+        /// <summary>The path complete: First Steps' Rare chest, opened.</summary>
+        public const string Chest = "p-chest";
+
+        /// <summary>The chapters' names, 1 to 4.</summary>
+        public static readonly IReadOnlyList<string> Chapters = new[]
+        {
+            "Take back your land", "Make it yours", "Beyond the border", "The realm's business"
+        };
+
+        /// <summary>Every step, in order, with its chapter (1-4).</summary>
+        public static readonly IReadOnlyList<(string Key, int Chapter)> Steps = new[]
+        {
+            (WalkSeat, 1), (SeatBands, 1), (SeatSites, 1), (Reclaim, 1),
+            (Equip, 2), (Hiring, 2), (Hire, 2), (Talent, 2),
+            (MarchOut, 3), (WalkOut, 3), (TargetBands, 3), (Cleanse, 3), (Claim, 3), (Garrison, 3),
+            (Quest, 4), (Trade, 4), (Auto, 4), (Chest, 4),
+        };
+
+        /// <summary>
+        /// What a client may tick itself: things that grant nothing and that no server call sees (opening a room, the
+        /// walk starting). First Steps' two (the company, equipping) stay. A chapter's reward (phase 2) still waits on
+        /// its last step, which the server records.
+        /// </summary>
+        public static readonly IReadOnlyList<string> ClientReported = new[]
+        {
+            FirstStepsRules.Company, Equip, WalkSeat, Hiring, WalkOut
+        };
+
+        /// <summary>The warbands a player breaks in the named region for chapter 3 (their stake, as the chest rule).</summary>
+        public const int TargetBandsNeeded = HordeRules.StakeToShare;
+
+        public static bool IsStep(string key) => key != null && Steps.Any(s => s.Key == key);
+
+        public static bool MayClientReport(string key) => key != null && ClientReported.Contains(key);
+
+        public static int ChapterOf(string key) => Steps.FirstOrDefault(s => s.Key == key).Chapter;
+
+        public static IEnumerable<string> StepsOf(int chapter) => Steps.Where(s => s.Chapter == chapter).Select(s => s.Key);
+
+        /// <summary>What a reader knows of the realm. Anything it does not know stays false.</summary>
+        public sealed class Facts
+        {
+            public string UserId;
+            /// <summary>The player's seat, and its layout (<see cref="RegionGenerator.Generate(WorldRegionData)"/>).</summary>
+            public WorldRegionData Seat;
+            public RegionLayout SeatLayout;
+            /// <summary>Chapter 3's named region (<see cref="PickTarget"/>), or null when there is none.</summary>
+            public WorldRegionData Target;
+            public int RegionsHeld;
+            public bool ChestOpened;
+
+            public bool Hired;
+            public bool TalentLearned;
+            public bool CompanyInTarget;
+            public bool QuestTaken;
+            public bool Traded;
+            public bool AutoUsed;
+        }
+
+        /// <summary>The steps the state shows done, before order is applied.</summary>
+        public static HashSet<string> Derived(Facts f)
+        {
+            var done = new HashSet<string>(StringComparer.Ordinal);
+            if (f == null) return done;
+
+            // Chapter 1: a seat that is not overrun (made before Reclaiming, or taken back) has done all of it.
+            if (f.Seat != null && !HordeRules.IsOverrun(f.Seat))
+            {
+                foreach (var key in StepsOf(1)) done.Add(key);
+            }
+            else if (f.Seat != null && f.SeatLayout != null)
+            {
+                var (bands, bandsOf) = SeatBandsCount(f);
+                var (sites, sitesOf) = SeatSitesCount(f);
+                if (bands > 0 || sites > 0) done.Add(WalkSeat);
+                if (bandsOf > 0 && bands >= bandsOf) done.Add(SeatBands);
+                if (sites >= sitesOf) done.Add(SeatSites);
+            }
+
+            if (f.Hired) done.Add(Hire);
+            if (f.TalentLearned) done.Add(Talent);
+
+            // Chapter 3: any second region held has done the march to the claim (§12: "any region claimed counts").
+            if (f.RegionsHeld >= 2)
+            {
+                done.Add(MarchOut); done.Add(WalkOut); done.Add(TargetBands); done.Add(Cleanse); done.Add(Claim);
+            }
+            else if (f.Target != null)
+            {
+                int broken = HordeRules.StakeOf(f.Target, f.UserId)?.Broken ?? 0;
+                if (f.CompanyInTarget || broken > 0) done.Add(MarchOut);
+                if (broken > 0) done.Add(WalkOut);
+                // Cleansed is cleansed (§12): another player's warlord kill counts, and its warbands are gone with it.
+                bool cleansed = HordeRules.IsCleansed(f.Target);
+                if (broken >= TargetBandsNeeded || cleansed) done.Add(TargetBands);
+                if (cleansed) done.Add(Cleanse);
+            }
+
+            if (f.QuestTaken) done.Add(Quest);
+            if (f.Traded) done.Add(Trade);
+            if (f.AutoUsed) done.Add(Auto);
+            if (f.ChestOpened) done.Add(Chest);
+            return done;
+        }
+
+        /// <summary>
+        /// Every step done: those recorded, those the state shows (<see cref="Derived"/>), and those a later step
+        /// implies (the warlord fallen means the land was walked; a claim means the march there).
+        /// </summary>
+        public static HashSet<string> Done(IEnumerable<string> recorded, Facts facts)
+        {
+            var done = Derived(facts);
+            foreach (var key in recorded ?? Enumerable.Empty<string>())
+                if (IsStep(key)) done.Add(key);
+            if (done.Contains(Reclaim)) foreach (var key in StepsOf(1)) done.Add(key);
+            if (done.Contains(Claim)) { done.Add(MarchOut); done.Add(WalkOut); done.Add(TargetBands); done.Add(Cleanse); }
+            else if (done.Contains(Cleanse)) done.Add(TargetBands);
+            return done;
+        }
+
+        /// <summary>The current step: the first not done, in order; null when the path is complete.</summary>
+        public static string Current(ICollection<string> done) =>
+            Steps.Select(s => s.Key).FirstOrDefault(k => done == null || !done.Contains(k));
+
+        /// <summary>Every step before the chest is done, so the chest may be opened.</summary>
+        public static bool ReadyForChest(ICollection<string> done) =>
+            done != null && Steps.Where(s => s.Key != Chest).All(s => done.Contains(s.Key));
+
+        /// <summary>A step's count, for the bar ("Break the warbands · 3 / 6"), or (0, 0) when it has none.</summary>
+        public static (int Count, int Of) Progress(string key, Facts f)
+        {
+            if (f == null) return (0, 0);
+            switch (key)
+            {
+                case SeatBands: return HordeRules.IsOverrun(f.Seat) && f.SeatLayout != null ? SeatBandsCount(f) : (0, 0);
+                case SeatSites: return HordeRules.IsOverrun(f.Seat) && f.SeatLayout != null ? SeatSitesCount(f) : (0, 0);
+                case TargetBands:
+                    if (f.Target == null) return (0, TargetBandsNeeded);
+                    return (Math.Min(TargetBandsNeeded, HordeRules.StakeOf(f.Target, f.UserId)?.Broken ?? 0), TargetBandsNeeded);
+                default: return (0, 0);
+            }
+        }
+
+        private static (int, int) SeatBandsCount(Facts f)
+        {
+            var packs = HordeRules.PacksOf(f.Seat, f.SeatLayout);
+            var broken = f.Seat.Horde?.Broken;
+            return (broken == null ? 0 : packs.Count(p => broken.Contains(p.Id)), packs.Count);
+        }
+
+        private static (int, int) SeatSitesCount(Facts f)
+        {
+            var sites = HordeRules.HeldSites(f.SeatLayout).Where(s => !HordeRules.IsLair(f.SeatLayout, s.SiteId)).ToList();
+            var freed = f.Seat.Horde?.Freed;
+            return (freed == null ? 0 : sites.Count(s => freed.Contains(s.SiteId)), sites.Count);
+        }
+
+        // -----------------------------------------------------------------
+        // Chapter 3's named region
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Whether a region can stay chapter 3's target: wild land, cleansed or not, that nobody else has claimed (§12:
+        /// re-pick when it is no longer wild-and-unclaimed). A region this player claimed has done the chapter anyway.
+        /// </summary>
+        public static bool StillGood(WorldRegionData region, string userId) =>
+            region != null && HordeRules.IsWild(region)
+            && (string.IsNullOrEmpty(region.OwnerUserId) || region.OwnerUserId == userId);
+
+        /// <summary>
+        /// Chapter 3's region (§3): wild land bordering the seat, the lowest tier, then the nearest, then by id so every
+        /// reader agrees. With none bordering it, the nearest wild land anywhere. Keeps <paramref name="currentId"/>
+        /// while it is <see cref="StillGood"/>. Null with no seat or no wild land.
+        /// </summary>
+        public static WorldRegionData PickTarget(IEnumerable<WorldRegionData> regions, WorldRegionData seat, string userId,
+            string currentId = null)
+        {
+            if (regions == null || seat == null) return null;
+            var all = regions.Where(r => r != null).ToList();
+            if (!string.IsNullOrEmpty(currentId))
+            {
+                var current = all.FirstOrDefault(r => r.RegionId == currentId);
+                if (StillGood(current, userId)) return current;
+            }
+
+            var wild = all.Where(r => r.RegionId != seat.RegionId && StillGood(r, userId)).ToList();
+            if (wild.Count == 0) return null;
+            var bordering = wild.Where(r => HexCoord.Distance(r.Hex, seat.Hex) == 1).ToList();
+            var pool = bordering.Count > 0 ? bordering : wild;
+            return pool
+                .OrderBy(r => bordering.Count > 0 ? r.Tier : 0)
+                .ThenBy(r => HexCoord.Distance(r.Hex, seat.Hex))
+                .ThenBy(r => r.Tier)
+                .ThenBy(r => r.RegionId, StringComparer.Ordinal)
+                .First();
+        }
+    }
+}
