@@ -127,6 +127,31 @@ public class AuthController : ControllerBase
         return Ok(new AuthResponse(true, null, null, user.Id, user.UserName, user.DisplayName, null));
     }
 
+    /// <summary>
+    /// Swaps a still-valid token for a fresh one. A client that stays signed in ("Remember me", testers 2026-11-28)
+    /// calls this on launch instead of asking for the password, so a player who comes back within the token's life
+    /// is never signed out. A player gone longer than that signs in again.
+    /// </summary>
+    [Authorize]
+    [HttpPost("refresh")]
+    public async Task<ActionResult<AuthResponse>> Refresh()
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var user = userId == null ? null : await _userManager.FindByIdAsync(userId);
+        if (user == null)
+        {
+            return Unauthorized(new AuthResponse(false, null, null, null, null, null, new[] { "User not found" }));
+        }
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await _userManager.UpdateAsync(user);
+
+        var token = GenerateJwtToken(user);
+        var expiration = DateTime.UtcNow.AddDays(GetTokenExpirationDays());
+
+        return Ok(new AuthResponse(true, token, expiration, user.Id, user.UserName, user.DisplayName, null));
+    }
+
     [Authorize]
     [HttpGet("me")]
     public async Task<ActionResult<object>> GetCurrentUser()
