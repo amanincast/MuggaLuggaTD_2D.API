@@ -539,6 +539,7 @@ public partial class RiftService
         if (pieces.Count == 0) return (RiftChestError.NothingToRoll, null);
 
         await _items.GrantAsync(gameInstanceId, userId, pieces, $"rift {riftId}");
+        if (_letters != null) await _letters.AttachPiecesAsync(gameInstanceId, userId, $"rift:{riftId}:sealed", pieces.Select(p => p.Id));
         _sessionLog.Log("RIFT-CHEST", $"realm={gameInstanceId} rift={riftId} user={userId} rarity={rarity} items={pieces.Count}");
         return (RiftChestError.None, new RiftChestResponse(rarity, pieces));
     }

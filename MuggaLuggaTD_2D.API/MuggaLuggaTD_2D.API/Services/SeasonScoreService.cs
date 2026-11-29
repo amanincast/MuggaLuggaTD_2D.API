@@ -598,6 +598,7 @@ public class SeasonScoreService
         await _context.SaveChangesAsync();
 
         await _items.GrantAsync(gameInstanceId, userId, new[] { item }, $"season {seasonNumber} chest");
+        if (_letters != null) await _letters.AttachPiecesAsync(gameInstanceId, userId, $"season:{seasonNumber}:ended", new[] { item.Id });
         _sessionLog.Log("SEASON-CHEST",
             $"instance={gameInstanceId} season={seasonNumber} user={userId} rarity={rarity} item={item.ItemName}");
 

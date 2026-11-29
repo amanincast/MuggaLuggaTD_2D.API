@@ -258,7 +258,7 @@ public class TrialService
 
         if (_letters != null)
             await _letters.SendAsync(realm, entry.UserId, LetterKind.TrialChest, Clock(), $"trial:{entry.Week}",
-                subjectId: entry.Week.ToString(), detail: $"{chest.Value}:{rank}:{total}:{entry.BestScore}");
+                subjectId: entry.Week.ToString(), detail: $"{chest.Value}:{rank}:{total}:{entry.BestScore}", itemIds: pieces.Select(p => p.Id));
 
         _sessionLog.Log("TRIAL-CHEST", $"user={entry.UserId} week={entry.Week} rank={rank}/{total} chest={chest} realm={realm}");
         return FinishOf(entry);

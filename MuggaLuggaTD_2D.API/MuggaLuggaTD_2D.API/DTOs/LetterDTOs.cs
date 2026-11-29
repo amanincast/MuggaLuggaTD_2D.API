@@ -12,7 +12,9 @@ public record LetterResponse(
     string? Detail,
     int Count,
     bool Read,
-    bool Flagged
+    bool Flagged,
+    /// <summary>The pieces it brought, when it brought any (a chest's).</summary>
+    List<string>? ItemIds = null
 );
 
 public record LettersResponse(List<LetterResponse> Letters, int Unread, bool Flagged);

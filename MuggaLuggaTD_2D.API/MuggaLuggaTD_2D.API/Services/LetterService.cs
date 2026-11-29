@@ -51,7 +51,8 @@ public class LetterService
     /// on a region already raided within the hour folds into that letter instead ("raided twice").
     /// </summary>
     public async Task SendAsync(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
-        string? regionId = null, string? subjectId = null, string? actorName = null, string? detail = null)
+        string? regionId = null, string? subjectId = null, string? actorName = null, string? detail = null,
+        IEnumerable<string>? itemIds = null)
     {
         if (string.IsNullOrEmpty(userId) || userId.StartsWith(FactionPrefix)) return;
         Letter? letter = null;
@@ -91,6 +92,7 @@ public class LetterService
                 SubjectId = Clip(subjectId, 64),
                 ActorName = Clip(actorName, 64),
                 Detail = Clip(detail, 200),
+                ItemIds = JoinIds(itemIds),
             };
             _context.Letters.Add(letter);
             await _context.SaveChangesAsync();
@@ -105,6 +107,49 @@ public class LetterService
             _logger.LogWarning(ex, "Could not send letter {Kind} to {User} in instance {Instance}.", kind, userId, gameInstanceId);
         }
     }
+
+    /// <summary>
+    /// Records the pieces a chest brought on the letter that told of it, for a chest opened after its letter
+    /// (a rift's, the season's), and pushes the letter again so an open inbox shows SEE THE PIECES at once.
+    /// Does nothing when that letter is gone (aged out, or never written).
+    /// </summary>
+    public async Task AttachPiecesAsync(Guid gameInstanceId, string userId, string dedupKey, IEnumerable<string>? itemIds)
+    {
+        string? joined = JoinIds(itemIds);
+        if (joined == null || string.IsNullOrEmpty(userId)) return;
+        try
+        {
+            var letter = await _context.Letters.FirstOrDefaultAsync(l =>
+                l.UserId == userId && l.GameInstanceId == gameInstanceId && l.DedupKey == dedupKey);
+            if (letter == null) return;
+            letter.ItemIds = joined;
+            await _context.SaveChangesAsync();
+            await PushAsync(letter);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not attach pieces to letter {Key} for {User}.", dedupKey, userId);
+        }
+    }
+
+    /// <summary>Item ids, comma-separated, as long as they fit the column; null when there are none.</summary>
+    public static string? JoinIds(IEnumerable<string>? ids)
+    {
+        if (ids == null) return null;
+        var kept = new List<string>();
+        int length = 0;
+        foreach (var id in ids.Where(i => !string.IsNullOrWhiteSpace(i) && !i.Contains(',')).Distinct())
+        {
+            if (length + id.Length + (kept.Count > 0 ? 1 : 0) > 800) break;
+            length += id.Length + (kept.Count > 0 ? 1 : 0);
+            kept.Add(id);
+        }
+        return kept.Count == 0 ? null : string.Join(",", kept);
+    }
+
+    /// <summary>The ids a letter's column holds, or null.</summary>
+    public static List<string>? SplitIds(string? joined) =>
+        string.IsNullOrEmpty(joined) ? null : joined.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
 
     /// <summary>
     /// The letters a war log line means for the players in it: the defender hears of a raid or a siege on
@@ -387,7 +432,8 @@ public class LetterService
     // -----------------------------------------------------------------
 
     public static LetterResponse ToResponse(Letter l, bool flagged) => new(
-        l.Id, l.GameInstanceId, l.Kind, l.OccurredAt, l.RegionId, l.SubjectId, l.ActorName, l.Detail, l.Count, l.ReadAt != null, flagged);
+        l.Id, l.GameInstanceId, l.Kind, l.OccurredAt, l.RegionId, l.SubjectId, l.ActorName, l.Detail, l.Count, l.ReadAt != null, flagged,
+        SplitIds(l.ItemIds));
 
     private static string? Clip(string? s, int max) => s == null ? null : s.Length > max ? s[..max] : s;
 }
