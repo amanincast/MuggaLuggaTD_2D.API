@@ -169,6 +169,174 @@
       "TravelSpeed": 0
     },
     {
+      "AbilityName": "Fire Bolt",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Fire_Bolt_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Ice Lance",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Ice_Lance_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 2,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Stone Spike",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Stone_Spike_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Sunbeam",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Sunbeam_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 5,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Shadow Bolt",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Shadow_Bolt_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Arcane Lance",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "AbilityLinkName": "Arcane_Lance_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 5,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 7,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Magic Burst",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Magic_Burst_1",
       "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Magic_Burst_1",
