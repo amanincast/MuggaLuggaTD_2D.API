@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using Abilities.Models;
+using Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared.Gameplay;
@@ -11,8 +13,9 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// The Trainer (design 6c): a point a level plus one at 10, 20 and 30, spent on one stat tree, and
-/// only the server writes what a character has learnt.
+/// The Trainer (design 19): a point a level plus one at 10, 20 and 30, spent in the hero's class tree with an
+/// oath (pick one of two) at 10, 20 and 30 spent; only the server writes what a character has learnt, and the
+/// old one-tree talents are given back.
 /// </summary>
 public class TalentTests : IDisposable
 {
@@ -22,76 +25,211 @@ public class TalentTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    private static readonly FakeGameContent Content = new()
+    {
+        Signatures = new[]
+        {
+            new SignatureDefinition { SignatureId = "archer_snipe", Class = "Archer", BaseAbilityLinkName = "Snipe_Shot_1" },
+            new SignatureDefinition { SignatureId = "mage_bolt", Class = "Mage", BaseAbilityLinkName = "Lightning_Strike_1" },
+        }
+    };
+
     private GoldService Gold => new(_db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
-    private TalentService Service => new(_db, Gold, new FakeSessionLog());
+    private TalentService Service => new(_db, Gold, new FakeSessionLog(), Content);
 
     private static Dictionary<string, int> Ranks(params (string id, int rank)[] ranks)
         => ranks.ToDictionary(r => r.id, r => r.rank);
 
+    /// <summary>Ten points in an Archer's Tier I.</summary>
+    private static (string, int)[] TierIFull => new[] { ("iron-hide", 3), ("keen-edge", 3), ("long-draw", 3), ("steady-hands", 1) };
+
     // -----------------------------------------------------------------
-    // The rules
+    // The trees
     // -----------------------------------------------------------------
 
     [Theory]
     [InlineData(1, 1)]
     [InlineData(9, 9)]
     [InlineData(10, 11)]
-    [InlineData(28, 30)]     // the design's own example: LV 28 = 28 + 2 bonus
+    [InlineData(28, 30)]
     [InlineData(30, 33)]
-    [InlineData(99, 33)]     // past the cap earns nothing more
+    [InlineData(99, 33)]
     public void PointsAreALevelPlusTheBonuses(long level, int points)
         => Assert.Equal(points, TalentRules.PointsFor(level));
 
     [Fact]
-    public void TheSecondRowOpensAtTenSpentAboveIt()
+    public void EveryClassHasATree_ShapedAsTheDesignSays()
     {
-        var nine = Ranks(("iron_hide", 5), ("keen_edge", 4));
-        Assert.NotNull(TalentRules.WhyNot(nine, 20, "shield_wall"));
-
-        var ten = Ranks(("iron_hide", 5), ("keen_edge", 5));
-        Assert.Null(TalentRules.WhyNot(ten, 20, "shield_wall"));
+        foreach (var tree in TalentRules.Trees)
+        {
+            Assert.Equal(5, tree.Row(TalentRules.TierI).Count());
+            Assert.Equal(5, tree.Row(TalentRules.TierII).Count());
+            Assert.Equal(4, tree.Row(TalentRules.TierIII).Count());
+            foreach (var oath in new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII })
+                Assert.All(tree.Row(oath), n => Assert.True(n.IsOath && n.MaxRank == 1));
+            Assert.Equal(41, tree.Nodes.Sum(n => n.IsOath ? 0 : n.MaxRank) + 3);
+            Assert.Contains(tree.Nodes, n => n.Id == "iron-hide");
+            Assert.Contains(tree.Nodes, n => n.Id == "hold-the-line");
+        }
     }
 
     [Fact]
-    public void NoRankPastTheMaximum_AndNoPointPastTheLevel()
+    public void NodeIdsAreUniqueAcrossTrees_ExceptTheSharedOnes_WhichAreTheSame()
     {
-        Assert.NotNull(TalentRules.WhyNot(Ranks(("quick_feet", 3)), 30, "quick_feet"));
-        Assert.NotNull(TalentRules.WhyNot(Ranks(("iron_hide", 2)), 2, "keen_edge"));
-        Assert.NotNull(TalentRules.WhyNot(null, 30, "no_such_node"));
+        var byId = TalentRules.Trees.SelectMany(t => t.Nodes).GroupBy(n => n.Id);
+        foreach (var group in byId.Where(g => g.Count() > 1))
+            Assert.All(group, n => Assert.Equal(group.First().Effect, n.Effect));
     }
 
     [Fact]
-    public void ALegalSetIsOneThatCouldHaveBeenLearnt()
+    public void TierTwoOpensAtTenSpent()
     {
-        Assert.True(TalentRules.IsLegal(Ranks(("iron_hide", 5), ("keen_edge", 5), ("shield_wall", 1)), 11));
-        Assert.False(TalentRules.IsLegal(Ranks(("shield_wall", 1)), 30), "row two with nothing above it");
-        Assert.False(TalentRules.IsLegal(Ranks(("iron_hide", 5), ("keen_edge", 5)), 5), "more points than earned");
-        Assert.False(TalentRules.IsLegal(Ranks(("invented", 1)), 30));
+        var nine = Ranks(("iron-hide", 3), ("keen-edge", 3), ("long-draw", 3));
+        Assert.NotNull(TalentRules.WhyNot(nine, 20, "heavy-draw", "Archer"));
+        Assert.Null(TalentRules.WhyNot(Ranks(TierIFull), 20, "heavy-draw", "Archer"));
+    }
+
+    [Fact]
+    public void AnOathIsOneOfTwo_AndOnlyARespecUnswearsIt()
+    {
+        var sworn = Ranks(TierIFull.Append(("split-arrow", 1)).ToArray());
+        Assert.True(TalentRules.IsLegal(sworn, 20, "Archer"));
+        Assert.Contains("already sworn", TalentRules.WhyNot(sworn, 20, "piercing-shot", "Archer"));
+        Assert.False(TalentRules.IsLegal(Ranks(TierIFull.Append(("split-arrow", 1)).Append(("piercing-shot", 1)).ToArray()), 20, "Archer"));
+    }
+
+    [Fact]
+    public void AnotherClassesNode_CannotBeLearnt()
+    {
+        Assert.NotNull(TalentRules.WhyNot(null, 30, "long-reach", "Archer"));
+        Assert.False(TalentRules.IsLegal(Ranks(("long-reach", 1)), 30, "Archer"));
+        Assert.True(TalentRules.IsLegal(Ranks(("iron-hide", 1)), 30, "Mage"));
+    }
+
+    [Fact]
+    public void TheOldTreesIds_AreNotLegal()
+        => Assert.False(TalentRules.IsLegal(Ranks(("iron_hide", 5)), 30, "Archer"));
+
+    [Fact]
+    public void TheWaitingOath_ShowsOnceItsGateIsMet_AndAPointIsFree()
+    {
+        Assert.Null(TalentRules.OathWaiting(Ranks(("iron-hide", 3)), 20, "Archer"));
+        Assert.Equal(TalentRules.OathI, TalentRules.OathWaiting(Ranks(TierIFull), 20, "Archer"));
+        Assert.Null(TalentRules.OathWaiting(Ranks(TierIFull.Append(("quick-feet", 1)).ToArray()), 10, "Archer"));   // 11 points, all spent
+        Assert.Null(TalentRules.OathWaiting(Ranks(TierIFull.Append(("ricochet", 0)).Append(("split-arrow", 1)).ToArray()), 20, "Archer"));
     }
 
     [Fact]
     public void RanksTurnIntoStatFactors()
     {
-        var ranks = Ranks(("iron_hide", 5), ("keen_edge", 2), ("shield_wall", 5), ("unbreakable", 1));
-        Assert.Equal(1.30f, TalentRules.HealthFactor(ranks), 3);        // 5 x 4% + the capstone's 10%
-        Assert.Equal(1.06f, TalentRules.DamageFactor(ranks), 3);        // the design's "rank 2: +6%"
-        Assert.Equal(0.80f, TalentRules.DamageTakenFactor(ranks), 3);   // 5 x 3% + the capstone's 5%
-        Assert.Equal(1f, TalentRules.MoveSpeedFactor(ranks), 3);
+        var ranks = Ranks(("iron-hide", 3), ("keen-edge", 2), ("thick-skin", 2), ("juggernaut", 1), ("footwork", 2), ("deep-wounds", 1));
+        Assert.Equal(1.22f, TalentRules.HealthFactor(ranks), 3);       // 3 x 4% + 2 x 5%
+        Assert.Equal(1.06f, TalentRules.DamageFactor(ranks), 3);
+        Assert.Equal(0.90f, TalentRules.DamageTakenFactor(ranks), 3);  // Juggernaut
+        Assert.Equal(0.13f, TalentRules.DodgeChance(ranks), 3);        // 5% + 2 x 4%
+        Assert.Equal(1.10f, TalentRules.StatusPotencyFactor(ranks), 3);
+    }
+
+    // -----------------------------------------------------------------
+    // What they do to abilities
+    // -----------------------------------------------------------------
+
+    private static GameAbility Bow(long damage = 60) => new()
+    {
+        AbilityName = "Bow Attack",
+        AffinityStats = new List<AbilityAffinityStat>
+        {
+            new() { AffinityType = AffinityTypes.Physical, Damage = new AbilityModifiableProperty<long?> { BaseValue = damage } }
+        },
+        ProjectileCount = new AbilityModifiableProperty<long?> { BaseValue = 1 },
+        PierceCount = new AbilityModifiableProperty<long?> { BaseValue = 0 },
+        Range = new AbilityModifiableProperty<float?> { BaseValue = 10 },
+    };
+
+    private static void Apply(GameAbility ability, Dictionary<string, int> ranks, bool signature, AffinityTypes affinity)
+    {
+        TalentRules.CarryElements(ability, ranks, signature, affinity);
+        Abilities.Handlers.UpgradeModifierHandler.ApplyUpgrades(ability, TalentRules.UpgradesFor(ranks, signature, affinity));
     }
 
     [Fact]
-    public void EachPointIsWorthTwentyFivePower()
+    public void SplitArrow_LoosesThreeArrows_EachWeaker()
+    {
+        var bow = Bow();
+        Apply(bow, Ranks(("split-arrow", 1)), signature: false, AffinityTypes.Fire);
+        Assert.Equal(3, bow.ProjectileCount.GetCurrentValue());
+        Assert.Equal(51, bow.AffinityStats.Sum(s => s.GetDamageValue()));
+    }
+
+    [Fact]
+    public void ShapeTalents_TouchTheBasicOnly()
+    {
+        var basic = Bow();
+        var signature = Bow();
+        var ranks = Ranks(("long-draw", 3), ("piercing-shot", 1));
+        Apply(basic, ranks, signature: false, AffinityTypes.Water);
+        Apply(signature, ranks, signature: true, AffinityTypes.Water);
+
+        Assert.Equal(12.4f, basic.Range.GetCurrentValue()!.Value, 2);
+        Assert.Equal(2, basic.PierceCount.GetCurrentValue());
+        Assert.Equal(10f, signature.Range.GetCurrentValue()!.Value, 2);
+        Assert.Equal(0, signature.PierceCount.GetCurrentValue());
+    }
+
+    [Fact]
+    public void ElementalQuiver_TurnsHalfTheHitIntoYourElement_KeepingTheTotal()
+    {
+        var bow = Bow(60);
+        Apply(bow, Ranks(("elemental-quiver", 1)), signature: false, AffinityTypes.Fire);
+
+        Assert.Equal(30, bow.AffinityStats.Single(s => s.AffinityType == AffinityTypes.Fire).GetDamageValue());
+        Assert.Equal(30, bow.AffinityStats.Single(s => s.AffinityType == AffinityTypes.Physical).GetDamageValue());
+    }
+
+    [Fact]
+    public void DualCasting_AddsArcane_OrFireForAnArcaneMage()
+    {
+        Assert.Equal(AffinityTypes.Arcane, TalentRules.SecondElementFor(AffinityTypes.Water));
+        Assert.Equal(AffinityTypes.Fire, TalentRules.SecondElementFor(AffinityTypes.Arcane));
+
+        var missile = Bow(50);
+        missile.AffinityStats[0].AffinityType = AffinityTypes.Arcane;
+        Apply(missile, Ranks(("second-nature", 1), ("dual-casting", 1)), signature: false, AffinityTypes.Arcane);
+
+        Assert.Equal(new[] { AffinityTypes.Fire, AffinityTypes.Arcane },
+            missile.AffinityStats.Where(s => s.GetDamageValue() > 0).Select(s => s.AffinityType).OrderBy(a => a).ToArray());
+        Assert.Equal(50, missile.AffinityStats.Sum(s => s.GetDamageValue()));
+    }
+
+    [Fact]
+    public void Halo_WidensAWard_InsteadOfAHealTarget()
+    {
+        var ranks = Ranks(("halo", 1));
+        var mend = TalentRules.UpgradesFor(ranks, isSignature: true, AffinityTypes.Light).SelectMany(u => u.Modifiers).ToList();
+        var ward = TalentRules.UpgradesFor(ranks, isSignature: true, AffinityTypes.Light, isWard: true).SelectMany(u => u.Modifiers).ToList();
+
+        Assert.Contains(mend, m => m.Property == "HealTargetCount");
+        Assert.DoesNotContain(ward, m => m.Property == "HealTargetCount");
+        Assert.Equal(TalentRules.HaloWardRadius, ward.Single(m => m.Property == "SupportRadius").Value);
+    }
+
+    // -----------------------------------------------------------------
+    // Power
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public void EachPointIsWorthTwentyFivePower_OathsIncluded()
     {
         var bare = TestSave.Character("hero-1");
         bare.Level = 12;
         var built = TestSave.Character("hero-2");
         built.Level = 12;
-        built.Talents = Ranks(("iron_hide", 5), ("keen_edge", 3));
+        built.Talents = Ranks(TierIFull.Append(("split-arrow", 1)).ToArray());
 
         float difference = PartyPowerCalculator.CalculateCharacterPower(built, null, null)
                            - PartyPowerCalculator.CalculateCharacterPower(bare, null, null);
 
-        Assert.Equal(8 * TalentRules.PowerPerPoint, difference, 3);
+        Assert.Equal(11 * TalentRules.PowerPerPoint, difference, 3);
     }
 
     [Fact]
@@ -99,8 +237,7 @@ public class TalentTests : IDisposable
     {
         var hero = TestSave.Character("hero-1");
         hero.Level = 25;
-        hero.Talents = Ranks(("iron_hide", 5), ("keen_edge", 5), ("shield_wall", 5), ("signature_focus", 3),
-            ("quick_feet", 2), ("hold_the_line", 3));
+        hero.Talents = Ranks(TierIFull.Append(("hold-the-line", 3)).ToArray());
         var save = TestSave.Roster(hero);
 
         float marching = PartyPowerCalculator.CalculatePartyPower(save, new[] { "hero-1" }, null);
@@ -113,10 +250,12 @@ public class TalentTests : IDisposable
     // Learning and unlearning
     // -----------------------------------------------------------------
 
-    private async Task SeedAsync(long level, Dictionary<string, int>? talents = null)
+    private async Task SeedAsync(long level, Dictionary<string, int>? talents = null, string signature = "archer_snipe")
     {
         var hero = TestSave.Character("hero-1");
         hero.Level = level;
+        hero.SignatureId = signature;
+        hero.SignatureAffinity = AffinityTypes.Fire;
         hero.Talents = talents ?? new Dictionary<string, int>();
         _db.PlayerGameData.Add(new PlayerGameData
         {
@@ -129,6 +268,7 @@ public class TalentTests : IDisposable
 
     private async Task<Dictionary<string, int>> StoredTalentsAsync()
     {
+        _db.ChangeTracker.Clear();
         var row = await _db.PlayerGameData.SingleAsync();
         var character = (JsonObject)JsonNode.Parse(row.GameData)!["Characters"]![0]!;
         return TalentService.ReadTalents(character);
@@ -139,37 +279,57 @@ public class TalentTests : IDisposable
     {
         await SeedAsync(level: 3);
 
-        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "keen_edge");
+        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "keen-edge");
 
         Assert.True(outcome.Succeeded, outcome.Message);
-        Assert.Equal(1, outcome.Talents!["keen_edge"]);
+        Assert.Equal(1, outcome.Talents!["keen-edge"]);
         Assert.Equal(2, outcome.Unspent);
-        Assert.Equal(1, (await StoredTalentsAsync())["keen_edge"]);
+        Assert.Equal(1, (await StoredTalentsAsync())["keen-edge"]);
+    }
+
+    [Fact]
+    public async Task SwearingAnOath_ThenTheOtherSide_IsRefused()
+    {
+        await SeedAsync(level: 20, Ranks(TierIFull));
+
+        Assert.True((await Service.LearnAsync(Realm, Player, "hero-1", "piercing-shot")).Succeeded);
+        var other = await Service.LearnAsync(Realm, Player, "hero-1", "split-arrow");
+
+        Assert.Equal(TalentError.Refused, other.Error);
+        Assert.Contains("already sworn", other.Message);
+    }
+
+    [Fact]
+    public async Task AMageCannotLearnAnArchersNode()
+    {
+        await SeedAsync(level: 5, signature: "mage_bolt");
+        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "long-draw");
+        Assert.Equal(TalentError.Refused, outcome.Error);
     }
 
     [Fact]
     public async Task ARefusalSaysWhy_AndChangesNothing()
     {
-        await SeedAsync(level: 1, Ranks(("iron_hide", 1)));
+        await SeedAsync(level: 1, Ranks(("iron-hide", 1)));
 
-        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "iron_hide");
+        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "iron-hide");
 
         Assert.Equal(TalentError.Refused, outcome.Error);
         Assert.Contains("No points", outcome.Message);
-        Assert.Equal(1, (await StoredTalentsAsync())["iron_hide"]);
+        Assert.Equal(1, (await StoredTalentsAsync())["iron-hide"]);
     }
 
     [Fact]
     public async Task ACharacterNotInTheRosterLearnsNothing()
     {
         await SeedAsync(level: 5);
-        Assert.Equal(TalentError.NoSuchCharacter, (await Service.LearnAsync(Realm, Player, "stranger", "keen_edge")).Error);
+        Assert.Equal(TalentError.NoSuchCharacter, (await Service.LearnAsync(Realm, Player, "stranger", "keen-edge")).Error);
     }
 
     [Fact]
     public async Task ARespecCostsGold_AndRefundsEveryPoint()
     {
-        await SeedAsync(level: 12, Ranks(("iron_hide", 5), ("keen_edge", 5)));
+        await SeedAsync(level: 12, Ranks(TierIFull));
         await Gold.GrantAsync(Realm, Player, 1000, "test");
 
         var outcome = await Service.RespecAsync(Realm, Player, "hero-1");
@@ -182,13 +342,12 @@ public class TalentTests : IDisposable
     [Fact]
     public async Task ARespecThePlayerCannotAfford_KeepsTheTalents()
     {
-        await SeedAsync(level: 12, Ranks(("iron_hide", 5)));
+        await SeedAsync(level: 12, Ranks(("iron-hide", 3)));
 
         var outcome = await Service.RespecAsync(Realm, Player, "hero-1");
 
         Assert.Equal(TalentError.InsufficientGold, outcome.Error);
-        _db.ChangeTracker.Clear();
-        Assert.Equal(5, (await StoredTalentsAsync())["iron_hide"]);
+        Assert.Equal(3, (await StoredTalentsAsync())["iron-hide"]);
     }
 
     [Fact]
@@ -199,6 +358,51 @@ public class TalentTests : IDisposable
 
         Assert.Equal(TalentError.NothingToUnlearn, (await Service.RespecAsync(Realm, Player, "hero-1")).Error);
         Assert.Equal(1000, await Gold.BalanceAsync(Realm, Player));
+    }
+
+    // -----------------------------------------------------------------
+    // The old trees are given back
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task OldTalents_AreUnlearntForFree_WhenTheHeroNextTrains()
+    {
+        await SeedAsync(level: 12, Ranks(("iron_hide", 5), ("keen_edge", 5)));
+
+        var outcome = await Service.LearnAsync(Realm, Player, "hero-1", "keen-edge");
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(Ranks(("keen-edge", 1)), outcome.Talents);
+        Assert.Equal(TalentRules.PointsFor(12) - 1, outcome.Unspent);
+    }
+
+    [Fact]
+    public async Task ARespecOfOldTalents_CostsNothing()
+    {
+        await SeedAsync(level: 12, Ranks(("iron_hide", 5)));
+        await Gold.GrantAsync(Realm, Player, 1000, "test");
+
+        Assert.Equal(TalentError.NothingToUnlearn, (await Service.RespecAsync(Realm, Player, "hero-1")).Error);
+        Assert.Equal(1000, await Gold.BalanceAsync(Realm, Player));
+        Assert.Empty(await StoredTalentsAsync());
+    }
+
+    [Fact]
+    public void ResetIllegal_ClearsOnlyHeroesHoldingAnOldTree()
+    {
+        var old = TestSave.Character("old", 12);
+        old.SignatureId = "archer_snipe";
+        old.Talents = Ranks(("iron_hide", 5), ("keen_edge", 2));
+        var fresh = TestSave.Character("fresh", 12);
+        fresh.SignatureId = "archer_snipe";
+        fresh.Talents = Ranks(("iron-hide", 2));
+        var save = TestSave.AsNode(TestSave.Roster(old, fresh));
+
+        var reset = TalentService.ResetIllegal(save, Content.Signatures);
+
+        Assert.Equal(new[] { ("old", 7) }, reset);
+        Assert.Empty(TalentService.ReadTalents((JsonObject)save["Characters"]![0]!));
+        Assert.Equal(2, TalentService.ReadTalents((JsonObject)save["Characters"]![1]!)["iron-hide"]);
     }
 
     // -----------------------------------------------------------------
@@ -216,13 +420,12 @@ public class TalentTests : IDisposable
     public void ASaveThatWritesItsOwnRanks_IsPutBack()
     {
         var incoming = TestSave.AsNode(TestSave.Roster(TestSave.Character("hero-1")));
-        incoming["Characters"]![0]!["Talents"] = new JsonObject { ["keen_edge"] = 5, ["unbreakable"] = 1 };
+        incoming["Characters"]![0]!["Talents"] = new JsonObject { ["keen-edge"] = 3, ["unbreakable"] = 1 };
 
-        int corrected = TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("keen_edge", 2))));
+        int corrected = TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("keen-edge", 2))));
 
         Assert.Equal(1, corrected);
-        var ranks = TalentService.ReadTalents((JsonObject)incoming["Characters"]![0]!);
-        Assert.Equal(Ranks(("keen_edge", 2)), ranks);
+        Assert.Equal(Ranks(("keen-edge", 2)), TalentService.ReadTalents((JsonObject)incoming["Characters"]![0]!));
     }
 
     [Fact]
@@ -231,18 +434,18 @@ public class TalentTests : IDisposable
         var incoming = TestSave.AsNode(TestSave.Roster(TestSave.Character("hero-1")));
         ((JsonObject)incoming["Characters"]![0]!).Remove("Talents");
 
-        TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("iron_hide", 3))));
+        TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("iron-hide", 3))));
 
-        Assert.Equal(3, TalentService.ReadTalents((JsonObject)incoming["Characters"]![0]!)["iron_hide"]);
+        Assert.Equal(3, TalentService.ReadTalents((JsonObject)incoming["Characters"]![0]!)["iron-hide"]);
     }
 
     [Fact]
     public void ANewCharacterStartsWithNone()
     {
         var incoming = TestSave.AsNode(TestSave.Roster(TestSave.Character("newcomer")));
-        incoming["Characters"]![0]!["Talents"] = new JsonObject { ["keen_edge"] = 3 };
+        incoming["Characters"]![0]!["Talents"] = new JsonObject { ["keen-edge"] = 3 };
 
-        TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("keen_edge", 2))));
+        TalentService.ReconcileTalents(incoming, StoredWith(Ranks(("keen-edge", 2))));
 
         Assert.Empty(TalentService.ReadTalents((JsonObject)incoming["Characters"]![0]!));
     }
