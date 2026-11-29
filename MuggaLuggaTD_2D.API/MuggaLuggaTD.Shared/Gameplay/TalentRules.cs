@@ -205,10 +205,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             StatNode("quick-feet", "Quick Feet", TierI, 3, "+2% move speed", TalentStat.MoveSpeed, 0.02),
 
             new TalentNode("cleaving-arc", "Cleaving Arc", TalentKind.Oath, OathI, 1,
-                "Sweeping Slash sweeps 25% wider and reaches 10% further.", "More of the crowd in every swing.",
+                "Sweeping Slash: +25% arc width and 10% more reach.", "More of the crowd in every swing.",
                 TalentEffect.Percent(B, "CollisionScale", 0.25), TalentEffect.Percent(B, "Range", 0.10)),
             new TalentNode("elemental-edge", "Elemental Edge", TalentKind.Oath, OathI, 1,
-                "Sweeping Slash carries your affinity: every swing applies your status.", "Every blow burns, chills or shocks.",
+                "Sweeping Slash carries your affinity: half of each hit becomes your element, so every swing applies your status.", "Every blow burns, chills or shocks.",
                 TalentEffect.Carry(B, ElementShare)),
 
             HoldTheLine(),
@@ -262,7 +262,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Percent(B, "Damage", 0.06)),
 
             new TalentNode("elemental-quiver", "Elemental Quiver", TalentKind.Oath, OathII, 1,
-                "Bow Attack carries your affinity: every arrow applies your status.", "Every arrow is your element.",
+                "Bow Attack carries your affinity: half of each hit becomes your element, so every arrow applies your status.", "Every arrow is your element.",
                 TalentEffect.Carry(B, ElementShare)),
             new TalentNode("ricochet", "Ricochet", TalentKind.Oath, OathII, 1,
                 "Bow Attack bounces to 1 more foe (+1 chain).", "Arrows that find a second mark.",
@@ -293,7 +293,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 "Magic Missile fires 2 missiles (+1 projectile).", "Two at once.",
                 TalentEffect.More(B, "ProjectileCount", 1)),
             new TalentNode("seeking-spark", "Seeking Spark", TalentKind.Oath, OathI, 1,
-                "Magic Missile jumps to 2 more foes (+2 chain), 10% weaker.", "It does not stop at one.",
+                "Magic Missile jumps to 2 more foes (+2 chain); Magic Missile −10% damage.", "It does not stop at one.",
                 TalentEffect.Chains(B, 2), TalentEffect.Percent(B, "Damage", -0.10)),
 
             HoldTheLine(),
@@ -305,7 +305,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Percent(B, "ActivationCooldown", -0.04)),
 
             new TalentNode("second-nature", "Second Nature", TalentKind.Oath, OathII, 1,
-                "Magic Missile carries your affinity: every missile applies your status.", "Your element in every missile.",
+                "Magic Missile carries your affinity: half of each hit becomes your element, so every missile applies your status.", "Your element in every missile.",
                 TalentEffect.Carry(B, ElementShare)),
             new TalentNode("cataclysm", "Cataclysm", TalentKind.Oath, OathII, 1,
                 "Signature: +30% damage, but +20% cooldown.", "Fewer, bigger casts.",
@@ -319,7 +319,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Mastery(0.08)),
 
             new TalentNode("dual-casting", "Dual Casting", TalentKind.Oath, OathIII, 1,
-                "Magic Missile carries a second element too (Arcane; Fire if you are Arcane).", "Two statuses from one hero: it can set off reactions alone.",
+                "Magic Missile carries a second element too (Arcane; Fire if you are Arcane): half of each hit, so one hero applies two statuses and can set off reactions alone.", "Two statuses from one hero.",
                 TalentEffect.Carry(B, ElementShare, secondElement: true)),
             new TalentNode("missile-storm", "Missile Storm", TalentKind.Oath, OathIII, 1,
                 "Magic Missile: +2 missiles more and +1 chain.", "A swarm.",
@@ -338,7 +338,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 "Smite heals the 2 most wounded (+1 heal target).", "No one is left behind.",
                 TalentEffect.More(B, "HealTargetCount", 1)),
             new TalentNode("zealot", "Zealot", TalentKind.Oath, OathI, 1,
-                "Smite carries your affinity and passes through 1 foe (+1 pierce).", "The light cuts deeper.",
+                "Smite carries your affinity (half of each hit) and passes through 1 foe (+1 pierce).", "The light cuts deeper.",
                 TalentEffect.Carry(B, ElementShare), TalentEffect.More(B, "PierceCount", 1)),
 
             HoldTheLine(),
@@ -353,7 +353,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             // Halo: +1 heal target for Mend; Sanctuary is a ward over an area with no targets, so its radius
             // grows by 35% instead (Claude Code's default, 2026-11-29; Cowork may change it).
             new TalentNode("halo", "Halo", TalentKind.Oath, OathII, 1,
-                "Signature: +1 heal target and +20% radius (a ward: +35% radius).", "The circle of mercy widens.",
+                "Mend: +1 heal target and +20% radius. Sanctuary: +35% radius.", "The circle of mercy widens.",
                 TalentEffect.More(S, "HealTargetCount", 1), TalentEffect.Percent(S, "SupportRadius", 0.20)),
             new TalentNode("judgment", "Judgment", TalentKind.Oath, OathII, 1,
                 "Smite jumps to 2 more foes (+2 chain).", "Judgment passes from one to the next.",
