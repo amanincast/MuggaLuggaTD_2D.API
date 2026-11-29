@@ -485,6 +485,32 @@
         6,
         7
       ],
+      "AffinityAbilities": [
+        {
+          "AffinityType": 1,
+          "AbilityLinkName": "Fire_Bolt_1"
+        },
+        {
+          "AffinityType": 2,
+          "AbilityLinkName": "Ice_Lance_1"
+        },
+        {
+          "AffinityType": 3,
+          "AbilityLinkName": "Stone_Spike_1"
+        },
+        {
+          "AffinityType": 5,
+          "AbilityLinkName": "Sunbeam_1"
+        },
+        {
+          "AffinityType": 6,
+          "AbilityLinkName": "Shadow_Bolt_1"
+        },
+        {
+          "AffinityType": 7,
+          "AbilityLinkName": "Arcane_Lance_1"
+        }
+      ],
       "Awakening": [
         {
           "Stage": 2,
