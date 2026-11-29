@@ -199,7 +199,7 @@ public class RealmGoalService
 
             if (_letters != null)
                 await _letters.SendAsync(gameInstanceId, share.UserId, LetterKind.RealmGoalReached, goal.ReachedAt ?? Clock(),
-                    $"goal:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}");
+                    $"goal:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}", itemIds: pieces.Select(p => p.Id));
         }
         await Concurrency.RetryAsync(_context, () => _context.SaveChangesAsync());
 

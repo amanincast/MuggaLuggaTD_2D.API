@@ -1211,6 +1211,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ItemIds")
+                        .HasMaxLength(800)
+                        .HasColumnType("character varying(800)");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)

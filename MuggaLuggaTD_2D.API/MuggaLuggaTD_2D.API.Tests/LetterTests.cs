@@ -41,6 +41,25 @@ public class LetterTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
+    public async Task AChestLetter_NamesItsPieces_AndAChestOpenedLaterAddsThem()
+    {
+        await RealmAsync();
+        await Letters.SendAsync(_realm, TestIds.Player, LetterKind.TrialChest, _clock.UtcNow, "trial:3", itemIds: new[] { "a", "b", "a", "" });
+        Assert.Equal(new[] { "a", "b" }, LetterService.SplitIds((await MineAsync()).Single().ItemIds));
+
+        await Letters.SendAsync(_realm, TestIds.Player, LetterKind.SeasonEnded, _clock.UtcNow, "season:4:ended");
+        Assert.Null((await MineAsync()).Single(l => l.DedupKey == "season:4:ended").ItemIds);
+        await Letters.AttachPiecesAsync(_realm, TestIds.Player, "season:4:ended", new[] { "c" });
+        var season = (await MineAsync()).Single(l => l.DedupKey == "season:4:ended");
+        Assert.Equal("c", season.ItemIds);
+        Assert.Equal(new[] { "c" }, LetterService.ToResponse(season, false).ItemIds);
+
+        await Letters.AttachPiecesAsync(_realm, TestIds.Player, "no-such-letter", new[] { "d" });   // nothing to attach to: no throw
+        Assert.Null(LetterService.JoinIds(new[] { "", " " }));
+        Assert.True(LetterService.JoinIds(Enumerable.Range(0, 40).Select(i => Guid.NewGuid().ToString()))!.Length <= 800);
+    }
+
+    [Fact]
     public async Task TheSameEventSentTwice_IsOneLetter()
     {
         await RealmAsync();

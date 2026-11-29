@@ -61,4 +61,13 @@ public class Letter
 
     /// <summary>Null while unread.</summary>
     public DateTime? ReadAt { get; set; }
+
+    /// <summary>
+    /// The pieces this letter brought (a chest's), comma-separated item ids, so the client can open them in full.
+    /// Set when the letter is written for a chest granted at once (the realm goal, the Weekly Trial), and when the
+    /// chest is opened for one opened later (a rift's, the season's). Null for every other letter, and for letters
+    /// written before it existed.
+    /// </summary>
+    [MaxLength(800)]
+    public string? ItemIds { get; set; }
 }

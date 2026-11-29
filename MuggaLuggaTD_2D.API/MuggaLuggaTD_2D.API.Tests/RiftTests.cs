@@ -416,6 +416,10 @@ public class RiftTests : IDisposable
         Assert.Equal(ItemRarityTypes.Magic, chest!.Rarity);
         Assert.NotEmpty(chest.Items);
 
+        // The letter now names the pieces, so the inbox can open them in full.
+        var after = (await LettersToAsync(TestIds.Player)).Single(l => l.Kind == nameof(LetterKind.RiftSealed));
+        Assert.Equal(chest.Items.Select(i => i.Id), LetterService.SplitIds(after.ItemIds));
+
         Assert.Equal(RiftChestError.AlreadyOpened, (await Rifts().OpenChestAsync(_realm, TestIds.Player, rift.Id)).Error);
         Assert.Equal(RiftChestError.NoChest, (await Rifts().OpenChestAsync(_realm, TestIds.Rival, rift.Id)).Error);
         Assert.Empty(await letters.FlagsAsync(_realm, TestIds.Player, new[] { sealedLetter }));
