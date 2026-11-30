@@ -64,7 +64,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             // An open-field site is fought and paid by WavePlan: more enemies, each at a share of the odds.
             bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
-            int waves = open ? WavePlan.Waves(tuning, locationTier) : Math.Max(1, tuning.GetWavesRequiredForTier(locationTier));
+            int waves = open ? WavePlan.Waves(tuning, locationTier) : WavePlan.PlacedWaves(tuning, locationTier, site);
             double share = open ? WavePlan.PayShare(tuning, locationTier) : 1.0;
             int levelInterval = Math.Max(1, tuning.EnemyLevelIncreaseInterval);
             int baseLevel = Math.Max(1, locationLevel);

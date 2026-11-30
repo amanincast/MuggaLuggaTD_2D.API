@@ -9,6 +9,13 @@
   "WavesRequiredTier3": 5,
   "WavesRequiredTier4": 6,
 
+  // A dungeon (a cave or a ruin) places three times the waves, for three times the rooms (Party Combat 3.6).
+  // Its run is paid from these, so it pays three times as much.
+  "DungeonWavesTier1": 9,
+  "DungeonWavesTier2": 12,
+  "DungeonWavesTier3": 15,
+  "DungeonWavesTier4": 18,
+
   "EnemiesRequiredPerWave": 10,
   "EnemyLevelIncreaseInterval": 3,
 

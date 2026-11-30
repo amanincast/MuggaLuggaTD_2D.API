@@ -15,7 +15,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// clearer is swamped (Mike's call). The run is won when the last wave is in and the field is empty.</para>
     ///
     /// <para><b>Only the open field.</b> A dungeon, a ruin and a keep's road place their enemies
-    /// (<c>DungeonEncounter</c>) and are still sized and paid by <see cref="RunTuning.GetWavesRequiredForTier"/>
+    /// (<c>DungeonEncounter</c>) and are sized and paid by <see cref="PlacedWaves"/> (a dungeon its own table)
     /// × <see cref="RunTuning.EnemiesRequiredPerWave"/>, as are ambush skirmishes.</para>
     ///
     /// <para><b>Shared</b> because the server pays the run from the same roster the fight deals. The
@@ -41,6 +41,25 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 default:
                     return true;
             }
+        }
+
+        /// <summary>
+        /// Whether a site is a dungeon: a cave (Dungeon) or rooms (Ruin), worked through room by room to a chest.
+        /// Mirrors the client's <c>ArenaLevelTypes.For</c>.
+        /// </summary>
+        public static bool IsDungeon(LocationType site) => site == LocationType.Dungeon || site == LocationType.Ruin;
+
+        /// <summary>
+        /// How many waves a placed (not open-field) fight at this site is sized and paid by: a dungeon's own table
+        /// (<see cref="RunTuning.GetDungeonWavesForTier"/>), else <see cref="RunTuning.GetWavesRequiredForTier"/>. With no
+        /// site (an ambush skirmish, a quest's yardstick) it is the latter, as it always was.
+        /// </summary>
+        public static int PlacedWaves(RunTuning tuning, int tier, LocationType? site)
+        {
+            if (tuning == null) return 1;
+            return Math.Max(1, site.HasValue && IsDungeon(site.Value)
+                ? tuning.GetDungeonWavesForTier(tier)
+                : tuning.GetWavesRequiredForTier(tier));
         }
 
         /// <summary>How many waves an open-field run of this tier has.</summary>

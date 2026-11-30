@@ -72,7 +72,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 return rewards;
 
             bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
-            int waves = open ? WavePlan.Waves(tuning, locationTier) : Math.Max(1, tuning.GetWavesRequiredForTier(locationTier));
+            int waves = open ? WavePlan.Waves(tuning, locationTier) : WavePlan.PlacedWaves(tuning, locationTier, site);
             double share = open ? WavePlan.PayShare(tuning, locationTier) : 1.0;
             double experience = 0;
             int levelInterval = Math.Max(1, tuning.EnemyLevelIncreaseInterval);
@@ -137,7 +137,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (tuning == null) return 0;
             bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
-            int waves = open ? WavePlan.Waves(tuning, locationTier) : Math.Max(1, tuning.GetWavesRequiredForTier(locationTier));
+            int waves = open ? WavePlan.Waves(tuning, locationTier) : WavePlan.PlacedWaves(tuning, locationTier, site);
             int total = 0;
             for (int wave = 0; wave < waves; wave++)
                 total += open ? WavePlan.EnemiesInWave(tuning, locationTier, wave + 1) : Math.Max(1, tuning.EnemiesRequiredPerWave);

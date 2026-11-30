@@ -15,6 +15,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public int WavesRequiredTier3 { get; set; } = 5;
         public int WavesRequiredTier4 { get; set; } = 6;
 
+        /// <summary>
+        /// Waves a dungeon (a cave or a ruin, <see cref="WavePlan.IsDungeon"/>) places, by tier: three times the other
+        /// placed fights', for a dungeon three times the size (Party Combat 3.6, Mike 2026-11-29: "they are all
+        /// finishing it under 30 seconds"). Its run is priced from these, so it pays three times as much.
+        /// </summary>
+        public int DungeonWavesTier1 { get; set; } = 9;
+        public int DungeonWavesTier2 { get; set; } = 12;
+        public int DungeonWavesTier3 { get; set; } = 15;
+        public int DungeonWavesTier4 { get; set; } = 18;
+
         /// <summary>Enemies that must be defeated to complete a wave.</summary>
         public int EnemiesRequiredPerWave { get; set; } = 10;
 
@@ -89,6 +99,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case 3: return WavesRequiredTier3;
                 case 4: return WavesRequiredTier4;
                 default: return tier < 1 ? WavesRequiredTier1 : WavesRequiredTier4;
+            }
+        }
+
+        public int GetDungeonWavesForTier(int tier)
+        {
+            switch (tier)
+            {
+                case 1: return DungeonWavesTier1;
+                case 2: return DungeonWavesTier2;
+                case 3: return DungeonWavesTier3;
+                case 4: return DungeonWavesTier4;
+                default: return tier < 1 ? DungeonWavesTier1 : DungeonWavesTier4;
             }
         }
     }

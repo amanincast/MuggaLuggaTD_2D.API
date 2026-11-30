@@ -521,7 +521,7 @@ public class WorldPveServiceTests : IDisposable
             instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
 
         var expected = RunRewardCalculator.Calculate(
-            site.Level, site.Tier, _content.RunTuning, _content.DroppableItems, new Random(1));
+            site.Level, site.Tier, _content.RunTuning, _content.DroppableItems, new Random(1), site: site.Type);
 
         Assert.Equal(expected.Experience, response!.Experience);
     }
