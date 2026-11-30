@@ -76,7 +76,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 40
+            "BaseValue": 50
           }
         }
       ],
@@ -108,7 +108,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 30
+            "BaseValue": 38
           }
         }
       ],
@@ -383,7 +383,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 50
+            "BaseValue": 40
           }
         }
       ],
@@ -412,7 +412,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 95
+            "BaseValue": 70
           }
         }
       ],
@@ -609,7 +609,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 80
+            "BaseValue": 100
           }
         }
       ],
@@ -640,7 +640,7 @@
         {
           "AffinityType": 0,
           "Damage": {
-            "BaseValue": 110
+            "BaseValue": 138
           }
         }
       ],
