@@ -127,6 +127,53 @@ public class TalentService
         return Describe(characterId, ranks, level, null);
     }
 
+    /// <summary>
+    /// A planned run of ranks for <paramref name="characterId"/> (Trainer 2: plan, then confirm), one entry per rank,
+    /// in the order they were planned. Each is checked with <see cref="TalentRules.WhyNot"/> against the ranks before it,
+    /// as if learnt one at a time, and the save is written once: <b>all or none</b>, so a plan is never half confirmed.
+    /// </summary>
+    public async Task<TalentOutcome> LearnManyAsync(Guid gameInstanceId, string userId, string characterId, IReadOnlyList<string>? nodeIds)
+    {
+        if (nodeIds == null || nodeIds.Count == 0)
+            return new TalentOutcome(TalentError.Refused, "Nothing is planned.");
+        if (nodeIds.Count > MaxPlanRanks)
+            return new TalentOutcome(TalentError.Refused, "That is more ranks than any hero has points for.");
+
+        var found = await FindAsync(gameInstanceId, userId, characterId);
+        if (found.Error != TalentError.None) return new TalentOutcome(found.Error, found.Message);
+
+        var (row, root, character) = (found.Row!, found.Root!, found.Character!);
+        long level = LevelOf(character);
+        string? className = ClassOf(character, _content?.Signatures);
+        var ranks = await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, className);
+
+        // On a copy: a refusal part way leaves the stored talents exactly as they were.
+        var planned = new Dictionary<string, int>(ranks);
+        foreach (var nodeId in nodeIds)
+        {
+            var why = TalentRules.WhyNot(planned, level, nodeId, className);
+            if (why != null)
+            {
+                _sessionLog.Log("TALENT-REFUSE", $"user={userId} char={characterId} plan={string.Join(",", nodeIds)} at={nodeId} level={level} why={why}");
+                return new TalentOutcome(TalentError.Refused, why);
+            }
+            planned[nodeId] = TalentRules.RankOf(planned, nodeId) + 1;
+        }
+
+        WriteTalents(character, planned);
+        row.GameData = root.ToJsonString();
+        row.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("TALENT-LEARN", $"user={userId} char={characterId} plan={string.Join(",", nodeIds)} spent={TalentRules.Spent(planned)}/{TalentRules.PointsFor(level)}");
+        // The Guided Path's 2.4, as a single learn records it.
+        if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Talent);
+        return Describe(characterId, planned, level, null);
+    }
+
+    /// <summary>A guard on the plan's length: more ranks than any level gives points for is never a real plan.</summary>
+    public const int MaxPlanRanks = 200;
+
     /// <summary>Unlearns every talent, for <see cref="TalentRules.RespecCost"/> gold. All or nothing.</summary>
     public async Task<TalentOutcome> RespecAsync(Guid gameInstanceId, string userId, string characterId)
     {

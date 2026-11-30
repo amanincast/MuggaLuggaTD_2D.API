@@ -38,6 +38,18 @@ public class TalentController : ControllerBase
         return Answer(await _talents.LearnAsync(gameInstanceId, userId, request.CharacterId, request.NodeId));
     }
 
+    /// <summary>A planned run of ranks (Trainer 2: plan, then confirm), learnt all or none in the order given.</summary>
+    [HttpPost("learn-many")]
+    public async Task<ActionResult<TalentsResponse>> LearnMany(Guid gameInstanceId, [FromBody] LearnManyTalentsRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+        if (request.SharedContractVersion != SharedContract.Version) return Mismatch(request.SharedContractVersion);
+
+        return Answer(await _talents.LearnManyAsync(gameInstanceId, userId, request.CharacterId, request.NodeIds));
+    }
+
     [HttpPost("respec")]
     public async Task<ActionResult<TalentsResponse>> Respec(Guid gameInstanceId, [FromBody] RespecTalentsRequest request)
     {
