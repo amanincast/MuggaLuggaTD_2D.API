@@ -49,9 +49,12 @@ public class TalentService
     /// <summary>The letter's dedup key: one letter a realm for the redesign (design 19).</summary>
     public const string ResetLetterKey = "talents:reset:19";
 
+    private readonly FirstStepsService? _firstSteps;
+
     public TalentService(ApplicationDbContext context, GoldService gold, ISessionLog sessionLog,
-        IGameContentProvider? content = null, LetterService? letters = null)
+        IGameContentProvider? content = null, LetterService? letters = null, FirstStepsService? firstSteps = null)
     {
+        _firstSteps = firstSteps;
         _context = context;
         _gold = gold;
         _sessionLog = sessionLog;
@@ -119,6 +122,8 @@ public class TalentService
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("TALENT-LEARN", $"user={userId} char={characterId} node={nodeId} rank={ranks[nodeId]} spent={TalentRules.Spent(ranks)}/{TalentRules.PointsFor(level)}");
+        // The Guided Path's 2.4: a respec later does not undo it.
+        if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Talent);
         return Describe(characterId, ranks, level, null);
     }
 

@@ -275,7 +275,7 @@ public class HordeTests : IDisposable
         Assert.Equal(ResourceNodeRules.TradeOf(firstResource.SiteId, region.Biome), worker.Trade);
         Assert.Equal(worker.Name, response!.Horde!.WorkerName);
         Assert.Equal(firstResource.SiteId, response.Horde.WorkerSiteId);
-        Assert.Contains(FirstStepsRules.Reclaim, await steps.DoneAsync(instance, TestIds.Player));
+        Assert.Contains(FirstStepsRules.Reclaim, (await steps.PathAsync(instance, TestIds.Player)).Done);
     }
 
     [Fact]

@@ -9,8 +9,14 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// First Steps (design 12c): the seven steps a player takes on a world, and the Rare chest for taking
-/// all of them. See <see cref="FirstStepsProgress"/> and <see cref="FirstStepsRules"/>.
+/// The Guided Path (spec "Guided Path - One clear next step", 2026-11-29), grown from First Steps (design 12c): the
+/// steps a player takes on a world, in order, and the Rare chest at the end. See <see cref="FirstStepsProgress"/>,
+/// <see cref="GuidedPathRules"/> and <see cref="FirstStepsRules"/>.
+///
+/// <para><b>A step is done when recorded or when the realm shows it</b> (<see cref="PathAsync"/>): reading the path
+/// works out what the state already says (a reclaimed seat, a second region, a Bazaar trade) and writes it down, so a
+/// player who was past a step before the path existed is never asked to do it (row 8), and a step stays done when the
+/// state moves on.</para>
 ///
 /// <para>Steps are recorded by the service that did the thing (<see cref="TavernService"/>,
 /// <see cref="PartyService"/>, <see cref="WorldPveService"/>, <see cref="WorldGarrisonService"/>),
@@ -39,32 +45,106 @@ public class FirstStepsService
         => await _context.FirstStepsProgress.AsNoTracking()
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
 
+    /// <summary>The path as it stands: the steps done (in order), the current one, chapter 3's region, the chest.</summary>
+    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened);
+
     /// <summary>
-    /// The steps done: those recorded, and Reclaim when the player's seat is not overrun (made before Reclaiming, or
-    /// already taken back), so no older seat loses its chest to a step it could never take.
+    /// The path: the steps recorded, those the realm's state shows (<see cref="GuidedPathRules.Derived"/>), and those
+    /// a later step implies. What the state shows and the named region are written down, so they stay. The write never
+    /// fails the read: a lost write is worked out again next time.
     /// </summary>
-    public async Task<List<string>> DoneAsync(Guid gameInstanceId, string userId, FirstStepsProgress? progress = null)
+    public async Task<PathState> PathAsync(Guid gameInstanceId, string userId)
     {
-        progress ??= await ReadAsync(gameInstanceId, userId);
-        var done = progress?.DoneSteps.ToList() ?? new List<string>();
-        if (!done.Contains(FirstStepsRules.Reclaim) && !await SeatOverrunAsync(gameInstanceId, userId))
-            done.Add(FirstStepsRules.Reclaim);
-        return done;
+        var progress = await _context.FirstStepsProgress
+            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        var facts = await FactsAsync(gameInstanceId, userId, progress);
+        var done = GuidedPathRules.Done(progress?.DoneSteps, facts);
+        string? target = facts.Target?.RegionId;
+
+        try
+        {
+            var recorded = progress?.DoneSteps.ToList() ?? new List<string>();
+            var fresh = GuidedPathRules.Steps.Select(s => s.Key).Where(k => done.Contains(k) && !recorded.Contains(k)).ToList();
+            if (fresh.Count > 0 || (progress?.TargetRegionId != target && target != null))
+            {
+                if (progress == null)
+                {
+                    progress = new FirstStepsProgress { GameInstanceId = gameInstanceId, UserId = userId };
+                    _context.FirstStepsProgress.Add(progress);
+                }
+                progress.Done = string.Join(',', recorded.Concat(fresh).Distinct());
+                if (target != null) progress.TargetRegionId = target;
+                progress.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+                if (fresh.Count > 0)
+                    _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} seen={string.Join(",", fresh)}");
+            }
+        }
+        catch (Exception ex)
+        {
+            foreach (var entry in _context.ChangeTracker.Entries<FirstStepsProgress>().ToList())
+                entry.State = EntityState.Detached;
+            _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} not written: {ex.Message}");
+        }
+
+        var ordered = GuidedPathRules.Steps.Select(s => s.Key).Where(done.Contains).ToList();
+        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null);
     }
 
-    private async Task<bool> SeatOverrunAsync(Guid gameInstanceId, string userId)
+    /// <summary>What the realm shows of this player's path. Each read is one query; the world is parsed once.</summary>
+    private async Task<GuidedPathRules.Facts> FactsAsync(Guid gameInstanceId, string userId, FirstStepsProgress? progress)
     {
+        var facts = new GuidedPathRules.Facts { UserId = userId, ChestOpened = progress?.ChestOpenedAt != null };
+
         var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return false;
-        var seat = WorldRegionBlob.ReadAllRegions(JsonNode.Parse(row.GameData))
-            .FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
-        return HordeRules.IsOverrun(seat);
+        var regions = row == null ? new List<WorldRegionData>() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(row.GameData)).ToList();
+        facts.Seat = regions.FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
+        facts.SeatLayout = facts.Seat == null ? null : RegionGenerator.Generate(facts.Seat);
+        facts.RegionsHeld = RosterCapRules.RegionsHeldBy(userId, regions);
+        // Chapter 3's region is named once the seat is taken back: until then, neighbours may still change.
+        if (facts.Seat != null && !HordeRules.IsOverrun(facts.Seat))
+            facts.Target = GuidedPathRules.PickTarget(regions, facts.Seat, userId, progress?.TargetRegionId);
+
+        // A new player's four starters are hire records too (ClaimStartersAsync): a hire beyond them is a Tavern hire.
+        facts.Hired = await _context.HiredCharacters.CountAsync(h => h.GameInstanceId == gameInstanceId && h.UserId == userId)
+                      > CompanyRules.MaxSize;
+
+        var save = await _context.PlayerGameData.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        facts.TalentLearned = save != null && AnyTalent(save.GameData);
+
+        string? targetId = facts.Target?.RegionId;
+        facts.CompanyInTarget = targetId != null && await _context.PlayerParties.AnyAsync(p =>
+            p.GameInstanceId == gameInstanceId && p.UserId == userId && p.RegionId == targetId);
+        facts.QuestTaken = await _context.PlayerQuests.AnyAsync(q => q.GameInstanceId == gameInstanceId && q.UserId == userId);
+        facts.Traded =
+            await _context.MarketplaceListings.AnyAsync(l => l.GameInstanceId == gameInstanceId && l.SellerId == userId)
+            || await _context.MarketOrders.AnyAsync(o => o.GameInstanceId == gameInstanceId && o.BuyerId == userId)
+            || await _context.MarketSales.AnyAsync(s => (s.SellerId == userId && s.SellerRealm == gameInstanceId)
+                                                        || (s.BuyerId == userId && s.BuyerRealm == gameInstanceId));
+        facts.AutoUsed =
+            await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode)
+            || await _context.AutoFightReports.AnyAsync(a => a.GameInstanceId == gameInstanceId && a.UserId == userId);
+        return facts;
     }
 
-    /// <summary>Ticks a step. Idempotent, and never throws.</summary>
+    private static bool AnyTalent(string gameData)
+    {
+        try
+        {
+            if (JsonNode.Parse(gameData) is not JsonObject root || root["Characters"] is not JsonArray characters) return false;
+            return characters.OfType<JsonObject>().Any(c => TalentService.ReadTalents(c).Count > 0);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Ticks a step: the path's, or one of First Steps' older keys. Idempotent, and never throws.</summary>
     public async Task RecordAsync(Guid gameInstanceId, string userId, string step)
     {
-        if (!FirstStepsRules.IsStep(step) || string.IsNullOrEmpty(userId)) return;
+        if (!(GuidedPathRules.IsStep(step) || FirstStepsRules.IsStep(step)) || string.IsNullOrEmpty(userId)) return;
         try
         {
             var progress = await _context.FirstStepsProgress
@@ -93,12 +173,13 @@ public class FirstStepsService
         }
     }
 
-    /// <summary>Opens the chest: every step done, not yet opened. Grants one Rare piece of gear.</summary>
+    /// <summary>Opens the chest: every step of the path before it done, not yet opened. Grants one Rare piece of gear.</summary>
     public async Task<(FirstStepsError Error, ItemSaveData? Item)> OpenChestAsync(Guid gameInstanceId, string userId)
     {
+        var path = await PathAsync(gameInstanceId, userId);
         var progress = await _context.FirstStepsProgress
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        if (progress == null || !FirstStepsRules.AllDone(await DoneAsync(gameInstanceId, userId, progress)))
+        if (progress == null || !GuidedPathRules.ReadyForChest(path.Done))
             return (FirstStepsError.NotFinished, null);
         if (progress.ChestOpenedAt != null)
             return (FirstStepsError.AlreadyOpened, null);
@@ -114,6 +195,28 @@ public class FirstStepsService
 
         _sessionLog.Log("FIRST-STEPS-CHEST", $"user={userId} realm={gameInstanceId} item={item.ItemName} rarity={item.Rarity}");
         return (FirstStepsError.None, item);
+    }
+
+    /// <summary>Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump).</summary>
+    public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step)
+    {
+        if (!GuidedPathRules.IsStep(step) || step == GuidedPathRules.Chest) return 0;
+        int count = 0;
+        foreach (var (key, _) in GuidedPathRules.Steps)
+        {
+            await RecordAsync(gameInstanceId, userId, key);
+            count++;
+            if (key == step) break;
+        }
+        return count;
+    }
+
+    /// <summary>Debug: forgets this player's path on this world, chest and named region included.</summary>
+    public async Task DebugResetAsync(Guid gameInstanceId, string userId)
+    {
+        var rows = await _context.FirstStepsProgress.Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).ToListAsync();
+        _context.FirstStepsProgress.RemoveRange(rows);
+        await _context.SaveChangesAsync();
     }
 
     /// <summary>A season reset starts the world over, so everyone's First Steps start over with it.</summary>

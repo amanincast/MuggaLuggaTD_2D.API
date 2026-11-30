@@ -27,12 +27,22 @@ public class FirstStepsProgress
     [MaxLength(450)]
     public string UserId { get; set; } = string.Empty;
 
-    /// <summary>The <see cref="FirstStepsRules.Steps"/> done, comma-separated.</summary>
-    [MaxLength(200)]
+    /// <summary>
+    /// The steps done, comma-separated: the Guided Path's (<see cref="GuidedPathRules.Steps"/>) and First Steps' older
+    /// keys. Widened from 200 for the path's eighteen.
+    /// </summary>
+    [MaxLength(500)]
     public string Done { get; set; } = string.Empty;
 
     /// <summary>When the chest was opened; null until then. One chest per player per world.</summary>
     public DateTime? ChestOpenedAt { get; set; }
+
+    /// <summary>
+    /// Chapter 3's named region (<see cref="GuidedPathRules.PickTarget"/>): chosen once and kept while it stays wild and
+    /// unclaimed by anyone else. Null until chapter 3 can name one.
+    /// </summary>
+    [MaxLength(64)]
+    public string? TargetRegionId { get; set; }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

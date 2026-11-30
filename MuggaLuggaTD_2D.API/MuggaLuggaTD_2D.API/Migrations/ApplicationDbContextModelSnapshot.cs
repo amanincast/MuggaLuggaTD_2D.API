@@ -625,11 +625,15 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<string>("Done")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("TargetRegionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
