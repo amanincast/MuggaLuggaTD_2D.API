@@ -98,7 +98,7 @@ public class FirstStepsController : ControllerBase
     private async Task<FirstStepsResponse> ProgressOf(Guid gameInstanceId, string userId)
     {
         var path = await _steps.PathAsync(gameInstanceId, userId);
-        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId);
+        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);

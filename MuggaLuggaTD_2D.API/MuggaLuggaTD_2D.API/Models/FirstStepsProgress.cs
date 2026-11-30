@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.Data;
 
 namespace MuggaLuggaTD_2D.API.Models;
 
@@ -12,7 +13,7 @@ namespace MuggaLuggaTD_2D.API.Models;
 /// same chest a newcomer does. The steps are recorded where they happen (a hire, a march, a cleared
 /// dungeon, a garrison), so the chest cannot be talked out of the server.</para>
 /// </summary>
-public class FirstStepsProgress
+public class FirstStepsProgress : IRevisioned
 {
     [Key]
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -45,6 +46,13 @@ public class FirstStepsProgress
     public string? TargetRegionId { get; set; }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <summary>
+    /// Raised on every save (<see cref="IRevisioned"/>): a chapter's reward is written down before it is granted, so of
+    /// two reads racing to grant it, the second finds the row changed and grants nothing.
+    /// </summary>
+    [ConcurrencyCheck]
+    public long Revision { get; set; }
 
     [NotMapped]
     public IReadOnlyList<string> DoneSteps =>

@@ -4,9 +4,11 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 
 /// <summary>
 /// A player's Guided Path on one world (grown from First Steps): the steps done in order, whether the chest is open, the
-/// current step (null once complete) and chapter 3's named region (null until it can be named).
+/// current step (null once complete), chapter 3's named region (null until it can be named), and whether the player has
+/// raided or besieged before (the path's locks never hide what they already use).
 /// </summary>
-public record FirstStepsResponse(List<string> Done, bool ChestOpened, string? Current = null, string? TargetRegionId = null);
+public record FirstStepsResponse(List<string> Done, bool ChestOpened, string? Current = null, string? TargetRegionId = null,
+    bool Veteran = false);
 
 /// <summary>One of the steps a client may report itself (<see cref="MuggaLuggaTD.Shared.Gameplay.GuidedPathRules.ClientReported"/>).</summary>
 public record FirstStepsMarkRequest(string Step);

@@ -44,7 +44,12 @@ public class FirstStepsTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     private FirstStepsService Steps =>
-        new(_db, _content, new ItemLedgerService(_db, _log, NullLogger<ItemLedgerService>.Instance), _log);
+        new(_db, _content, new ItemLedgerService(_db, _log, NullLogger<ItemLedgerService>.Instance), _log,
+            new MaterialWalletService(_db, _log, NullLogger<MaterialWalletService>.Instance));
+
+    private int Held(Guid realm, string material) =>
+        _db.PlayerMaterials.Where(m => m.GameInstanceId == realm && m.UserId == Player && m.MaterialName == material)
+            .Sum(m => m.Quantity);
 
     private static IEnumerable<string> PathSteps => GuidedPathRules.Steps.Select(s => s.Key).Where(k => k != GuidedPathRules.Chest);
 
@@ -292,5 +297,57 @@ public class FirstStepsTests : IDisposable
 
         Assert.Contains(GuidedPathRules.Garrison, path.Done);
         Assert.Equal(GuidedPathRules.Equip, path.Current);
+    }
+
+    // ---------------------------------------------------------------
+    // Phase 2: chapter rewards, once; the veteran flag
+    // ---------------------------------------------------------------
+
+    private async Task DoChapters(Guid realm, int upTo)
+    {
+        foreach (var (key, chapter) in GuidedPathRules.Steps)
+            if (chapter <= upTo) await Steps.RecordAsync(realm, Player, key);
+    }
+
+    [Fact]
+    public async Task ChapterTwo_PaysItsGrainOnce()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        await DoChapters(Emberhold, 1);
+        await Steps.PathAsync(Emberhold, Player);
+        Assert.Equal(0, Held(Emberhold, ResourceNodeRules.Grain));
+
+        await DoChapters(Emberhold, 2);
+        await Steps.PathAsync(Emberhold, Player);
+        await Steps.PathAsync(Emberhold, Player);
+
+        Assert.Equal(GuidedPathRules.ChapterTwoGrain, Held(Emberhold, ResourceNodeRules.Grain));
+        Assert.Contains(GuidedPathRules.RewardKey(2), (await Steps.ReadAsync(Emberhold, Player))!.DoneSteps);
+        Assert.DoesNotContain(GuidedPathRules.RewardKey(2), (await Steps.PathAsync(Emberhold, Player)).Done);
+    }
+
+    [Fact]
+    public async Task ChapterThree_PaysOneLureCrystal()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        await DoChapters(Emberhold, 3);
+        await Steps.PathAsync(Emberhold, Player);
+        await Steps.PathAsync(Emberhold, Player);
+
+        string crystal = TavernRules.CrystalName(GuidedPathRules.LureAffinity(Player, Emberhold.ToString()), GuidedPathRules.ChapterThreeLure);
+        Assert.StartsWith("Minor ", crystal);
+        Assert.Equal(1, Held(Emberhold, crystal));
+        Assert.Equal(GuidedPathRules.ChapterTwoGrain, Held(Emberhold, ResourceNodeRules.Grain)); // chapter II's too, once
+    }
+
+    [Fact]
+    public async Task ARaider_IsAVeteran()
+    {
+        await SeatAsync(Emberhold, overrun: false);
+        Assert.False((await Steps.PathAsync(Emberhold, Player)).Veteran);
+
+        _db.RegionRaids.Add(new RegionRaid { GameInstanceId = Emberhold, UserId = Player, RegionId = "r9" });
+        await _db.SaveChangesAsync();
+        Assert.True((await Steps.PathAsync(Emberhold, Player)).Veteran);
     }
 }

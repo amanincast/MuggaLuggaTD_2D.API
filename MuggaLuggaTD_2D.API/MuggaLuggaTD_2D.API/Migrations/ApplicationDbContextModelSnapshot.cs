@@ -631,6 +631,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
                     b.Property<string>("TargetRegionId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

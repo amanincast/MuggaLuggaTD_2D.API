@@ -31,10 +31,12 @@ public class FirstStepsService
     private readonly IGameContentProvider _content;
     private readonly ItemLedgerService _items;
     private readonly ISessionLog _sessionLog;
+    private readonly MaterialWalletService? _wallet;
 
     public FirstStepsService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items,
-        ISessionLog sessionLog)
+        ISessionLog sessionLog, MaterialWalletService? wallet = null)
     {
+        _wallet = wallet;
         _context = context;
         _content = content;
         _items = items;
@@ -45,8 +47,11 @@ public class FirstStepsService
         => await _context.FirstStepsProgress.AsNoTracking()
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
 
-    /// <summary>The path as it stands: the steps done (in order), the current one, chapter 3's region, the chest.</summary>
-    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened);
+    /// <summary>
+    /// The path as it stands: the steps done (in order), the current one, chapter 3's region, the chest, and whether the
+    /// player has raided or besieged before (so the path never hides what they already use: row 8).
+    /// </summary>
+    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran = false);
 
     /// <summary>
     /// The path: the steps recorded, those the realm's state shows (<see cref="GuidedPathRules.Derived"/>), and those
@@ -87,9 +92,53 @@ public class FirstStepsService
             _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} not written: {ex.Message}");
         }
 
+        if (progress != null) await GrantChapterRewardsAsync(gameInstanceId, userId, progress, done);
+
+        bool veteran = await _context.RegionRaids.AnyAsync(r => r.GameInstanceId == gameInstanceId && r.UserId == userId)
+                       || await _context.Sieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.AttackerUserId == userId);
         var ordered = GuidedPathRules.Steps.Select(s => s.Key).Where(done.Contains).ToList();
-        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null);
+        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null, veteran);
     }
+
+    /// <summary>
+    /// A chapter done pays its reward once (row 6): chapter II 30 Grain, chapter III a Minor lure crystal. The reward is
+    /// written down first and granted after, so a read that loses the race (<see cref="FirstStepsProgress.Revision"/>)
+    /// grants nothing. Never fails the read.
+    /// </summary>
+    private async Task GrantChapterRewardsAsync(Guid gameInstanceId, string userId, FirstStepsProgress progress, ICollection<string> done)
+    {
+        if (_wallet == null) return;
+        foreach (int chapter in GuidedPathRules.RewardedChapters)
+        {
+            string key = GuidedPathRules.RewardKey(chapter);
+            if (!GuidedPathRules.ChapterDone(chapter, done) || progress.DoneSteps.Contains(key)) continue;
+            try
+            {
+                progress.Done = string.Join(',', progress.DoneSteps.Append(key).Distinct());
+                progress.UpdatedAt = DateTime.UtcNow;
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another read wrote it first: that one grants.
+                _context.Entry(progress).State = EntityState.Detached;
+                return;
+            }
+
+            var grant = ChapterReward(chapter, gameInstanceId, userId);
+            await _wallet.GrantAsync(gameInstanceId, userId, new[] { grant }, $"guided path chapter {chapter}");
+            _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} chapter={chapter} {grant.MaterialName}x{grant.Quantity}");
+        }
+    }
+
+    /// <summary>What a chapter pays (<see cref="GuidedPathRules.RewardedChapters"/>).</summary>
+    public static MaterialGrant ChapterReward(int chapter, Guid gameInstanceId, string userId) => chapter == 2
+        ? new MaterialGrant { MaterialName = ResourceNodeRules.Grain, Quantity = GuidedPathRules.ChapterTwoGrain }
+        : new MaterialGrant
+        {
+            MaterialName = TavernRules.CrystalName(GuidedPathRules.LureAffinity(userId, gameInstanceId.ToString()), GuidedPathRules.ChapterThreeLure),
+            Quantity = 1
+        };
 
     /// <summary>What the realm shows of this player's path. Each read is one query; the world is parsed once.</summary>
     private async Task<GuidedPathRules.Facts> FactsAsync(Guid gameInstanceId, string userId, FirstStepsProgress? progress)

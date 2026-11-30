@@ -203,6 +203,94 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         // -----------------------------------------------------------------
+        // Locks (phase 2, rows 1-2): what a step opens
+        // -----------------------------------------------------------------
+
+        public const string Armory = "armory", Vault = "vault", HiringHall = "hiring", Tavern = "tavern", Trainer = "trainer",
+            Notices = "notices", Bazaar = "bazaar", Forge = "forge", AutoMode = "auto", Raids = "raids", Sieges = "sieges";
+
+        /// <summary>
+        /// Each feature and the step that opens it (§3's stars). It opens when that step is <b>reached</b> (current or
+        /// done), since doing the step needs it: "Meet your worker" is done in the Hiring Hall. Anything not listed is
+        /// never locked.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> OpenedBy = new Dictionary<string, string>
+        {
+            [Armory] = Reclaim, [Vault] = Reclaim,
+            [HiringHall] = Hiring,
+            [Tavern] = Hire,
+            [Trainer] = Talent,
+            [Notices] = Claim,
+            [Bazaar] = Trade,
+            [AutoMode] = Auto, [Forge] = Auto,
+            [Raids] = Chest, [Sieges] = Chest,
+        };
+
+        /// <summary>
+        /// Whether a feature is locked. Open once its step is reached, once the step it serves is done (a player who
+        /// already learned a talent keeps the Trainer: row 8, nothing already used is taken away), or for a
+        /// <paramref name="veteran"/> (one who has raided or besieged) the raids and sieges. Unknown features are open.
+        /// </summary>
+        public static bool IsLocked(string feature, ICollection<string> done, bool veteran = false)
+        {
+            if (feature == null || !OpenedBy.TryGetValue(feature, out var step)) return false;
+            if (veteran && (feature == Raids || feature == Sieges)) return false;
+            if (done != null && done.Contains(step)) return false;
+            if (done != null && feature == Armory && done.Contains(Equip)) return false;
+            return !Reached(step, done);
+        }
+
+        /// <summary>Whether the path has come to <paramref name="step"/>: it is the current step, or done, or behind it.</summary>
+        public static bool Reached(string step, ICollection<string> done)
+        {
+            string current = Current(done);
+            if (current == null) return true;
+            int at = IndexOf(current), of = IndexOf(step);
+            return of >= 0 && at >= of;
+        }
+
+        public static int IndexOf(string key)
+        {
+            for (int i = 0; i < Steps.Count; i++) if (Steps[i].Key == key) return i;
+            return -1;
+        }
+
+        /// <summary>The features a chapter's steps open, for its card's "opens next" line.</summary>
+        public static IEnumerable<string> OpensIn(int chapter) =>
+            OpenedBy.Where(f => ChapterOf(f.Value) == chapter).Select(f => f.Key);
+
+        // -----------------------------------------------------------------
+        // Chapters done, and their rewards (phase 2, row 6)
+        // -----------------------------------------------------------------
+
+        public static bool ChapterDone(int chapter, ICollection<string> done) =>
+            done != null && StepsOf(chapter).All(done.Contains);
+
+        /// <summary>
+        /// Chapter II's reward: enough Grain to try a company on its own later. Chapter I's is the reclaim chest and
+        /// gold (granted with the warlord), chapter IV's the path's Rare chest.
+        /// </summary>
+        public const int ChapterTwoGrain = 30;
+
+        /// <summary>Chapter III's reward: one Tavern lure, a Minor crystal.</summary>
+        public const TavernRules.LureStrength ChapterThreeLure = TavernRules.LureStrength.Minor;
+
+        /// <summary>The key written to the record once a chapter's reward is granted (never a step).</summary>
+        public static string RewardKey(int chapter) => "p-reward" + chapter;
+
+        /// <summary>The chapters whose rewards the server grants itself.</summary>
+        public static readonly IReadOnlyList<int> RewardedChapters = new[] { 2, 3 };
+
+        /// <summary>The lure's affinity: seeded by player and realm, so a reader asking twice gets the same one.</summary>
+        public static Enums.AffinityTypes LureAffinity(string userId, string realmId)
+        {
+            var affinities = Enum.GetValues(typeof(Enums.AffinityTypes)).Cast<Enums.AffinityTypes>()
+                .ToList();
+            ulong seed = Naming.Hash((userId ?? "") + "|" + (realmId ?? "") + "|lure");
+            return affinities[(int)(seed % (ulong)affinities.Count)];
+        }
+
+        // -----------------------------------------------------------------
         // Chapter 3's named region
         // -----------------------------------------------------------------
 
