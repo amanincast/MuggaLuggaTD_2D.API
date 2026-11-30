@@ -115,7 +115,7 @@ public class WarriorPowerTests
             Assert.Equal(AbilityShapes.Aura, spin!.Shape);
             Assert.Equal(5, spin.AuraTicks.GetCurrentValue());
             Assert.Equal(affinity, spin.AffinityStats.Single().AffinityType);
-            Assert.Equal(30, spin.AffinityStats.Single().Damage.GetCurrentValue());
+            Assert.Equal(38, spin.AffinityStats.Single().Damage.GetCurrentValue());   // 30 until Party Combat 3 (+25% for the Warrior)
         }
 
         var apex = AwakeningContext.For(signatures, "warrior_whirl", AffinityTypes.Fire, CharacterRarity.Legendary, 30);
@@ -128,7 +128,7 @@ public class WarriorPowerTests
     {
         var abilities = Content("AbilityData")["Abilities"]!.ToObject<List<GameAbility>>()!;
         var slam = abilities.Single(a => a.AbilityLinkName == "Ground_Slam_1");
-        Assert.Equal(110, slam.AffinityStats.Single().Damage.GetCurrentValue());
+        Assert.Equal(138, slam.AffinityStats.Single().Damage.GetCurrentValue());   // 110 until Party Combat 3 (+25% for the Warrior)
         Assert.Equal(3.2, slam.CollisionScale.GetCurrentValue()!.Value, 3);
 
         foreach (var dead in new[] { "Shield_Bash_1", "Fortify_1", "Evasion_1", "Arcane_Shield_1" })
