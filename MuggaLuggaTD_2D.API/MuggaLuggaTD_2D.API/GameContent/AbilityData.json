@@ -376,7 +376,7 @@
         "BaseValue": 3
       },
       "Range": {
-        "BaseValue": 14
+        "BaseValue": 10
       },
       "AnimationPrefix": "Shoot",
       "AffinityStats": [
@@ -402,7 +402,7 @@
         "BaseValue": 5
       },
       "Range": {
-        "BaseValue": 16
+        "BaseValue": 12
       },
       "PierceCount": {
         "BaseValue": 2
