@@ -8,6 +8,12 @@ public record LearnTalentRequest(
     [Required] string NodeId,
     [Required] string SharedContractVersion);
 
+/// <summary>A planned run of ranks (Trainer 2): one node id per rank, in the order planned. Learnt all or none.</summary>
+public record LearnManyTalentsRequest(
+    [Required] string CharacterId,
+    [Required] List<string> NodeIds,
+    [Required] string SharedContractVersion);
+
 /// <summary>Unlearn every talent a character holds, for gold.</summary>
 public record RespecTalentsRequest(
     [Required] string CharacterId,

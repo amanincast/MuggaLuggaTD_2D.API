@@ -319,6 +319,76 @@ public class TalentTests : IDisposable
         Assert.Equal(1, (await StoredTalentsAsync())["iron-hide"]);
     }
 
+    // -----------------------------------------------------------------
+    // A plan, learnt at once (Trainer 2: plan, then confirm)
+    // -----------------------------------------------------------------
+
+    /// <summary>Tier I filled a rank at a time, in the order a player might plan it.</summary>
+    private static List<string> TierIPlan() =>
+        TierIFull.SelectMany(r => Enumerable.Repeat(r.Item1, r.Item2)).ToList();
+
+    [Fact]
+    public async Task APlanIsLearntInOrder_SoItCanReachTheNextTier()
+    {
+        await SeedAsync(level: 12);
+        var plan = TierIPlan();
+        plan.Add("heavy-draw"); // Tier II: open only because the ten before it are in the same plan
+
+        var outcome = await Service.LearnManyAsync(Realm, Player, "hero-1", plan);
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var stored = await StoredTalentsAsync();
+        Assert.Equal(3, stored["keen-edge"]);
+        Assert.Equal(1, stored["heavy-draw"]);
+        Assert.Equal(TalentRules.PointsFor(12) - 11, outcome.Unspent);
+    }
+
+    [Fact]
+    public async Task APlanWithOneIllegalRank_LearnsNothing()
+    {
+        await SeedAsync(level: 12, Ranks(("iron-hide", 1)));
+
+        // The Tier II rank comes before Tier I is full: refused, and the keen-edge before it is not kept either.
+        var outcome = await Service.LearnManyAsync(Realm, Player, "hero-1", new List<string> { "keen-edge", "heavy-draw", "keen-edge" });
+
+        Assert.Equal(TalentError.Refused, outcome.Error);
+        Assert.False(string.IsNullOrEmpty(outcome.Message));
+        var stored = await StoredTalentsAsync();
+        Assert.Equal(1, stored["iron-hide"]);
+        Assert.False(stored.ContainsKey("keen-edge"), "all or none");
+    }
+
+    [Fact]
+    public async Task APlanLongerThanThePointsIsRefused()
+    {
+        await SeedAsync(level: 2);
+        var outcome = await Service.LearnManyAsync(Realm, Player, "hero-1", new List<string> { "keen-edge", "keen-edge", "keen-edge" });
+        Assert.Equal(TalentError.Refused, outcome.Error);
+        Assert.Contains("No points", outcome.Message);
+        Assert.Empty(await StoredTalentsAsync());
+    }
+
+    [Fact]
+    public async Task AnEmptyPlanIsRefused()
+    {
+        await SeedAsync(level: 5);
+        Assert.Equal(TalentError.Refused, (await Service.LearnManyAsync(Realm, Player, "hero-1", new List<string>())).Error);
+    }
+
+    [Fact]
+    public async Task ConfirmingAPlan_RecordsTheGuidedPathsTalentStep()
+    {
+        await SeedAsync(level: 3);
+        var log = new FakeSessionLog();
+        var steps = new FirstStepsService(_db, Content, new ItemLedgerService(_db, log, NullLogger<ItemLedgerService>.Instance), log);
+        var service = new TalentService(_db, Gold, log, Content, firstSteps: steps);
+
+        Assert.True((await service.LearnManyAsync(Realm, Player, "hero-1", new List<string> { "keen-edge", "iron-hide" })).Succeeded);
+
+        var progress = await steps.ReadAsync(Realm, Player);
+        Assert.Contains(GuidedPathRules.Talent, progress!.DoneSteps);
+    }
+
     [Fact]
     public async Task ACharacterNotInTheRosterLearnsNothing()
     {
