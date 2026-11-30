@@ -61,12 +61,48 @@ public class WavePlanTests
     }
 
     [Fact]
-    public void PlacedFightsAreStillPricedAsBefore()
+    public void AKeepsRoadIsStillPricedAsBefore()
+    {
+        long plain = RunRewardCalculator.Calculate(5, 3, Tuning, null, new Random(1)).Experience;
+        long road = RunRewardCalculator.Calculate(5, 3, Tuning, null, new Random(1), site: LocationType.Outpost).Experience;
+
+        Assert.Equal(plain, road);
+    }
+
+    /// <summary>Dungeons ~3x (Party Combat 3.6): a cave or a ruin places three times the waves, and pays for them.</summary>
+    [Theory]
+    [InlineData(1, 9)]
+    [InlineData(2, 12)]
+    [InlineData(3, 15)]
+    [InlineData(4, 18)]
+    public void ADungeonPlacesThreeTimesTheWaves(int tier, int waves)
+    {
+        Assert.True(WavePlan.IsDungeon(LocationType.Dungeon));
+        Assert.True(WavePlan.IsDungeon(LocationType.Ruin));
+        Assert.False(WavePlan.IsDungeon(LocationType.Outpost));
+        Assert.False(WavePlan.IsDungeon(LocationType.Portal));
+
+        Assert.Equal(waves, WavePlan.PlacedWaves(Tuning, tier, LocationType.Dungeon));
+        Assert.Equal(waves, WavePlan.PlacedWaves(Tuning, tier, LocationType.Ruin));
+        Assert.Equal(Tuning.GetWavesRequiredForTier(tier), WavePlan.PlacedWaves(Tuning, tier, LocationType.Castle));
+        Assert.Equal(Tuning.GetWavesRequiredForTier(tier), WavePlan.PlacedWaves(Tuning, tier, null));
+        Assert.Equal(3 * Tuning.GetWavesRequiredForTier(tier), waves);
+    }
+
+    [Fact]
+    public void ADungeonPaysForItsWaves()
     {
         long plain = RunRewardCalculator.Calculate(5, 3, Tuning, null, new Random(1)).Experience;
         long dungeon = RunRewardCalculator.Calculate(5, 3, Tuning, null, new Random(1), site: LocationType.Dungeon).Experience;
+        long ruin = RunRewardCalculator.Calculate(5, 3, Tuning, null, new Random(1), site: LocationType.Ruin).Experience;
 
-        Assert.Equal(plain, dungeon);
+        Assert.Equal(dungeon, ruin);
+        // Three times the enemies, the later ones at higher levels: a little over three times the experience.
+        Assert.InRange((double)dungeon / plain, 3.0, 4.5);
+
+        int plannedPlain = RunRewardCalculator.PlannedEnemies(3, Tuning);
+        int plannedDungeon = RunRewardCalculator.PlannedEnemies(3, Tuning, LocationType.Dungeon);
+        Assert.Equal((15 - 5) * Tuning.EnemiesRequiredPerWave, plannedDungeon - plannedPlain); // the boss is in both
     }
 
     [Fact]

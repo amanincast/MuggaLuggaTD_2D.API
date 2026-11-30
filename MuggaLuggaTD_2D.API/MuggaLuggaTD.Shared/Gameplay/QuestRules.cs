@@ -507,7 +507,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     offer.Kind = QuestKind.Slay;
                     offer.Target = folk[random.Next(folk.Count)];
                     // About one and a half runs' worth of that people, shared among the region's peoples.
-                    int planned = RunRewardCalculator.PlannedEnemies(tier, tuning, LocationType.Dungeon);
+                    // Sized from the old placed run (no site), not a dungeon's: quests are rolled from seeds, and tripling dungeons
+                    // (Party Combat 3.6) must not re-roll what every realm's givers ask.
+                    int planned = RunRewardCalculator.PlannedEnemies(tier, tuning);
                     offer.Count = Math.Max(5, RoundTo5(planned * 1.5 / folk.Count));
                     break;
                 case QuestKind.Clear:
