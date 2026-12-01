@@ -17,12 +17,54 @@ namespace Abilities.Handlers
             LoadUpgradePriorities();
         }
 
+        /// <summary>
+        /// Replays <paramref name="upgrades"/> on <paramref name="gameAbility"/> from its base values.
+        ///
+        /// <para>Since 1.92.0 the modifiers of <b>all</b> the upgrades are applied in one priority order, not upgrade
+        /// by upgrade. The base-type strategies end by setting AdjustedValue to AdjustedBaseValue, so replaying per
+        /// upgrade let a later % pick (or % talent) wipe the flat bonus an earlier one had added: Heavier Bolt then
+        /// Focused Bolt read DAMAGE 28 -> 22 and fought with 22 (ClickUp 16). Equal priorities keep their original order,
+        /// and a sprite override still follows upgrade order. Content has no affinity add/remove picks today, so moving
+        /// those to the front changes nothing yet.</para>
+        /// </summary>
         public static void ApplyUpgrades(IGameAbility gameAbility, List<AbilityUpgrade> upgrades)
         {
             if (upgrades == null || upgrades.Count == 0)
             {
                 return;
             }
+
+            Reset(gameAbility);
+
+            foreach (var upgrade in upgrades)
+            {
+                if (!string.IsNullOrEmpty(upgrade?.SpriteLibraryAssetLocation))
+                {
+                    gameAbility.SpriteLibraryAssetLocation = upgrade.SpriteLibraryAssetLocation;
+                }
+            }
+
+            // One stable order across every upgrade (LINQ OrderBy is stable; List.Sort is not).
+            var modifiers = upgrades
+                .Where(u => u?.Modifiers != null)
+                .SelectMany(u => u.Modifiers)
+                .Where(m => m != null)
+                .OrderBy(m => _UpgradePriorityDictionary[m.UpgradeModifierType])
+                .ToList();
+
+            foreach (var modifier in modifiers)
+            {
+                ApplyModifier(gameAbility, modifier);
+            }
+        }
+
+        /// <summary>
+        /// Sets every modifiable property of the ability, and each affinity's damage, back to its base value. A replay
+        /// starts here; the client's kit audit uses it to rebuild an ability that has no upgrades at all.
+        /// </summary>
+        public static void Reset(IGameAbility gameAbility)
+        {
+            if (gameAbility == null) return;
 
             //Start by resetting the upgradeable properties to their base values
             //Use reflection to find all properties of type IAbilityModifiableProperty<>
@@ -58,17 +100,6 @@ namespace Abilities.Handlers
             {
                 foreach (var stat in gameAbility.AffinityStats)
                     stat?.Damage?.Reset();
-            }
-
-            //Apply each upgrade's modifiers
-            foreach (var upgrade in upgrades)
-            {
-                if (!string.IsNullOrEmpty(upgrade.SpriteLibraryAssetLocation))
-                {
-                    gameAbility.SpriteLibraryAssetLocation = upgrade.SpriteLibraryAssetLocation;
-                }
-
-                ApplyModifiers(gameAbility, upgrade.Modifiers);
             }
         }
 
