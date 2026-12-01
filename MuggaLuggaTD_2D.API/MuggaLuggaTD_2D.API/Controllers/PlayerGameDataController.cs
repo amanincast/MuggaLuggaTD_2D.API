@@ -203,6 +203,15 @@ public class PlayerGameDataController : ControllerBase
             await TalentService.SendResetLetterAsync(_letters, gameInstanceId, userId, talentsReset);
         }
 
+        // Heroes that follow a build direction (ClickUp 12) spend the points a new level brought, the direction's way.
+        // The response carries the roster back, so the client takes the ranks from it.
+        var followed = TalentService.FollowDirections(saveNode, _content?.Signatures);
+        if (followed.Count > 0)
+        {
+            _sessionLog.Log("SAVE-TALENTS-DIRECTION",
+                $"user={userId} [{string.Join("; ", followed.Select(f => $"{f.Name}: {string.Join(",", f.Learnt)}"))}]");
+        }
+
         var gameDataJson = saveNode?.ToJsonString() ?? JsonSerializer.Serialize(request.GameData);
 
         if (existingData != null)

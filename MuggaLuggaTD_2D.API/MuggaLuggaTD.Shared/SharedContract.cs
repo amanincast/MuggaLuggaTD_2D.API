@@ -360,6 +360,9 @@ namespace MuggaLuggaTD.Shared
         // 1.92.0 - One replay order (ClickUp 16): UpgradeModifierHandler.ApplyUpgrades applies the modifiers of all the
         //   upgrades in one priority order, so a later % pick or talent no longer wipes an earlier flat one. Hero power
         //   moves where talents mix flat and % on one stat. UpgradeModifierHandler.Reset is public.
-        public const string Version = "1.92.0";
+        // 1.93.0 - Trainer build directions (ClickUp 12): TalentDirectionRules, two a class (Tank/Slayer, Sharpshooter/Volley,
+        //   Elementalist/Storm, Healer/Crusader). A hero following one (CharacterSaveData.TalentDirection, written only by
+        //   POST talents/direction) has its free points spent by the server (NextRanks) and its oaths sworn by it.
+        public const string Version = "1.93.0";
     }
 }
