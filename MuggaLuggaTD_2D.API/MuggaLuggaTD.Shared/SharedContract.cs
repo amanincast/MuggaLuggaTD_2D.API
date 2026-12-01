@@ -357,6 +357,9 @@ namespace MuggaLuggaTD.Shared
         //   (p-walk, p-hiring, p-walk2 client-reported). Chapter 3 names a region (PickTarget).
         // 1.91.0 - Dungeons ~3x (Party Combat 3.6): a cave or ruin (WavePlan.IsDungeon) places and is paid by its own table,
         //   RunTuning.DungeonWaves 9/12/15/18 (WavePlan.PlacedWaves), not WavesRequired 3/4/5/6. The Slay quest keeps the old size.
-        public const string Version = "1.91.0";
+        // 1.92.0 - One replay order (ClickUp 16): UpgradeModifierHandler.ApplyUpgrades applies the modifiers of all the
+        //   upgrades in one priority order, so a later % pick or talent no longer wipes an earlier flat one. Hero power
+        //   moves where talents mix flat and % on one stat. UpgradeModifierHandler.Reset is public.
+        public const string Version = "1.92.0";
     }
 }
