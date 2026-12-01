@@ -55,5 +55,7 @@ public record GameInstanceSummary(
     int SeasonLengthDays,
     int SeasonNumber,
     /// <summary>When this realm's current season closes - the clock a player is choosing between.</summary>
-    DateTime SeasonEndsAt
+    DateTime SeasonEndsAt,
+    /// <summary>Heralds in it, the founder included: its founder may delete it only while this is 1 (ClickUp 33).</summary>
+    int Members = 1
 );

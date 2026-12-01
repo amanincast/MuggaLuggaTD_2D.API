@@ -355,6 +355,39 @@ public static class WorldRegionBlob
         SetHorde(regionNode, HordeRules.NewWildHorde(tier));
     }
 
+    /// <summary>
+    /// Its holder left the realm (ClickUp 33): the land goes back to the wild as lapsed land does, with no seat, no
+    /// steward and no walls. Its garrisons go with their owner, and anyone it held prisoner is freed.
+    /// </summary>
+    public static void Abandon(JsonNode regionNode, int tier)
+    {
+        if (regionNode["SiteOverrides"] is JsonObject overrides)
+        {
+            foreach (var (_, node) in overrides)
+            {
+                if (node is not JsonObject entry) continue;
+                entry["GarrisonCharacterIds"] = new JsonArray();
+                entry["GarrisonPower"] = 0f;
+                entry["CapturedCharacterIds"] = new JsonArray();
+                entry["CapturedAtUtcTicks"] = 0L;
+            }
+        }
+        ClearFortifying(regionNode);
+        regionNode["Entrenchment"] = 0;
+        regionNode["Resolve"] = 100;
+        (regionNode as JsonObject)?.Remove("ClaimedAtUtcTicks");
+        Lapse(regionNode, tier);
+    }
+
+    /// <summary>Takes a departed player's stake out of a wild horde (ClickUp 33). False: they had none there.</summary>
+    public static bool DropStake(JsonNode regionNode, string userId)
+    {
+        var horde = ReadHorde(regionNode["Horde"]);
+        if (horde == null || horde.Stakes.RemoveAll(s => s.UserId == userId) == 0) return false;
+        SetHorde(regionNode, horde);
+        return true;
+    }
+
     /// <summary>The warlord fell: the region is reclaimed.</summary>
     public static void Reclaim(JsonNode regionNode, DateTime at)
     {

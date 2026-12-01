@@ -91,7 +91,8 @@ public partial class RiftService
     /// <summary>Advances every realm with a world. Returns how many rifts were announced or moved on.</summary>
     public async Task<int> AdvanceAllAsync()
     {
-        var realms = await _context.WorldViewGameData.AsNoTracking().Select(w => w.GameInstanceId).ToListAsync();
+        var realms = await _context.WorldViewGameData.AsNoTracking().Select(w => w.GameInstanceId)
+            .Where(id => _context.GameInstances.Any(g => g.Id == id && g.DeletedAt == null)).ToListAsync();
         int changed = 0;
         foreach (var realm in realms)
         {

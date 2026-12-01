@@ -34,6 +34,13 @@ public class GameInstance
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>
+    /// When its founder deleted it (ClickUp 33); null while it stands. Deleting is soft: the realm is hidden from every
+    /// list, refused to everyone and skipped by the schedulers, but nothing is removed. See
+    /// <see cref="Services.RealmDepartureService"/>.
+    /// </summary>
+    public DateTime? DeletedAt { get; set; }
+
     // -----------------------------------------------------------------
     // The season
     // -----------------------------------------------------------------

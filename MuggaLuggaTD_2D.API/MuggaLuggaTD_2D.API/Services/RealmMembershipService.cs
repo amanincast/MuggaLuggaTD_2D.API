@@ -53,12 +53,12 @@ public class RealmMembershipService
     }
 
     public Task<bool> IsMemberAsync(Guid gameInstanceId, string userId) =>
-        _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId &&
+        _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.DeletedAt == null &&
             (g.OwnerId == userId || g.PlayerGameData.Any(p => p.UserId == userId)));
 
     public async Task<JoinOutcome> JoinAsync(Guid gameInstanceId, string userId)
     {
-        var realm = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        var realm = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId && g.DeletedAt == null);
         if (realm == null) return JoinOutcome.NotFound;
 
         if (await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId))
