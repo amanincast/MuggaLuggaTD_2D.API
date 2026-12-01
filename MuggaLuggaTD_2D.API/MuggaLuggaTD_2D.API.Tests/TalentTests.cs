@@ -288,6 +288,31 @@ public class TalentTests : IDisposable
     }
 
     [Fact]
+    public async Task ReadingGivesTheStoredRanksAndWritesNothing()
+    {
+        await SeedAsync(level: 3, Ranks(("keen-edge", 2)));
+        var before = (await _db.PlayerGameData.SingleAsync()).GameData;
+
+        var outcome = await Service.ReadAsync(Realm, Player, "hero-1");
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(2, outcome.Talents!["keen-edge"]);
+        Assert.Equal(1, outcome.Unspent);
+        _db.ChangeTracker.Clear();
+        Assert.Equal(before, (await _db.PlayerGameData.SingleAsync()).GameData);
+    }
+
+    [Fact]
+    public async Task ReadingSomeoneNotInTheRoster_IsNotFound()
+    {
+        await SeedAsync(level: 3);
+
+        var outcome = await Service.ReadAsync(Realm, Player, "nobody");
+
+        Assert.Equal(TalentError.NoSuchCharacter, outcome.Error);
+    }
+
+    [Fact]
     public async Task SwearingAnOath_ThenTheOtherSide_IsRefused()
     {
         await SeedAsync(level: 20, Ranks(TierIFull));

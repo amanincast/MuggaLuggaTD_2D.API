@@ -97,6 +97,18 @@ public class TalentService
             detail: $"{reset.Count}:{reset.Sum(r => r.Points)}");
     }
 
+    /// <summary>
+    /// What <paramref name="characterId"/> holds now, read only. The Trainer asks after a learn or respec that never
+    /// answered (a timeout, a throw), so its tree shows what the server kept and a second press can't double-spend
+    /// (ClickUp T1).
+    /// </summary>
+    public async Task<TalentOutcome> ReadAsync(Guid gameInstanceId, string userId, string characterId)
+    {
+        var found = await FindAsync(gameInstanceId, userId, characterId);
+        if (found.Error != TalentError.None) return new TalentOutcome(found.Error, found.Message);
+        return Describe(characterId, ReadTalents(found.Character!), LevelOf(found.Character!), null);
+    }
+
     /// <summary>One rank of <paramref name="nodeId"/> for <paramref name="characterId"/>.</summary>
     public async Task<TalentOutcome> LearnAsync(Guid gameInstanceId, string userId, string characterId, string nodeId)
     {
