@@ -27,6 +27,17 @@ public class TalentController : ControllerBase
         _talents = talents;
     }
 
+    /// <summary>A character's talents as the server holds them, read only (the Trainer's re-read after a failed call).</summary>
+    [HttpGet("{characterId}")]
+    public async Task<ActionResult<TalentsResponse>> Read(Guid gameInstanceId, string characterId)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        return Answer(await _talents.ReadAsync(gameInstanceId, userId, characterId));
+    }
+
     [HttpPost("learn")]
     public async Task<ActionResult<TalentsResponse>> Learn(Guid gameInstanceId, [FromBody] LearnTalentRequest request)
     {
