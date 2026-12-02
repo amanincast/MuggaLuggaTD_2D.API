@@ -227,4 +227,79 @@ public class StewardTests : IDisposable
         Assert.Null(StewardRules.FirstUnruly(TestIds.Player, await AllAsync(instance)));
         Assert.Null(StewardRules.WhyNotClaim(next, TestIds.Player, await AllAsync(instance)));   // with its steward home, the next may be claimed
     }
+
+    // -----------------------------------------------------------------
+    // ClickUp 18: the cleanser claims first, and the claim ends on a boss
+    // -----------------------------------------------------------------
+
+    private static WorldRegionData CleansedBy(string id, int q, int r, string by, TimeSpan ago, int tier = 1)
+    {
+        var wild = Cleansed(id, q, r, tier);
+        wild.Horde!.CleansedBy = by;
+        wild.Horde.ReclaimedAtUtcTicks = (DateTime.UtcNow - ago).Ticks;
+        return wild;
+    }
+
+    [Fact]
+    public void TheCleanser_HasTheKeepFirst_ForSixHours()
+    {
+        var fresh = CleansedBy("r1", 0, 1, "rival", TimeSpan.FromHours(1));
+        var now = new DateTime(fresh.Horde!.ReclaimedAtUtcTicks, DateTimeKind.Utc).AddHours(1);
+        Assert.Equal("rival", StewardRules.FirstClaimer(fresh, now));
+        Assert.Null(StewardRules.FirstClaimer(fresh, now.AddHours(StewardRules.FirstClaimHours)));
+        Assert.Null(StewardRules.FirstClaimer(Cleansed("r2", 0, 1), now));   // cleansed before 1.95.0: nobody first
+
+        var regions = new List<WorldRegionData> { Seat(), fresh };
+        string? refusal = StewardRules.WhyNotClaim(fresh, TestIds.Player, regions, nowUtc: now);
+        Assert.NotNull(refusal);
+        Assert.Contains("5 hours left", refusal);
+        Assert.DoesNotContain("cleansed this land", StewardRules.WhyNotClaim(fresh, "rival", regions, nowUtc: now) ?? "");   // not theirs to be refused for
+        Assert.Null(StewardRules.WhyNotClaim(fresh, TestIds.Player, regions, nowUtc: now.AddHours(5)));
+        Assert.Null(StewardRules.WhyNotClaim(fresh, TestIds.Player, regions));   // a reader without a clock skips it
+    }
+
+    [Fact]
+    public async Task SomeoneElsesCleansing_HoldsTheKeep_ForSixHours()
+    {
+        var theirs = CleansedBy("r1", 0, 1, "rival", TimeSpan.FromHours(2));
+        var instance = await SeedAsync(1, Seat(), theirs);
+        var begun = await BeginKeepAsync(instance, theirs);
+        Assert.Equal(PveError.NotPveTarget, begun.Error);
+        Assert.Contains("cleansed this land", begun.Message);
+    }
+
+    [Fact]
+    public async Task SomeoneElsesCleansing_LapsesAfterSixHours()
+    {
+        var lapsed = CleansedBy("r4", 1, -1, "rival", TimeSpan.FromHours(7));
+        var later = await SeedAsync(1, Seat(), lapsed);
+        await ClaimKeepAsync(later, lapsed);
+        Assert.True((await StoredAsync(later, "r4")).IsOwnedByPlayer(TestIds.Player));
+    }
+
+    [Fact]
+    public async Task MyOwnCleansing_IsMineToClaim_AndTheBlobKeepsWhoCleansedIt()
+    {
+        var mine = CleansedBy("r1", 0, 1, TestIds.Player, TimeSpan.FromHours(1));
+        var instance = await SeedAsync(1, Seat(), mine);
+        Assert.Equal(TestIds.Player, (await StoredAsync(instance, "r1")).Horde!.CleansedBy);
+        await ClaimKeepAsync(instance, mine);
+        Assert.True((await StoredAsync(instance, "r1")).IsOwnedByPlayer(TestIds.Player));
+    }
+
+    [Fact]
+    public void AWildClaim_EndsOnABoss_WhateverTheTier_AndIsPricedAsOne()
+    {
+        var tuning = new RunTuning();
+        Assert.False(BossRules.HasBoss(tuning, 1));
+        Assert.True(BossRules.HasBoss(tuning, 1, forced: true));
+        Assert.True(StewardRules.ClaimEndsOnBoss(Cleansed("r1", 0, 1, tier: 1)));
+        Assert.False(StewardRules.ClaimEndsOnBoss(Held("r2", 1, 0)));
+
+        var plain = RunRewardCalculator.Calculate(3, 1, tuning, null, new Random(1), site: LocationType.Castle);
+        var claim = RunRewardCalculator.Calculate(3, 1, tuning, null, new Random(1), site: LocationType.Castle, forceBoss: true);
+        Assert.True(claim.Experience > plain.Experience);
+        Assert.Equal(RunRewardCalculator.PlannedEnemies(1, tuning, LocationType.Castle) + 1,
+            RunRewardCalculator.PlannedEnemies(1, tuning, LocationType.Castle, forceBoss: true));
+    }
 }

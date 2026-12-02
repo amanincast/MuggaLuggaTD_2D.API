@@ -139,7 +139,7 @@ public partial class WorldPveService
 
         var encounter = HordeEncounterOf(resolved, layout, userId);
         WorldRegionBlob.FreeHordeSite(resolved.RegionNode, target!);
-        if (encounter.IsLair) WorldRegionBlob.Reclaim(resolved.RegionNode, now);
+        if (encounter.IsLair) WorldRegionBlob.Reclaim(resolved.RegionNode, now, userId);
 
         // Wild land (phase 2): the warlord's fall cleanses the region for everyone, and pays its sharers.
         if (HordeRules.IsWild(resolved.Region))

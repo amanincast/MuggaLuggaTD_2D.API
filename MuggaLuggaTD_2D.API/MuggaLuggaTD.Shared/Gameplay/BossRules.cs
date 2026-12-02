@@ -57,9 +57,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return phase;
         }
 
-        /// <summary>Whether a run at this tier ends on a boss.</summary>
-        public static bool HasBoss(RunTuning tuning, int locationTier)
-            => tuning != null && tuning.BossFromTier > 0 && locationTier >= tuning.BossFromTier;
+        /// <summary>
+        /// Whether a run at this tier ends on a boss. <paramref name="forced"/>: it does whatever the tier (a wild keep's
+        /// claim, <see cref="StewardRules.ClaimEndsOnBoss"/>).
+        /// </summary>
+        public static bool HasBoss(RunTuning tuning, int locationTier, bool forced = false)
+            => tuning != null && (forced || (tuning.BossFromTier > 0 && locationTier >= tuning.BossFromTier));
 
         public static long BossHealth(long health)
         {

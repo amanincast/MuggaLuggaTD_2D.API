@@ -312,10 +312,14 @@ public partial class WorldPveService
         if (outcome == ConquestOutcome.None)
             return (new PveOutcome(PveError.NoConquestEffect, "Winning here has no conquest effect."), null, null);
 
+        // A wild keep's claim ends on a boss whatever the tier (ClickUp 18): priced, and counted, as one. Read before the
+        // capture below makes the land someone's.
+        bool claimBoss = resolved.Site.Type == LocationType.Castle && StewardRules.ClaimEndsOnBoss(resolved.Region);
+
         // Wild land (phase 2a-ii): the border and the stewards hold at the claim too; the world may have moved on.
         // The roster check was made when the fight began: the heroes who won it are the ones who could steward.
         string? notWild = outcome == ConquestOutcome.CaptureForPlayer
-            ? StewardRules.WhyNotClaim(resolved.Region, userId, WorldRegionBlob.ReadAllRegions(world))
+            ? StewardRules.WhyNotClaim(resolved.Region, userId, WorldRegionBlob.ReadAllRegions(world), nowUtc: DateTime.UtcNow)
             : null;
         if (notWild != null)
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
@@ -392,12 +396,13 @@ public partial class WorldPveService
             _content.RunTuning,
             null,
             Random.Shared,
-            site: resolved.Site.Type);
+            site: resolved.Site.Type,
+            forceBoss: claimBoss);
 
         // Materials are the Tavern's currency, so they are granted here and held server-side rather
         // than written by the client into its own save.
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
-            RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type),
+            RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type, claimBoss),
             resolved.Site.Level, resolved.Site.Tier, resolved.Site.Type);
         rewards.Items = dropped;
 
@@ -511,7 +516,7 @@ public partial class WorldPveService
                 .Select(c => (int)Math.Max(1, c.Level))
                 .DefaultIfEmpty(0).Max() ?? 0;
         }
-        return StewardRules.WhyNotClaim(resolved.Region, userId, regions, best);
+        return StewardRules.WhyNotClaim(resolved.Region, userId, regions, best, DateTime.UtcNow);
     }
 
     private static PveOutcome ValidatePveTarget(SiteResolution resolved, string userId)

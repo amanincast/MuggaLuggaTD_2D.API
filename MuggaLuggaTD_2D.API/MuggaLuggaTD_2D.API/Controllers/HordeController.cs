@@ -147,7 +147,7 @@ public class HordeController : ControllerBase
                 break;
             case "cleanse":
                 if (!HordeRules.IsWild(target)) return BadRequest(new { message = "That land is not wild." });
-                WorldRegionBlob.Reclaim(node, DateTime.UtcNow);
+                WorldRegionBlob.Reclaim(node, DateTime.UtcNow, userId);
                 break;
             case "claim":
             {
