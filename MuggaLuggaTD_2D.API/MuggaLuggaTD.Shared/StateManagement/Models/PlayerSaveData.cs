@@ -95,6 +95,12 @@ namespace StateManagement.Models
         /// save is put back to the server's record, so a client cannot teach itself.
         /// </summary>
         public Dictionary<string, int> Talents { get; set; } = new Dictionary<string, int>();
+
+        /// <summary>
+        /// The build the hero follows at the Trainer (TalentDirectionRules id), or null: points spent by hand. Written only
+        /// by the server, like <see cref="Talents"/>; a hero following one has its free points spent for it (ClickUp 12).
+        /// </summary>
+        public string TalentDirection { get; set; }
     }
 
     /// <summary>

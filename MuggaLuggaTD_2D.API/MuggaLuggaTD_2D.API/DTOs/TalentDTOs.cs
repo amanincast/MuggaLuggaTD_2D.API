@@ -14,6 +14,12 @@ public record LearnManyTalentsRequest(
     [Required] List<string> NodeIds,
     [Required] string SharedContractVersion);
 
+/// <summary>Follow a build direction (TalentDirectionRules id), or none with null: ClickUp 12.</summary>
+public record SetTalentDirectionRequest(
+    [Required] string CharacterId,
+    string? Direction,
+    [Required] string SharedContractVersion);
+
 /// <summary>Unlearn every talent a character holds, for gold.</summary>
 public record RespecTalentsRequest(
     [Required] string CharacterId,
@@ -27,4 +33,6 @@ public record TalentsResponse(
     int Unspent,
     long RespecCost,
     /// <summary>The purse after a respec paid for itself; null after a learn, which costs no gold.</summary>
-    long? GoldBalance);
+    long? GoldBalance,
+    /// <summary>The build direction the character follows, or null (ClickUp 12).</summary>
+    string? Direction = null);
