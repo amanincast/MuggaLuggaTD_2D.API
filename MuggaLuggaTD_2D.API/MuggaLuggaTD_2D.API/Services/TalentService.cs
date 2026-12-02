@@ -24,7 +24,8 @@ public record TalentOutcome(
     int Points = 0,
     int Unspent = 0,
     long RespecCost = 0,
-    long? GoldBalance = null)
+    long? GoldBalance = null,
+    string? Direction = null)
 {
     public bool Succeeded => Error == TalentError.None;
 }
@@ -106,7 +107,70 @@ public class TalentService
     {
         var found = await FindAsync(gameInstanceId, userId, characterId);
         if (found.Error != TalentError.None) return new TalentOutcome(found.Error, found.Message);
-        return Describe(characterId, ReadTalents(found.Character!), LevelOf(found.Character!), null);
+        return Describe(characterId, found.Character!, ReadTalents(found.Character!), LevelOf(found.Character!), null);
+    }
+
+    /// <summary>
+    /// Sets the build <paramref name="characterId"/> follows (ClickUp 12), or turns it off with null, and at once spends
+    /// every free point its way (<see cref="TalentDirectionRules.NextRanks"/>). Turning it off keeps what was learnt.
+    /// </summary>
+    public async Task<TalentOutcome> SetDirectionAsync(Guid gameInstanceId, string userId, string characterId, string? directionId)
+    {
+        var found = await FindAsync(gameInstanceId, userId, characterId);
+        if (found.Error != TalentError.None) return new TalentOutcome(found.Error, found.Message);
+
+        var (row, root, character) = (found.Row!, found.Root!, found.Character!);
+        long level = LevelOf(character);
+        string? className = ClassOf(character, _content?.Signatures);
+        if (string.IsNullOrWhiteSpace(directionId)) directionId = null;
+
+        var why = TalentDirectionRules.WhyNotFollow(directionId, className);
+        if (why != null)
+        {
+            _sessionLog.Log("TALENT-DIRECTION-REFUSE", $"user={userId} char={characterId} direction={directionId} why={why}");
+            return new TalentOutcome(TalentError.Refused, why);
+        }
+
+        await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, className);
+        WriteDirection(character, directionId);
+        var learnt = Follow(character, level, className);
+        row.GameData = root.ToJsonString();
+        row.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        var ranks = ReadTalents(character);
+        _sessionLog.Log("TALENT-DIRECTION", $"user={userId} char={characterId} direction={directionId ?? "off"} learnt={string.Join(",", learnt)} spent={TalentRules.Spent(ranks)}/{TalentRules.PointsFor(level)}");
+        // A point spent by the direction is the Guided Path's 2.4 as much as one spent by hand.
+        if (learnt.Count > 0 && _firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Talent);
+        return Describe(characterId, character, ranks, level, null);
+    }
+
+    /// <summary>
+    /// Spends the free points of every character in <paramref name="save"/> that follows a direction (after a save
+    /// raised a level, say). Returns each hero that learnt something, with the ranks, in order.
+    /// </summary>
+    public static List<(string Name, List<string> Learnt)> FollowDirections(JsonNode? save, IEnumerable<SignatureDefinition>? signatures)
+    {
+        var followed = new List<(string, List<string>)>();
+        if (save is not JsonObject root || root["Characters"] is not JsonArray characters) return followed;
+        foreach (var c in characters)
+        {
+            if (c is not JsonObject character || ReadDirection(character) == null) continue;
+            var learnt = Follow(character, LevelOf(character), ClassOf(character, signatures));
+            if (learnt.Count > 0) followed.Add((ReadString(character["CharacterName"]) ?? "A hero", learnt));
+        }
+        return followed;
+    }
+
+    /// <summary>The ranks the character's direction learns now, written onto it; empty when it follows none.</summary>
+    private static List<string> Follow(JsonObject character, long level, string? className)
+    {
+        var ranks = ReadTalents(character);
+        var learnt = TalentDirectionRules.NextRanks(ranks, level, className, ReadDirection(character));
+        if (learnt.Count == 0) return learnt;
+        foreach (var id in learnt) ranks[id] = TalentRules.RankOf(ranks, id) + 1;
+        WriteTalents(character, ranks);
+        return learnt;
     }
 
     /// <summary>One rank of <paramref name="nodeId"/> for <paramref name="characterId"/>.</summary>
@@ -136,7 +200,7 @@ public class TalentService
         _sessionLog.Log("TALENT-LEARN", $"user={userId} char={characterId} node={nodeId} rank={ranks[nodeId]} spent={TalentRules.Spent(ranks)}/{TalentRules.PointsFor(level)}");
         // The Guided Path's 2.4: a respec later does not undo it.
         if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Talent);
-        return Describe(characterId, ranks, level, null);
+        return Describe(characterId, character, ranks, level, null);
     }
 
     /// <summary>
@@ -180,7 +244,7 @@ public class TalentService
         _sessionLog.Log("TALENT-LEARN", $"user={userId} char={characterId} plan={string.Join(",", nodeIds)} spent={TalentRules.Spent(planned)}/{TalentRules.PointsFor(level)}");
         // The Guided Path's 2.4, as a single learn records it.
         if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, GuidedPathRules.Talent);
-        return Describe(characterId, planned, level, null);
+        return Describe(characterId, character, planned, level, null);
     }
 
     /// <summary>A guard on the plan's length: more ranks than any level gives points for is never a real plan.</summary>
@@ -194,13 +258,16 @@ public class TalentService
 
         var (row, root, character) = (found.Row!, found.Root!, found.Character!);
         long level = LevelOf(character);
-        var ranks = await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, ClassOf(character, _content?.Signatures));
+        string? className = ClassOf(character, _content?.Signatures);
+        var ranks = await ResetIfIllegalAsync(gameInstanceId, userId, root, character, level, className);
         if (TalentRules.Spent(ranks) == 0)
             return new TalentOutcome(TalentError.NothingToUnlearn, "There is nothing to unlearn.");
 
         // The save is changed first and the gold spent second: the spend is what saves both, in one
         // write, and a refused spend returns before anything is saved.
         WriteTalents(character, new Dictionary<string, int>());
+        // A hero following a direction spends again at once, its way: a change of direction and a respec rebuild it.
+        var relearnt = Follow(character, level, className);
         row.GameData = root.ToJsonString();
         row.UpdatedAt = DateTime.UtcNow;
 
@@ -209,8 +276,9 @@ public class TalentService
         if (!spent.Succeeded)
             return new TalentOutcome(TalentError.InsufficientGold, spent.Message);
 
-        _sessionLog.Log("TALENT-RESPEC", $"user={userId} char={characterId} refunded={TalentRules.Spent(ranks)} gold={cost}");
-        return Describe(characterId, new Dictionary<string, int>(), level, spent.Balance);
+        _sessionLog.Log("TALENT-RESPEC", $"user={userId} char={characterId} refunded={TalentRules.Spent(ranks)} gold={cost}" +
+            (relearnt.Count > 0 ? $" direction={ReadDirection(character)} relearnt={string.Join(",", relearnt)}" : ""));
+        return Describe(characterId, character, ReadTalents(character), level, spent.Balance);
     }
 
     /// <summary>
@@ -223,6 +291,7 @@ public class TalentService
         if (save is not JsonObject root || root["Characters"] is not JsonArray characters) return 0;
 
         var stored = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+        var directions = new Dictionary<string, string?>(StringComparer.Ordinal);
         try
         {
             if (!string.IsNullOrWhiteSpace(storedJson)
@@ -231,7 +300,10 @@ public class TalentService
             {
                 foreach (var c in oldCharacters)
                     if (c is JsonObject o && ReadString(o["Id"]) is string id)
+                    {
                         stored[id] = ReadTalents(o);
+                        directions[id] = ReadDirection(o);
+                    }
             }
         }
         catch (System.Text.Json.JsonException)
@@ -245,8 +317,11 @@ public class TalentService
             if (c is not JsonObject character) continue;
             var id = ReadString(character["Id"]) ?? string.Empty;
             var keep = stored.TryGetValue(id, out var ranks) ? ranks : new Dictionary<string, int>();
-            if (!SameRanks(ReadTalents(character), keep)) corrected++;
+            var direction = directions.TryGetValue(id, out var d) ? d : null;
+            if (!SameRanks(ReadTalents(character), keep) || ReadDirection(character) != direction) corrected++;
             WriteTalents(character, keep);
+            // The direction too: it spends points, so only POST talents/direction sets it.
+            WriteDirection(character, direction);
         }
         return corrected;
     }
@@ -305,9 +380,23 @@ public class TalentService
         return new Found(TalentError.None, null, row, root, character);
     }
 
-    private static TalentOutcome Describe(string characterId, Dictionary<string, int> ranks, long level, long? gold)
+    private static TalentOutcome Describe(string characterId, JsonObject character, Dictionary<string, int> ranks, long level, long? gold)
         => new TalentOutcome(TalentError.None, null, characterId, ranks,
-            TalentRules.PointsFor(level), TalentRules.Unspent(ranks, level), TalentRules.RespecCost(level), gold);
+            TalentRules.PointsFor(level), TalentRules.Unspent(ranks, level), TalentRules.RespecCost(level), gold,
+            ReadDirection(character));
+
+    /// <summary>The direction the character follows (ClickUp 12), or null.</summary>
+    public static string? ReadDirection(JsonObject character)
+    {
+        var id = ReadString(character["TalentDirection"]);
+        return string.IsNullOrWhiteSpace(id) ? null : id;
+    }
+
+    private static void WriteDirection(JsonObject character, string? directionId)
+    {
+        if (directionId == null) character.Remove("TalentDirection");
+        else character["TalentDirection"] = directionId;
+    }
 
     public static Dictionary<string, int> ReadTalents(JsonObject character)
     {

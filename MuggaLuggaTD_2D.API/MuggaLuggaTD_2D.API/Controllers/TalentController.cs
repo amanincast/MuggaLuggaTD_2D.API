@@ -61,6 +61,18 @@ public class TalentController : ControllerBase
         return Answer(await _talents.LearnManyAsync(gameInstanceId, userId, request.CharacterId, request.NodeIds));
     }
 
+    /// <summary>Follow a build direction, or none (ClickUp 12): the free points are spent its way at once, and after.</summary>
+    [HttpPost("direction")]
+    public async Task<ActionResult<TalentsResponse>> SetDirection(Guid gameInstanceId, [FromBody] SetTalentDirectionRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+        if (request.SharedContractVersion != SharedContract.Version) return Mismatch(request.SharedContractVersion);
+
+        return Answer(await _talents.SetDirectionAsync(gameInstanceId, userId, request.CharacterId, request.Direction));
+    }
+
     [HttpPost("respec")]
     public async Task<ActionResult<TalentsResponse>> Respec(Guid gameInstanceId, [FromBody] RespecTalentsRequest request)
     {
@@ -77,7 +89,7 @@ public class TalentController : ControllerBase
         if (outcome.Succeeded)
         {
             return Ok(new TalentsResponse(outcome.CharacterId, outcome.Talents ?? new Dictionary<string, int>(),
-                outcome.Points, outcome.Unspent, outcome.RespecCost, outcome.GoldBalance));
+                outcome.Points, outcome.Unspent, outcome.RespecCost, outcome.GoldBalance, outcome.Direction));
         }
 
         return outcome.Error switch
