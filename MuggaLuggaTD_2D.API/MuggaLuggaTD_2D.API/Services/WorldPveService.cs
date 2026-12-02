@@ -188,6 +188,8 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow
         };
+        // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
+        PlanDrops(run, resolved.Site.Level, resolved.Site.Tier, resolved.Site.Type);
 
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
@@ -382,23 +384,22 @@ public partial class WorldPveService
         // Rewards are rolled here, from the site, rather than accepted from the client. A
         // self-reported total is unbounded, and fabricated XP/gear inflates the same persisted roster
         // that PvP power is computed from.
+        // Gear and materials are the run's plan, rolled when it opened, up to the kills made (ClickUp 32): what fell is
+        // what is kept. So the pricing here rolls no gear of its own.
         var rewards = RunRewardCalculator.Calculate(
             resolved.Site.Level,
             resolved.Site.Tier,
             _content.RunTuning,
-            _content.DroppableItems,
+            null,
             Random.Shared,
             site: resolved.Site.Type);
 
         // Materials are the Tavern's currency, so they are granted here and held server-side rather
         // than written by the client into its own save.
-        var materials = MaterialRewardCalculator.Calculate(
-            resolved.Site.Level,
-            resolved.Site.Tier,
-            _content.RunTuning,
-            _content.Materials,
-            Random.Shared,
-            site: resolved.Site.Type);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type),
+            resolved.Site.Level, resolved.Site.Tier, resolved.Site.Type);
+        rewards.Items = dropped;
 
         // A Plague of Rats in the hour the run began: a cave or ruin held more, and pays more (Active Content C).
         double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(gameInstanceId.ToString(),

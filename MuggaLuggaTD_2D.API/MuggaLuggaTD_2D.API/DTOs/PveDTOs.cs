@@ -25,7 +25,13 @@ public record PveBeginRequest(
 );
 
 public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
-    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null);
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null,
+    /// <summary>
+    /// What the fight drops (1.94.0, ClickUp 32): each on the n-th enemy felled, a piece rolled in full or a material.
+    /// The client drops exactly these, and a won claim grants those up to the kills made. Null for a run kind that
+    /// still rolls at the claim (rifts, bounties, caches); the client then drops for show, as before.
+    /// </summary>
+    List<MuggaLuggaTD.Shared.Gameplay.RunDrop>? Drops = null);
 
 /// <summary>
 /// A fight to free a site from the horde (Reclaiming), sent with the run: the site, its land, the horde's level there,
@@ -159,7 +165,10 @@ public record PveClaimRequest(
     [Required] Guid RunId,
     [Required] string SharedContractVersion,
     // Enemies slain by people ("Goblin": 9), for Slay quests. Clamped by the server (QuestRules.ClampKills).
-    Dictionary<string, int>? Kills = null
+    Dictionary<string, int>? Kills = null,
+    // How many enemies the party felled (1.94.0): the run's planned drops up to this many are granted. Held to the
+    // planned fight (RunDropPlan.ClampKills).
+    int? KillCount = null
 );
 
 /// <summary>

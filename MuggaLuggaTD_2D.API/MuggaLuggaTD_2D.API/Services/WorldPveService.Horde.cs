@@ -82,6 +82,9 @@ public partial class WorldPveService
         await _context.SaveChangesAsync();
 
         var encounter = HordeEncounterOf(resolved, layout, userId);
+        // What it drops, decided now (ClickUp 32), at the level it is fought at.
+        PlanDrops(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
+        await _context.SaveChangesAsync();
         int tries = HordeRules.IsWild(resolved.Region)
             ? HordeRules.StakeOf(resolved.Region, userId)?.LairTries ?? 0
             : resolved.Region.Horde?.LairTries ?? 0;
@@ -143,9 +146,11 @@ public partial class WorldPveService
             return await CleanseAsync(gameInstanceId, userId, run, request, resolved, layout, encounter, world!);
 
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: HordeRules.SiteType);
-        var materials = MaterialRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.Materials, Random.Shared, site: HordeRules.SiteType);
+            null, Random.Shared, site: HordeRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
+            encounter.Level, encounter.Tier, HordeRules.SiteType);
+        rewards.Items = dropped;
 
         // Land a horde took back (phase 3, row P3-7, Mike: "the fights pay and any drops by the mobs"): no chest, no
         // reclaim gold, no worker. Defence is upkeep, not a windfall.
@@ -211,9 +216,11 @@ public partial class WorldPveService
         HordeEncounterDto encounter, JsonNode world)
     {
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: HordeRules.SiteType);
-        var materials = MaterialRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.Materials, Random.Shared, site: HordeRules.SiteType);
+            null, Random.Shared, site: HordeRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
+            encounter.Level, encounter.Tier, HordeRules.SiteType);
+        rewards.Items = dropped;
 
         // The chest is the warlord's full strength (row P2-7), whatever it eased to for whoever killed it.
         int chestLevel = Math.Max(1, resolved.Region.Horde!.BaseLevel) + HordeRules.LairLevelsAbove;
@@ -311,10 +318,13 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow
         };
+        var pack = HordeRules.FindPack(region, packId)!;
+        // What it drops (ClickUp 32): a camp's plan at its level, cut to its size, with at most one piece of gear, as
+        // a warband has always paid.
+        PlanDrops(run, pack.Level, Math.Max(1, region.Tier), HordeRules.SiteType, kills: pack.Size, items: 1);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        var pack = HordeRules.FindPack(region, packId)!;
         _logger.LogInformation("Pack run {RunId} opened by {User} against {Pack} (level {Level}, {Size}).", run.Id, userId, packId, pack.Level, pack.Size);
         return (new PveOutcome(PveError.None), run.Id, PackEncounterOf(region, pack));
     }
@@ -365,15 +375,22 @@ public partial class WorldPveService
         else WorldRegionBlob.BreakHordePack(regionNode, packId, userId);
 
         // A pack is a skirmish: a camp's pay at its level, scaled by its size against a camp's planned fight.
+        // Its drops are the plan made when it was met, cut to its size (ClickUp 32). A run opened before 1.94.0 has
+        // none and is rolled here as before: a camp's, one piece, the materials scaled.
+        var planned = PlannedGrant(run, request.KillCount, pack.Size);
         var rewards = RunRewardCalculator.Calculate(pack.Level, Math.Max(1, region.Tier), _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: HordeRules.SiteType);
-        var materials = MaterialRewardCalculator.Calculate(pack.Level, Math.Max(1, region.Tier), _content.RunTuning,
+            planned == null ? _content.DroppableItems : null, Random.Shared, site: HordeRules.SiteType);
+        var materials = planned?.Materials ?? MaterialRewardCalculator.Calculate(pack.Level, Math.Max(1, region.Tier), _content.RunTuning,
             _content.Materials, Random.Shared, site: HordeRules.SiteType);
         double share = HordeRules.PackShareOfACamp(pack.Size);
         rewards.Experience = Math.Max(1, (long)Math.Round(rewards.Experience * share));
         rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
-        if (rewards.Items.Count > 1) rewards.Items = rewards.Items.Take(1).ToList();
-        foreach (var grant in materials) grant.Quantity = Math.Max(1, (int)Math.Round(grant.Quantity * share));
+        if (planned != null) rewards.Items = planned.Value.Items;
+        else
+        {
+            if (rewards.Items.Count > 1) rewards.Items = rewards.Items.Take(1).ToList();
+            foreach (var grant in materials) grant.Quantity = Math.Max(1, (int)Math.Round(grant.Quantity * share));
+        }
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pack-claim run={run.Id}");
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"pack-claim run={run.Id}");

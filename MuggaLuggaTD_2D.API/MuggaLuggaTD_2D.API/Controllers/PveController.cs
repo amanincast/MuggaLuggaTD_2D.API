@@ -90,7 +90,13 @@ public class PveController : ControllerBase
             (bounty == null ? "" : $" bounty={bounty.Name} region={bounty.RegionId} tier={bounty.Tier} mutators={string.Join("+", bounty.Mutators)}") +
             (cache == null ? "" : $" cache={cache.MapId} region={cache.RegionId} tier={cache.Tier} level={cache.Level}") +
             (horde == null ? "" : $" horde={horde.SiteId} level={horde.Level} lair={horde.IsLair}"));
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde));
+        // What the fight drops (ClickUp 32): rolled with the run, sent so the client drops exactly these.
+        var drops = await _pve.DropsOfAsync(runId);
+        if (drops != null)
+            _sessionLog.Log("PVE-DROPS", $"user={userId} run={runId} items={drops.Count(d => d.Item != null)} " +
+                $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
+                $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops));
     }
 
     /// <summary>
