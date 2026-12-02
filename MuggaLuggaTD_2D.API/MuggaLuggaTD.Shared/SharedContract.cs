@@ -366,6 +366,10 @@ namespace MuggaLuggaTD.Shared
         // 1.94.0 - Run drops (ClickUp 32, server-run-drops.md): a site, horde or warband run rolls its drops when it opens
         //   (RunDropPlan, stored on the run) and the claim grants those up to the kills made (PveClaimRequest.KillCount),
         //   rolling no gear or materials of its own. RunRewardCalculator and MaterialRewardCalculator roll through the plan.
-        public const string Version = "1.94.0";
+        // 1.95.0 - Cleansed land's keep (ClickUp 18): a wild claim's keep fight always ends on a boss, whatever the tier
+        //   (StewardRules.ClaimEndsOnBoss, BossRules.HasBoss's forced, RunRewardCalculator's forceBoss prices it). The
+        //   warlord's killer (HordeState.CleansedBy) has the first claim for StewardRules.FirstClaimHours; WhyNotClaim
+        //   refuses anyone else until then.
+        public const string Version = "1.95.0";
     }
 }

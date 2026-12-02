@@ -159,7 +159,8 @@ public static class WorldRegionBlob
             Wild = horde["Wild"]?.GetValue<bool>() ?? false,
             Stakes = ReadStakes(horde["Stakes"]),
             Returned = horde["Returned"]?.GetValue<bool>() ?? false,
-            FellAtUtcTicks = horde["FellAtUtcTicks"]?.GetValue<long>() ?? 0
+            FellAtUtcTicks = horde["FellAtUtcTicks"]?.GetValue<long>() ?? 0,
+            CleansedBy = horde["CleansedBy"]?.GetValue<string>()
         };
     }
 
@@ -211,6 +212,7 @@ public static class WorldRegionBlob
                 stakes.Add(new JsonObject { ["UserId"] = stake.UserId, ["Broken"] = stake.Broken, ["LairTries"] = stake.LairTries });
             written["Wild"] = true;
             written["Stakes"] = stakes;
+            if (!string.IsNullOrEmpty(horde.CleansedBy)) written["CleansedBy"] = horde.CleansedBy;
         }
         // A horde that came back (phase 3) carries its flag and when it took the land.
         if (horde.Returned)
@@ -388,12 +390,16 @@ public static class WorldRegionBlob
         return true;
     }
 
-    /// <summary>The warlord fell: the region is reclaimed.</summary>
-    public static void Reclaim(JsonNode regionNode, DateTime at)
+    /// <summary>
+    /// The warlord fell: the region is reclaimed. On wild land <paramref name="by"/> is its killer, who may claim the
+    /// keep first (ClickUp 18, <see cref="StewardRules.FirstClaimer"/>).
+    /// </summary>
+    public static void Reclaim(JsonNode regionNode, DateTime at, string? by = null)
     {
         var horde = ReadHorde(regionNode["Horde"]);
         if (horde == null) return;
         horde.ReclaimedAtUtcTicks = at.Ticks;
+        if (horde.Wild) horde.CleansedBy = by;
         SetHorde(regionNode, horde);
     }
 

@@ -65,7 +65,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             IReadOnlyList<ItemTemplate> itemTemplates,
             Random random,
             int rarityStepsDown = 0,
-            LocationType? site = null)
+            LocationType? site = null,
+            bool forceBoss = false)
         {
             var rewards = new RunRewards();
             if (tuning == null)
@@ -110,7 +111,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             // From tier 3 up the run ends on a boss, and the wave does not end until it is dead. It
             // is most of the last wave's difficulty, so it has to be most of its price too.
-            if (BossRules.HasBoss(tuning, locationTier))
+            if (BossRules.HasBoss(tuning, locationTier, forceBoss))
             {
                 int finalLevel = baseLevel + ((waves - 1) / levelInterval);
                 long bossHealth = BossRules.BossHealth(ScaledEnemyHealth(tuning, finalLevel));
@@ -130,7 +131,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// boss from the tier that has one. It is the plan <see cref="Calculate"/> prices, so a kill tally
         /// a client reports can be held to it (<see cref="QuestRules.ClampKills"/>).
         /// </summary>
-        public static int PlannedEnemies(int locationTier, RunTuning tuning, LocationType? site = null)
+        public static int PlannedEnemies(int locationTier, RunTuning tuning, LocationType? site = null, bool forceBoss = false)
         {
             if (tuning == null) return 0;
             bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
@@ -138,7 +139,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             int total = 0;
             for (int wave = 0; wave < waves; wave++)
                 total += open ? WavePlan.EnemiesInWave(tuning, locationTier, wave + 1) : Math.Max(1, tuning.EnemiesRequiredPerWave);
-            if (BossRules.HasBoss(tuning, locationTier)) total += 1;
+            if (BossRules.HasBoss(tuning, locationTier, forceBoss)) total += 1;
             return total;
         }
 

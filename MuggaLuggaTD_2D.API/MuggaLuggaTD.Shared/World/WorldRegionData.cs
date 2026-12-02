@@ -156,6 +156,12 @@ namespace MuggaLuggaTD.Shared.World
         public long ReclaimedAtUtcTicks;
 
         /// <summary>
+        /// Who killed a wild warlord (ClickUp 18): they may claim the cleansed keep first, for
+        /// <see cref="Gameplay.StewardRules.FirstClaimHours"/>. Null for a seat's horde, and in worlds cleansed before 1.95.0.
+        /// </summary>
+        public string CleansedBy;
+
+        /// <summary>
         /// A wild horde (Reclaiming phase 2): it holds neutral land nobody owns. Anyone may break its warbands and
         /// kill its warlord, which <b>cleanses</b> the region for everyone (<see cref="Gameplay.HordeRules.IsWild"/>).
         /// False for a seat's horde, which only its holder takes back.

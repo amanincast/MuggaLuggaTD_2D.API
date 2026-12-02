@@ -72,14 +72,46 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const string NotBordering = "Wild land is claimed from your border. Take land that touches your own first.";
 
         /// <summary>
+        /// How long the warlord's killer has the keep to themselves (ClickUp 18, Mike 2026-12-01: "the cleanser claims
+        /// first"; 6 hours, Mike 2026-12-02). After it, the keep goes to whoever wins its fight first, until the land regrows
+        /// a day after its cleansing (HordeReturnRules.RegrowsAfter).
+        /// </summary>
+        public const int FirstClaimHours = 6;
+
+        /// <summary>A wild claim's keep fight ends on a boss, whatever the tier (ClickUp 18, Mike 2026-12-01).</summary>
+        public static bool ClaimEndsOnBoss(WorldRegionData region) => IsWildClaim(region);
+
+        /// <summary>Who may claim this cleansed keep before anyone else, at <paramref name="nowUtc"/>; null when anyone may.</summary>
+        public static string FirstClaimer(WorldRegionData region, DateTime nowUtc)
+        {
+            var horde = region?.Horde;
+            if (!IsWildClaim(region) || string.IsNullOrEmpty(horde.CleansedBy) || horde.ReclaimedAtUtcTicks <= 0) return null;
+            return nowUtc < FirstClaimEnds(region) ? horde.CleansedBy : null;
+        }
+
+        /// <summary>When the cleanser's first claim lapses.</summary>
+        public static DateTime FirstClaimEnds(WorldRegionData region) =>
+            new DateTime(region?.Horde?.ReclaimedAtUtcTicks ?? 0, DateTimeKind.Utc).AddHours(FirstClaimHours);
+
+        /// <summary>The refusal for anyone but the cleanser while it is theirs: "... 5 hours left."</summary>
+        public static string FirstClaimTaken(WorldRegionData region, DateTime nowUtc)
+        {
+            double hours = Math.Max(1, Math.Ceiling((FirstClaimEnds(region) - nowUtc).TotalHours));
+            return $"Whoever cleansed this land may claim its keep first: {hours:0} hour{(hours == 1 ? "" : "s")} left.";
+        }
+
+        /// <summary>
         /// Why this player can't claim the region now, or null when they can (or it is not a wild claim).
         /// <paramref name="bestFreeHeroLevel"/> is the highest level among their heroes not stationed, held or in a siege;
         /// null skips the check (a reader who doesn't know the roster).
         /// </summary>
         public static string WhyNotClaim(WorldRegionData region, string userId, IReadOnlyCollection<WorldRegionData> regions,
-            int? bestFreeHeroLevel = null)
+            int? bestFreeHeroLevel = null, DateTime? nowUtc = null)
         {
             if (!IsWildClaim(region)) return null;
+            // The cleanser's first claim (ClickUp 18) comes before the other brakes: it is nobody else's to try for yet.
+            if (nowUtc.HasValue && FirstClaimer(region, nowUtc.Value) is { } first && first != userId)
+                return FirstClaimTaken(region, nowUtc.Value);
             if (!Borders(region, userId, regions)) return NotBordering;
             var unruly = FirstUnruly(userId, regions);
             if (unruly != null)
