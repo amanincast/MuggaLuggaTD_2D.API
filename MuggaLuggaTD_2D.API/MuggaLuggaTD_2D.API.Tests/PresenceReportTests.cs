@@ -39,7 +39,7 @@ public class PresenceReportTests : IDisposable
         var left = presence.Left("c1");
 
         Assert.Equal("Sir Wheelie", left!.Name);
-        var report = PresenceReport.Format(RealmPresence.Read(_path)!, 30);
+        var report = PresenceReport.Format(RealmPresence.Read(_path)!, 30, _now);
         Assert.Contains("Online now: 0", report);
         Assert.Contains("left    Sir Wheelie", report);
         Assert.Null(presence.Left("c1"));
@@ -54,7 +54,7 @@ public class PresenceReportTests : IDisposable
         Assert.Equal(2, presence.ConnectionsOf(_realm, "u1"));
         presence.Left("c1");
 
-        var report = PresenceReport.Format(RealmPresence.Read(_path)!, 30);
+        var report = PresenceReport.Format(RealmPresence.Read(_path)!, 30, _now);
         Assert.Contains("Online now: 1", report);
         Assert.Contains("ONLINE  Sir Wheelie", report);
         Assert.DoesNotContain("left    Sir Wheelie", report);
@@ -75,7 +75,7 @@ public class PresenceReportTests : IDisposable
     public void NobodyAround_SaysSo()
     {
         Presence().ServerStarted();
-        Assert.Contains("Nobody online", PresenceReport.Format(RealmPresence.Read(_path)!, 30));
+        Assert.Contains("Nobody online", PresenceReport.Format(RealmPresence.Read(_path)!, 30, _now));
     }
 
     [Fact]

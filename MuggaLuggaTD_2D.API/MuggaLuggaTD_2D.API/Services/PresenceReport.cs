@@ -29,10 +29,14 @@ public static class PresenceReport
         return Task.FromResult(0);
     }
 
-    /// <summary>The report, one realm at a time.</summary>
-    public static string Format(RealmPresence.Snapshot snapshot, int minutes)
+    /// <summary>
+    /// The report, one realm at a time. <paramref name="asOf"/> is the moment "the last N minutes" counts back from: the
+    /// real clock unless given. A test passes its own clock, or its report would age with the calendar.
+    /// </summary>
+    public static string Format(RealmPresence.Snapshot snapshot, int minutes, DateTime? asOf = null)
     {
-        var now = snapshot.WrittenAt > DateTime.UtcNow ? snapshot.WrittenAt : DateTime.UtcNow;
+        var clock = asOf ?? DateTime.UtcNow;
+        var now = snapshot.WrittenAt > clock ? snapshot.WrittenAt : clock;
         var since = now.AddMinutes(-minutes);
         var sb = new StringBuilder();
 
