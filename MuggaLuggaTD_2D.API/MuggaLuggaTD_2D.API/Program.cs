@@ -114,6 +114,7 @@ builder.Services.AddScoped<PlayerSaveValidator>();
 builder.Services.AddScoped<PlaytestSeeder>();
 builder.Services.AddScoped<InviteCodeService>();
 builder.Services.AddScoped<RealmMembershipService>();
+builder.Services.AddScoped<RealmDepartureService>();
 builder.Services.AddScoped<RealmGoalService>();
 builder.Services.AddScoped<RiftService>();
 builder.Services.AddScoped<HordeReturnService>();

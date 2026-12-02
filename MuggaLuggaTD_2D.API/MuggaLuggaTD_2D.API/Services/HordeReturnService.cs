@@ -52,7 +52,8 @@ public class HordeReturnService
     public async Task<int> SweepAllAsync(DateTime? utcNow = null)
     {
         var now = utcNow ?? DateTime.UtcNow;
-        var realms = await _context.WorldViewGameData.AsNoTracking().Select(w => w.GameInstanceId).ToListAsync();
+        var realms = await _context.WorldViewGameData.AsNoTracking().Select(w => w.GameInstanceId)
+            .Where(id => _context.GameInstances.Any(g => g.Id == id && g.DeletedAt == null)).ToListAsync();
         int done = 0;
         foreach (var realm in realms)
         {

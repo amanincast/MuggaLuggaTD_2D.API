@@ -16,11 +16,32 @@ public class GameInstanceController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
     private readonly RealmMembershipService _membership;
+    private readonly RealmDepartureService _departure;
 
-    public GameInstanceController(ApplicationDbContext context, RealmMembershipService membership)
+    public GameInstanceController(ApplicationDbContext context, RealmMembershipService membership,
+        RealmDepartureService departure)
     {
         _context = context;
         _membership = membership;
+        _departure = departure;
+    }
+
+    /// <summary>
+    /// Leaves a realm for good (ClickUp 33): the joiner's land goes back to the wild and everything they had in it
+    /// goes (<see cref="RealmDepartureService.LeaveAsync"/>). The founder cannot leave; they delete it when alone.
+    /// </summary>
+    [HttpPost("{id:guid}/leave")]
+    public async Task<IActionResult> LeaveGameInstance(Guid id)
+    {
+        var userId = GetUserId();
+        if (userId == null) return Unauthorized();
+
+        return await _departure.LeaveAsync(id, userId) switch
+        {
+            RealmLeaveOutcome.Left => NoContent(),
+            RealmLeaveOutcome.Owner => Conflict(new { message = "You founded this realm. Delete it instead, once nobody else is in it." }),
+            _ => NotFound(new { message = "Game instance not found" }),
+        };
     }
 
     /// <summary>
@@ -50,10 +71,11 @@ public class GameInstanceController : ControllerBase
 
         // Get game instances owned by the user OR where user has player data
         var gameInstances = await _context.GameInstances
-            .Where(g => g.OwnerId == userId || g.PlayerGameData.Any(p => p.UserId == userId))
+            .Where(g => g.DeletedAt == null && (g.OwnerId == userId || g.PlayerGameData.Any(p => p.UserId == userId)))
             .OrderByDescending(g => g.UpdatedAt)
             .Select(g => new GameInstanceSummary(g.Id, g.Name, g.OwnerId, g.AccessType, g.Capacity, g.CreatedAt, g.UpdatedAt,
-                g.SeasonLengthDays, g.SeasonNumber, g.SeasonStartedAt.AddDays(g.SeasonLengthDays)))
+                g.SeasonLengthDays, g.SeasonNumber, g.SeasonStartedAt.AddDays(g.SeasonLengthDays),
+                g.PlayerGameData.Count(p => p.UserId != g.OwnerId) + 1))
             .ToListAsync();
 
         return Ok(new GameInstanceListResponse(gameInstances));
@@ -66,7 +88,7 @@ public class GameInstanceController : ControllerBase
         if (userId == null) return Unauthorized();
 
         var gameInstances = await _context.GameInstances
-            .Where(g => g.OwnerId != userId
+            .Where(g => g.DeletedAt == null && g.OwnerId != userId
                 && !g.PlayerGameData.Any(p => p.UserId == userId)
                 && !_context.UserBlocks.Any(b =>
                     (b.BlockerId == userId && b.BlockedUserId == g.OwnerId) ||
@@ -79,7 +101,8 @@ public class GameInstanceController : ControllerBase
                                 || (f.RequesterId == g.OwnerId && f.AddresseeId == userId))))))
             .OrderByDescending(g => g.UpdatedAt)
             .Select(g => new GameInstanceSummary(g.Id, g.Name, g.OwnerId, g.AccessType, g.Capacity, g.CreatedAt, g.UpdatedAt,
-                g.SeasonLengthDays, g.SeasonNumber, g.SeasonStartedAt.AddDays(g.SeasonLengthDays)))
+                g.SeasonLengthDays, g.SeasonNumber, g.SeasonStartedAt.AddDays(g.SeasonLengthDays),
+                g.PlayerGameData.Count(p => p.UserId != g.OwnerId) + 1))
             .ToListAsync();
 
         return Ok(new GameInstanceListResponse(gameInstances));
@@ -92,7 +115,7 @@ public class GameInstanceController : ControllerBase
         if (userId == null) return Unauthorized();
 
         var gameInstance = await _context.GameInstances
-            .FirstOrDefaultAsync(g => g.Id == id);
+            .FirstOrDefaultAsync(g => g.Id == id && g.DeletedAt == null);
 
         if (gameInstance == null)
         {
@@ -161,7 +184,7 @@ public class GameInstanceController : ControllerBase
         if (userId == null) return Unauthorized();
 
         var gameInstance = await _context.GameInstances
-            .FirstOrDefaultAsync(g => g.Id == id);
+            .FirstOrDefaultAsync(g => g.Id == id && g.DeletedAt == null);
 
         if (gameInstance == null)
         {
@@ -200,24 +223,14 @@ public class GameInstanceController : ControllerBase
         var userId = GetUserId();
         if (userId == null) return Unauthorized();
 
-        var gameInstance = await _context.GameInstances
-            .FirstOrDefaultAsync(g => g.Id == id);
-
-        if (gameInstance == null)
+        // Soft, and only while the founder is alone in it (ClickUp 33): see RealmDepartureService.
+        return await _departure.DeleteAsync(id, userId) switch
         {
-            return NotFound(new { message = "Game instance not found" });
-        }
-
-        // Only owner can delete
-        if (gameInstance.OwnerId != userId)
-        {
-            return Forbid();
-        }
-
-        _context.GameInstances.Remove(gameInstance);
-        await _context.SaveChangesAsync();
-
-        return NoContent();
+            RealmDeleteOutcome.Deleted => NoContent(),
+            RealmDeleteOutcome.NotOwner => Forbid(),
+            RealmDeleteOutcome.HasMembers => Conflict(new { message = "Other heralds have joined this realm, so it can't be deleted." }),
+            _ => NotFound(new { message = "Game instance not found" }),
+        };
     }
 
     private string? GetUserId()

@@ -82,7 +82,7 @@ public class LeaderboardService
     public async Task<LeaderboardPage> NowAsync(string me)
     {
         var now = Clock();
-        var realms = await _context.GameInstances.AsNoTracking()
+        var realms = await _context.GameInstances.AsNoTracking().Where(g => g.DeletedAt == null)
             .Select(g => new { g.Id, g.Name, g.SeasonNumber, g.SeasonStartedAt, g.SeasonLengthDays })
             .ToListAsync();
 
@@ -239,7 +239,7 @@ public class LeaderboardService
     /// <summary>The realms of a bracket, with their names.</summary>
     private async Task<Dictionary<Guid, string>> RealmsInAsync(SeasonBracket bracket)
     {
-        var realms = await _context.GameInstances.AsNoTracking()
+        var realms = await _context.GameInstances.AsNoTracking().Where(g => g.DeletedAt == null)
             .Select(g => new { g.Id, g.Name, g.SeasonLengthDays })
             .ToListAsync();
         return realms.Where(r => LeaderboardRules.BracketOf(r.SeasonLengthDays) == bracket)
