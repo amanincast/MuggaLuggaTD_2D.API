@@ -1075,6 +1075,32 @@
       ]
     },
     {
+      "TypeName": "Dire Wolf",
+      "Biome": "Forest",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Forest/Enemy_Forest_DireWolf",
+      "LinkName": "Enemy_Forest_DireWolf",
+      "MovementSpeed": {
+        "BaseValue": 3.8
+      },
+      "MaxHealth": {
+        "BaseValue": 30
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 4
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Lakeland Lizard Warrior",
       "Biome": "Lakeland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
