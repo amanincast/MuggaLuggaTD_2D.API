@@ -48,6 +48,13 @@ public class PveRun
     /// </summary>
     public string? FighterIdsJson { get; set; }
 
+    /// <summary>
+    /// What the run drops (RunDropPlan, ClickUp 32), rolled when it opened, as a JSON array: the fight shows these and a
+    /// won claim grants those up to the kills made. Null on a run opened before 1.94.0, or of a kind that still rolls at
+    /// the claim (rifts, bounties, caches).
+    /// </summary>
+    public string? DropsJson { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }

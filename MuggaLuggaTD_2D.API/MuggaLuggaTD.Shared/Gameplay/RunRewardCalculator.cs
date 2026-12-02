@@ -97,17 +97,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     long health = isElite ? EliteRules.EliteHealth(enemyHealth) : enemyHealth;
                     long enemyExperience = ExperienceForEnemy(enemyLevel, health);
                     experience += (isElite ? EliteRules.EliteExperience(enemyExperience) : enemyExperience) * share;
-
-                    // An open-field enemy is one of many: it drops at its share of the usual odds.
-                    if (itemTemplates != null && itemTemplates.Count > 0
-                        && ItemDropCalculator.ShouldDropItem(enemyLevel, random)
-                        && (share >= 1.0 || random.NextDouble() < share))
-                    {
-                        var drop = RollItem(itemTemplates[random.Next(itemTemplates.Count)], enemyLevel, rarityStepsDown, random);
-                        if (drop != null) rewards.Items.Add(drop);
-                    }
                 }
             }
+
+            // Gear through the drop plan, enemy by enemy at the same odds. Sites and horde fights roll the plan when the
+            // run opens and pass no templates here, so nothing is rolled twice (server-run-drops.md).
+            if (itemTemplates != null && itemTemplates.Count > 0)
+                rewards.Items = RunDropPlan.Items(RunDropPlan.Roll(locationLevel, locationTier, tuning, itemTemplates, null,
+                    random, site, rarityStepsDown));
 
             rewards.Experience = (long)Math.Round(experience);
 
@@ -162,7 +159,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Builds a persisted item from a content template, running the same rarity/tier/attribute
         /// rolls the client's drop path uses.
         /// </summary>
-        private static ItemSaveData RollItem(ItemTemplate template, int enemyLevel, int rarityStepsDown, Random random)
+        internal static ItemSaveData RollItem(ItemTemplate template, int enemyLevel, int rarityStepsDown, Random random)
         {
             if (template == null)
                 return null;

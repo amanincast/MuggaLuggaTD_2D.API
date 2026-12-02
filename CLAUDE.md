@@ -547,6 +547,16 @@ exists.**
   `ItemGrant.Locked`: Salvage, a Bazaar listing and Ascend's second piece refuse a locked piece; a sale unlocks it.
   Routes: `GET items/locks`, `PUT items/{id}/lock`, `GET items/{id}/story`.
 
+## Run drops (`RunDropPlan`, `WorldPveService.Drops`, shared 1.94.0; Unity `docs/design/server-run-drops.md`)
+- **What falls is what you keep** (ClickUp 32). A site, horde or warband run rolls its drops at `pve/begin`
+  (`RunDropPlan.Roll`: per enemy, gear and materials at the old odds), stores them in `PveRuns.DropsJson` (migration
+  `PveRunDrops`) and returns them as `drops`. The client drops exactly those, numbered by kill.
+- **The claim grants the plan up to `KillCount`**, held to `RunRewardCalculator.PlannedEnemies` (a warband: its size),
+  and prices XP and gold with no templates so it rolls no gear (`DropsForClaim`). Items go through the ledger and
+  materials into the wallet as before; a Plague of Rats still scales the materials.
+- A run with no `DropsJson` (opened before 1.94.0) is rolled at the claim as before. Rifts, bounties, caches,
+  ambushes, sieges, caravans and the Trial still roll at the claim (phase 2), through the same plan.
+
 ## The Crossroads Bazaar (`BazaarService`, `BazaarController`, design 12d)
 
 A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-10-01.

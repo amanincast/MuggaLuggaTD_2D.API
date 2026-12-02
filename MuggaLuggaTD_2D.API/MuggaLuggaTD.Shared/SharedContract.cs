@@ -360,6 +360,10 @@ namespace MuggaLuggaTD.Shared
         // 1.92.0 - One replay order (ClickUp 16): UpgradeModifierHandler.ApplyUpgrades applies the modifiers of all the
         //   upgrades in one priority order, so a later % pick or talent no longer wipes an earlier flat one. Hero power
         //   moves where talents mix flat and % on one stat. UpgradeModifierHandler.Reset is public.
-        public const string Version = "1.92.0";
+        // 1.94.0 - Run drops (ClickUp 32, server-run-drops.md): a site, horde or warband run rolls its drops when it opens
+        //   (RunDropPlan, stored on the run) and the claim grants those up to the kills made (PveClaimRequest.KillCount),
+        //   rolling no gear or materials of its own. RunRewardCalculator and MaterialRewardCalculator roll through the plan.
+        //   (1.93.0 is the Trainer's build directions, on another branch.)
+        public const string Version = "1.94.0";
     }
 }

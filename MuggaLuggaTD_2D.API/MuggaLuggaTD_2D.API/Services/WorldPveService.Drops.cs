@@ -1,0 +1,83 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Models;
+using StateManagement.Models;
+
+namespace MuggaLuggaTD_2D.API.Services;
+
+/// <summary>
+/// Run drops (ClickUp 32, docs/design/server-run-drops.md in the Unity repo; Mike, 2026-12-01: "what falls is what you
+/// keep"). A site, horde or warband run rolls what it drops when it opens (<see cref="RunDropPlan"/>), stores it on the
+/// run and sends it with the run id, so the fight drops exactly those. The claim grants the plan's drops up to the kills
+/// the client reports (held to the planned fight) and rolls no gear or materials of its own. A run opened before 1.94.0
+/// has no plan and is paid as before, by rolling at the claim.
+/// </summary>
+public partial class WorldPveService
+{
+    private static readonly JsonSerializerOptions DropJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Rolls a run's drops and stores them on it (before it is saved).</summary>
+    private List<RunDrop> PlanDrops(PveRun run, int level, int tier, LocationType site, int? kills = null, int? items = null)
+    {
+        var plan = RunDropPlan.Roll(level, tier, _content.RunTuning, _content.DroppableItems, _content.Materials, Random.Shared, site);
+        // A warband is a camp's fight cut to its size: the drops of its first kills, and at most one piece of gear.
+        if (kills.HasValue) plan = RunDropPlan.Reached(plan, kills.Value);
+        if (items.HasValue)
+        {
+            int kept = 0;
+            plan = plan.Where(d => d.Item == null || kept++ < items.Value).ToList();
+        }
+        run.DropsJson = JsonSerializer.Serialize(plan, DropJson);
+        return plan;
+    }
+
+    /// <summary>The drops stored on a run, or null when it has none (opened before 1.94.0, or of a kind that has none).</summary>
+    public static List<RunDrop>? DropsOf(PveRun run)
+    {
+        if (string.IsNullOrEmpty(run?.DropsJson)) return null;
+        try { return JsonSerializer.Deserialize<List<RunDrop>>(run.DropsJson, DropJson); }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The drops of a run just opened, for the begin response: what the fight will drop.</summary>
+    public async Task<List<RunDrop>?> DropsOfAsync(Guid runId)
+    {
+        if (runId == Guid.Empty) return null;
+        var run = await _context.PveRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId);
+        return run == null ? null : DropsOf(run);
+    }
+
+    /// <summary>
+    /// What a won claim grants of its run's plan: the drops on the kills made, the client's count held to
+    /// <paramref name="planned"/>. Null when the run has no plan, and the caller rolls at the claim as before.
+    /// </summary>
+    private (List<ItemSaveData> Items, List<MaterialGrant> Materials, int Kills)? PlannedGrant(PveRun run, int? reportedKills, int planned)
+    {
+        var plan = DropsOf(run);
+        if (plan == null) return null;
+        int kills = RunDropPlan.ClampKills(reportedKills ?? 0, planned);
+        var reached = RunDropPlan.Reached(plan, kills);
+        return (RunDropPlan.Items(reached), RunDropPlan.Materials(reached), kills);
+    }
+
+    /// <summary>
+    /// A claim's gear and materials: its run's plan up to the kills made, or, for a run with none, rolled here as before.
+    /// <paramref name="rewards"/> was priced with no templates when there is a plan, so it holds no gear of its own.
+    /// </summary>
+    private (List<ItemSaveData> Items, List<MaterialGrant> Materials) DropsForClaim(
+        PveRun run, int? reportedKills, int planned, int level, int tier, LocationType site)
+    {
+        var granted = PlannedGrant(run, reportedKills, planned);
+        if (granted != null)
+        {
+            _logger.LogInformation("Run {RunId}: {Kills}/{Planned} kill(s) reached {Items} item(s) and {Materials} material(s) of its plan.",
+                run.Id, granted.Value.Kills, planned, granted.Value.Items.Count, granted.Value.Materials.Sum(m => m.Quantity));
+            return (granted.Value.Items, granted.Value.Materials);
+        }
+        var items = RunRewardCalculator.Calculate(level, tier, _content.RunTuning, _content.DroppableItems, Random.Shared, site: site).Items;
+        var materials = MaterialRewardCalculator.Calculate(level, tier, _content.RunTuning, _content.Materials, Random.Shared, site: site);
+        return (items, materials);
+    }
+}

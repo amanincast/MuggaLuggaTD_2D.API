@@ -777,6 +777,163 @@ public class WorldPveServiceTests : IDisposable
     /// A begin request from a company standing at <paramref name="siteId"/>: you fight where you stand
     /// (1.33.0), so each test stands its player's company there first.
     /// </summary>
+    // -----------------------------------------------------------------
+    // Run drops (ClickUp 32): what falls is what you keep
+    // -----------------------------------------------------------------
+
+    private void Droppable()
+    {
+        _content.DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = Enums.ItemTypes.Weapon } };
+        _content.Materials = new[] { new MaterialTemplate { MaterialName = "Lesser Essence", Category = Enums.MaterialCategory.Essence, Tier = Enums.MaterialTier.Tier1 } };
+    }
+
+    /// <summary>Puts a known plan on a run, so a claim's grant can be checked drop by drop.</summary>
+    private async Task<List<RunDrop>> PlanAsync(Guid runId, params RunDrop[] drops)
+    {
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.DropsJson = System.Text.Json.JsonSerializer.Serialize(drops.ToList(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await _db.SaveChangesAsync();
+        return drops.ToList();
+    }
+
+    private static RunDrop Gear(int kill, string id) => new()
+    {
+        Kill = kill, Quantity = 1,
+        Item = new StateManagement.Models.ItemSaveData { Id = id, ItemName = "Cinder Blade", ItemType = Enums.ItemTypes.Weapon, ItemCount = 1, Rarity = Enums.ItemRarityTypes.Legendary }
+    };
+
+    private static RunDrop Stuff(int kill, string name = "Lesser Essence") => new() { Kill = kill, Material = name, Quantity = 1 };
+
+    [Fact]
+    public async Task OpeningARun_RollsAndStoresWhatItDrops()
+    {
+        Droppable();
+        _content.RunTuning = new RunTuning { EnemiesRequiredPerWave = 12, EnemyLevelIncreaseInterval = 1 };
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+
+        var plan = await Service.DropsOfAsync(runId);
+        Assert.NotNull(plan);
+        Assert.All(plan!, d => Assert.InRange(d.Kill, 1, 999));
+        Assert.All(plan!.Where(d => d.Item != null), d => Assert.False(string.IsNullOrEmpty(d.Item.Id)));
+    }
+
+    [Fact]
+    public async Task AClaim_GrantsExactlyThePlanUpToTheKillsMade()
+    {
+        Droppable();
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        await PlanAsync(runId, Gear(1, "first"), Stuff(2), Stuff(3), Gear(4, "fourth"));
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (outcome, response, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike",
+            new PveClaimRequest(runId, Contract, KillCount: 3));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(new[] { "first" }, response!.Items.Select(i => i.Id));
+        var essence = Assert.Single(response.Materials!);
+        Assert.Equal(("Lesser Essence", 2), (essence.MaterialName, essence.Quantity));
+        // Granted for real: the ledger knows the piece, and the wallet holds the essence.
+        Assert.NotNull(await Items.FindAsync(instanceId, TestIds.Player, "first"));
+        Assert.Null(await Items.FindAsync(instanceId, TestIds.Player, "fourth"));
+        Assert.Equal(2, (await Wallet.ReadAsync(instanceId, TestIds.Player)).Single(m => m.MaterialName == "Lesser Essence").Quantity);
+    }
+
+    [Fact]
+    public async Task AClaim_RollsNoGearOfItsOwn_WhenTheRunHasAPlan()
+    {
+        Droppable();
+        // Every enemy would drop at these odds, if the claim still rolled.
+        _content.RunTuning = new RunTuning { EnemiesRequiredPerWave = 30, EnemyLevelIncreaseInterval = 1 };
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        await PlanAsync(runId);   // a plan with nothing in it
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (outcome, response, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike",
+            new PveClaimRequest(runId, Contract, KillCount: 999));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Empty(response!.Items);
+        Assert.Empty(response.Materials!);
+        Assert.True(response.Experience > 0, "the clear still pays its experience");
+    }
+
+    [Fact]
+    public async Task AClaimedKillCount_IsHeldToThePlannedFight()
+    {
+        Droppable();
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var site = TestWorld.DungeonIn(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, site);
+        var resolved = WorldRegionBlob.ResolveSite(JsonNode.Parse((await _db.WorldViewGameData.SingleAsync(w => w.GameInstanceId == instanceId)).GameData), site)!;
+        int planned = RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type);
+        await PlanAsync(runId, Gear(planned, "last"), Gear(planned + 1, "beyond"));
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (_, response, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike",
+            new PveClaimRequest(runId, Contract, KillCount: 100000));
+
+        Assert.Equal(new[] { "last" }, response!.Items.Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task AClaimThatReportsNoKills_GetsNoDrops()
+    {
+        Droppable();
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        await PlanAsync(runId, Gear(1, "first"), Stuff(1));
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (_, response, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
+
+        Assert.Empty(response!.Items);
+        Assert.Empty(response.Materials!);
+    }
+
+    [Fact]
+    public async Task ARunOpenedBeforeDropPlans_IsStillPaidByRollingAtTheClaim()
+    {
+        Droppable();
+        _content.RunTuning = new RunTuning { EnemiesRequiredPerWave = 30, EnemyLevelIncreaseInterval = 1 };
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.DropsJson = null;
+        await _db.SaveChangesAsync();
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (outcome, response, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.NotEmpty(response!.Materials!);   // a dungeon of 30 a wave at 15%+: some material is all but certain
+    }
+
+    [Fact]
+    public async Task AGivenUpRun_GrantsNothing_AndCannotBeClaimedAfter()
+    {
+        Droppable();
+        var region = TestWorld.OwnedBy(TestIds.Player);
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        await PlanAsync(runId, Gear(1, "first"));
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        await Service.AbandonAsync(instanceId, TestIds.Player, new PveAbandonRequest(runId, Contract));
+        var (claim, _, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract, KillCount: 5));
+
+        Assert.False(claim.Succeeded);
+        Assert.Null(await Items.FindAsync(instanceId, TestIds.Player, "first"));
+    }
+
     /// <summary>Opens, ages and claims a run at a site for the player, persisting the world it returns.</summary>
     private async Task<PveClaimResponse> ClearAsync(Guid instanceId, string siteId)
     {

@@ -58,45 +58,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
             Random random,
             LocationType? site = null)
         {
-            var granted = new Dictionary<string, int>();
             if (tuning == null || materials == null || materials.Count == 0 || random == null)
                 return new List<MaterialGrant>();
 
-            // An open-field site is fought and paid by WavePlan: more enemies, each at a share of the odds.
-            bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
-            int waves = open ? WavePlan.Waves(tuning, locationTier) : WavePlan.PlacedWaves(tuning, locationTier, site);
-            double share = open ? WavePlan.PayShare(tuning, locationTier) : 1.0;
-            int levelInterval = Math.Max(1, tuning.EnemyLevelIncreaseInterval);
-            int baseLevel = Math.Max(1, locationLevel);
-
-            for (int wave = 0; wave < waves; wave++)
-            {
-                int enemyLevel = baseLevel + (wave / levelInterval);
-                double dropChance = DropChanceFor(enemyLevel) * share;
-                int enemiesPerWave = open ? WavePlan.EnemiesInWave(tuning, locationTier, wave + 1) : Math.Max(1, tuning.EnemiesRequiredPerWave);
-
-                for (int enemy = 0; enemy < enemiesPerWave; enemy++)
-                {
-                    if (random.NextDouble() >= dropChance)
-                        continue;
-
-                    var template = Roll(enemyLevel, materials, random);
-                    if (template?.MaterialName == null)
-                        continue;
-
-                    granted.TryGetValue(template.MaterialName, out int count);
-                    granted[template.MaterialName] = count + 1;
-                }
-            }
-
-            return granted
-                .Select(pair => new MaterialGrant { MaterialName = pair.Key, Quantity = pair.Value })
-                .OrderBy(grant => grant.MaterialName, StringComparer.Ordinal)
-                .ToList();
+            // Enemy by enemy through the drop plan (an open field's at their share of the odds), the same walk sites
+            // and horde fights roll when the run opens (server-run-drops.md).
+            return RunDropPlan.Materials(RunDropPlan.Roll(locationLevel, locationTier, tuning, null, materials, random, site));
         }
 
         /// <summary>Picks one material: its category, then its tier, then which one that names.</summary>
-        private static MaterialTemplate Roll(
+        internal static MaterialTemplate Roll(
             int enemyLevel, IReadOnlyList<MaterialTemplate> materials, Random random)
         {
             var category = SelectCategory(enemyLevel, random);
