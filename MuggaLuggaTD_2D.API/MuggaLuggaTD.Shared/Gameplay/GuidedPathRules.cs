@@ -45,6 +45,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const string Quest = "p-quest";
         public const string Trade = "p-trade";
         public const string Auto = "p-auto";
+        /// <summary>
+        /// Ascend a piece at the Forge (ClickUp 21 and 22): Old Hobb leaves a matching pair and just what one ascent costs
+        /// (<see cref="Gift"/>), so the Forge tour's anvil has something to mark. Any ascent counts.
+        /// </summary>
+        public const string AscendGift = "p-ascend";
         /// <summary>The path complete: First Steps' Rare chest, opened.</summary>
         public const string Chest = "p-chest";
 
@@ -60,7 +65,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             (WalkSeat, 1), (SeatBands, 1), (SeatSites, 1), (Reclaim, 1),
             (Equip, 2), (Hiring, 2), (Hire, 2), (Talent, 2),
             (MarchOut, 3), (WalkOut, 3), (TargetBands, 3), (Cleanse, 3), (Claim, 3), (Garrison, 3),
-            (Quest, 4), (Trade, 4), (Auto, 4), (Chest, 4),
+            (Quest, 4), (Trade, 4), (Auto, 4), (AscendGift, 4), (Chest, 4),
         };
 
         /// <summary>
@@ -146,7 +151,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (f.QuestTaken) done.Add(Quest);
             if (f.Traded) done.Add(Trade);
             if (f.AutoUsed) done.Add(Auto);
-            if (f.ChestOpened) done.Add(Chest);
+            // A path finished before the Forge step existed is not sent back to it.
+            if (f.ChestOpened) { done.Add(AscendGift); done.Add(Chest); }
             return done;
         }
 
@@ -288,6 +294,53 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 .ToList();
             ulong seed = Naming.Hash((userId ?? "") + "|" + (realmId ?? "") + "|lure");
             return affinities[(int)(seed % (ulong)affinities.Count)];
+        }
+
+        // -----------------------------------------------------------------
+        // Old Hobb's gift for the Forge step (ClickUp 21)
+        // -----------------------------------------------------------------
+
+        /// <summary>The key written to the record once the gift is given (never a step), so it is given once.</summary>
+        public const string GiftKey = "p-gift";
+
+        /// <summary>Whether the gift may be given: the Forge step is the current one (not reached early, not walked past).</summary>
+        public static bool GiftDue(ICollection<string> done) => done != null && Current(done) == AscendGift;
+
+        /// <summary>
+        /// The kind of piece Hobb gives: a weapon (any gear when content has none), picked by player and realm so every
+        /// reader agrees, from <paramref name="templates"/> in their given order. Null with no gear at all.
+        /// </summary>
+        public static ItemTemplate GiftTemplate(IList<ItemTemplate> templates, string userId, string realmId)
+        {
+            var gear = templates?.Where(t => t != null && t.ItemType != Enums.ItemTypes.Material && t.ItemType != Enums.ItemTypes.Potion
+                                             && t.ItemType != Enums.ItemTypes.Scroll && t.ItemType != Enums.ItemTypes.General).ToList();
+            if (gear == null || gear.Count == 0) return null;
+            var weapons = gear.Where(t => t.ItemType == Enums.ItemTypes.Weapon).ToList();
+            var pool = weapons.Count > 0 ? weapons : gear;
+            ulong seed = Naming.Hash((userId ?? "") + "|" + (realmId ?? "") + "|gift");
+            return pool[(int)(seed % (ulong)pool.Count)];
+        }
+
+        /// <summary>
+        /// Hobb's gift (Mike, 2026-12-01: "a pair for ascending and just enough materials to complete it"): two Common
+        /// tier-1 pieces of <paramref name="template"/>, one to keep and one to feed it, and the cost of ascending the
+        /// first (<see cref="ForgeRules.AscendCost"/>), so the step can be done with nothing of the player's own.
+        /// </summary>
+        public static (List<StateManagement.Models.ItemSaveData> Pieces, ForgeCost Cost) Gift(ItemTemplate template, Random random)
+        {
+            if (template == null) return (new List<StateManagement.Models.ItemSaveData>(), new ForgeCost());
+            var pieces = Enumerable.Range(0, 2).Select(_ =>
+            {
+                var item = new StateManagement.Models.ItemSaveData
+                {
+                    Id = Guid.NewGuid().ToString(), ItemName = template.ItemName, ItemType = template.ItemType, ItemCount = 1
+                };
+                Items.Utilities.ItemDropCalculator.ApplyDropProperties(item, 1, template.ImplicitPool, template.ExplicitPool,
+                    Enums.ItemRarityTypes.Common, random);
+                item.PowerTier = Enums.ItemPowerTier.Tier1;
+                return item;
+            }).ToList();
+            return (pieces, ForgeRules.AscendCost(pieces[0]));
         }
 
         // -----------------------------------------------------------------

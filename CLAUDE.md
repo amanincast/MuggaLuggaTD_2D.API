@@ -674,6 +674,15 @@ A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-1
   equipment piece at level 5, **always Rare** (`ItemDropCalculator.ApplyDropProperties` takes an
   optional rarity), and grants it through the item ledger, so the next save keeps it.
 - Pinned by `FirstStepsTests` and a hook test in each of the Tavern, PvE and Party suites.
+- **The Forge step and Old Hobb's gift** (ClickUp 21/22, shared 1.96.0): the Guided Path's `p-ascend` ("Ascend Hobb's
+  gift") sits between "Send a company on its own" and the chest.
+  - `POST first-steps/gift` gives, once and only while that step is current (`GuidedPathRules.GiftDue`), two Common
+    tier-1 pieces of one weapon (`GiftTemplate`, seeded by player and realm) and exactly `ForgeRules.AscendCost` of the
+    first (a Common Shard and its gold). The pieces go through the item ledger; the shard to the wallet; the gold by
+    `GoldService.GrantAsync`. The key `p-gift` is written first (`Revision` makes a racing second request give nothing);
+    the path's read says `giftTaken`.
+  - **Any ascent records the step** (`ForgeService.AscendAsync`, after its transaction; `FirstStepsService` is its optional
+    last argument). A chest already opened counts the step done (`Derived`), so a finished path is not sent back.
 
 ## Run picks and Trainer talents (`PlayerSaveValidator.StripRunPicks`, `TalentService`)
 

@@ -48,12 +48,15 @@ public class ForgeService
     private readonly GoldService _gold;
     private readonly ISessionLog _sessionLog;
     private readonly ILogger<ForgeService> _logger;
+    private readonly FirstStepsService? _firstSteps;
 
     private static readonly Random Dice = new();
 
     public ForgeService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items,
-        MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog, ILogger<ForgeService> logger)
+        MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog, ILogger<ForgeService> logger,
+        FirstStepsService? firstSteps = null)
     {
+        _firstSteps = firstSteps;
         _context = context;
         _content = content;
         _items = items;
@@ -81,8 +84,18 @@ public class ForgeService
                 $"Tempered: {item.ItemName} is tier {(int)item.PowerTier}.");
         });
 
-    /// <summary>Raises a piece one rarity, up to Legendary, eating <paramref name="secondId"/>.</summary>
-    public Task<ForgeOutcome> AscendAsync(Guid realm, string userId, string? itemId, string? secondId) =>
+    /// <summary>
+    /// Raises a piece one rarity, up to Legendary, eating <paramref name="secondId"/>. Any ascent is the Guided Path's
+    /// Forge step (ClickUp 21), recorded once the transaction is over, so a lost tick never undoes the ascent.
+    /// </summary>
+    public async Task<ForgeOutcome> AscendAsync(Guid realm, string userId, string? itemId, string? secondId)
+    {
+        var outcome = await AscendOnceAsync(realm, userId, itemId, secondId);
+        if (outcome.Succeeded && _firstSteps != null) await _firstSteps.RecordAsync(realm, userId, GuidedPathRules.AscendGift);
+        return outcome;
+    }
+
+    private Task<ForgeOutcome> AscendOnceAsync(Guid realm, string userId, string? itemId, string? secondId) =>
         RunAsync(realm, userId, itemId, async item =>
         {
             var second = await _items.FindAsync(realm, userId, secondId);

@@ -370,6 +370,9 @@ namespace MuggaLuggaTD.Shared
         //   (StewardRules.ClaimEndsOnBoss, BossRules.HasBoss's forced, RunRewardCalculator's forceBoss prices it). The
         //   warlord's killer (HordeState.CleansedBy) has the first claim for StewardRules.FirstClaimHours; WhyNotClaim
         //   refuses anyone else until then.
-        public const string Version = "1.95.0";
+        // 1.96.0 - The Forge step (ClickUp 21/22): GuidedPathRules.AscendGift ("Ascend Hobb's gift") before the chest, recorded
+        //   by any ascent; Hobb's gift (GuidedPathRules.Gift: two Common tier-1 pieces and one ascent's cost) given once at it.
+        //   A chest already opened counts the step done.
+        public const string Version = "1.96.0";
     }
 }
