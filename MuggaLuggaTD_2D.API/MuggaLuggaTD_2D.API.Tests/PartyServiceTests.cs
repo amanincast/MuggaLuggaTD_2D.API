@@ -1204,4 +1204,52 @@ public class PartyServiceTests : IDisposable
         row.GameData = world!.ToJsonString();
         await _db.SaveChangesAsync();
     }
+
+    // -----------------------------------------------------------------
+    // Run drops, phase 2 (ClickUp 32): an ambush drops what it planned
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AnAmbushFight_SendsItsPlan_AndTheClaimGrantsItUpToTheKills()
+    {
+        TestDrops.Droppable(_content);
+        var (instance, _, company) = await AmbushedAsync();
+        var (fought, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
+        Assert.True(fought.Succeeded, fought.Message);
+        // Sent, and the same as stored: the fight drops exactly these.
+        var stored = await TestDrops.StoredAsync(_db, opened!.RunId);
+        Assert.NotNull(opened.Drops);
+        Assert.Equal(stored!.Select(d => (d.Kill, d.Item?.Id, d.Material)), opened.Drops!.Select(d => (d.Kill, d.Item?.Id, d.Material)));
+        int planned = RunRewardCalculator.PlannedEnemies(AmbushRules.SkirmishTier, _content.RunTuning, LocationType.Portal);
+        Assert.All(opened.Drops!, d => Assert.InRange(d.Kill, 1, planned));
+
+        await TestDrops.PlanAsync(_db, opened.RunId, TestDrops.Gear(1, "first"), TestDrops.Gear(planned + 1, "past"));
+        await BackdateAmbushRunAsync(opened.RunId);
+        var (outcome, claim) = await Service.ClaimAmbushAsync(instance, TestIds.Player, company.Id,
+            new AmbushClaimRequest(opened.RunId, true, Contract, KillCount: 999));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(new[] { "first" }, claim!.Items.Select(i => i.Id));
+        Assert.NotNull(await Items.FindAsync(instance, TestIds.Player, "first"));
+    }
+
+    [Fact]
+    public async Task AnAmbushOpenedWithoutAPlan_IsStillPaid_AsBefore()
+    {
+        TestDrops.Droppable(_content);
+        var (instance, _, company) = await AmbushedAsync();
+        var (_, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == opened!.RunId);
+        run.DropsJson = null;
+        await _db.SaveChangesAsync();
+        await BackdateAmbushRunAsync(opened!.RunId);
+
+        var (outcome, claim) = await Service.ClaimAmbushAsync(instance, TestIds.Player, company.Id,
+            new AmbushClaimRequest(opened.RunId, true, Contract));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.True(claim!.Won);
+        Assert.True(claim.Experience > 0);
+    }
+
 }

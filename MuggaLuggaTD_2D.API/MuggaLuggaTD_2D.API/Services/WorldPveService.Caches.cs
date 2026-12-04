@@ -52,6 +52,8 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow
         };
+        // What it drops, decided now (ClickUp 32, phase 2). The cache's chest is still the claim's.
+        PlanDrops(run, state.Level, state.Tier, TreasureMapRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -78,10 +80,13 @@ public partial class WorldPveService
         if (state == null || !await _maps!.TryOpenAsync(state.Map.Id))
             return (new PveOutcome(PveError.LocationNotFound, "That cache has already been opened."), null);
 
+        // The run's own gear and materials are its plan up to the kills made (ClickUp 32, phase 2).
         var rewards = RunRewardCalculator.Calculate(state.Level, state.Tier, _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: TreasureMapRules.SiteType);
-        var materials = MaterialRewardCalculator.Calculate(state.Level, state.Tier, _content.RunTuning,
-            _content.Materials, Random.Shared, site: TreasureMapRules.SiteType);
+            null, Random.Shared, site: TreasureMapRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(state.Tier, _content.RunTuning, TreasureMapRules.SiteType),
+            state.Level, state.Tier, TreasureMapRules.SiteType);
+        rewards.Items = dropped;
         long gold = TreasureMapRules.CacheGold(rewards.Gold);
 
         var rarity = TreasureMapRules.ChestRarity(Random.Shared);

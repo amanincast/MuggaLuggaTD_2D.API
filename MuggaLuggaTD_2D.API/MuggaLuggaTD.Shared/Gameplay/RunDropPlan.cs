@@ -43,6 +43,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Rolls a run's drops, enemy by enemy, numbering each enemy in the order the plan meets them. Either list of
         /// templates may be null, and then nothing of that kind drops. The boss, from the tier that has one, drops
         /// nothing of its own, as it never did.
+        ///
+        /// <para><paramref name="waves"/> sets an open field's wave count where the fight is not the tier's own: a caravan
+        /// fight is <see cref="CaravanRules.Waves"/> waves at its tier (phase 2). Placed fights ignore it.</para>
         /// </summary>
         public static List<RunDrop> Roll(
             int locationLevel,
@@ -52,7 +55,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             IReadOnlyList<MaterialTemplate> materials,
             Random random,
             LocationType? site = null,
-            int rarityStepsDown = 0)
+            int rarityStepsDown = 0,
+            int? waves = null)
         {
             var drops = new List<RunDrop>();
             if (tuning == null || random == null) return drops;
@@ -60,13 +64,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
             bool stuff = materials != null && materials.Count > 0;
 
             bool open = site.HasValue && WavePlan.IsWaveArena(site.Value);
-            int waves = open ? WavePlan.Waves(tuning, locationTier) : WavePlan.PlacedWaves(tuning, locationTier, site);
+            int waveCount = open ? (waves is int w && w > 0 ? w : WavePlan.Waves(tuning, locationTier))
+                                 : WavePlan.PlacedWaves(tuning, locationTier, site);
             double share = open ? WavePlan.PayShare(tuning, locationTier) : 1.0;
             int levelInterval = Math.Max(1, tuning.EnemyLevelIncreaseInterval);
             int baseLevel = Math.Max(1, locationLevel);
             int kill = 0;
 
-            for (int wave = 0; wave < waves; wave++)
+            for (int wave = 0; wave < waveCount; wave++)
             {
                 int enemyLevel = baseLevel + (wave / levelInterval);
                 int perWave = open ? WavePlan.EnemiesInWave(tuning, locationTier, wave + 1) : Math.Max(1, tuning.EnemiesRequiredPerWave);
@@ -111,5 +116,29 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// (<see cref="RunRewardCalculator.PlannedEnemies"/>), and never below none.
         /// </summary>
         public static int ClampKills(int reported, int planned) => Math.Max(0, Math.Min(reported, Math.Max(0, planned)));
+
+        /// <summary>
+        /// The enemies of an open field of <paramref name="waves"/> waves at <paramref name="tier"/>: what a caravan fight's
+        /// plan numbers, and so what its claim's kills are held to. No boss: neither fight has one.
+        /// </summary>
+        public static int OpenFieldEnemies(RunTuning tuning, int tier, int waves)
+        {
+            if (tuning == null) return 0;
+            int total = 0;
+            for (int wave = 1; wave <= waves; wave++) total += WavePlan.EnemiesInWave(tuning, tier, wave);
+            return total;
+        }
+
+        /// <summary>
+        /// The drops kept at a share (phase 2): each one stays with chance <paramref name="share"/>. A road skirmish pays half
+        /// a run (<see cref="AmbushRules.RewardShare"/>); cutting the plan before the fight, rather than the grant after it,
+        /// keeps what falls what is kept.
+        /// </summary>
+        public static List<RunDrop> Kept(IEnumerable<RunDrop> plan, double share, Random random)
+        {
+            if (plan == null) return new List<RunDrop>();
+            if (share >= 1.0 || random == null) return plan.Where(d => d != null).ToList();
+            return plan.Where(d => d != null && random.NextDouble() < share).ToList();
+        }
     }
 }

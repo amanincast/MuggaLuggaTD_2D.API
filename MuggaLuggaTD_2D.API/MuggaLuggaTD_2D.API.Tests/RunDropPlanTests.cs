@@ -108,4 +108,34 @@ public class RunDropPlanTests
         Assert.Empty(RunDropPlan.Roll(10, 2, Tuning, null, null, new Random(1), LocationType.Dungeon));
         Assert.Empty(RunDropPlan.Roll(10, 2, null, Gear, Stuff, new Random(1), LocationType.Dungeon));
     }
+
+    // ---- phase 2 (1.98.0) ----
+
+    [Fact]
+    public void AnOpenFieldOfSetWaves_NumbersOnlyThoseWavesKills()
+    {
+        var tuning = Tuning;
+        int fiveWaves = RunDropPlan.OpenFieldEnemies(tuning, 2, 5);
+        Assert.Equal(Enumerable.Range(1, 5).Sum(w => WavePlan.EnemiesInWave(tuning, 2, w)), fiveWaves);
+        Assert.True(WavePlan.Waves(tuning, 2) > 5, "the tier's own field is longer, or this proves nothing");
+
+        int highest = 0;
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var plan = RunDropPlan.Roll(20, 2, tuning, Gear, Stuff, new Random(seed), LocationType.Portal, waves: 5);
+            if (plan.Count > 0) highest = Math.Max(highest, plan.Max(d => d.Kill));
+        }
+        Assert.InRange(highest, 1, fiveWaves);
+    }
+
+    [Fact]
+    public void Kept_KeepsAShareOfThePlan()
+    {
+        var plan = Enumerable.Range(1, 2000).Select(k => new RunDrop { Kill = k, Material = "x", Quantity = 1 }).ToList();
+        Assert.Empty(RunDropPlan.Kept(plan, 0.0, new Random(1)));
+        Assert.Equal(plan.Count, RunDropPlan.Kept(plan, 1.0, new Random(1)).Count);
+        int half = RunDropPlan.Kept(plan, 0.5, new Random(1)).Count;
+        Assert.InRange(half, 900, 1100);
+    }
+
 }

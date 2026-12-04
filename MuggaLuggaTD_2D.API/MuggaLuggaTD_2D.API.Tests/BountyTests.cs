@@ -287,4 +287,34 @@ public class BountyTests : IDisposable
         Assert.InRange(board.Live.Count, 2, 3);
         Assert.All(board.Live, b => Assert.NotEqual("r0", b.RegionId));
     }
+
+    // -----------------------------------------------------------------
+    // Run drops, phase 2 (ClickUp 32)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AChampionRun_PlansItsDrops_AndTheClaimGrantsThemBesideTheChest()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        long slot = LiveSlot();
+        Assert.Null(await Bounties.DebugPinAsync(_realm, "r2"));
+
+        var (began, runId, _) = await BeginAsync(TestIds.Player, slot);
+        Assert.True(began.Succeeded, began.Message);
+        Assert.NotNull(await TestDrops.StoredAsync(_db, runId));
+
+        await TestDrops.PlanAsync(_db, runId, TestDrops.Gear(1, "first"), TestDrops.Gear(400, "too-far"));
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+        var (claimed, won, _) = await Pve.ClaimAsync(_realm, TestIds.Player, TestIds.Player,
+            new PveClaimRequest(runId, SharedContract.Version, KillCount: 9999));
+
+        Assert.True(claimed.Succeeded, claimed.Message);
+        // Exactly the plan up to the planned fight, however many kills were claimed; the chest is listed on its own.
+        Assert.Equal(new[] { "first" }, won!.Items.Select(i => i.Id));
+        Assert.NotEmpty(won.Bounty!.Chest);
+    }
+
 }

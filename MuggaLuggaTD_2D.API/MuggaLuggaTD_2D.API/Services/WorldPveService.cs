@@ -669,10 +669,12 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = now
         };
+        var encounter = EncounterOf(rift, index, region);
+        // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them.
+        PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        var encounter = EncounterOf(rift, index, region);
         _logger.LogInformation("Rift run {RunId} opened by {User} at {Site} (tier {Tier}, {Donor}, {Mutators}).",
             run.Id, userId, request.SiteId, encounter.Tier, encounter.DonorBiome, string.Join("+", encounter.Mutators));
         return (new PveOutcome(PveError.None), run.Id, encounter);
@@ -734,12 +736,15 @@ public partial class WorldPveService
         clear.LastClearedAt = now;
         await _context.SaveChangesAsync();
 
+        // Gear and materials are the run's plan up to the kills made (ClickUp 32, phase 2); the pricing rolls no gear.
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: RiftRules.SiteType);
+            null, Random.Shared, site: RiftRules.SiteType);
         rewards.Experience = RiftRules.Boosted(rewards.Experience);
         rewards.Gold = RiftRules.Boosted(rewards.Gold);
-        var materials = MaterialRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.Materials, Random.Shared, site: RiftRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
+            encounter.Level, encounter.Tier, RiftRules.SiteType);
+        rewards.Items = dropped;
         foreach (var grant in materials) grant.Quantity = (int)RiftRules.Boosted(grant.Quantity);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"rift-claim run={run.Id}");
