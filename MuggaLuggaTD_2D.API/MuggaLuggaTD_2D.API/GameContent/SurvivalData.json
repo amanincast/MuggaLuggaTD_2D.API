@@ -48,6 +48,6 @@
   "WaveArenaMostStanding": 150,
 
   // A representative enemy, used to value a kill (see RunRewardCalculator.ExperienceForEnemy).
-  "BaseEnemyHealth": 50,
-  "EnemyHealthMultiplierPerLevel": 0.15
+  "BaseEnemyHealth": 75,
+  "EnemyHealthMultiplierPerLevel": 0.25
 }

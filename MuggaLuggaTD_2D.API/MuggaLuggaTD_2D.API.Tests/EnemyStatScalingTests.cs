@@ -1,4 +1,5 @@
 using MuggaLuggaTD.Shared.Gameplay;
+using Newtonsoft.Json.Linq;
 
 namespace MuggaLuggaTD_2D.API.Tests;
 
@@ -27,9 +28,25 @@ public class EnemyStatScalingTests
     [Fact]
     public void HealthGrowsByASharePerLevel_Additively()
     {
-        Assert.Equal(115, EnemyStatScaling.ScaledHealth(100, 2));
-        Assert.Equal(235, EnemyStatScaling.ScaledHealth(100, 10));
-        Assert.Equal(385, EnemyStatScaling.ScaledHealth(100, 20));
+        // 25% a level (was 15%): early heroes one-shot everything (Mike, 2026-12-04).
+        Assert.Equal(125, EnemyStatScaling.ScaledHealth(100, 2));
+        Assert.Equal(325, EnemyStatScaling.ScaledHealth(100, 10));
+        Assert.Equal(575, EnemyStatScaling.ScaledHealth(100, 20));
+    }
+
+    [Fact]
+    public void TheRewardIsPricedFromTheSameGrowthTheFightUses()
+    {
+        // The fight scales by HealthPerLevel; the reward by SurvivalData's EnemyHealthMultiplierPerLevel. They agreed by
+        // coincidence until this pinned them together.
+        var dir = new DirectoryInfo(System.AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MuggaLuggaTD_2D.API", "GameContent", "SurvivalData.json")))
+            dir = dir.Parent;
+        Assert.NotNull(dir);
+        var survival = JObject.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "MuggaLuggaTD_2D.API", "GameContent", "SurvivalData.json")),
+            new JsonLoadSettings { CommentHandling = CommentHandling.Ignore });
+
+        Assert.Equal(EnemyStatScaling.HealthPerLevel, (float)survival["EnemyHealthMultiplierPerLevel"]!, 3);
     }
 
     [Fact]

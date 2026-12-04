@@ -28,7 +28,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -50,7 +50,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -72,7 +72,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -94,7 +94,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -116,7 +116,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -138,7 +138,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -160,7 +160,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -182,7 +182,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -204,7 +204,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -226,7 +226,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -248,7 +248,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -270,7 +270,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -292,7 +292,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -314,7 +314,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -336,7 +336,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -358,7 +358,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -380,7 +380,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -402,7 +402,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -424,7 +424,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -446,7 +446,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -468,7 +468,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -490,7 +490,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -512,7 +512,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -534,7 +534,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -556,7 +556,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 65
+        "BaseValue": 98
       },
       "UnlockableAbilities": [
         {
@@ -578,7 +578,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 65
+        "BaseValue": 98
       },
       "UnlockableAbilities": [
         {
@@ -600,7 +600,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -622,7 +622,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -644,7 +644,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -666,7 +666,7 @@
         "BaseValue": 2.9
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -688,7 +688,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -710,7 +710,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -732,7 +732,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -754,7 +754,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -776,7 +776,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -798,7 +798,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -820,7 +820,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -842,7 +842,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -864,7 +864,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -886,7 +886,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -908,7 +908,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -930,7 +930,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -952,7 +952,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -974,7 +974,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -996,7 +996,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1018,7 +1018,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1040,7 +1040,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1062,7 +1062,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1084,7 +1084,7 @@
         "BaseValue": 3.8
       },
       "MaxHealth": {
-        "BaseValue": 30
+        "BaseValue": 45
       },
       "Pack": {
         "Min": 3,
@@ -1110,7 +1110,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1132,7 +1132,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1154,7 +1154,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1176,7 +1176,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1198,7 +1198,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1220,7 +1220,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1242,7 +1242,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1264,7 +1264,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1286,7 +1286,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1308,7 +1308,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1330,7 +1330,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1352,7 +1352,7 @@
         "BaseValue": 3.2
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1374,7 +1374,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -1396,7 +1396,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -1418,7 +1418,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1440,7 +1440,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1462,7 +1462,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1484,7 +1484,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1506,7 +1506,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -1528,7 +1528,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -1550,7 +1550,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1572,7 +1572,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -1594,7 +1594,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1616,7 +1616,7 @@
         "BaseValue": 2.8
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -1638,7 +1638,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1660,7 +1660,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1682,7 +1682,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1704,7 +1704,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1726,7 +1726,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1748,7 +1748,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1770,7 +1770,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1792,7 +1792,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1814,7 +1814,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1836,7 +1836,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1858,7 +1858,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1880,7 +1880,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -1902,7 +1902,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1924,7 +1924,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -1946,7 +1946,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1968,7 +1968,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -1990,7 +1990,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -2012,7 +2012,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -2034,7 +2034,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 65
+        "BaseValue": 98
       },
       "UnlockableAbilities": [
         {
@@ -2056,7 +2056,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 65
+        "BaseValue": 98
       },
       "UnlockableAbilities": [
         {
@@ -2078,7 +2078,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -2100,7 +2100,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -2122,7 +2122,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -2144,7 +2144,7 @@
         "BaseValue": 2.7
       },
       "MaxHealth": {
-        "BaseValue": 50
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -2166,7 +2166,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -2188,7 +2188,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {
@@ -2210,7 +2210,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 35
+        "BaseValue": 53
       },
       "UnlockableAbilities": [
         {
@@ -2232,7 +2232,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 35
+        "BaseValue": 53
       },
       "UnlockableAbilities": [
         {
@@ -2254,7 +2254,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -2276,7 +2276,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -2298,7 +2298,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -2320,7 +2320,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -2342,7 +2342,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -2364,7 +2364,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 40
+        "BaseValue": 60
       },
       "UnlockableAbilities": [
         {
@@ -2386,7 +2386,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -2408,7 +2408,7 @@
         "BaseValue": 3
       },
       "MaxHealth": {
-        "BaseValue": 45
+        "BaseValue": 68
       },
       "UnlockableAbilities": [
         {
@@ -3163,7 +3163,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -3199,7 +3199,7 @@
         "BaseValue": 2.4
       },
       "MaxHealth": {
-        "BaseValue": 65
+        "BaseValue": 98
       },
       "UnlockableAbilities": [
         {
@@ -3235,7 +3235,7 @@
         "BaseValue": 2.3
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -3271,7 +3271,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -3307,7 +3307,7 @@
         "BaseValue": 2.3
       },
       "MaxHealth": {
-        "BaseValue": 70
+        "BaseValue": 105
       },
       "UnlockableAbilities": [
         {
@@ -3343,7 +3343,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -3379,7 +3379,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 60
+        "BaseValue": 90
       },
       "UnlockableAbilities": [
         {
@@ -3415,7 +3415,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 55
+        "BaseValue": 83
       },
       "UnlockableAbilities": [
         {

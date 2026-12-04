@@ -373,6 +373,9 @@ namespace MuggaLuggaTD.Shared
         // 1.96.0 - The Forge step (ClickUp 21/22): GuidedPathRules.AscendGift ("Ascend Hobb's gift") before the chest, recorded
         //   by any ascent; Hobb's gift (GuidedPathRules.Gift: two Common tier-1 pieces and one ascent's cost) given once at it.
         //   A chest already opened counts the step done.
-        public const string Version = "1.96.0";
+        // 1.97.0 - Beefier mobs: EnemyStatScaling.HealthPerLevel 0.15 -> 0.25 (with content enemy health x1.5 and
+        //   SurvivalData BaseEnemyHealth 75, per-level 0.25). Enemies, elites and bosses all take more to kill; a kill's
+        //   experience (health / 10) rises a little with it.
+        public const string Version = "1.97.0";
     }
 }
