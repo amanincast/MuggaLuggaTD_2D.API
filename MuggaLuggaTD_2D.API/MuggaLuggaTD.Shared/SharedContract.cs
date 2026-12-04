@@ -379,7 +379,8 @@ namespace MuggaLuggaTD.Shared
         //   Gear balance with it: flat damage attributes roll at FlatDamageBaseMax 1.5 (was 5; old ones rescaled by the
         //   API's migration), a piece rolls from its kind's pool (ItemData ExplicitPool: weapons damage + evasion, armour
         //   defense + evasion + health) and so do its influence stars (InfluenceTypesFor), and a weapon's own damage
-        //   counts on every damaging ability (WeaponRules.Damage, +15% a tier).
+        //   counts on every damaging ability (WeaponRules.Damage, +15% a tier, x RarityFactor: 0.25 white, 0.5 green ... 1
+        //   purple ... 2 godlike, so a green set no longer fights like a purple one).
         public const string Version = "1.97.0";
     }
 }

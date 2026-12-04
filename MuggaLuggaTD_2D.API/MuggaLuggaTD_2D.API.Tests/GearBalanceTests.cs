@@ -52,11 +52,19 @@ public class GearBalanceTests
     }
 
     [Fact]
-    public void AWeaponsOwnDamageGrowsWithItsTierOnly()
+    public void AWeaponsOwnDamageGrowsWithItsTierAndItsRarity()
     {
-        Assert.Equal(10, WeaponRules.Damage(10, ItemPowerTier.Tier1));
-        Assert.Equal(16, WeaponRules.Damage(10, ItemPowerTier.Tier5));
-        Assert.Equal(0, WeaponRules.Damage(0, ItemPowerTier.Tier5));
+        Assert.Equal(10, WeaponRules.Damage(10, ItemPowerTier.Tier1, ItemRarityTypes.Rare));
+        Assert.Equal(16, WeaponRules.Damage(10, ItemPowerTier.Tier5, ItemRarityTypes.Rare));
+        Assert.Equal(0, WeaponRules.Damage(0, ItemPowerTier.Tier5, ItemRarityTypes.Rare));
+
+        // A green weapon is half a purple one and a godlike twice it: greens must still be a struggle.
+        Assert.Equal(8, WeaponRules.Damage(10, ItemPowerTier.Tier5, ItemRarityTypes.Uncommon));
+        Assert.Equal(32, WeaponRules.Damage(10, ItemPowerTier.Tier5, ItemRarityTypes.GodLike));
+        var rising = new[] { ItemRarityTypes.Common, ItemRarityTypes.Uncommon, ItemRarityTypes.Magic, ItemRarityTypes.Rare,
+            ItemRarityTypes.Legendary, ItemRarityTypes.Celestial, ItemRarityTypes.GodLike };
+        for (int i = 1; i < rising.Length; i++)
+            Assert.True(WeaponRules.RarityFactor(rising[i]) > WeaponRules.RarityFactor(rising[i - 1]));
     }
 
     [Fact]
