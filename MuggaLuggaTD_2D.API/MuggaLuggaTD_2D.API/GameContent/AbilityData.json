@@ -170,13 +170,12 @@
     },
     {
       "AbilityName": "Fire Bolt",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
       "AbilityLinkName": "Fire_Bolt_1",
-      "MovementType": 1,
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5,
-        "PreventLooping": true
+        "ActivationFrameCount": 5
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -194,17 +193,16 @@
         }
       ],
       "Classification": 1,
-      "TravelSpeed": 0
+      "TravelSpeed": 55
     },
     {
       "AbilityName": "Ice Lance",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Ice_Lance_1",
       "AbilityLinkName": "Ice_Lance_1",
-      "MovementType": 1,
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5,
-        "PreventLooping": true
+        "ActivationFrameCount": 5
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -222,7 +220,7 @@
         }
       ],
       "Classification": 1,
-      "TravelSpeed": 0
+      "TravelSpeed": 55
     },
     {
       "AbilityName": "Stone Spike",
