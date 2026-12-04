@@ -71,6 +71,29 @@ public class FirstStepsController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Old Hobb's gift for the Forge step (ClickUp 21): a matching pair and one ascent's cost, once, while that step is
+    /// the current one. The pieces come back for the client to add to its inventory; the materials and gold are in the
+    /// wallet and the purse.
+    /// </summary>
+    [HttpPost("gift")]
+    public async Task<ActionResult<FirstStepsGiftResponse>> TakeGift(Guid gameInstanceId)
+    {
+        var userId = UserId();
+        if (userId == null) return Unauthorized();
+        if (!await HasAccess(gameInstanceId, userId)) return Forbid();
+        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+
+        var (error, items, cost) = await _steps.TakeGiftAsync(gameInstanceId, userId);
+        return error switch
+        {
+            FirstStepsError.None => Ok(new FirstStepsGiftResponse(items, cost!.Materials, cost.Gold, (await ProgressOf(gameInstanceId, userId)).Done)),
+            FirstStepsError.NotFinished => Conflict(new { error = "Hobb's gift waits for the Forge step." }),
+            FirstStepsError.AlreadyOpened => Conflict(new { error = "Hobb has already given you his gift on this world." }),
+            _ => Conflict(new { error = "There is no gear to give." })
+        };
+    }
+
     /// <summary>Debug, Development only: records every step up to and including the one named (Combat Debug).</summary>
     [HttpPost("debug/complete")]
     public async Task<ActionResult<FirstStepsResponse>> DebugComplete(Guid gameInstanceId, [FromBody] FirstStepsMarkRequest request)
@@ -98,7 +121,7 @@ public class FirstStepsController : ControllerBase
     private async Task<FirstStepsResponse> ProgressOf(Guid gameInstanceId, string userId)
     {
         var path = await _steps.PathAsync(gameInstanceId, userId);
-        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran);
+        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran, path.GiftTaken);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);

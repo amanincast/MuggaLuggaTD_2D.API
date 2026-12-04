@@ -32,11 +32,13 @@ public class FirstStepsService
     private readonly ItemLedgerService _items;
     private readonly ISessionLog _sessionLog;
     private readonly MaterialWalletService? _wallet;
+    private readonly GoldService? _gold;
 
     public FirstStepsService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items,
-        ISessionLog sessionLog, MaterialWalletService? wallet = null)
+        ISessionLog sessionLog, MaterialWalletService? wallet = null, GoldService? gold = null)
     {
         _wallet = wallet;
+        _gold = gold;
         _context = context;
         _content = content;
         _items = items;
@@ -51,7 +53,8 @@ public class FirstStepsService
     /// The path as it stands: the steps done (in order), the current one, chapter 3's region, the chest, and whether the
     /// player has raided or besieged before (so the path never hides what they already use: row 8).
     /// </summary>
-    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran = false);
+    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran = false,
+        bool GiftTaken = false);
 
     /// <summary>
     /// The path: the steps recorded, those the realm's state shows (<see cref="GuidedPathRules.Derived"/>), and those
@@ -97,7 +100,8 @@ public class FirstStepsService
         bool veteran = await _context.RegionRaids.AnyAsync(r => r.GameInstanceId == gameInstanceId && r.UserId == userId)
                        || await _context.Sieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.AttackerUserId == userId);
         var ordered = GuidedPathRules.Steps.Select(s => s.Key).Where(done.Contains).ToList();
-        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null, veteran);
+        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null, veteran,
+            progress?.DoneSteps.Contains(GuidedPathRules.GiftKey) == true);
     }
 
     /// <summary>
@@ -244,6 +248,45 @@ public class FirstStepsService
 
         _sessionLog.Log("FIRST-STEPS-CHEST", $"user={userId} realm={gameInstanceId} item={item.ItemName} rarity={item.Rarity}");
         return (FirstStepsError.None, item);
+    }
+
+    /// <summary>
+    /// Old Hobb's gift for the Forge step (ClickUp 21): two Common pieces of one kind and just what ascending one costs
+    /// (<see cref="GuidedPathRules.Gift"/>). Given once, and only while that step is the current one. The key is written
+    /// first, so a racing second request (<see cref="FirstStepsProgress.Revision"/>) gives nothing.
+    /// </summary>
+    public async Task<(FirstStepsError Error, List<ItemSaveData> Items, ForgeCost? Cost)> TakeGiftAsync(Guid gameInstanceId, string userId)
+    {
+        var path = await PathAsync(gameInstanceId, userId);
+        if (path.GiftTaken) return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
+        if (!GuidedPathRules.GiftDue(path.Done)) return (FirstStepsError.NotFinished, new List<ItemSaveData>(), null);
+
+        var template = GuidedPathRules.GiftTemplate(_content.DroppableItems.ToList(), userId, gameInstanceId.ToString());
+        if (template == null || _wallet == null || _gold == null) return (FirstStepsError.NothingToGive, new List<ItemSaveData>(), null);
+
+        var progress = await _context.FirstStepsProgress
+            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        if (progress == null) return (FirstStepsError.NotFinished, new List<ItemSaveData>(), null);
+        try
+        {
+            progress.Done = string.Join(',', progress.DoneSteps.Append(GuidedPathRules.GiftKey).Distinct());
+            progress.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            _context.Entry(progress).State = EntityState.Detached;
+            return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
+        }
+
+        var (pieces, cost) = GuidedPathRules.Gift(template, Dice);
+        await _items.GrantAsync(gameInstanceId, userId, pieces, "guided path forge gift");
+        if (cost.Materials.Count > 0) await _wallet.GrantAsync(gameInstanceId, userId, cost.Materials, "guided path forge gift");
+        if (cost.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, cost.Gold, "guided path forge gift");
+
+        _sessionLog.Log("PATH-GIFT", $"user={userId} realm={gameInstanceId} item={template.ItemName}x2 gold={cost.Gold} " +
+                                     string.Join(" ", cost.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}")));
+        return (FirstStepsError.None, pieces, cost);
     }
 
     /// <summary>Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump).</summary>

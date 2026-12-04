@@ -43,9 +43,13 @@ public class FirstStepsTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
-    private FirstStepsService Steps =>
-        new(_db, _content, new ItemLedgerService(_db, _log, NullLogger<ItemLedgerService>.Instance), _log,
-            new MaterialWalletService(_db, _log, NullLogger<MaterialWalletService>.Instance));
+    private ItemLedgerService Ledger => new(_db, _log, NullLogger<ItemLedgerService>.Instance);
+    private MaterialWalletService Wallet => new(_db, _log, NullLogger<MaterialWalletService>.Instance);
+    private GoldService Gold => new(_db, _log, NullLogger<GoldService>.Instance);
+
+    private FirstStepsService Steps => new(_db, _content, Ledger, _log, Wallet, Gold);
+
+    private ForgeService Forge => new(_db, _content, Ledger, Wallet, Gold, _log, NullLogger<ForgeService>.Instance, Steps);
 
     private int Held(Guid realm, string material) =>
         _db.PlayerMaterials.Where(m => m.GameInstanceId == realm && m.UserId == Player && m.MaterialName == material)
@@ -349,5 +353,121 @@ public class FirstStepsTests : IDisposable
         _db.RegionRaids.Add(new RegionRaid { GameInstanceId = Emberhold, UserId = Player, RegionId = "r9" });
         await _db.SaveChangesAsync();
         Assert.True((await Steps.PathAsync(Emberhold, Player)).Veteran);
+    }
+
+    // -----------------------------------------------------------------
+    // The Forge step and Old Hobb's gift (ClickUp 21 and 22)
+    // -----------------------------------------------------------------
+
+    private async Task UpToTheForge(Guid realm)
+    {
+        foreach (var step in PathSteps.TakeWhile(s => s != GuidedPathRules.AscendGift)) await Steps.RecordAsync(realm, Player, step);
+    }
+
+    [Fact]
+    public async Task TheForgeStep_ComesAfterSendingACompany_AndBeforeTheChest()
+    {
+        var keys = GuidedPathRules.Steps.Select(s => s.Key).ToList();
+        Assert.Equal(keys.IndexOf(GuidedPathRules.Auto) + 1, keys.IndexOf(GuidedPathRules.AscendGift));
+        Assert.Equal(keys.IndexOf(GuidedPathRules.Chest) - 1, keys.IndexOf(GuidedPathRules.AscendGift));
+        Assert.Equal(4, GuidedPathRules.ChapterOf(GuidedPathRules.AscendGift));
+        Assert.False(GuidedPathRules.MayClientReport(GuidedPathRules.AscendGift), "the server records an ascent itself");
+
+        await UpToTheForge(Emberhold);
+        Assert.Equal(GuidedPathRules.AscendGift, (await Steps.PathAsync(Emberhold, Player)).Current);
+        Assert.Equal(FirstStepsError.NotFinished, (await Steps.OpenChestAsync(Emberhold, Player)).Error);
+    }
+
+    [Fact]
+    public async Task TheGift_WaitsForTheForgeStep()
+    {
+        await DoAllBut(Emberhold, GuidedPathRules.Auto);
+
+        var (error, items, _) = await Steps.TakeGiftAsync(Emberhold, Player);
+
+        Assert.Equal(FirstStepsError.NotFinished, error);
+        Assert.Empty(items);
+        Assert.False(await _db.ItemGrants.AnyAsync(g => g.GameInstanceId == Emberhold));
+    }
+
+    [Fact]
+    public async Task TheGift_IsAMatchingCommonPair_AndJustWhatOneAscentCosts_GivenOnce()
+    {
+        await UpToTheForge(Emberhold);
+
+        var (error, items, cost) = await Steps.TakeGiftAsync(Emberhold, Player);
+
+        Assert.Equal(FirstStepsError.None, error);
+        Assert.Equal(2, items.Count);
+        Assert.All(items, i => Assert.Equal(ItemRarityTypes.Common, i.Rarity));
+        Assert.All(items, i => Assert.Equal(ItemPowerTier.Tier1, i.PowerTier));
+        Assert.Equal(items[0].ItemName, items[1].ItemName);
+        Assert.True(ForgeRules.CanFeed(items[0], items[1]), "one feeds the other");
+        foreach (var item in items)
+            Assert.True(await _db.ItemGrants.AnyAsync(g => g.GameInstanceId == Emberhold && g.UserId == Player && g.ItemId == item.Id),
+                "an item the ledger did not record would vanish at the next save");
+
+        var ascent = ForgeRules.AscendCost(items[0]);
+        Assert.Equal(ascent.Gold, cost!.Gold);
+        Assert.Equal(ascent.Gold, await Gold.BalanceAsync(Emberhold, Player));
+        foreach (var m in ascent.Materials) Assert.Equal(m.Quantity, Held(Emberhold, m.MaterialName));
+        Assert.True((await Steps.PathAsync(Emberhold, Player)).GiftTaken);
+
+        var again = await Steps.TakeGiftAsync(Emberhold, Player);
+        Assert.Equal(FirstStepsError.AlreadyOpened, again.Error);
+        Assert.Equal(2, await _db.ItemGrants.CountAsync(g => g.GameInstanceId == Emberhold));
+        Assert.Equal(ascent.Gold, await Gold.BalanceAsync(Emberhold, Player));
+    }
+
+    [Fact]
+    public async Task AscendingTheGift_DoesTheStep_AndReadiesTheChest()
+    {
+        await UpToTheForge(Emberhold);
+        var (_, items, _) = await Steps.TakeGiftAsync(Emberhold, Player);
+        var save = new System.Text.Json.Nodes.JsonObject
+        {
+            ["Characters"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject { ["Id"] = "hero-1", ["Level"] = 1 }),
+            ["InventoryItems"] = new System.Text.Json.Nodes.JsonArray(items.Select(i => System.Text.Json.JsonSerializer.SerializeToNode(i)).ToArray()),
+        };
+        await _db.AddPlayerSaveAsync(Emberhold, Player, save.ToJsonString());
+
+        var outcome = await Forge.AscendAsync(Emberhold, Player, items[0].Id, items[1].Id);
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(0, await Gold.BalanceAsync(Emberhold, Player));
+        var path = await Steps.PathAsync(Emberhold, Player);
+        Assert.Contains(GuidedPathRules.AscendGift, path.Done);
+        Assert.Equal(GuidedPathRules.Chest, path.Current);
+        Assert.Equal(FirstStepsError.None, (await Steps.OpenChestAsync(Emberhold, Player)).Error);
+    }
+
+    [Fact]
+    public async Task APathFinishedBeforeTheForgeStep_IsNotSentBackToIt()
+    {
+        foreach (var step in PathSteps.Where(s => s != GuidedPathRules.AscendGift)) await Steps.RecordAsync(Emberhold, Player, step);
+        var progress = await _db.FirstStepsProgress.FirstAsync(p => p.GameInstanceId == Emberhold && p.UserId == Player);
+        progress.ChestOpenedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        var path = await Steps.PathAsync(Emberhold, Player);
+
+        Assert.Null(path.Current);
+        Assert.Equal(FirstStepsError.NotFinished, (await Steps.TakeGiftAsync(Emberhold, Player)).Error);
+    }
+
+    [Fact]
+    public void TheGiftsKind_IsAWeapon_TheSameForEveryReader()
+    {
+        var templates = new List<ItemTemplate>
+        {
+            new() { ItemName = "Iron Cap", ItemType = ItemTypes.Helmet },
+            new() { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon },
+            new() { ItemName = "Ash Bow", ItemType = ItemTypes.Weapon },
+        };
+        var a = GuidedPathRules.GiftTemplate(templates, Player, Emberhold.ToString());
+        Assert.Equal(ItemTypes.Weapon, a!.ItemType);
+        Assert.Same(a, GuidedPathRules.GiftTemplate(templates, Player, Emberhold.ToString()));
+        Assert.Equal("Iron Cap", GuidedPathRules.GiftTemplate(templates.Take(1).ToList(), Player, "x")!.ItemName);
+        Assert.Null(GuidedPathRules.GiftTemplate(new List<ItemTemplate>(), Player, "x"));
     }
 }
