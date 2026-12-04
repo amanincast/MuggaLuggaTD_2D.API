@@ -141,7 +141,7 @@ public class ForgeService
             var cost = ForgeRules.ImbueCost(item, affinity.Value, crystal);
             if (await PayAsync(realm, userId, cost, $"forge-imbue {item.Id}") is { } unpaid) return unpaid;
 
-            ForgeRules.Imbue(item, affinity.Value);
+            ForgeRules.Imbue(item, affinity.Value, PoolOf(item));
             await _items.ReplaceAsync(realm, userId, item, $"forge imbue {affinity.Value} -> {stars}");
             await _context.SaveChangesAsync();
             return await DoneAsync(realm, userId, item, null, cost, new List<MaterialGrant>(),

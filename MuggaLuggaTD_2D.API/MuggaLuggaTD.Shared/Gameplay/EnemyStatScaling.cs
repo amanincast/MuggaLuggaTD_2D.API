@@ -20,8 +20,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static class EnemyStatScaling
     {
-        /// <summary>Extra health per level, as a share of the base. Additive, not compounding.</summary>
-        public const float HealthPerLevel = 0.15f;
+        /// <summary>
+        /// Extra health per level, as a share of the base. Additive, not compounding. Was 0.15: early heroes one-shot
+        /// most enemies, so gear, picks and awakening never felt needed (Mike, 2026-12-04). With content base health
+        /// x1.5 it makes an enemy x1.5 at level 1, ~x1.8 at the top of tier 1 and ~x2.2 at level 20.
+        /// Must match <c>SurvivalData.EnemyHealthMultiplierPerLevel</c>, which prices the reward.
+        /// </summary>
+        public const float HealthPerLevel = 0.25f;
 
         /// <summary>
         /// What share of an ability's listed damage an enemy actually deals. The ability's own number

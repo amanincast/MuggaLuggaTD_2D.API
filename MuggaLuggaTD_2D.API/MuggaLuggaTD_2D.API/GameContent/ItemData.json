@@ -7,6 +7,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_0", "Prefix": "Leather" },
@@ -32,6 +34,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_1", "Prefix": "Leather" },
@@ -57,6 +61,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_2", "Prefix": "Leather" },
@@ -82,6 +88,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_3", "Prefix": "Leather" },
@@ -107,6 +115,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_4", "Prefix": "Leather" },
@@ -132,6 +142,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_5", "Prefix": "Leather" },
@@ -157,6 +169,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_6", "Prefix": "Leather" },
@@ -182,6 +196,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_7", "Prefix": "Leather" },
@@ -207,6 +223,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_8", "Prefix": "Leather" },
@@ -232,6 +250,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 1,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_9", "Prefix": "Leather" },
@@ -259,6 +279,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_20", "Prefix": "Leather" },
@@ -284,6 +306,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_21", "Prefix": "Leather" },
@@ -309,6 +333,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_22", "Prefix": "Leather" },
@@ -334,6 +360,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_23", "Prefix": "Leather" },
@@ -359,6 +387,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_24", "Prefix": "Leather" },
@@ -384,6 +414,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_25", "Prefix": "Leather" },
@@ -409,6 +441,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_26", "Prefix": "Leather" },
@@ -434,6 +468,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_27", "Prefix": "Leather" },
@@ -459,6 +495,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_28", "Prefix": "Leather" },
@@ -484,6 +522,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 2,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_29", "Prefix": "Leather" },
@@ -511,6 +551,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_40", "Prefix": "Leather" },
@@ -536,6 +578,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_41", "Prefix": "Leather" },
@@ -561,6 +605,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_42", "Prefix": "Leather" },
@@ -586,6 +632,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_43", "Prefix": "Leather" },
@@ -611,6 +659,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_44", "Prefix": "Leather" },
@@ -636,6 +686,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_45", "Prefix": "Leather" },
@@ -661,6 +713,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_46", "Prefix": "Leather" },
@@ -686,6 +740,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_47", "Prefix": "Leather" },
@@ -711,6 +767,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_48", "Prefix": "Leather" },
@@ -736,6 +794,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 3,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_49", "Prefix": "Leather" },
@@ -763,6 +823,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_60", "Prefix": "Leather" },
@@ -788,6 +850,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_61", "Prefix": "Leather" },
@@ -813,6 +877,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_62", "Prefix": "Leather" },
@@ -838,6 +904,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_63", "Prefix": "Leather" },
@@ -863,6 +931,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_64", "Prefix": "Leather" },
@@ -888,6 +958,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_65", "Prefix": "Leather" },
@@ -913,6 +985,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_66", "Prefix": "Leather" },
@@ -938,6 +1012,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_67", "Prefix": "Leather" },
@@ -963,6 +1039,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_68", "Prefix": "Leather" },
@@ -988,6 +1066,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 4,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_69", "Prefix": "Leather" },
@@ -1015,6 +1095,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_80", "Prefix": "Leather" },
@@ -1040,6 +1122,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_81", "Prefix": "Leather" },
@@ -1065,6 +1149,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_82", "Prefix": "Leather" },
@@ -1090,6 +1176,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_83", "Prefix": "Leather" },
@@ -1115,6 +1203,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_84", "Prefix": "Leather" },
@@ -1140,6 +1230,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_85", "Prefix": "Leather" },
@@ -1165,6 +1257,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_86", "Prefix": "Leather" },
@@ -1190,6 +1284,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_87", "Prefix": "Leather" },
@@ -1215,6 +1311,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_88", "Prefix": "Leather" },
@@ -1240,6 +1338,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 5,
+
+            "ExplicitPool": ["Health", "IncreasedDefensePercent", "EvasionFlat", "EvasionPercent", "AffinityDefenseFlat", "AffinityDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Armor/Item_Sheet_Armor",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Armor_89", "Prefix": "Leather" },
@@ -2105,6 +2205,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_280", "Prefix": "Iron" },
@@ -2130,6 +2232,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_281", "Prefix": "Iron" },
@@ -2155,6 +2259,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_20", "Prefix": "Iron" },
@@ -2180,6 +2286,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_24", "Prefix": "Iron" },
@@ -2205,6 +2313,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_28", "Prefix": "Iron" },
@@ -2230,6 +2340,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_282", "Prefix": "Iron" },
@@ -2255,6 +2367,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_23", "Prefix": "Iron" },
@@ -2280,6 +2394,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_34", "Prefix": "Iron" },
@@ -2305,6 +2421,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_33", "Prefix": "Iron" },
@@ -2330,6 +2448,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_283", "Prefix": "Iron" },
@@ -2355,6 +2475,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_246", "Prefix": "Wooden" },
@@ -2380,6 +2502,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_247", "Prefix": "Wooden" },
@@ -2405,6 +2529,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_290", "Prefix": "Iron" },
@@ -2430,6 +2556,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_290", "Prefix": "Iron" },
@@ -2455,6 +2583,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_289", "Prefix": "Iron" },
@@ -2480,6 +2610,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_254", "Prefix": "Wooden" },
@@ -2505,6 +2637,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_255", "Prefix": "Wooden" },
@@ -2530,6 +2664,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 11,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_288", "Prefix": "Iron" },
@@ -2557,6 +2693,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 12,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_259", "Prefix": "Wooden" },
@@ -2582,6 +2720,8 @@
             "IsDroppable": true,
             "IsPurchasable": true,
             "ItemType": 12,
+
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_258", "Prefix": "Wooden" },
