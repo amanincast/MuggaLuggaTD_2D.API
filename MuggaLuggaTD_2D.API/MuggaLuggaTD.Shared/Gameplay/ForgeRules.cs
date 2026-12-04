@@ -203,11 +203,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Adds a star of <paramref name="affinity"/> (a new influence at one star if it had none) and the
         /// influence bonus attribute that star brings, rolled fresh.</summary>
-        public static void Imbue(IItemData item, AffinityTypes affinity)
+        public static void Imbue(IItemData item, AffinityTypes affinity, List<ItemExplicitTypes> explicitPool = null)
         {
             AddStar(item, affinity);
             if (item.ExplicitAttributes == null) item.ExplicitAttributes = new List<ItemExplicitAttribute>();
-            var bonus = ItemAttributeRoller.RollInfluenceBonus(item.PowerTier, item.Rarity, affinity);
+            var bonus = ItemAttributeRoller.RollInfluenceBonus(item.PowerTier, item.Rarity, affinity, explicitPool);
             if (bonus != null) item.ExplicitAttributes.Add(bonus);
         }
 

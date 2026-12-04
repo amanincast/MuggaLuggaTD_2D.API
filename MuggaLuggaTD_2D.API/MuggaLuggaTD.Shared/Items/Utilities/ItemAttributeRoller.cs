@@ -157,7 +157,7 @@ namespace Items.Utilities
                 {
                     for (int star = 0; star < influence.Stars; star++)
                     {
-                        var attribute = RollInfluenceBonusAttribute(tier, rarity, influence.AffinityType);
+                        var attribute = RollInfluenceBonusAttribute(tier, rarity, influence.AffinityType, explicitPool);
                         if (attribute != null)
                         {
                             result.Add(attribute);
@@ -211,10 +211,12 @@ namespace Items.Utilities
         private static ItemExplicitAttribute RollInfluenceBonusAttribute(
             ItemPowerTier tier,
             ItemRarityTypes rarity,
-            AffinityTypes affinityType)
+            AffinityTypes affinityType,
+            List<ItemExplicitTypes> explicitPool = null)
         {
-            // Influence bonuses are always affinity-based damage or defense
-            var affinityTypes = new[] { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDefenseFlat };
+            // Influence bonuses are always affinity-based damage or defense, and keep to the piece's kind: a weapon's
+            // pool has no defense and armour's no damage (a stat pool per category, Mike 2026-12-02).
+            var affinityTypes = InfluenceTypesFor(explicitPool);
             var selectedType = affinityTypes[_random.Next(affinityTypes.Length)];
 
             float baseValue = CalculateExplicitValue(selectedType, tier, rarity);
@@ -259,8 +261,23 @@ namespace Items.Utilities
 
         /// <summary>One influence bonus attribute of <paramref name="affinity"/>, as a drop rolls one per star. The
         /// Forge's Imbue rolls one for the star it adds.</summary>
-        public static ItemExplicitAttribute RollInfluenceBonus(ItemPowerTier tier, ItemRarityTypes rarity, AffinityTypes affinity) =>
-            RollInfluenceBonusAttribute(tier, rarity, affinity);
+        public static ItemExplicitAttribute RollInfluenceBonus(ItemPowerTier tier, ItemRarityTypes rarity, AffinityTypes affinity,
+            List<ItemExplicitTypes> explicitPool = null) =>
+            RollInfluenceBonusAttribute(tier, rarity, affinity, explicitPool);
+
+        /// <summary>
+        /// The kinds an influence star may add to a piece with this pool: flat damage if the pool has damage, flat
+        /// defense if it has defense, both if it has either or neither (no pool: a relic or cape rolls anything).
+        /// </summary>
+        public static ItemExplicitTypes[] InfluenceTypesFor(List<ItemExplicitTypes> explicitPool)
+        {
+            var both = new[] { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDefenseFlat };
+            if (explicitPool == null || explicitPool.Count == 0) return both;
+            bool damage = explicitPool.Contains(ItemExplicitTypes.AffinityDamageFlat) || explicitPool.Contains(ItemExplicitTypes.AffinityDamagePercent);
+            bool defense = explicitPool.Contains(ItemExplicitTypes.AffinityDefenseFlat) || explicitPool.Contains(ItemExplicitTypes.AffinityDefensePercent);
+            if (damage == defense) return both;
+            return damage ? new[] { ItemExplicitTypes.AffinityDamageFlat } : new[] { ItemExplicitTypes.AffinityDefenseFlat };
+        }
 
         /// <summary>An implicit attribute's value at a tier (it has no roll: the tier decides it).</summary>
         public static float ImplicitValue(ItemImplicitTypes type, ItemPowerTier tier) => CalculateImplicitValue(type, tier);
@@ -285,6 +302,16 @@ namespace Items.Utilities
         /// <summary>
         /// Gets the base maximum value for an explicit attribute type at Common rarity.
         /// </summary>
+        /// <summary>
+        /// The most a Common flat damage attribute rolls at tier 1 (doubled per rarity, +15% per tier). Was 5: a purple
+        /// one then added ~+48 to every hit of its element, more than the attack itself, so a damage set one-shot
+        /// everything (Mike, 2026-12-04). Items rolled before keep their place in the range: <see cref="FlatDamageRescale"/>.
+        /// </summary>
+        public const float FlatDamageBaseMax = 1.5f;
+
+        /// <summary>What a flat damage value rolled at the old base (5) is multiplied by to sit at the same place now.</summary>
+        public const float FlatDamageRescale = FlatDamageBaseMax / 5f;
+
         private static float GetBaseMaxValue(ItemExplicitTypes type)
         {
             switch (type)
@@ -298,7 +325,7 @@ namespace Items.Utilities
                 case ItemExplicitTypes.EvasionPercent:
                     return 3f;
                 case ItemExplicitTypes.AffinityDamageFlat:
-                    return 5f;
+                    return FlatDamageBaseMax;
                 case ItemExplicitTypes.AffinityDefenseFlat:
                     return 10f;
                 case ItemExplicitTypes.AffinityDamagePercent:
