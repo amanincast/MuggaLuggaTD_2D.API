@@ -95,7 +95,10 @@ public class GameContentProvider : IGameContentProvider
         "DialogueData",
         "SurvivalData",
         "StatusEffectData",
-        "SignatureData"
+        "SignatureData",
+        // Level-up cards: rarity, weights and caps. Client only (run picks never reach the server); served so it
+        // can be tuned without a build.
+        "RunCardData"
     };
 
     /// <summary>
