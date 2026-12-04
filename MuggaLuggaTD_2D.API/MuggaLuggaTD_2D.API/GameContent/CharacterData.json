@@ -2438,7 +2438,7 @@
       "SignatureAffinity": 2
     },
     {
-      "TypeName": "Lightning Mage",
+      "TypeName": "Mage",
       "Class": "Mage",
       "PrefabAssetLocation": "Prefabs/Characters/Allies/AllyCharacter",
       "SpriteLibraryAssetLocation": "Animation/Characters/Allies/Mage/Ally_Mage_1",
@@ -2453,7 +2453,7 @@
       "SignatureAffinity": 4
     },
     {
-      "TypeName": "Lightning Mage",
+      "TypeName": "Mage",
       "Class": "Mage",
       "PrefabAssetLocation": "Prefabs/Characters/Allies/AllyCharacter",
       "SpriteLibraryAssetLocation": "Animation/Characters/Allies/Mage/Ally_Mage_2",
@@ -2468,7 +2468,7 @@
       "SignatureAffinity": 4
     },
     {
-      "TypeName": "Water Mage",
+      "TypeName": "Mage",
       "Class": "Mage",
       "PrefabAssetLocation": "Prefabs/Characters/Allies/AllyCharacter",
       "SpriteLibraryAssetLocation": "Animation/Characters/Allies/Mage/Ally_Mage_3",
@@ -2483,7 +2483,7 @@
       "SignatureAffinity": 2
     },
     {
-      "TypeName": "Water Mage",
+      "TypeName": "Mage",
       "Class": "Mage",
       "PrefabAssetLocation": "Prefabs/Characters/Allies/AllyCharacter",
       "SpriteLibraryAssetLocation": "Animation/Characters/Allies/Mage/Ally_Mage_4",
