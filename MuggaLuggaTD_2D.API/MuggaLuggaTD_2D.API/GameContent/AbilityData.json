@@ -169,6 +169,33 @@
       "TravelSpeed": 0
     },
     {
+      "AbilityName": "Lightning Bolt",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Bolt_1",
+      "AbilityLinkName": "Lightning_Bolt_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 5
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 10
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 4,
+          "Damage": {
+            "BaseValue": 50
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 55
+    },
+    {
       "AbilityName": "Fire Bolt",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
       "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
