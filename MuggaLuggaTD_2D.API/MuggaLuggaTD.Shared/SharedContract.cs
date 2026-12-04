@@ -373,7 +373,11 @@ namespace MuggaLuggaTD.Shared
         // 1.96.0 - The Forge step (ClickUp 21/22): GuidedPathRules.AscendGift ("Ascend Hobb's gift") before the chest, recorded
         //   by any ascent; Hobb's gift (GuidedPathRules.Gift: two Common tier-1 pieces and one ascent's cost) given once at it.
         //   A chest already opened counts the step done.
-        // 1.97.0 - Beefier mobs: EnemyStatScaling.HealthPerLevel 0.15 -> 0.25 (with content enemy health x1.5 and
+        // 1.98.0 - Run drops, phase 2 (ClickUp 32): rifts, bounties and caches roll their plan when they open, like sites.
+        //   Ambushes and caravan fights do too (AmbushFightResponse.Drops; AmbushClaimRequest.KillCount): a tier-1 open
+        //   field, or a caravan's waves (RunDropPlan.Roll's waves, OpenFieldEnemies), kept at the skirmish's half
+        //   (RunDropPlan.Kept). (1.97.0 was taken by an unmerged branch.)
+        // 1.99.0 - Beefier mobs: EnemyStatScaling.HealthPerLevel 0.15 -> 0.25 (with content enemy health x1.5 and
         //   SurvivalData BaseEnemyHealth 75, per-level 0.25). Enemies, elites and bosses all take more to kill; a kill's
         //   experience (health / 10) rises a little with it.
         //   Gear balance with it: flat damage attributes roll at FlatDamageBaseMax 1.5 (was 5; old ones rescaled by the
@@ -381,6 +385,6 @@ namespace MuggaLuggaTD.Shared
         //   defense + evasion + health) and so do its influence stars (InfluenceTypesFor), and a weapon's own damage
         //   counts on every damaging ability (WeaponRules.Damage, +15% a tier, x RarityFactor: 0.25 white, 0.5 green ... 1
         //   purple ... 2 godlike, so a green set no longer fights like a purple one).
-        public const string Version = "1.97.0";
+        public const string Version = "1.99.0";
     }
 }

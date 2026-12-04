@@ -7,7 +7,7 @@ using MuggaLuggaTD_2D.API.Data;
 namespace MuggaLuggaTD_2D.API.Migrations
 {
     /// <summary>
-    /// Gear balance (shared 1.97.0, Mike 2026-12-04): flat damage attributes now roll at a base of 1.5, not 5, so every
+    /// Gear balance (shared 1.99.0, Mike 2026-12-04): flat damage attributes now roll at a base of 1.5, not 5, so every
     /// one already rolled is multiplied by 0.3 (ItemAttributeRoller.FlatDamageRescale) and keeps its place in its range.
     /// Data only, run once by `migrate`: the ledger (the truth a save is written back to), the Bazaar's copies, stored
     /// saves (garrison and PvP power read them) and the planned drops of runs still open. Other attributes, and the

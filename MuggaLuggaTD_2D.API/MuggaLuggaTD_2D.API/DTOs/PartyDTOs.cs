@@ -75,7 +75,9 @@ public record RiftbornDto(
 public record AmbushFightResponse(
     Guid RunId,
     AmbushDto Ambush,
-    PartiesResponse Parties
+    PartiesResponse Parties,
+    // What the fight drops (1.98.0, ClickUp 32 phase 2): on the n-th enemy felled, already cut to the skirmish's share.
+    List<RunDrop>? Drops = null
 );
 
 public record AmbushClaimRequest(
@@ -87,7 +89,9 @@ public record AmbushClaimRequest(
     // A caravan fight: the wagons still standing at its end (a report, held to what it started with), and whether
     // the defence was perfect (CaravanRules.IsPerfect). Ignored for an ordinary ambush.
     int? WagonsStanding = null,
-    bool? Perfect = null
+    bool? Perfect = null,
+    // Enemies felled (1.98.0): the claim grants the run's plan up to this, held to the fight it planned.
+    int? KillCount = null
 );
 
 /// <summary>What fighting an ambush came to. A loss pays nothing and turns the company back.</summary>

@@ -623,4 +623,21 @@ public class CaravanEscortTests : IDisposable
         var goods = CaravanRules.DeliveredMaterials(new[] { new MaterialGrant { MaterialName = "Grain", Quantity = 1 } }, 1);
         Assert.Empty(goods);   // a third of one rounds to none
     }
+
+    // -----------------------------------------------------------------
+    // Run drops, phase 2 (ClickUp 32)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task ACaravanFight_PlansItsDropsOnItsOwnWaves()
+    {
+        TestDrops.Droppable(_content);
+        var (_, _, _, _, _, fight) = await AmbushedAsync();
+
+        // Numbered on the caravan fight's five waves, never the sixth an open field of its tier would have.
+        int enemies = RunDropPlan.OpenFieldEnemies(_content.RunTuning, CaravanRules.Tier, CaravanRules.Waves);
+        Assert.NotNull(fight.Drops);
+        Assert.All(fight.Drops!, d => Assert.InRange(d.Kill, 1, enemies));
+    }
+
 }

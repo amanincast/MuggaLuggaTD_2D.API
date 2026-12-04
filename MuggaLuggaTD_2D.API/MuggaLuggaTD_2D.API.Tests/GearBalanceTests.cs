@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// Gear balance (shared 1.97.0, Mike 2026-12-04): a purple flat damage attribute added ~+48 to every hit, more than the
+/// Gear balance (shared 1.99.0, Mike 2026-12-04): a purple flat damage attribute added ~+48 to every hit, more than the
 /// attack, so a damage set one-shot every tier-3 enemy. Flat damage is smaller, each kind of piece rolls from its own
 /// pool, and a weapon's own damage counts.
 /// </summary>
