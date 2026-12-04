@@ -69,10 +69,12 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = now
         };
+        var encounter = EncounterOf(state);
+        // What it drops, decided now (ClickUp 32, phase 2). The champion's chest is still the claim's.
+        PlanDrops(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        var encounter = EncounterOf(state);
         _logger.LogInformation("Bounty run {RunId} opened by {User} against {Champion} in {Region} (tier {Tier}, {Mutators}).",
             run.Id, userId, champion.Name, state.RegionId, encounter.Tier, string.Join("+", encounter.Mutators));
         return (new PveOutcome(PveError.None), run.Id, encounter);
@@ -119,10 +121,13 @@ public partial class WorldPveService
         }
         else claimedBy = displayName;
 
+        // The run's own gear and materials are its plan up to the kills made (ClickUp 32, phase 2).
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.DroppableItems, Random.Shared, site: BountyRules.SiteType);
-        var materials = MaterialRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
-            _content.Materials, Random.Shared, site: BountyRules.SiteType);
+            null, Random.Shared, site: BountyRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
+            encounter.Level, encounter.Tier, BountyRules.SiteType);
+        rewards.Items = dropped;
         long gold = first ? encounter.Gold : BountyRules.Consolation(encounter.Gold);
 
         Enums.ItemRarityTypes? chestRarity = null;

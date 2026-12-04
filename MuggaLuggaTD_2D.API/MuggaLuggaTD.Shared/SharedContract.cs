@@ -373,6 +373,10 @@ namespace MuggaLuggaTD.Shared
         // 1.96.0 - The Forge step (ClickUp 21/22): GuidedPathRules.AscendGift ("Ascend Hobb's gift") before the chest, recorded
         //   by any ascent; Hobb's gift (GuidedPathRules.Gift: two Common tier-1 pieces and one ascent's cost) given once at it.
         //   A chest already opened counts the step done.
-        public const string Version = "1.96.0";
+        // 1.98.0 - Run drops, phase 2 (ClickUp 32): rifts, bounties and caches roll their plan when they open, like sites.
+        //   Ambushes and caravan fights do too (AmbushFightResponse.Drops; AmbushClaimRequest.KillCount): a tier-1 open
+        //   field, or a caravan's waves (RunDropPlan.Roll's waves, OpenFieldEnemies), kept at the skirmish's half
+        //   (RunDropPlan.Kept). (1.97.0 was taken by an unmerged branch.)
+        public const string Version = "1.98.0";
     }
 }

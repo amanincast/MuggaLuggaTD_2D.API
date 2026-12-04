@@ -203,4 +203,33 @@ public class TreasureMapTests : IDisposable
         var again = await Pve.BeginCacheAsync(_realm, TestIds.Player, await CompanyInAsync("r2", map.Id));
         Assert.False(again.Outcome.Succeeded);
     }
+
+    // -----------------------------------------------------------------
+    // Run drops, phase 2 (ClickUp 32)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task ACacheRun_PlansItsDrops_AndTheClaimGrantsThemBesideTheChest()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var map = (await Maps.GrantAsync(_realm, TestIds.Player, "debug", null, regionId: "r2"))!;
+
+        var began = await Pve.BeginCacheAsync(_realm, TestIds.Player, await CompanyInAsync("r2", map.Id));
+        Assert.True(began.Outcome.Succeeded, began.Outcome.Message);
+        Assert.NotNull(await TestDrops.StoredAsync(_db, began.RunId));
+
+        await TestDrops.PlanAsync(_db, began.RunId, TestDrops.Gear(1, "first"), TestDrops.Stuff(1), TestDrops.Stuff(2));
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == began.RunId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+        var (claimed, won, _) = await Pve.ClaimAsync(_realm, TestIds.Player, TestIds.Player,
+            new PveClaimRequest(began.RunId, SharedContract.Version, KillCount: 1));
+
+        Assert.True(claimed.Succeeded, claimed.Message);
+        Assert.Equal(new[] { "first" }, won!.Items.Select(i => i.Id));   // the chest is listed on its own
+        Assert.NotEmpty(won.Cache!.Chest);
+        Assert.Equal(1, Assert.Single(won.Materials!).Quantity);   // the second essence was on a kill not made
+    }
+
 }

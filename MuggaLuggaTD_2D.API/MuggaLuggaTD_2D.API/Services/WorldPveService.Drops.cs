@@ -13,6 +13,10 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// run and sends it with the run id, so the fight drops exactly those. The claim grants the plan's drops up to the kills
 /// the client reports (held to the planned fight) and rolls no gear or materials of its own. A run opened before 1.94.0
 /// has no plan and is paid as before, by rolling at the claim.
+///
+/// <para>Phase 2 (1.98.0): rifts, bounties and caches plan the same way, at their encounter's level and tier; ambushes and
+/// caravan fights plan in <see cref="PartyService"/>, through <see cref="StoreDrops"/>. Multipliers a kind applies at the
+/// claim (a rift's ×1.25, a plague, a boon, a hunting season) still scale its materials there, as in phase 1.</para>
 /// </summary>
 public partial class WorldPveService
 {
@@ -29,9 +33,13 @@ public partial class WorldPveService
             int kept = 0;
             plan = plan.Where(d => d.Item == null || kept++ < items.Value).ToList();
         }
-        run.DropsJson = JsonSerializer.Serialize(plan, DropJson);
+        StoreDrops(run, plan);
         return plan;
     }
+
+    /// <summary>Stores a plan on a run (before it is saved): the record the claim grants from.</summary>
+    public static void StoreDrops(PveRun run, List<RunDrop> plan) =>
+        run.DropsJson = JsonSerializer.Serialize(plan ?? new List<RunDrop>(), DropJson);
 
     /// <summary>The drops stored on a run, or null when it has none (opened before 1.94.0, or of a kind that has none).</summary>
     public static List<RunDrop>? DropsOf(PveRun run)

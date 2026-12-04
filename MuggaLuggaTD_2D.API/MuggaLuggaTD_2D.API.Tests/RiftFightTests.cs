@@ -342,4 +342,36 @@ public class RiftFightTests : IDisposable
         Assert.Equal(0, response.Rift!.BreachTaken);
         Assert.Equal(RiftStage.Erupted, response.Rift.Stage);
     }
+
+    // -----------------------------------------------------------------
+    // Run drops, phase 2 (ClickUp 32): what falls is what you keep
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task ARiftRun_PlansItsDrops_AndTheClaimGrantsThemUpToTheKills()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        string heart = RiftRules.SiteId(rift.Id.ToString(), 2);
+
+        var (began, runId, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", heart));
+        Assert.True(began.Succeeded, began.Message);
+        Assert.NotNull(await TestDrops.StoredAsync(_db, runId));
+        Assert.NotNull(await Pve.DropsOfAsync(runId));   // what pve/begin sends
+
+        await TestDrops.PlanAsync(_db, runId, TestDrops.Gear(1, "first"), TestDrops.Stuff(2), TestDrops.Gear(4, "fourth"));
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+
+        var (claimed, response, _) = await Pve.ClaimAsync(_realm, TestIds.Player, TestIds.Player,
+            new PveClaimRequest(runId, SharedContract.Version, KillCount: 3));
+
+        Assert.True(claimed.Succeeded, claimed.Message);
+        Assert.Equal(new[] { "first" }, response!.Items.Select(i => i.Id));
+        var essence = Assert.Single(response.Materials!);
+        Assert.Equal((int)RiftRules.Boosted(1), essence.Quantity);   // the rift's quarter still scales materials
+    }
+
 }

@@ -816,6 +816,9 @@ public class PartyService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = now,
         };
+        // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them.
+        var drops = PlanAmbushDrops(ambush, IsCaravan(party));
+        WorldPveService.StoreDrops(run, drops);
         _context.PveRuns.Add(run);
 
         party.AmbushRunId = run.Id;
@@ -823,10 +826,31 @@ public class PartyService
         party.UpdatedAt = now;
         await _context.SaveChangesAsync();
 
-        _sessionLog.Log("AMBUSH-FIGHT", $"user={userId} party={party.Id} run={run.Id} level={ambush.Level} waves={ambush.Waves}");
+        _sessionLog.Log("AMBUSH-FIGHT", $"user={userId} party={party.Id} run={run.Id} level={ambush.Level} waves={ambush.Waves} " +
+            $"drops={drops.Count(d => d.Item != null)}+{drops.Count(d => d.Item == null)}");
         return (new PartyOutcome(PartyError.None),
-            new AmbushFightResponse(run.Id, ambush, await ResponseAsync(gameInstanceId, userId, world)));
+            new AmbushFightResponse(run.Id, ambush, await ResponseAsync(gameInstanceId, userId, world), drops));
     }
+
+    private static bool IsCaravan(PlayerParty party) => party.CaravanQuestId != null && party.CaravanWagons > 0;
+
+    /// <summary>
+    /// What a road fight drops (ClickUp 32, phase 2), numbered as the fight the client stages: an ambush is a tier-1 open
+    /// field, a caravan fight <see cref="CaravanRules.Waves"/> waves at its tier. Either keeps half (the skirmish's share),
+    /// cut here so that what falls is what is kept.
+    /// </summary>
+    internal List<RunDrop> PlanAmbushDrops(AmbushDto ambush, bool caravan)
+    {
+        var plan = RunDropPlan.Roll(Math.Max(1, ambush.Level), caravan ? CaravanRules.Tier : AmbushRules.SkirmishTier,
+            _content.RunTuning, _content.DroppableItems, _content.Materials, Dice, LocationType.Portal,
+            waves: caravan ? CaravanRules.Waves : null);
+        return RunDropPlan.Kept(plan, AmbushRules.RewardShare, Dice);
+    }
+
+    /// <summary>The enemies a road fight's plan numbers: what its claim's kills are held to.</summary>
+    internal int AmbushEnemies(bool caravan) => caravan
+        ? RunDropPlan.OpenFieldEnemies(_content.RunTuning, CaravanRules.Tier, CaravanRules.Waves)
+        : RunRewardCalculator.PlannedEnemies(AmbushRules.SkirmishTier, _content.RunTuning, LocationType.Portal);
 
     /// <summary>Turns a halted company back the way it came (Mike: fight or flee).</summary>
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> FleeAmbushAsync(
@@ -904,12 +928,30 @@ public class PartyService
                 AmbushRegionOf(party, world), party.HaltedAt ?? now, WorldRegionBlob.ReadAllRegions(world)));
             experience = (long)Math.Round(full.Experience * AmbushRules.RewardShare * hunt);
             gold = GoldRules.GoldForClear(experience);
-            items = full.Items.Where(_ => Dice.NextDouble() < AmbushRules.RewardShare).ToList();
-            materials = MaterialRewardCalculator.Calculate(ambush.Level, tier,
-                    _content.RunTuning, _content.Materials, Dice)
-                .Select(m => new MaterialGrant { MaterialName = m.MaterialName, Quantity = (int)Math.Round(AmbushRules.Share(m.Quantity, Dice) * hunt) })
-                .Where(m => m.Quantity > 0)
-                .ToList();
+            // Gear and materials (ClickUp 32, phase 2): the fight's plan up to the kills made, already cut to the share.
+            // A fight opened before 1.98.0 has none and is rolled here as before.
+            var plan = WorldPveService.DropsOf(run);
+            if (plan != null)
+            {
+                int kills = RunDropPlan.ClampKills(request.KillCount ?? 0, AmbushEnemies(caravan));
+                var reached = RunDropPlan.Reached(plan, kills);
+                items = RunDropPlan.Items(reached);
+                materials = RunDropPlan.Materials(reached)
+                    .Select(m => new MaterialGrant { MaterialName = m.MaterialName, Quantity = (int)Math.Round(m.Quantity * hunt) })
+                    .Where(m => m.Quantity > 0)
+                    .ToList();
+                _logger.LogInformation("Ambush run {RunId}: {Kills} kill(s) reached {Items} item(s) and {Materials} material(s) of its plan.",
+                    run.Id, kills, items.Count, materials.Sum(m => m.Quantity));
+            }
+            else
+            {
+                items = full.Items.Where(_ => Dice.NextDouble() < AmbushRules.RewardShare).ToList();
+                materials = MaterialRewardCalculator.Calculate(ambush.Level, tier,
+                        _content.RunTuning, _content.Materials, Dice)
+                    .Select(m => new MaterialGrant { MaterialName = m.MaterialName, Quantity = (int)Math.Round(AmbushRules.Share(m.Quantity, Dice) * hunt) })
+                    .Where(m => m.Quantity > 0)
+                    .ToList();
+            }
 
             await _wallet.GrantAsync(gameInstanceId, userId, materials, $"ambush run={run.Id}");
             await _items.GrantAsync(gameInstanceId, userId, items, $"ambush run={run.Id}");
