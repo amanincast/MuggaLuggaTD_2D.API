@@ -181,13 +181,21 @@ public class FirstStepsTests : IDisposable
     }
 
     [Fact]
+    public void OnlyTradingMayBeSkipped_AndASkipIsAStepTheClientMayReport()
+    {
+        Assert.Equal(new[] { GuidedPathRules.Trade }, GuidedPathRules.Skippable);
+        foreach (var step in GuidedPathRules.Skippable) Assert.True(GuidedPathRules.MayClientReport(step), step);
+        Assert.False(GuidedPathRules.MaySkip(GuidedPathRules.Chest));
+    }
+
+    [Fact]
     public void AClientMayOnlyReportTheStepsThatGrantNothing()
     {
         foreach (var step in new[] { FirstStepsRules.Company, GuidedPathRules.Equip, GuidedPathRules.WalkSeat,
-                     GuidedPathRules.Hiring, GuidedPathRules.WalkOut })
+                     GuidedPathRules.Hiring, GuidedPathRules.WalkOut, GuidedPathRules.Trade })
             Assert.True(GuidedPathRules.MayClientReport(step), step);
         foreach (var step in new[] { GuidedPathRules.Reclaim, GuidedPathRules.Hire, GuidedPathRules.Talent,
-                     GuidedPathRules.Claim, GuidedPathRules.Garrison, GuidedPathRules.Quest, GuidedPathRules.Trade,
+                     GuidedPathRules.Claim, GuidedPathRules.Garrison, GuidedPathRules.Quest,
                      GuidedPathRules.Auto, GuidedPathRules.Chest })
             Assert.False(GuidedPathRules.MayClientReport(step), step);
     }
