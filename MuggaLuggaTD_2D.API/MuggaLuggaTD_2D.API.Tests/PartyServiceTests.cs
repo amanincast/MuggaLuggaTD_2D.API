@@ -227,6 +227,80 @@ public class PartyServiceTests : IDisposable
         Assert.Single(await _db.PlayerParties.ToListAsync());
     }
 
+    // -----------------------------------------------------------------
+    // Changing companies: only in the same region (world roster, Mike 2026-12-05)
+    // -----------------------------------------------------------------
+
+    /// <summary>Forms a second company of hero-4 and hero-5 at the capital, and stands it in <paramref name="regionId"/>.</summary>
+    private async Task<(Guid Instance, PlayerParty First, PlayerParty Second)> TwoCompaniesAsync(string regionId = "r1")
+    {
+        var (instance, _) = await SeedAsync(purchasedSlots: 6);
+        var (made, formed) = await Service.CreateAsync(instance, TestIds.Player, Form("hero-4", "hero-5"));
+        Assert.True(made.Succeeded, made.Message);
+        var first = await _db.PlayerParties.SingleAsync(p => p.Id == formed!.Parties[0].Id);
+        var second = await _db.PlayerParties.SingleAsync(p => p.Id == formed!.Parties[1].Id);
+        second.RegionId = regionId;
+        await _db.SaveChangesAsync();
+        return (instance, first, second);
+    }
+
+    [Fact]
+    public async Task AHeroMovesStraightFromACompanyAtRestInTheSameRegion()
+    {
+        var (instance, first, second) = await TwoCompaniesAsync();
+
+        var (outcome, response) = await Service.UpdateAsync(instance, TestIds.Player, first.Id, Man("hero-1", "hero-2", "hero-3", "hero-4"));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(new[] { "hero-1", "hero-2", "hero-3", "hero-4" }, response!.Parties.Single(p => p.Id == first.Id).CharacterIds);
+        Assert.Equal(new[] { "hero-5" }, response.Parties.Single(p => p.Id == second.Id).CharacterIds);
+    }
+
+    [Fact]
+    public async Task AHeroInAnotherRegion_CannotJoin()
+    {
+        var (instance, first, _) = await TwoCompaniesAsync("r2");
+
+        var (outcome, _) = await Service.UpdateAsync(instance, TestIds.Player, first.Id, Man("hero-1", "hero-4"));
+
+        Assert.Equal(PartyError.NotHere, outcome.Error);
+    }
+
+    [Fact]
+    public async Task AHeroAtTheHall_JoinsOnlyACompanyInTheCapitalRegion()
+    {
+        var (instance, _, second) = await TwoCompaniesAsync("r2");
+
+        var (far, _) = await Service.UpdateAsync(instance, TestIds.Player, second.Id, Man("hero-4", "hero-5", "hero-6"));
+        Assert.Equal(PartyError.NotHere, far.Error);
+
+        // Those already with it stay, wherever it is.
+        var (keep, _) = await Service.UpdateAsync(instance, TestIds.Player, second.Id, Man("hero-5", "hero-4"));
+        Assert.True(keep.Succeeded, keep.Message);
+    }
+
+    [Fact]
+    public async Task AHeroInACompanyThatIsAway_CannotBeTaken()
+    {
+        var (instance, first, second) = await TwoCompaniesAsync();
+        second.State = CompanyState.Travelling;
+        await _db.SaveChangesAsync();
+
+        var (outcome, _) = await Service.UpdateAsync(instance, TestIds.Player, first.Id, Man("hero-1", "hero-4"));
+
+        Assert.Equal(PartyError.InAnotherCompany, outcome.Error);
+    }
+
+    [Fact]
+    public async Task TakingACompanysLastHero_IsRefused()
+    {
+        var (instance, first, _) = await TwoCompaniesAsync();
+
+        var (outcome, _) = await Service.UpdateAsync(instance, TestIds.Player, first.Id, Man("hero-1", "hero-4", "hero-5"));
+
+        Assert.Equal(PartyError.InAnotherCompany, outcome.Error);
+    }
+
     [Fact]
     public async Task OnlyThePlayersOwnCharactersCanJoin()
     {

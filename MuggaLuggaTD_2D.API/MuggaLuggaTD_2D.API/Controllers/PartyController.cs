@@ -274,7 +274,7 @@ public class PartyController : ControllerBase
         {
             PartyError.WorldNotFound or PartyError.PartyNotFound or PartyError.SiteNotFound => NotFound(new { message = outcome.Message }),
             PartyError.ContractMismatch or PartyError.TooManyCompanies or PartyError.CharacterCommitted
-                or PartyError.InAnotherCompany or PartyError.LastCompany or PartyError.Busy
+                or PartyError.InAnotherCompany or PartyError.NotHere or PartyError.LastCompany or PartyError.Busy
                 or PartyError.AlreadyThere or PartyError.NoRoute or PartyError.NotInThisRegion or PartyError.Empty
                 or PartyError.NotAmbushed or PartyError.RunNotFound or PartyError.RunTooFast
                 => Conflict(new { message = outcome.Message }),
