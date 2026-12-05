@@ -280,7 +280,7 @@
     {
       "AbilityName": "Sunbeam",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Sunbeam_1",
       "AbilityLinkName": "Sunbeam_1",
       "MovementType": 1,
       "AnimationState": {
@@ -334,13 +334,12 @@
     },
     {
       "AbilityName": "Arcane Lance",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Arcane_Lance_1",
       "AbilityLinkName": "Arcane_Lance_1",
-      "MovementType": 1,
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5,
-        "PreventLooping": true
+        "ActivationFrameCount": 5
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -358,7 +357,7 @@
         }
       ],
       "Classification": 1,
-      "TravelSpeed": 0
+      "TravelSpeed": 55
     },
     {
       "AbilityName": "Magic Burst",
