@@ -1,0 +1,29 @@
+{
+  // Level-up cards (design docs/design/run-upgrade-rarity.md, approved by Mike 2026-12-04).
+  // Rarity scales a card's numbers; whole counts (projectiles, pierce, chain, heal targets, aura ticks) step instead:
+  // Common and Rare give the base, Epic the base + 1, Legendary the base x 2.
+  "Rarity": {
+    "Tiers": [
+      { "Rarity": "Common", "Scale": 1.0, "Odds": 62 },
+      { "Rarity": "Rare", "Scale": 1.6, "Odds": 27 },
+      { "Rarity": "Epic", "Scale": 2.25, "Odds": 9 },
+      { "Rarity": "Legendary", "Scale": 3.0, "Odds": 2 }
+    ],
+    "EpicPerLevel": 1.0,
+    "LegendaryPerTwoLevels": 0.5,
+    "CommonFloor": 35,
+    "PityHands": 4,
+    "CooldownCardCap": 0.4
+  },
+  // Draw weights: by "Upgrade" (its name) or by a "Property" the upgrade raises. Unlisted cards weigh 1.
+  "Weights": [
+    { "Property": "ProjectileCount", "Weight": 0.5 }
+  ],
+  // How far one run's cards may push one ability. ActivationCooldown is the share of the base cut.
+  "Caps": [
+    { "Property": "ProjectileCount", "Max": 4 },
+    { "Property": "ChainCount", "Max": 4 },
+    { "Property": "PierceCount", "Max": 4 },
+    { "Property": "ActivationCooldown", "Max": 0.6 }
+  ]
+}
