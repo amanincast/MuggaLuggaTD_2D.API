@@ -7,6 +7,7 @@ using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
@@ -157,9 +158,11 @@ public class PartyService
             .Select(u => new { u.Id, u.DisplayName, u.UserName })
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? u.UserName ?? "A rival");
         var sheets = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        var saves = new Dictionary<string, UserSaveData?>(StringComparer.Ordinal);
         foreach (var owner in owners)
         {
             var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, owner);
+            saves[owner] = save;
             sheets[owner] = save?.Characters?
                 .Where(c => c?.Id != null && !string.IsNullOrEmpty(c.SpriteLibraryAssetLocation))
                 .GroupBy(c => c.Id)
@@ -183,12 +186,17 @@ public class PartyService
             var looks = MarchingArmy.ReadIds(p.CharacterIdsJson)
                 .Select(id => sheets[p.UserId].TryGetValue(id, out var sheet) ? sheet : null)
                 .Where(s => s != null).Select(s => s!).ToList();
+            float power = PartyPowerCalculator.CalculatePartyPower(saves[p.UserId], MarchingArmy.ReadIds(p.CharacterIdsJson),
+                _content.AbilityTemplates, _content.Signatures);
             return new RivalCompanyDto(p.Id, p.Name, p.Banner, p.State, p.RegionId, p.SiteId, journey,
-                p.UserId, names.TryGetValue(p.UserId, out var name) ? name : "A rival", looks);
+                p.UserId, names.TryGetValue(p.UserId, out var name) ? name : "A rival", looks, ApproxPower(power));
         }).ToList();
 
         return (new PartyOutcome(PartyError.None), new RivalCompaniesResponse(companies, now));
     }
+
+    /// <summary>A rival's power as the roster shows it: to the nearest 100, never below 100 for anyone at all.</summary>
+    public static int ApproxPower(float power) => power <= 0 ? 0 : Math.Max(100, (int)(Math.Round(power / 100f) * 100));
 
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> CreateAsync(
         Guid gameInstanceId, string userId, PartyCreateRequest request)

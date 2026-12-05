@@ -645,9 +645,22 @@ public class PartyServiceTests : IDisposable
         var theirCompany = Assert.Single(seenByMe!.Companies);
         Assert.Equal(CompanyState.Idle, theirCompany.State);
         Assert.Equal(dungeon, theirCompany.SiteId);
+        // Its strength, rounded (the world roster's band): never the exact sum.
+        Assert.True(theirCompany.ApproxPower > 0);
+        Assert.Equal(0, theirCompany.ApproxPower % 100);
 
         var (_, seenByThem) = await Service.OthersAsync(instance, TestIds.Rival);
         Assert.Equal(mine.Id, Assert.Single(seenByThem!.Companies).Id);
+    }
+
+    [Theory]
+    [InlineData(0f, 0)]
+    [InlineData(12f, 100)]
+    [InlineData(1549f, 1500)]
+    [InlineData(1551f, 1600)]
+    public void ARivalsPower_IsSentToTheNearestHundred(float power, int sent)
+    {
+        Assert.Equal(sent, PartyService.ApproxPower(power));
     }
 
     [Fact]

@@ -143,7 +143,12 @@ public record RivalCompanyDto(
     string OwnerUserId,
     string OwnerName,
     /// <summary>Each member's character sheet (sprite library), leader first.</summary>
-    List<string> Sheets
+    List<string> Sheets,
+    /// <summary>
+    /// Its power rounded to the nearest 100 (the world roster's rough strength band, Mike 2026-12-05): company power
+    /// is public on the leaderboards already, and the rounding keeps a rival's gear changes from showing to the point.
+    /// </summary>
+    int ApproxPower = 0
 );
 
 /// <summary>The other players' companies the viewer can see now.</summary>
