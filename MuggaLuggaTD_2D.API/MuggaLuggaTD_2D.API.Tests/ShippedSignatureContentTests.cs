@@ -64,7 +64,7 @@ public class ShippedSignatureContentTests
             { AffinityTypes.Fire, "Fire Bolt" },
             { AffinityTypes.Water, "Ice Lance" },
             { AffinityTypes.Earth, "Stone Spike" },
-            { AffinityTypes.Air, "Lightning Strike" },
+            { AffinityTypes.Air, "Lightning Bolt" },
             { AffinityTypes.Light, "Sunbeam" },
             { AffinityTypes.Dark, "Shadow Bolt" },
             { AffinityTypes.Arcane, "Arcane Lance" },

@@ -475,7 +475,7 @@
       "DisplayName": "Bolt",
       "Description": "A single lance of the element, cheap and constant.",
       "Class": "Mage",
-      "BaseAbilityLinkName": "Lightning_Strike_1",
+      "BaseAbilityLinkName": "Lightning_Bolt_1",
       "AllowedAffinities": [
         1,
         2,
