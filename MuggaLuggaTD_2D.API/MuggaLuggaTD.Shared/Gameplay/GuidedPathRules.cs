@@ -17,7 +17,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// off).</para>
     ///
     /// <para><b>One current step</b> (§4): the first not done, in order. A later step done early counts as soon as its
-    /// turn comes, so nothing is asked twice. There is no skip (row 7, Mike: every player walks it on each new realm).</para>
+    /// turn comes, so nothing is asked twice. There is no skip (row 7, Mike: every player walks it on each new realm), except the steps in <see cref="Skippable"/>.</para>
     /// </summary>
     public static class GuidedPathRules
     {
@@ -75,8 +75,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static readonly IReadOnlyList<string> ClientReported = new[]
         {
-            FirstStepsRules.Company, Equip, WalkSeat, Hiring, WalkOut
+            FirstStepsRules.Company, Equip, WalkSeat, Hiring, WalkOut,
+            // Skippable steps are reported by their SKIP.
+            Trade,
         };
+
+        /// <summary>
+        /// Steps a player may skip from the Path. Trading grants nothing, and a quiet Bazaar can leave nothing to buy or
+        /// nothing worth selling, so testers were stuck on it (Mike 2026-12-05).
+        /// </summary>
+        public static readonly IReadOnlyList<string> Skippable = new[] { Trade };
+
+        public static bool MaySkip(string key) => key != null && Skippable.Contains(key);
 
         /// <summary>The warbands a player breaks in the named region for chapter 3 (their stake, as the chest rule).</summary>
         public const int TargetBandsNeeded = HordeRules.StakeToShare;
