@@ -175,7 +175,7 @@
       "AbilityLinkName": "Lightning_Bolt_1",
       "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -202,7 +202,7 @@
       "AbilityLinkName": "Fire_Bolt_1",
       "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -229,7 +229,7 @@
       "AbilityLinkName": "Ice_Lance_1",
       "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -312,7 +312,7 @@
       "AbilityLinkName": "Shadow_Bolt_1",
       "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -339,7 +339,7 @@
       "AbilityLinkName": "Arcane_Lance_1",
       "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
