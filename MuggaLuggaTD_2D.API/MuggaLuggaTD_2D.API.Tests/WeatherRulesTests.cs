@@ -28,6 +28,20 @@ public class WeatherRulesTests
     }
 
     [Fact]
+    public void HeavyFog_IsRarerThanLightFog_AndNeverInTheDesertOrByTheVolcano()
+    {
+        int light = Array.IndexOf(WeatherRules.Rolled, WeatherKind.Fog), heavy = Array.IndexOf(WeatherRules.Rolled, WeatherKind.HeavyFog);
+        foreach (var biome in Biomes)
+        foreach (var season in Seasons)
+        {
+            var w = WeatherRules.Weights(biome, season);
+            Assert.True(w[heavy] <= w[light], $"{biome} {season}");
+            if (biome == BiomeType.Desert || biome == BiomeType.Volcanic) Assert.Equal(0, w[heavy]);
+        }
+        Assert.True(WeatherRules.Weights(BiomeType.Swamp, WeatherSeason.Summer)[heavy] > 0, "the swamp has its thick days");
+    }
+
+    [Fact]
     public void TheSameRealmRegionAndHour_GiveTheSameWeather_WhateverTheRealmsCase()
     {
         for (long hour = Start; hour < Start + 200; hour++)

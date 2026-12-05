@@ -10,6 +10,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         Overcast = 1,
         Rain = 2,
         Snow = 3,
+        /// <summary>Light fog: a few banks of mist lying on the land.</summary>
         Fog = 4,
 
         /// <summary>The season's drift carried sideways: petals, leaves, the desert's dust, the volcano's ash.</summary>
@@ -20,6 +21,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A storm where it snows: the green lands in winter, and the Highland.</summary>
         Blizzard = 7,
+
+        /// <summary>Heavy fog: banks thick and many, the land half hidden (Mike, 2026-12-05: "both light fog and heavy fog").</summary>
+        HeavyFog = 8,
     }
 
     /// <summary>The four seasons, northern, as the client's dressing names them.</summary>
@@ -55,6 +59,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static readonly WeatherKind[] Rolled =
         {
             WeatherKind.Clear, WeatherKind.Overcast, WeatherKind.Rain, WeatherKind.Snow, WeatherKind.Fog, WeatherKind.Wind,
+            WeatherKind.HeavyFog,
         };
 
         /// <summary>Whether the biome's look changes with the seasons (the desert and the volcano do not).</summary>
@@ -66,24 +71,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A biome's weights out of 100 for an hour's roll, in the order of <see cref="Rolled"/>: clear, overcast, rain,
-        /// snow, fog, wind. Summer is the spec's table (§2.2); the season shifts it (§2.4). Always sums to 100.
+        /// snow, light fog, wind, heavy fog (a third or so of each biome's fog). Summer is the spec's table (§2.2); the season shifts it (§2.4). Always sums to 100.
         /// </summary>
         public static int[] Weights(BiomeType biome, WeatherSeason season)
         {
             int[] w = biome switch
             {
-                BiomeType.Grassland => new[] { 65, 12, 12, 0, 4, 7 },
-                BiomeType.Forest => new[] { 58, 12, 16, 0, 10, 4 },
-                BiomeType.Lakeland => new[] { 58, 12, 12, 0, 14, 4 },
-                BiomeType.Swamp => new[] { 55, 12, 14, 0, 19, 0 },
-                BiomeType.Highland => new[] { 58, 12, 0, 20, 6, 4 },
-                BiomeType.Desert => new[] { 85, 0, 3, 0, 0, 12 },
-                BiomeType.Volcanic => new[] { 70, 18, 0, 0, 0, 12 },
-                _ => new[] { 65, 12, 12, 0, 4, 7 },
+                BiomeType.Grassland => new[] { 65, 12, 12, 0, 3, 7, 1 },
+                BiomeType.Forest => new[] { 58, 12, 16, 0, 7, 4, 3 },
+                BiomeType.Lakeland => new[] { 58, 12, 12, 0, 9, 4, 5 },
+                BiomeType.Swamp => new[] { 55, 12, 14, 0, 11, 0, 8 },
+                BiomeType.Highland => new[] { 58, 12, 0, 20, 4, 4, 2 },
+                BiomeType.Desert => new[] { 85, 0, 3, 0, 0, 12, 0 },
+                BiomeType.Volcanic => new[] { 70, 18, 0, 0, 0, 12, 0 },
+                _ => new[] { 65, 12, 12, 0, 3, 7, 1 },
             };
             if (!HasSeasons(biome)) return w;
 
-            const int clear = 0, overcast = 1, rain = 2, snow = 3, fog = 4, wind = 5;
+            const int clear = 0, overcast = 1, rain = 2, snow = 3, fog = 4, wind = 5, heavyFog = 6;
             void Move(int from, int to, int amount)
             {
                 amount = Math.Min(amount, w[from]);
@@ -102,7 +107,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     Move(clear, rain, 5);               // showers
                     break;
                 case WeatherSeason.Harvest:
-                    Move(clear, fog, 4);                // misty mornings
+                    Move(clear, fog, 3);                // misty mornings
+                    Move(clear, heavyFog, 1);           // and now and then a thick one
                     Move(clear, wind, 3);               // leaves on the wind
                     break;
             }
@@ -180,7 +186,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             WeatherKind.Overcast => "Overcast",
             WeatherKind.Rain => "Rain",
             WeatherKind.Snow => "Snow",
-            WeatherKind.Fog => "Fog",
+            WeatherKind.Fog => "Light fog",
+            WeatherKind.HeavyFog => "Heavy fog",
             WeatherKind.Wind => "Wind",
             WeatherKind.Storm => "Storm",
             WeatherKind.Blizzard => "Blizzard",
