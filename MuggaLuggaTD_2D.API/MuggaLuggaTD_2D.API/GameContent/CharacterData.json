@@ -1629,6 +1629,28 @@
       ]
     },
     {
+      "TypeName": "Cave Bear",
+      "Biome": "Highland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Highland/Enemy_Highland_CaveBear",
+      "LinkName": "Enemy_Highland_CaveBear",
+      "MovementSpeed": {
+        "BaseValue": 2.3
+      },
+      "MaxHealth": {
+        "BaseValue": 180
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Volcanic Demon Warrior",
       "Biome": "Volcanic",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
