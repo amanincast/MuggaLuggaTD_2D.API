@@ -252,7 +252,7 @@
     {
       "AbilityName": "Stone Spike",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Stone_Spike_1",
       "AbilityLinkName": "Stone_Spike_1",
       "MovementType": 1,
       "AnimationState": {
@@ -307,13 +307,12 @@
     },
     {
       "AbilityName": "Shadow Bolt",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Lightning_Strike_1",
-      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Lightning_Strike_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Shadow_Bolt_1",
       "AbilityLinkName": "Shadow_Bolt_1",
-      "MovementType": 1,
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5,
-        "PreventLooping": true
+        "ActivationFrameCount": 5
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -331,7 +330,7 @@
         }
       ],
       "Classification": 1,
-      "TravelSpeed": 0
+      "TravelSpeed": 55
     },
     {
       "AbilityName": "Arcane Lance",
