@@ -94,6 +94,30 @@ public class PartyController : ControllerBase
         return await MovedAsync(gameInstanceId, outcome, response, userId, $"travel {partyId} -> {request.SiteId}");
     }
 
+    /// <summary>Sends a company through the portal into an other world (design earth-kingdom §3).</summary>
+    [HttpPost("{partyId:guid}/portal")]
+    public async Task<ActionResult<PartiesResponse>> Portal(Guid gameInstanceId, Guid partyId, [FromBody] PartyPortalRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.PortalAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"portal {partyId} -> {request.World}");
+    }
+
+    /// <summary>Brings a company home from an other world to its capital.</summary>
+    [HttpPost("{partyId:guid}/recall")]
+    public async Task<ActionResult<PartiesResponse>> Recall(Guid gameInstanceId, Guid partyId, [FromBody] PartyRecallRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.RecallAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"recall {partyId}");
+    }
+
     /// <summary>A company sets out on foot from where it stands (Exploration, phase 1): stamps its clock.</summary>
     [HttpPost("{partyId:guid}/walk/begin")]
     public async Task<ActionResult<PartiesResponse>> WalkBegin(Guid gameInstanceId, Guid partyId, [FromBody] PartyTravelRequest request)

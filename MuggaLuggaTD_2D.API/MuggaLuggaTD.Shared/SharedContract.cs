@@ -396,6 +396,9 @@ namespace MuggaLuggaTD.Shared
         //   Magic) and Rift Shards (RiftLoot: 1-3, the Hollow 2-4, the Heart 3-5; each wave's elite a chance at a shard and at
         //   another drop; the Lord a chance at one more). Shards rift-touch a piece at the Forge (ForgeRules.RiftTouch: one
         //   Dark or Arcane line at 1.5x an ordinary one's range, kept by a reforge, outside the main count: IsOrdinary).
-        public const string Version = "2.2.0";
+        // 2.3.0 - Other Worlds (design earth-kingdom §2-§3, queue earth-kingdom #1): OtherWorldRules (world:earth, its places
+        //   world:earth:{n}), CompanyState.Abroad. A company in its capital region steps through the portal at once
+        //   (WhyNotSend); a company abroad is on no hex, and its heroes fight, garrison and march nowhere at home.
+        public const string Version = "2.3.0";
     }
 }
