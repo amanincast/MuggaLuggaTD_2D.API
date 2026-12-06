@@ -176,10 +176,25 @@ public class AutoFightRulesTests
         Assert.False(ProvisionRules.CanAfford(null!, cost));
     }
 
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(4, 0)]      // below level 5: never Bloodied (testers; Mike, 2026-12-06)
+    [InlineData(5, 5)]
+    [InlineData(12, 12)]    // a minute a level...
+    [InlineData(30, 30)]
+    [InlineData(55, 30)]    // ...at most half an hour
+    public void ALossBloodiesAMinuteAHeroLevel(int level, int minutes)
+    {
+        Assert.Equal(TimeSpan.FromMinutes(minutes), BloodiedRules.RecoveryFor(level));
+        Assert.Equal(minutes > 0, BloodiedRules.Bleeds(level));
+        Assert.Equal(Now.AddMinutes(minutes), BloodiedRules.RecoversAt(Now, level));
+        Assert.Equal(minutes > 0, BloodiedRules.IsBloodied(BloodiedRules.RecoversAt(Now, level), Now));
+    }
+
     [Fact]
     public void ALossBloodiesForHalfAnHour()
     {
-        var recovers = BloodiedRules.RecoversAt(Now);
+        var recovers = BloodiedRules.RecoversAt(Now, 40);
         Assert.Equal(Now.AddMinutes(30), recovers);
         Assert.True(BloodiedRules.IsBloodied(recovers, Now.AddMinutes(29)));
         Assert.False(BloodiedRules.IsBloodied(recovers, Now.AddMinutes(30)));

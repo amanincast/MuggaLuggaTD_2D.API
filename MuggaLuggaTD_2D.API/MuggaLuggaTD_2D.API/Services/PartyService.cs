@@ -46,6 +46,8 @@ public enum PartyError
     NotInCapital,
     /// <summary>Recalled, but it is not beyond the map.</summary>
     NotAbroad,
+    /// <summary>HALT asked of a company that is not on the road.</summary>
+    NotMarching,
 }
 
 public record PartyOutcome(PartyError Error, string? Message = null)
@@ -607,7 +609,8 @@ public class PartyService
             return (new PartyOutcome(PartyError.NotAtTheVillage, $"The caravan waits at its village. Bring {party.Name} there first."), null);
 
         var now = DateTime.UtcNow;
-        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, offer.DestinationSiteId, now, CaravanRules.Pace);
+        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, offer.DestinationSiteId, now, CaravanRules.Pace,
+            CaravanRules.LongestEscort);
         if (refused != null) return (refused, null);
 
         // Struck once, and twice on an escort three hexes long (Mike 2026-10-16).
@@ -1021,6 +1024,63 @@ public class PartyService
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("AMBUSH-FLEE", $"user={userId} party={party.Id} back-to={party.ToSiteId}");
+        return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
+    }
+
+    /// <summary>
+    /// HALTs a company on the road (testers; Mike, 2026-12-06): it stops where it has got to, at the nearest site of
+    /// the region it has reached (<see cref="TravelRules.HaltSite"/>), at rest, to be sent anywhere from there or walked.
+    /// A caravan cannot be left on the road, and an auto company walks by its own orders.
+    /// </summary>
+    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> HaltAsync(
+        Guid gameInstanceId, string userId, Guid partyId, AmbushOrderRequest request)
+    {
+        if (request.SharedContractVersion != SharedContract.Version) return (Mismatch, null);
+
+        var world = await LoadWorldAsync(gameInstanceId);
+        if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
+
+        var parties = await EnsureFirstAsync(gameInstanceId, userId, world);
+        var party = parties.FirstOrDefault(p => p.Id == partyId);
+        if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
+        var now = DateTime.UtcNow;
+        SettleArrival(party, now);
+        if (party.AutoMode)
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Call it back to take the reins."), null);
+        if (party.State == CompanyState.Ambushed)
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is halted by an ambush: fight or flee."), null);
+        if (party.State is not (CompanyState.Travelling or CompanyState.Returning) || party.DepartedAt == null)
+            return (new PartyOutcome(PartyError.NotMarching, $"{party.Name} is not on the road."), null);
+        if (party.CaravanQuestId != null && party.CaravanWagons > 0)
+            return (new PartyOutcome(PartyError.Busy, "A caravan cannot be left on the road. See it through, or give up the quest."), null);
+
+        var along = TravelRules.CellAlong(LegsOf(party), (now - party.DepartedAt.Value).TotalSeconds);
+        var legs = LegsOf(party);
+        var regionId = along is { } a ? legs[a.Leg].RegionId : party.RegionId;
+        var region = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == regionId);
+        var site = region == null ? null
+            : TravelRules.HaltSite(RegionGenerator.Generate(region), along?.Cell ?? default, party.ToSiteId ?? "");
+        if (site == null)
+            return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to stop here."), null);
+
+        string? was = party.ToSiteId;
+        party.State = CompanyState.Idle;
+        party.SiteId = site.SiteId;
+        party.RegionId = SiteSpec.RegionIdOf(site.SiteId);
+        party.FromSiteId = null;
+        party.ToSiteId = null;
+        party.DepartedAt = null;
+        party.ArrivesAt = null;
+        party.RouteJson = null;
+        party.AmbushAt = null;
+        party.SecondAmbushAt = null;
+        party.HaltedAt = null;
+        party.AmbushRunId = null;
+        party.AmbushRunStartedAt = null;
+        party.UpdatedAt = now;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("PARTY-HALT", $"user={userId} party={party.Id} bound-for={was} stopped-at={site.SiteId}");
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
     }
 

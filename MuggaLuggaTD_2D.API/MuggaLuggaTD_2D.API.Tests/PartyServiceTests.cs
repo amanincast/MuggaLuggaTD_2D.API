@@ -632,6 +632,52 @@ public class PartyServiceTests : IDisposable
         Assert.Equal(target, after.Parties[0].SiteId);
     }
 
+    [Fact]
+    public async Task AHaltedCompany_StopsAtTheNearestSiteOfTheRegionItReached_AtRest()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1, 2);
+        var first = await FirstAsync(instance);
+        var target = TestWorld.DungeonIn(regions[2]);
+        var (_, response) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(target));
+        var journey = response!.Parties[0].Journey!;
+
+        // Half-way across the middle region, with no ambush waiting on the road.
+        var party = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+        var middle = journey.Legs[1];
+        int cell = middle.Cells.Count / 2;
+        party.DepartedAt = DateTime.UtcNow - TimeSpan.FromSeconds(middle.Seconds[cell]);
+        party.ArrivesAt = party.DepartedAt + (journey.ArrivesAt - journey.DepartedAt);
+        party.AmbushAt = null;
+        await _db.SaveChangesAsync();
+
+        var (outcome, halted) = await Service.HaltAsync(instance, TestIds.Player, first.Id, new AmbushOrderRequest(Contract));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var dto = halted!.Parties[0];
+        Assert.Equal(CompanyState.Idle, dto.State);
+        Assert.Null(dto.Journey);
+        Assert.Equal("r1", dto.RegionId);
+        var expected = TravelRules.HaltSite(RegionGenerator.Generate(regions[1]),
+            new GridCell(middle.Cells[cell][0], middle.Cells[cell][1]), target);
+        Assert.Equal(expected!.SiteId, dto.SiteId);
+
+        // From there it can be sent anywhere; a company at rest has nothing to halt.
+        var (again, _) = await Service.HaltAsync(instance, TestIds.Player, first.Id, new AmbushOrderRequest(Contract));
+        Assert.Equal(PartyError.NotMarching, again.Error);
+        var (sent, _) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(target));
+        Assert.True(sent.Succeeded, sent.Message);
+    }
+
+    [Fact]
+    public void AHalt_NeverStopsAtTheSiteItWasBoundFor()
+    {
+        var layout = RegionGenerator.Generate(TestWorld.Region("r9", q: 3, r: 0));
+        var bound = layout.Sites[0];
+        var stop = TravelRules.HaltSite(layout, bound.Cell, bound.SiteId);
+        Assert.NotNull(stop);
+        Assert.NotEqual(bound.SiteId, stop!.SiteId);
+    }
+
     /// <summary>
     /// Testers 2026-12-06: the Guided Path stood still for about three minutes while chapter 3's march walked two regions'
     /// roads. The march out to the named region now takes at most <see cref="GuidedPathRules.MarchSeconds"/> and is never
@@ -1170,6 +1216,12 @@ public class PartyServiceTests : IDisposable
     public async Task LosingAnAmbushPaysNothing_AndTurnsTheCompanyBack()
     {
         var (instance, keep, company) = await AmbushedAsync();
+        // Heroes below level 5 are never Bloodied (BloodiedRules): these are seasoned.
+        var row = await _db.PlayerGameData.SingleAsync(p => p.GameInstanceId == instance && p.UserId == TestIds.Player);
+        var save = Newtonsoft.Json.JsonConvert.DeserializeObject<StateManagement.Models.UserSaveData>(row.GameData)!;
+        foreach (var hero in save.Characters) hero.Level = 10;
+        row.GameData = TestSave.ToJson(save);
+        await _db.SaveChangesAsync();
         var (_, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
 
         var (outcome, claim) = await Service.ClaimAmbushAsync(instance, TestIds.Player, company.Id,

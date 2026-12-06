@@ -167,6 +167,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>A caravan walks this much slower than a company alone: every region's walk is stretched by it.</summary>
         public const double Pace = 1.5;
 
+        /// <summary>
+        /// The longest an escort's road may take, however far it goes (testers lost patience at 10+ minutes; Mike,
+        /// 2026-12-06): a longer one is hurried to fit (<see cref="TravelRules.Hurried"/>), ambushes in their shares of it.
+        /// </summary>
+        public static readonly TimeSpan LongestEscort = TimeSpan.FromMinutes(5);
+
         /// <summary>The guaranteed ambush strikes somewhere in this share of the journey's time (F7).</summary>
         public const double FirstAmbushFrom = 0.2, FirstAmbushTo = 0.45;
 
