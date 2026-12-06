@@ -229,10 +229,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Each feature and the step that opens it (§3's stars). It opens when that step is <b>reached</b> (current or
         /// done), since doing the step needs it: "Meet your worker" is done in the Hiring Hall. Anything not listed is
         /// never locked.
+        ///
+        /// <para>The Armory and the Vault are not here: they are open from the first login (testers 2026-12-06). Chapter 1
+        /// is all fighting, and its drops could not be equipped until the warlord's step: the start was hard with no gear
+        /// on. The Equip step (chapter 2) still takes the player there.</para>
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> OpenedBy = new Dictionary<string, string>
         {
-            [Armory] = Reclaim, [Vault] = Reclaim,
             [HiringHall] = Hiring,
             [Tavern] = Hire,
             [Trainer] = Talent,
@@ -252,7 +255,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (feature == null || !OpenedBy.TryGetValue(feature, out var step)) return false;
             if (veteran && (feature == Raids || feature == Sieges)) return false;
             if (done != null && done.Contains(step)) return false;
-            if (done != null && feature == Armory && done.Contains(Equip)) return false;
             return !Reached(step, done);
         }
 
