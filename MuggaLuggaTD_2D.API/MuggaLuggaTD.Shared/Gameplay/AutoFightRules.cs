@@ -40,7 +40,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Stopped: the Grain (or a dungeon's Hides) ran out. It waits for its player's word.</summary>
         OutOfProvisions = 5,
 
-        /// <summary>Waiting: nothing in its region is below its level, or it has just fought the only site.</summary>
+        /// <summary>Waiting: nothing in its region is at or below its level, or it has just fought the only site.</summary>
         NothingToFight = 6,
 
         /// <summary>Stopped: the region it was ordered to is no longer held.</summary>
@@ -139,7 +139,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The level of a region's mobs, which a patrol fights: its sites' average, as an ambush there
-        /// is fought. A patrol is only ordered where this is below the company's level.
+        /// is fought. A patrol is only ordered where this is at or below the company's level.
         /// </summary>
         public static int MobLevel(IEnumerable<SiteSpec> sites)
         {
@@ -150,15 +150,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whether auto mode may fight this kind of site at all: any site a hand fight can (caves, portals, ruins, camps).</summary>
         public static bool IsFightable(LocationType type) => SiteSpec.IsFightableType(type);
 
-        /// <summary>Whether a company of this level may auto-fight a site of that one: only below it.</summary>
-        public static bool CanFight(int companyLevel, int siteLevel) => siteLevel < companyLevel;
+        /// <summary>
+        /// Whether a company of this level may auto-fight a site of that one: at its level or below (Mike 2026-12-06; it was
+        /// only below, so a new level-1 company had nothing to fight and the Guided Path's auto step could not be done).
+        /// </summary>
+        public static bool CanFight(int companyLevel, int siteLevel) => siteLevel <= companyLevel;
 
-        /// <summary>The chance of winning; zero when the site is not below the company.</summary>
+        /// <summary>The chance of winning; zero when the site is above the company. An even fight is a little under a coin flip.</summary>
         public static double WinChance(int companyLevel, int siteLevel)
         {
             int gap = companyLevel - siteLevel;
-            if (gap <= 0) return 0;
-            return Math.Min(MaximumChance, BaseChance + ChancePerLevel * (gap - 1));
+            if (gap < 0) return 0;
+            return Math.Max(0, Math.Min(MaximumChance, BaseChance + ChancePerLevel * (gap - 1)));
         }
 
         /// <summary>
@@ -193,7 +196,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The site a roaming company fights next, or null when there is nothing it may fight.
         /// <paramref name="recent"/> is the sites it has fought, most recent first.
         /// <list type="bullet">
-        /// <item>Only fightable sites below the company's level.</item>
+        /// <item>Only fightable sites at or below the company's level.</item>
         /// <item>Never the site it just fought.</item>
         /// <item>Sites outside its last <see cref="RecentSitesAvoided"/> first, if there are any.</item>
         /// <item>Then the nearest by road, and of equals the one fought longest ago.</item>

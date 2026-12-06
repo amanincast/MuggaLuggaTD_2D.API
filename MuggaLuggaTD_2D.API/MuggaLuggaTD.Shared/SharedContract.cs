@@ -391,6 +391,6 @@ namespace MuggaLuggaTD.Shared
         //   mutators at the Breach and a Lesser Rift, three at the Hollow and Heart, rolled from RiftRolledMutators (no
         //   Starless); the Rift Lord always brings Starless. An ambush in invaded land and a fight in Riftborn land are
         //   fought one tier up (SteppedLevel) with one mutator; so is an ambush in Riftborn land, and a site fought there.
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
     }
 }
