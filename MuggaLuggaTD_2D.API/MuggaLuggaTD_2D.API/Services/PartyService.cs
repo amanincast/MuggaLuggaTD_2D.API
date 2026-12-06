@@ -520,7 +520,8 @@ public class PartyService
         var from = RegionGenerator.Generate(home).FindSite(party.SiteId);
         if (from == null) return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to set out from."), null, 0);
         // Overrun land (Reclaiming row 1): the roads out are held until the region is taken back. Inside it, companies go where they like.
-        if (HordeRules.IsOverrun(home) && !string.Equals(region.RegionId, home.RegionId, StringComparison.Ordinal))
+        // Wild land is not held this way: companies walk in and out of it (testers 2026-12-06).
+        if (HordeRules.HoldsRoadsOut(home) && !string.Equals(region.RegionId, home.RegionId, StringComparison.Ordinal))
             return (new PartyOutcome(PartyError.NoRoute, HordeRules.RoadsHeld), null, 0);
 
         // Across the world, region by region, each walked on its own roads (§6, phase 4).

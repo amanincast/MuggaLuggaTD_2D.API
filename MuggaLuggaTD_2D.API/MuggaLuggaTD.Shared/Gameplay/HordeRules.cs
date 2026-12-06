@@ -219,6 +219,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The words for a refusal to march out of overrun land, to attack it, or to work a held site.</summary>
         public const string RoadsHeld = "The roads out are held by the horde. Take back your land first.";
+
+        /// <summary>
+        /// Whether the horde keeps a company from marching out of <paramref name="home"/> to another region: a seat or held
+        /// land it overran, until it is taken back. Wild land is nobody's, and anyone walks in and out of it (testers
+        /// 2026-12-06: a company sent into chapter 3's region could not leave it until its warlord fell).
+        /// </summary>
+        public static bool HoldsRoadsOut(WorldRegionData home) => IsOverrun(home) && !IsWild(home);
         public const string Protected = "That land is overrun, and its holder is taking it back. It can't be attacked yet.";
         public const string SiteHeld = "The horde holds it. Free it first.";
         public const string WildSiteHeld = "The horde holds this land. Break two of its warbands to fight its caves, camps and ruins; kill its warlord, and it opens.";
