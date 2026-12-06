@@ -53,6 +53,33 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Void Claw",
+      "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Void_Claw_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.6
+      },
+      "Range": {
+        "BaseValue": 1.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 40
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
       "AbilityName": "Sweeping Slash",
       "Description": "The Warrior's swing: a 110° sweep that hits every enemy in front of it. Every third swing also throws a Sword Wave.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",

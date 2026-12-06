@@ -1101,6 +1101,32 @@
       ]
     },
     {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling4",
+      "LinkName": "Enemy_Rift_Voidling4",
+      "MovementSpeed": {
+        "BaseValue": 4.0
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Lakeland Lizard Warrior",
       "Biome": "Lakeland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
