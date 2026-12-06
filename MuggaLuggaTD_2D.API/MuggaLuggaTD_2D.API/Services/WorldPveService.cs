@@ -189,7 +189,7 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow
         };
         // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-        PlanDrops(run, resolved.Site.Level, resolved.Site.Tier, resolved.Site.Type);
+        PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
 
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
@@ -390,8 +390,9 @@ public partial class WorldPveService
         // that PvP power is computed from.
         // Gear and materials are the run's plan, rolled when it opened, up to the kills made (ClickUp 32): what fell is
         // what is kept. So the pricing here rolls no gear of its own.
+        int fightLevel = FightLevel(resolved);
         var rewards = RunRewardCalculator.Calculate(
-            resolved.Site.Level,
+            fightLevel,
             resolved.Site.Tier,
             _content.RunTuning,
             null,
@@ -403,7 +404,7 @@ public partial class WorldPveService
         // than written by the client into its own save.
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type, claimBoss),
-            resolved.Site.Level, resolved.Site.Tier, resolved.Site.Type);
+            fightLevel, resolved.Site.Tier, resolved.Site.Type);
         rewards.Items = dropped;
 
         // A Plague of Rats in the hour the run began: a cave or ruin held more, and pays more (Active Content C).
@@ -680,12 +681,21 @@ public partial class WorldPveService
         return (new PveOutcome(PveError.None), run.Id, encounter);
     }
 
+    /// <summary>
+    /// The level a site is fought at: its own, or one tier up in land the Riftborn hold (rift-fights §3, Mike's Q3). The
+    /// client scales the fight the same way (<c>RiftFight.LevelOf</c>).
+    /// </summary>
+    public static int FightLevel(SiteResolution resolved) =>
+        FactionStrengthRules.Holds(FactionId.Riftborn, resolved.Region)
+            ? RiftRules.SteppedLevel(resolved.Site.Level)
+            : resolved.Site.Level;
+
     /// <summary>A rift site's fight: a pure function of the rift and its region (<see cref="RiftRules"/>).</summary>
     public static RiftEncounterDto EncounterOf(Rift rift, int index, WorldRegionData region)
     {
         int tier = RiftRules.SiteTier(rift.Kind, region.Tier, index);
         string key = rift.Id.ToString();
-        return new RiftEncounterDto(rift.Id, rift.Kind, index, rift.RegionId, RiftRules.SiteLevel(tier), tier,
+        return new RiftEncounterDto(rift.Id, rift.Kind, index, rift.RegionId, RiftRules.SiteLevel(rift.Kind, region.Tier, index), tier,
             RiftRules.DonorBiome(key, region.Biome), RiftRules.Mutators(key, rift.Kind, index));
     }
 

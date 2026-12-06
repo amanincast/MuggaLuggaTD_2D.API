@@ -1061,7 +1061,7 @@ public class PartyServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AnAmbushStruckInAnInvadedRegion_IsRiftborn()
+    public async Task AnAmbushStruckInAnInvadedRegion_IsRiftborn_ATierUp()
     {
         var (instance, _, company) = await AmbushedAsync();
         Assert.Null(company.Ambush!.Riftborn);
@@ -1080,6 +1080,8 @@ public class PartyServiceTests : IDisposable
         var riftborn = listed!.Parties[0].Ambush!.Riftborn;
         Assert.NotNull(riftborn);
         Assert.Single(riftborn!.Mutators);
+        // A tier up (rift-fights §3): the land's level plus RiftRules.LevelsPerTier, read by the prompt, plan and claim.
+        Assert.Equal(RiftRules.SteppedLevel(company.Ambush.Level), listed.Parties[0].Ambush!.Level);
 
         var (fought, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
         Assert.True(fought.Succeeded, fought.Message);

@@ -23,7 +23,7 @@ public class RiftPolishTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     [Fact]
-    public void ARift_RollsFromAllEightMutators()
+    public void ARift_RollsFromEveryMutatorButStarless()
     {
         Assert.Equal(8, RiftRules.RolledMutators.Length);
         Assert.Equal(Enum.GetValues<RiftMutator>().Length, RiftRules.RolledMutators.Distinct().Count());
@@ -31,11 +31,12 @@ public class RiftPolishTests : IDisposable
         var seen = Enumerable.Range(0, 400)
             .SelectMany(n => RiftRules.Mutators($"rift-{n}", RiftKind.Great, 2))
             .ToHashSet();
-        Assert.Equal(8, seen.Count);
+        Assert.Equal(7, seen.Count);
+        Assert.DoesNotContain(RiftMutator.Starless, seen);
     }
 
     [Fact]
-    public void TheRiftLord_WaitsInTheHeartAlone_AndBringsAThirdMutator()
+    public void TheRiftLord_WaitsInTheHeartAlone_AndPutsTheFieldOut()
     {
         Assert.True(RiftRules.HasRiftLord(RiftKind.Great, RiftRules.HeartIndex));
         Assert.False(RiftRules.HasRiftLord(RiftKind.Great, 0));
@@ -46,7 +47,8 @@ public class RiftPolishTests : IDisposable
         {
             string id = $"rift-{n}";
             var heart = RiftRules.Mutators(id, RiftKind.Great, RiftRules.HeartIndex);
-            Assert.Equal(2, heart.Count);
+            Assert.Equal(3, heart.Count);
+            Assert.Equal(RiftMutator.Starless, RiftRules.LordMutator(id));
             Assert.DoesNotContain(RiftRules.LordMutator(id), heart);
             Assert.Equal(RiftRules.LordMutator(id), RiftRules.LordMutator(id.ToUpperInvariant()));
         }

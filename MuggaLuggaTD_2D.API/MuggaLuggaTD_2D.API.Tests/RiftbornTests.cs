@@ -191,6 +191,19 @@ public class RiftbornTests : IDisposable
     }
 
     [Fact]
+    public void AFightInTheirLand_IsATierUp_ElsewhereTheSitesOwnLevel()
+    {
+        var theirs = Held(FactionId.Riftborn, "rb", 3, 0);
+        var ashkin = Held(FactionId.Ashkin, "ak", 4, 0);
+        var site = RegionGenerator.Generate(theirs).Sites[0];
+        Assert.Equal(RiftRules.SteppedLevel(site.Level),
+            WorldPveService.FightLevel(new SiteResolution(new System.Text.Json.Nodes.JsonObject(), theirs, site, null)));
+        var other = RegionGenerator.Generate(ashkin).Sites[0];
+        Assert.Equal(other.Level,
+            WorldPveService.FightLevel(new SiteResolution(new System.Text.Json.Nodes.JsonObject(), ashkin, other, null)));
+    }
+
+    [Fact]
     public void TheRiftborn_SpreadIntoWildLandOfAnyTier_TheOthersOnlyHardCountry()
     {
         var regions = new List<WorldRegionData> { Held(FactionId.Riftborn, "rb", 0, 0), Wild("easy", 1, 0, tier: 1) };

@@ -385,6 +385,12 @@ namespace MuggaLuggaTD.Shared
         //   defense + evasion + health) and so do its influence stars (InfluenceTypesFor), and a weapon's own damage
         //   counts on every damaging ability (WeaponRules.Damage, +15% a tier, x RarityFactor: 0.25 white, 0.5 green ... 1
         //   purple ... 2 godlike, so a green set no longer fights like a purple one).
-        public const string Version = "1.99.0";
+        // 2.0.0 - Rift fights a step up (design rift-fights, ClickUp T14): a rift site fights one tier above its land (the
+        //   Hollow and the Heart two; RiftRules.TierStep/EffectiveTier), at a portal level of 5 x that tier (SiteLevel(kind,
+        //   regionTier, index); Tier IV land Breach 25, Heart 30), its waves and drops at the capped tier (SiteTier). Two
+        //   mutators at the Breach and a Lesser Rift, three at the Hollow and Heart, rolled from RiftRolledMutators (no
+        //   Starless); the Rift Lord always brings Starless. An ambush in invaded land and a fight in Riftborn land are
+        //   fought one tier up (SteppedLevel) with one mutator; so is an ambush in Riftborn land, and a site fought there.
+        public const string Version = "2.0.0";
     }
 }

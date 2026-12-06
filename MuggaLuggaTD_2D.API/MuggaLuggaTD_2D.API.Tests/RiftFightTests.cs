@@ -133,13 +133,37 @@ public class RiftFightTests : IDisposable
     }
 
     [Fact]
-    public void TheHollowAndTheHeart_AreATierHigher_UpToIV()
+    public void ARift_FightsATierAboveItsLand_TheHollowAndHeartTwo_WavesCappedAtIV()
     {
-        Assert.Equal(2, RiftRules.SiteTier(RiftKind.Great, 2, 0));
-        Assert.Equal(3, RiftRules.SiteTier(RiftKind.Great, 2, 1));
-        Assert.Equal(3, RiftRules.SiteTier(RiftKind.Great, 2, 2));
+        Assert.Equal(3, RiftRules.SiteTier(RiftKind.Great, 2, 0));
+        Assert.Equal(4, RiftRules.SiteTier(RiftKind.Great, 2, 1));
+        Assert.Equal(4, RiftRules.SiteTier(RiftKind.Great, 2, 2));
         Assert.Equal(4, RiftRules.SiteTier(RiftKind.Great, 4, 2));
-        Assert.Equal(2, RiftRules.SiteTier(RiftKind.Lesser, 2, 0));
+        Assert.Equal(3, RiftRules.SiteTier(RiftKind.Lesser, 2, 0));
+        Assert.Equal(6, RiftRules.EffectiveTier(RiftKind.Great, 4, 2));
+    }
+
+    [Theory]
+    // land tier, kind, site, level: a portal's at the effective tier (rift-fights §3)
+    [InlineData(1, RiftKind.Lesser, 0, 10)]
+    [InlineData(1, RiftKind.Great, 0, 10)]
+    [InlineData(1, RiftKind.Great, 1, 15)]
+    [InlineData(3, RiftKind.Great, 0, 20)]
+    [InlineData(3, RiftKind.Great, 2, 25)]
+    [InlineData(4, RiftKind.Lesser, 0, 25)]
+    [InlineData(4, RiftKind.Great, 2, 30)]
+    public void ARiftsLevel_IsThePortalsOneTierUp(int landTier, RiftKind kind, int index, int level)
+    {
+        Assert.Equal(level, RiftRules.SiteLevel(kind, landTier, index));
+        // never under the land's own portal (RegionGenerator: 5 x tier), as it was before 2.0.0
+        Assert.True(RiftRules.SiteLevel(kind, landTier, index) > landTier * 5);
+    }
+
+    [Fact]
+    public void ARiftbornFightOutsideARift_IsATierUp()
+    {
+        Assert.Equal(16, RiftRules.SteppedLevel(11));
+        Assert.Equal(6, RiftRules.SteppedLevel(0));
     }
 
     [Fact]
@@ -156,24 +180,28 @@ public class RiftFightTests : IDisposable
     }
 
     [Fact]
-    public void ARiftRollsTwoMutators_TheBreachTakesTheFirst_TheHollowAndHeartBoth()
+    public void TheBreachTakesTwoMutators_TheHollowAndHeartThree_NeverStarless()
     {
         var seen = new HashSet<RiftMutator>();
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 60; i++)
         {
             string rift = Guid.NewGuid().ToString();
             var breach = RiftRules.Mutators(rift, RiftKind.Great, 0);
             var hollow = RiftRules.Mutators(rift, RiftKind.Great, 1);
-            Assert.Single(breach);
-            Assert.Equal(2, hollow.Count);
-            Assert.Equal(breach[0], hollow[0]);
-            Assert.NotEqual(hollow[0], hollow[1]);
+            Assert.Equal(2, breach.Count);
+            Assert.Equal(3, hollow.Count);
+            Assert.Equal(breach, hollow.Take(2));
+            Assert.Equal(3, hollow.Distinct().Count());
             Assert.Equal(hollow, RiftRules.Mutators(rift, RiftKind.Great, 2));
             Assert.Equal(breach, RiftRules.Mutators(rift, RiftKind.Lesser, 0));
-            Assert.All(hollow, m => Assert.Contains(m, RiftRules.RolledMutators));
+            Assert.DoesNotContain(RiftMutator.Starless, hollow);
+            Assert.Single(RiftRules.AmbushMutators(rift));
+            Assert.Equal(breach[0], RiftRules.AmbushMutators(rift)[0]);
+            Assert.Single(RiftRules.LandMutators(rift));
             seen.UnionWith(hollow);
         }
-        Assert.Equal(RiftRules.RolledMutators.Length, seen.Count);
+        Assert.Equal(RiftRules.RiftRolledMutators.Length, seen.Count);
+        Assert.Equal(RiftRules.RolledMutators.Length - 1, RiftRules.RiftRolledMutators.Length);
     }
 
     [Fact]
@@ -210,10 +238,10 @@ public class RiftFightTests : IDisposable
         Assert.True(outcome.Succeeded, outcome.Message);
         Assert.NotEqual(Guid.Empty, runId);
         Assert.NotNull(encounter);
-        Assert.Equal(4, encounter!.Tier);   // the Hollow on tier-4 land stays at IV
-        Assert.Equal(RiftRules.SiteLevel(4), encounter.Level);
+        Assert.Equal(4, encounter!.Tier);   // the Hollow on tier-4 land: waves at IV
+        Assert.Equal(RiftRules.SiteLevel(RiftKind.Great, 4, 1), encounter.Level);   // level 30, tier VI's
         Assert.NotEqual(BiomeType.Grassland, encounter.DonorBiome);
-        Assert.Equal(2, encounter.Mutators.Count);
+        Assert.Equal(3, encounter.Mutators.Count);
     }
 
     [Fact]
@@ -255,7 +283,7 @@ public class RiftFightTests : IDisposable
         var won = await WinAsync(heart, "r2:1");
 
         int tier = RiftRules.SiteTier(RiftKind.Great, 4, 2);
-        var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(tier), tier, _content.RunTuning,
+        var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 2), tier, _content.RunTuning,
             Array.Empty<ItemTemplate>(), new Random(1), site: RiftRules.SiteType);
         Assert.Equal(RiftRules.Boosted(plain.Experience), won.Experience);
         Assert.Equal(RiftRules.Boosted(plain.Gold), won.Gold);
