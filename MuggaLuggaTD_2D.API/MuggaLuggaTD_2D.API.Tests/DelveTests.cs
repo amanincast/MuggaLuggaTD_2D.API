@@ -1,0 +1,262 @@
+using Enums;
+using Items.Models;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MuggaLuggaTD.Shared;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services;
+using MuggaLuggaTD_2D.API.Tests.TestSupport;
+
+namespace MuggaLuggaTD_2D.API.Tests;
+
+/// <summary>
+/// The Earth Kingdom's delve (design earth-kingdom §5, queue earth-kingdom #3): what each depth is (Mike's Q7 curve), and
+/// legs begun by a company abroad from any checkpoint reached, won to the next checkpoint, lost for nothing, and reset
+/// with the season.
+/// </summary>
+public class DelveTests : IDisposable
+{
+    private readonly ApplicationDbContext _db = TestDb.Create();
+    private readonly FakeGameContent _content = new()
+    {
+        DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } }
+    };
+
+    public void Dispose() => _db.Dispose();
+
+    private GoldService Gold => new(_db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
+    private MaterialWalletService Wallet => new(_db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
+    private ItemLedgerService Items => new(_db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance);
+    private TavernService Tavern => new(_db, _content, Wallet, Gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
+    private PartyService Parties => new(_db, Tavern, _content, Wallet, Gold, new FakeSessionLog(), NullLogger<PartyService>.Instance, Items);
+    private OtherWorldService Worlds => new(_db, new FakeSessionLog());
+    private WorldPveService Pve => new(_db, _content, Wallet, Gold, Tavern, NullLogger<WorldPveService>.Instance, Items);
+    private DelveService Delve => new(_db);
+
+    /// <summary>A realm with the player's capital; the Earth Kingdom open (or not), and their company abroad there (or at home).</summary>
+    private async Task<(Guid Instance, Guid Company)> SeedAsync(bool unlocked = true, bool abroad = true)
+    {
+        var instance = await _db.AddInstanceAsync();
+        var capital = TestWorld.OwnedBy(TestIds.Player, "r0");
+        capital.IsCapital = true;
+        await _db.AddWorldAsync(instance.Id, TestWorld.Blob(capital));
+        var save = TestSave.Roster(TestSave.Character("hero-1", 20), TestSave.Character("hero-2", 20));
+        save.ActiveCharacterIds = new List<string> { "hero-1", "hero-2" };
+        await _db.AddPlayerSaveAsync(instance.Id, TestIds.Player, TestSave.ToJson(save));
+
+        if (unlocked) await Worlds.UnlockAsync(instance.Id, TestIds.Player, OtherWorld.Earth, "test");
+        var (_, list) = await Parties.ListAsync(instance.Id, TestIds.Player);
+        var id = list!.Parties.Single().Id;
+        if (abroad)
+        {
+            var party = await _db.PlayerParties.SingleAsync(p => p.Id == id);
+            party.WorldId = OtherWorldRules.Key(OtherWorld.Earth);
+            party.State = CompanyState.Abroad;
+            party.SiteId = null;
+            await _db.SaveChangesAsync();
+        }
+        return (instance.Id, id);
+    }
+
+    private Task<(PveOutcome Outcome, Guid RunId, DelveEncounterDto? Encounter)> BeginAsync(Guid instance, Guid company, int depth) =>
+        Pve.BeginDelveAsync(instance, TestIds.Player, new PveBeginRequest(DelveRules.SiteId(depth), SharedContract.Version, PartyId: company));
+
+    private async Task<PveClaimResponse> WinAsync(Guid instance, Guid runId)
+    {
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+        var (claimed, response, world) = await Pve.ClaimAsync(instance, TestIds.Player, "Mira", new PveClaimRequest(runId, SharedContract.Version));
+        Assert.True(claimed.Succeeded, claimed.Message);
+        Assert.Null(world);
+        return response!;
+    }
+
+    // -----------------------------------------------------------------
+    // The rules
+    // -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData(1, 10, 2, false, 2, 0)]
+    [InlineData(4, 16, 2, false, 2, 0)]
+    [InlineData(5, 18, 2, true, 2, 0)]
+    [InlineData(6, 20, 3, false, 3, 1)]
+    [InlineData(10, 28, 3, true, 3, 1)]
+    [InlineData(11, 30, 4, false, 4, 2)]
+    [InlineData(16, 40, 4, false, 5, 2)]
+    [InlineData(20, 48, 4, true, 5, 2)]
+    [InlineData(21, 50, 4, false, 6, 3)]
+    [InlineData(31, 70, 4, false, 8, 4)]
+    [InlineData(41, 90, 4, false, 8, 5)]
+    [InlineData(80, 168, 4, true, 8, 6)]
+    public void EachDepth_FollowsTheCurve(int depth, int level, int tier, bool boss, int elites, int modifiers)
+    {
+        Assert.Equal(level, DelveRules.Level(depth));
+        Assert.Equal(tier, DelveRules.Tier(depth));
+        Assert.Equal(boss, DelveRules.IsBoss(depth));
+        Assert.Equal(elites, DelveRules.ChamberElites(depth));
+        Assert.Equal(modifiers, DelveRules.ModifierCount(depth));
+    }
+
+    [Fact]
+    public void Strata_ComeRoundDeeper_AndTheirBossesOlder()
+    {
+        Assert.Equal(1, DelveRules.Stratum(10));
+        Assert.Equal(2, DelveRules.Stratum(11));
+        Assert.Equal("The Upper Workings", DelveRules.StratumName(1));
+        Assert.Equal("The Glimmer Deeps", DelveRules.StratumName(2));
+        Assert.Equal("The Molten Root", DelveRules.StratumName(4));
+        Assert.Equal("The Upper Workings, Deeper", DelveRules.StratumName(5));
+        Assert.Equal("The Upper Workings, Deepest", DelveRules.StratumName(9));
+        Assert.Equal("the Elder Foreman", DelveRules.StratumBossName(5));
+        Assert.Equal("the Ancient Foreman", DelveRules.StratumBossName(9));
+        Assert.Equal((41, 50), (DelveRules.FirstOf(5), DelveRules.LastOf(5)));
+        Assert.Equal("IX", DelveRules.Numeral(9));
+        Assert.Equal(15, DelveRules.NextBoss(11));
+        Assert.Equal(15, DelveRules.NextBoss(15));
+    }
+
+    [Fact]
+    public void Modifiers_StackAsTheDelveGoesDown_TheSameForTheWholeRealmThisSeason()
+    {
+        const string realm = "8d5b0c1e-0000-0000-0000-000000000001";
+        Assert.Empty(DelveRules.Modifiers(realm, 1, 5));
+        var six = DelveRules.Modifiers(realm, 1, 6);
+        var eleven = DelveRules.Modifiers(realm, 1, 11);
+        Assert.Single(six);
+        Assert.Equal(2, eleven.Count);
+        Assert.Equal(six[0], eleven[0]);
+        Assert.Equal(eleven, DelveRules.Modifiers(realm, 1, 11));
+        Assert.DoesNotContain(RiftMutator.Starless, DelveRules.Modifiers(realm, 1, 80));
+        Assert.Equal(6, DelveRules.Modifiers(realm, 1, 80).Distinct().Count());
+    }
+
+    [Fact]
+    public void LegSites_AreThePlacesOfTheEarthKingdom()
+    {
+        Assert.Equal("world:earth:14", DelveRules.SiteId(14));
+        Assert.True(DelveRules.TryParseSiteId("world:earth:14", out int depth));
+        Assert.Equal(14, depth);
+        Assert.False(DelveRules.IsSiteId("world:earth"));
+        Assert.False(DelveRules.IsSiteId("world:earth:0"));
+        Assert.False(DelveRules.IsSiteId("r12:3"));
+    }
+
+    // -----------------------------------------------------------------
+    // Legs
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task TheFirstLeg_OpensFromTheGate_WithWhatTheRulesSay()
+    {
+        var (instance, company) = await SeedAsync();
+
+        var (began, runId, encounter) = await BeginAsync(instance, company, 1);
+
+        Assert.True(began.Succeeded, began.Message);
+        Assert.NotEqual(Guid.Empty, runId);
+        Assert.Equal(new[] { 1, 10, 2, 2, 1 }, new[] { encounter!.Depth, encounter.Level, encounter.Tier, encounter.Elites, encounter.Stratum });
+        Assert.False(encounter.Boss);
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        Assert.Equal("world:earth:1", run.LocationId);
+        Assert.Equal((int)LocationType.Dungeon, run.LocationType);
+        Assert.NotNull(run.DropsJson);
+    }
+
+    [Fact]
+    public async Task ALeg_PastTheDeepestCheckpoint_IsRefused()
+    {
+        var (instance, company) = await SeedAsync();
+
+        var (began, _, _) = await BeginAsync(instance, company, 3);
+
+        Assert.False(began.Succeeded);
+        Assert.Contains("checkpoint 2", began.Message);
+    }
+
+    [Fact]
+    public async Task TheSealedLand_IsRefused()
+    {
+        var (sealedRealm, sealedCompany) = await SeedAsync(unlocked: false);
+        Assert.Equal("The way below is sealed.", (await BeginAsync(sealedRealm, sealedCompany, 1)).Outcome.Message);
+    }
+
+    [Fact]
+    public async Task ACompanyAtHome_IsRefused()
+    {
+        var (home, atHome) = await SeedAsync(abroad: false);
+        var (began, _, _) = await BeginAsync(home, atHome, 1);
+        Assert.False(began.Succeeded);
+        Assert.Contains("not in the Earth Kingdom", began.Message);
+    }
+
+    [Fact]
+    public async Task AWin_ReachesTheCheckpoint_AndPays_AndOnlyANewDepthCountsAsNew()
+    {
+        var (instance, company) = await SeedAsync();
+
+        var (_, first, _) = await BeginAsync(instance, company, 1);
+        var won = await WinAsync(instance, first);
+        Assert.Equal(new DelveWinDto(1, 1, true), won.Delve);
+        Assert.True(won.Experience > 0);
+        Assert.True(won.Gold > 0);
+
+        var (_, second, _) = await BeginAsync(instance, company, 2);
+        Assert.Equal(new DelveWinDto(2, 2, true), (await WinAsync(instance, second)).Delve);
+
+        // Back from the gate: checkpoint 1 again is no new deepest.
+        var (_, again, _) = await BeginAsync(instance, company, 1);
+        Assert.Equal(new DelveWinDto(1, 2, false), (await WinAsync(instance, again)).Delve);
+
+        var state = await Delve.StateAsync(instance, TestIds.Player);
+        Assert.Equal(2, state.Deepest);
+        Assert.Equal(2, state.RealmDeepest);
+        Assert.True(state.Unlocked);
+    }
+
+    [Fact]
+    public async Task ALostLeg_KeepsNothing_AndTheDepthStays()
+    {
+        var (instance, company) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 13);
+        var (_, runId, encounter) = await BeginAsync(instance, company, 14);
+        Assert.Equal(2, encounter!.Mutators.Count);
+
+        var (gaveUp, _) = await Pve.AbandonAsync(instance, TestIds.Player, new PveAbandonRequest(runId, SharedContract.Version));
+
+        Assert.True(gaveUp.Succeeded, gaveUp.Message);
+        Assert.Equal(13, (await Delve.StateAsync(instance, TestIds.Player)).Deepest);
+        var (claimed, _, _) = await Pve.ClaimAsync(instance, TestIds.Player, "Mira", new PveClaimRequest(runId, SharedContract.Version));
+        Assert.False(claimed.Succeeded);
+    }
+
+    [Fact]
+    public async Task ANewLeg_ClosesALegLeftOpen()
+    {
+        var (instance, company) = await SeedAsync();
+        var (_, left, _) = await BeginAsync(instance, company, 1);
+
+        var (_, next, _) = await BeginAsync(instance, company, 1);
+
+        Assert.NotEqual(left, next);
+        Assert.False(await _db.PveRuns.AnyAsync(r => r.Id == left));
+    }
+
+    [Fact]
+    public async Task TheSeasonsEnd_SendsEveryoneBackToTheGate_ButTheLandStaysOpen()
+    {
+        var (instance, _) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 23);
+
+        await DelveService.ResetRealmAsync(_db, instance);
+        await _db.SaveChangesAsync();
+
+        var state = await Delve.StateAsync(instance, TestIds.Player);
+        Assert.Equal(0, state.Deepest);
+        Assert.True(state.Unlocked);
+    }
+}

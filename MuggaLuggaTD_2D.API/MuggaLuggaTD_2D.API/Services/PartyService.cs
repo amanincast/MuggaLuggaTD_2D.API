@@ -1440,7 +1440,7 @@ public class PartyService
     /// quarter less (BloodiedRules; Mike, 2026-10-04). Only auto mode and garrisons bar them.</para>
     /// </summary>
     public static async Task<string?> WhyCannotFightAsync(ApplicationDbContext context, ILogger logger,
-        JsonNode? world, Guid gameInstanceId, string userId, IReadOnlyCollection<string> fighters)
+        JsonNode? world, Guid gameInstanceId, string userId, IReadOnlyCollection<string> fighters, bool abroadMayFight = false)
     {
         if (fighters.Count == 0) return "Nobody is going in.";
         if (fighters.Count > CompanyRules.MaxSize) return $"A company is at most {CompanyRules.MaxSize}.";
@@ -1449,7 +1449,8 @@ public class PartyService
         var owned = save?.Characters?.Where(c => c?.Id != null).Select(c => c.Id).ToHashSet(StringComparer.Ordinal)
                     ?? new HashSet<string>(StringComparer.Ordinal);
 
-        var commitments = await CommitmentsAsync(context, world, gameInstanceId, userId);
+        // A company beyond the map fights there (the delve, earth-kingdom #3): its own heroes are "abroad" only to home.
+        var commitments = await CommitmentsAsync(context, world, gameInstanceId, userId, withAbroad: !abroadMayFight);
         foreach (var id in fighters)
         {
             if (!owned.Contains(id)) return $"{id} is not one of your characters.";

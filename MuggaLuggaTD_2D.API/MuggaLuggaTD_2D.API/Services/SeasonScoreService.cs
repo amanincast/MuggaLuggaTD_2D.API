@@ -486,6 +486,8 @@ public class SeasonScoreService
         await FactionService.ResetRealmAsync(_context, instance.Id);
         // Rifts open in the old map's regions; an invasion lasts until the season ends (Invasions Q6).
         await RiftService.ResetRealmAsync(_context, instance.Id);
+        // The delve goes back to the gate (earth-kingdom §5.2); the Earth Kingdom stays open.
+        await DelveService.ResetRealmAsync(_context, instance.Id);
 
         await _context.SaveChangesAsync();
 

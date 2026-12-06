@@ -65,6 +65,7 @@ public class PveController : ControllerBase
         BountyEncounterDto? bounty = null;
         CacheEncounterDto? cache = null;
         HordeEncounterDto? horde = null;
+        DelveEncounterDto? delve = null;
         PveOutcome outcome;
         Guid runId;
         if (RiftRules.IsSiteId(request.SiteId))
@@ -77,6 +78,8 @@ public class PveController : ControllerBase
             (outcome, runId, horde) = await _pve.BeginHordeAsync(gameInstanceId, userId, request);
         else if (HordeRules.IsPackSiteId(request.SiteId))
             (outcome, runId, horde) = await _pve.BeginPackAsync(gameInstanceId, userId, request);
+        else if (DelveRules.IsSiteId(request.SiteId))
+            (outcome, runId, delve) = await _pve.BeginDelveAsync(gameInstanceId, userId, request);
         else
             (outcome, runId) = await _pve.BeginAsync(gameInstanceId, userId, request);
         if (!outcome.Succeeded)
@@ -89,14 +92,15 @@ public class PveController : ControllerBase
             (rift == null ? "" : $" rift tier={rift.Tier} donor={rift.DonorBiome} mutators={string.Join("+", rift.Mutators)}") +
             (bounty == null ? "" : $" bounty={bounty.Name} region={bounty.RegionId} tier={bounty.Tier} mutators={string.Join("+", bounty.Mutators)}") +
             (cache == null ? "" : $" cache={cache.MapId} region={cache.RegionId} tier={cache.Tier} level={cache.Level}") +
-            (horde == null ? "" : $" horde={horde.SiteId} level={horde.Level} lair={horde.IsLair}"));
+            (horde == null ? "" : $" horde={horde.SiteId} level={horde.Level} lair={horde.IsLair}") +
+            (delve == null ? "" : $" delve depth={delve.Depth} level={delve.Level} tier={delve.Tier} boss={delve.Boss} mutators={string.Join("+", delve.Mutators)}"));
         // What the fight drops (ClickUp 32): rolled with the run, sent so the client drops exactly these.
         var drops = await _pve.DropsOfAsync(runId);
         if (drops != null)
             _sessionLog.Log("PVE-DROPS", $"user={userId} run={runId} items={drops.Count(d => d.Item != null)} " +
                 $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops));
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve));
     }
 
     /// <summary>
@@ -137,6 +141,14 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-CLAIM",
                 $"user={userId} site={response.SiteId} rift={response.Rift.RiftId} breach=-{response.Rift.BreachTaken}" +
                 $"->{response.Rift.Breach} stage={response.Rift.Stage} xp={response.Experience} items={response.Items.Count}");
+            return Ok(response);
+        }
+
+        // Nor does a leg of the delve (earth-kingdom #3).
+        if (response?.Delve != null)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} delve={response.Delve.Depth} " +
+                $"deepest={response.Delve.Deepest} new={response.Delve.NewDeepest} xp={response.Experience} items={response.Items.Count}");
             return Ok(response);
         }
 

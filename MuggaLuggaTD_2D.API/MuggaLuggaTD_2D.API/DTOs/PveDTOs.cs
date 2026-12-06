@@ -31,7 +31,20 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// The client drops exactly these, and a won claim grants those up to the kills made. Null for a run kind that
     /// still rolls at the claim (rifts, bounties, caches); the client then drops for show, as before.
     /// </summary>
-    List<MuggaLuggaTD.Shared.Gameplay.RunDrop>? Drops = null);
+    List<MuggaLuggaTD.Shared.Gameplay.RunDrop>? Drops = null,
+    /// <summary>A leg of the Earth Kingdom's delve (earth-kingdom #3): what waits on it.</summary>
+    DelveEncounterDto? Delve = null);
+
+/// <summary>
+/// A leg of the delve (design earth-kingdom §5, <see cref="MuggaLuggaTD.Shared.Gameplay.DelveRules"/>): the checkpoint it
+/// ends at, the enemies' level and wave tier, whether a boss waits in the chamber, how many elites guard it, its stratum
+/// and modifiers. All from the rules, so the client could work them out; sent so the fight and the pay agree.
+/// </summary>
+public record DelveEncounterDto(int Depth, int Level, int Tier, bool Boss, int Elites, int Stratum,
+    List<MuggaLuggaTD.Shared.Gameplay.RiftMutator> Mutators);
+
+/// <summary>A won leg: the checkpoint reached, the deepest now, and whether that is new.</summary>
+public record DelveWinDto(int Depth, int Deepest, bool NewDeepest);
 
 /// <summary>
 /// A fight to free a site from the horde (Reclaiming), sent with the run: the site, its land, the horde's level there,
@@ -235,7 +248,8 @@ public record PveClaimResponse(
     /// <summary>A treasure map this clear found (Active Content D); null most of the time.</summary>
     MuggaLuggaTD_2D.API.Services.TreasureMapView? FoundMap = null,
     /// <summary>A site freed from the horde (Reclaiming); null for any other run.</summary>
-    HordeWinDto? Horde = null
+    HordeWinDto? Horde = null,
+    DelveWinDto? Delve = null
 );
 
 /// <summary>

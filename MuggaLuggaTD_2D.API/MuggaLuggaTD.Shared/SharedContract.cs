@@ -406,6 +406,9 @@ namespace MuggaLuggaTD.Shared
         // 2.5.0 - The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): QuestKind.Seek (handed in where the giver
         //   stands, with a company at rest there; never done by deeds), EnvoyRules (due after the Guided Path with a hero at
         //   level 10; waits on the nearest ring at least 5 hexes from the capital), LetterKind.EnvoyCalls.
-        public const string Version = "2.5.0";
+        // 2.6.0 - The delve (design earth-kingdom §5, queue earth-kingdom #3): DelveRules. Leg n is world:earth:n, a cave
+        //   fight at level 8+2n, tier II/III/IV, a boss every 5th, a stratum every 10th; modifiers stack 0/1/2/3, +1 per 10,
+        //   at most 6 (the rift mutators, in the realm's order for the season).
+        public const string Version = "2.6.0";
     }
 }
