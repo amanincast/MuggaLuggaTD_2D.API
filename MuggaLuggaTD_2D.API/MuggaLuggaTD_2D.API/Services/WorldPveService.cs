@@ -540,7 +540,8 @@ public partial class WorldPveService
         // Wild land (phase 2, row P2-6): every site and the keep wait until the region is cleansed.
         if (HordeRules.KeepLocked(region, resolved.Site))
             return new PveOutcome(PveError.NotPveTarget, HordeRules.KeepHeld);
-        if (HordeRules.IsHeld(region, resolved.Site))
+        // A sharer (2 warbands broken there) may fight a wild region's caves, camps and ruins before its warlord falls.
+        if (HordeRules.IsHeldFor(region, resolved.Site, userId))
             return new PveOutcome(PveError.NotPveTarget, HordeRules.IsWild(region) ? HordeRules.WildSiteHeld : HordeRules.SiteHeld);
 
         if (ConquestResolver.ResolveOnPlayerVictory(resolved.Site.Type) == ConquestOutcome.None)

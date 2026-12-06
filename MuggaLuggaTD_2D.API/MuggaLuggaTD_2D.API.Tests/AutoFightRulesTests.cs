@@ -26,12 +26,14 @@ public class AutoFightRulesTests
     }
 
     [Fact]
-    public void ACompanyFightsOnlyWhatIsBelowIt()
+    public void ACompanyFightsWhatIsAtOrBelowIt()
     {
         Assert.True(AutoFightRules.CanFight(10, 9));
-        Assert.False(AutoFightRules.CanFight(10, 10));
+        Assert.True(AutoFightRules.CanFight(10, 10), "at its level (Mike 2026-12-06)");
+        Assert.True(AutoFightRules.CanFight(1, 1), "a new level-1 company has something to fight");
         Assert.False(AutoFightRules.CanFight(10, 12));
-        Assert.Equal(0, AutoFightRules.WinChance(10, 10));
+        Assert.Equal(0.47, AutoFightRules.WinChance(10, 10), 6);
+        Assert.Equal(0, AutoFightRules.WinChance(10, 11));
     }
 
     [Fact]
@@ -114,12 +116,12 @@ public class AutoFightRulesTests
     {
         var sites = new[]
         {
-            Site("too-strong", 10, 1),
+            Site("too-strong", 11, 1),
             Site("mine", 2, 1, LocationType.ResourceNode),
             Site("portal", 4, 6, LocationType.Portal),
         };
         Assert.Equal("portal", AutoFightRules.NextSite(sites, 10, Array.Empty<string>()));
-        Assert.Null(AutoFightRules.NextSite(new[] { Site("too-strong", 10, 1) }, 10, Array.Empty<string>()));
+        Assert.Null(AutoFightRules.NextSite(new[] { Site("too-strong", 11, 1) }, 10, Array.Empty<string>()));
     }
 
     [Fact]

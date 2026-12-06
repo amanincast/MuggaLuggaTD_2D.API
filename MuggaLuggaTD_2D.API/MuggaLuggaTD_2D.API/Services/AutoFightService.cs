@@ -199,7 +199,7 @@ public class AutoFightService
             int mobs = SkirmishLevel(RegionGenerator.Generate(region));
             if (!AutoFightRules.CanFight(level, mobs))
                 return new AutoOutcome(AutoError.TooStrong,
-                    $"The mobs of {Naming.RegionName(region)} are level {mobs}; {party.Name} (level {level}) can only patrol land below its level.");
+                    $"The mobs of {Naming.RegionName(region)} are level {mobs}; {party.Name} (level {level}) can only patrol land at or below its level.");
         }
 
         party.AutoOrder = request.Order;
