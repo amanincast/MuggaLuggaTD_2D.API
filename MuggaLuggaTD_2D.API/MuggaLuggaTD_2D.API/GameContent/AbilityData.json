@@ -785,7 +785,7 @@
     },
     {
       "AbilityName": "Smite",
-      "Description": "A bolt of light at the nearest foe that mends the most wounded ally for part of the blow.",
+      "Description": "A bolt of light at the nearest foe that also mends the most wounded ally a little.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Magic_Missile_1",
       "AbilityLinkName": "Smite_1",
       "AnimationState": {
