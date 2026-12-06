@@ -290,6 +290,11 @@ public class WorldPveServiceTests : IDisposable
         var instanceId = await SeedWorldAsync(region);
         var (_, runId) = await Service.BeginAsync(instanceId, TestIds.Player, await HereAsync(instanceId, TestWorld.DungeonIn(region)));
 
+        // Heroes below level 5 are never Bloodied (BloodiedRules): this one is seasoned.
+        var row = await _db.PlayerGameData.SingleAsync(p => p.GameInstanceId == instanceId && p.UserId == TestIds.Player);
+        row.GameData = TestSave.ToJson(TestSave.Roster(TestSave.Character(Hero, 10)));
+        await _db.SaveChangesAsync();
+
         var (outcome, response) = await Service.AbandonAsync(instanceId, TestIds.Player, new PveAbandonRequest(runId, Contract));
 
         Assert.True(outcome.Succeeded, outcome.Message);

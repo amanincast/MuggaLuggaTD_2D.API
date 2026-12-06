@@ -271,11 +271,17 @@ public class AutoFightService
     {
         var ids = characterIds.Where(id => !string.IsNullOrEmpty(id)).ToHashSet(StringComparer.Ordinal);
         if (ids.Count == 0) return;
-        var recovers = BloodiedRules.RecoversAt(at);
+        // How long each needs depends on their level: none below 5, a minute a level up to 30 (BloodiedRules).
+        var save = await MarchingArmy.LoadPlayerSaveAsync(context,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, gameInstanceId, userId);
+        var levels = LevelsOf(save, ids.ToList()).ToList();
+        var recoversBy = ids.Select((id, i) => (id, at: BloodiedRules.RecoversAt(at, levels[i])))
+            .Where(x => x.at > at).ToDictionary(x => x.id, x => x.at, StringComparer.Ordinal);
+        if (recoversBy.Count == 0) return;
         var rows = await context.BloodiedCharacters
             .Where(b => b.GameInstanceId == gameInstanceId && b.UserId == userId && ids.Contains(b.CharacterId))
             .ToDictionaryAsync(b => b.CharacterId, StringComparer.Ordinal);
-        foreach (var id in ids)
+        foreach (var (id, recovers) in recoversBy)
         {
             if (!rows.TryGetValue(id, out var row))
                 context.BloodiedCharacters.Add(row = new BloodiedCharacter { GameInstanceId = gameInstanceId, UserId = userId, CharacterId = id });
@@ -832,9 +838,11 @@ public class AutoFightService
 
     private static void Bloody(Day day, List<string> fighters, DateTime at)
     {
-        var recovers = BloodiedRules.RecoversAt(at);
         foreach (var id in fighters)
         {
+            // None below level 5, a minute a level up to 30 (BloodiedRules).
+            var recovers = BloodiedRules.RecoversAt(at, day.Levels.TryGetValue(id, out var level) ? level : 1);
+            if (recovers <= at) continue;
             if (day.Bloodied.TryGetValue(id, out var until) && until >= recovers) continue;
             day.Bloodied[id] = recovers;
             day.Wounded.Add(id);

@@ -399,6 +399,10 @@ namespace MuggaLuggaTD.Shared
         // 2.3.0 - Other Worlds (design earth-kingdom §2-§3, queue earth-kingdom #1): OtherWorldRules (world:earth, its places
         //   world:earth:{n}), CompanyState.Abroad. A company in its capital region steps through the portal at once
         //   (WhyNotSend); a company abroad is on no hex, and its heroes fight, garrison and march nowhere at home.
-        public const string Version = "2.3.0";
+        // 2.4.0 - Tester QoL (Mike 2026-12-06): Bloodied lasts a minute a hero level, none below level 5, at most 30
+        //   (BloodiedRules.RecoveryFor / RecoversAt(at, level)); an escort's road takes at most 5 minutes
+        //   (CaravanRules.LongestEscort); a company can HALT on the road at the nearest site of the region it has reached
+        //   (TravelRules.CellAlong / HaltSite).
+        public const string Version = "2.4.0";
     }
 }

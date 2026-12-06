@@ -238,6 +238,41 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return new Journey(path, seconds);
         }
 
+        /// <summary>
+        /// The leg and the cell a company on <paramref name="legs"/> has reached <paramref name="seconds"/> after setting
+        /// out, or null if the route is unknown.
+        /// </summary>
+        public static (int Leg, GridCell Cell)? CellAlong(IReadOnlyList<RouteLeg> legs, double seconds)
+        {
+            int leg = RoutePlan.LegAt(legs, seconds);
+            if (leg < 0 || legs[leg].Cells.Count == 0) return null;
+            var walk = legs[leg];
+            int at = 0;
+            for (int c = 0; c < walk.Seconds.Count && c < walk.Cells.Count; c++)
+                if (walk.Seconds[c] <= seconds) at = c;
+            var cell = walk.Cells[at];
+            return (leg, new GridCell(cell[0], cell[1]));
+        }
+
+        /// <summary>
+        /// Where a company HALTed on the road stops (testers; Mike, 2026-12-06: "let them stop where they made it"):
+        /// the site nearest <paramref name="at"/> in the region it has reached. Never the one it was bound for,
+        /// <paramref name="boundFor"/>, unless that is the only one, so a halt is no short cut. Null if the region has none.
+        /// </summary>
+        public static SiteSpec HaltSite(RegionLayout layout, GridCell at, string boundFor)
+        {
+            if (layout?.Sites == null) return null;
+            SiteSpec best = null;
+            long bestDistance = long.MaxValue;
+            foreach (var site in layout.Sites)
+            {
+                if (site == null || string.Equals(site.SiteId, boundFor, StringComparison.Ordinal)) continue;
+                long dx = site.Cell.X - at.X, dy = site.Cell.Y - at.Y, d = dx * dx + dy * dy;
+                if (d < bestDistance) { best = site; bestDistance = d; }
+            }
+            return best ?? layout.Sites.FirstOrDefault(s => s != null);
+        }
+
         /// <summary>Seconds to cross <paramref name="cell"/>, or 0 if it cannot be crossed.</summary>
         public static double SecondsFor(RegionLayout layout, RegionRoadNetwork roads, GridCell cell)
         {

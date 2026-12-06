@@ -179,6 +179,18 @@ public class PartyController : ControllerBase
         return await MovedAsync(gameInstanceId, outcome, response, userId, $"ambush-flee {partyId}");
     }
 
+    /// <summary>HALTs a company on the road: it stops at the nearest site of the region it has reached.</summary>
+    [HttpPost("{partyId:guid}/halt")]
+    public async Task<ActionResult<PartiesResponse>> Halt(Guid gameInstanceId, Guid partyId, [FromBody] AmbushOrderRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.HaltAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"halt {partyId}");
+    }
+
     /// <summary>Settles an ambush fight, won or lost.</summary>
     [HttpPost("{partyId:guid}/ambush/claim")]
     public async Task<ActionResult<AmbushClaimResponse>> ClaimAmbush(Guid gameInstanceId, Guid partyId, [FromBody] AmbushClaimRequest request)
@@ -300,7 +312,7 @@ public class PartyController : ControllerBase
             PartyError.ContractMismatch or PartyError.TooManyCompanies or PartyError.CharacterCommitted
                 or PartyError.InAnotherCompany or PartyError.NotHere or PartyError.LastCompany or PartyError.Busy
                 or PartyError.AlreadyThere or PartyError.NoRoute or PartyError.NotInThisRegion or PartyError.Empty
-                or PartyError.NotAmbushed or PartyError.RunNotFound or PartyError.RunTooFast
+                or PartyError.NotAmbushed or PartyError.RunNotFound or PartyError.RunTooFast or PartyError.NotMarching
                 => Conflict(new { message = outcome.Message }),
             _ => BadRequest(new { message = outcome.Message })
         };
