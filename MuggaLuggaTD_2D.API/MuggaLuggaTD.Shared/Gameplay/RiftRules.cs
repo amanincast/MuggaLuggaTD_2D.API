@@ -402,18 +402,45 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int HighestTier = 4;
 
         /// <summary>
-        /// A rift site's tier: the region's for the Breach and a Lesser Rift, one more (at most IV) for
-        /// the Hollow and the Heart (§4.2).
+        /// How many tiers above its land a rift site fights (design rift-fights §3, 2.0.0): the Breach and a Lesser
+        /// Rift one, the Hollow and the Heart two. A rift is the hardest fight in its region.
         /// </summary>
-        public static int SiteTier(RiftKind kind, int regionTier, int index)
-        {
-            int tier = Math.Max(1, Math.Min(HighestTier, regionTier));
-            return kind == RiftKind.Great && index > 0 ? Math.Min(HighestTier, tier + 1) : tier;
-        }
+        public static int TierStep(RiftKind kind, int index) => kind == RiftKind.Great && index > 0 ? 2 : 1;
 
         /// <summary>
-        /// A rift site's enemy level: the middle of a cave's spread at that tier (a cave is
-        /// <c>tier × 5 − 4</c> plus 0–3).
+        /// A rift site's tier above its land, uncapped: Tier IV land's Heart is tier VI. Only the level reads it
+        /// (<see cref="SiteLevel(RiftKind,int,int)"/>); the waves and the drops use the capped <see cref="SiteTier"/>.
+        /// </summary>
+        public static int EffectiveTier(RiftKind kind, int regionTier, int index) =>
+            Math.Max(1, Math.Min(HighestTier, regionTier)) + TierStep(kind, index);
+
+        /// <summary>A rift site's tier for its waves and drops: <see cref="EffectiveTier"/>, at most IV (rift-fights §3).</summary>
+        public static int SiteTier(RiftKind kind, int regionTier, int index) =>
+            Math.Min(HighestTier, EffectiveTier(kind, regionTier, index));
+
+        /// <summary>Enemy levels in one tier: a site's level is about <c>5 × tier</c>.</summary>
+        public const int LevelsPerTier = 5;
+
+        /// <summary>
+        /// A rift site's enemy level (rift-fights §3): a portal's at its effective tier, <c>5 × tier</c>. Tier III land's
+        /// Breach is level 20 (the Tier IV portal's), and Tier IV land's Heart is 30 (the heroes' cap). Before 2.0.0 it was
+        /// <c>5 × tier − 2</c> at the land's tier, two levels under the region's own portal.
+        /// </summary>
+        public static int SiteLevel(RiftKind kind, int regionTier, int index) =>
+            LevelsPerTier * EffectiveTier(kind, regionTier, index);
+
+        /// <summary>
+        /// The level of a Riftborn fight outside a rift (rift-fights §3, Mike's Q3): an ambush in invaded land, or any
+        /// fight in land the Riftborn hold, is one tier (<see cref="LevelsPerTier"/> levels) above the land's.
+        /// </summary>
+        public static int SteppedLevel(int landLevel) => Math.Max(1, landLevel) + LevelsPerTier;
+
+        /// <summary>A rift site's waves each bring this many elites more than the wave plan's (rift-fights §3).</summary>
+        public const int ExtraElitesPerWave = 1;
+
+        /// <summary>
+        /// A wanted champion's base level (<c>BountyRules.LevelOf</c> adds to it): the middle of a cave's spread at that
+        /// tier (a cave is <c>tier × 5 − 4</c> plus 0–3). It was a rift site's level too, until 2.0.0.
         /// </summary>
         public static int SiteLevel(int tier) => Math.Max(1, tier) * 5 - 4 + 2;
 
@@ -441,19 +468,29 @@ namespace MuggaLuggaTD.Shared.Gameplay
             RiftMutator.Grasping, RiftMutator.Starless, RiftMutator.Echoing, RiftMutator.Fractured,
         };
 
-        /// <summary>How many mutators a site has: the Breach and a Lesser Rift 1, the Hollow and the Heart 2.</summary>
-        public static int MutatorCount(RiftKind kind, int index) => kind == RiftKind.Great && index > 0 ? 2 : 1;
+        /// <summary>
+        /// What a rift rolls its mutators from (rift-fights §4, 2.0.0): every mutator but Starless. Every Riftborn fight
+        /// is dim now (the Gloom), and the full dark is the Rift Lord's (<see cref="LordMutator"/>). Bounties and the
+        /// Weekly Trial still roll from all eight (<see cref="RolledMutators"/>).
+        /// </summary>
+        public static readonly RiftMutator[] RiftRolledMutators = RolledMutators.Where(m => m != RiftMutator.Starless).ToArray();
+
+        /// <summary>How many mutators a site has (rift-fights §3): the Breach and a Lesser Rift 2, the Hollow and the Heart 3.</summary>
+        public static int MutatorCount(RiftKind kind, int index) => kind == RiftKind.Great && index > 0 ? 3 : 2;
 
         /// <summary>
-        /// A rift site's mutators. Each rift rolls two from its seed (§4.3); the Breach and a Lesser
-        /// Rift take the first, the Hollow and the Heart both.
+        /// A rift site's mutators: the first <see cref="MutatorCount"/> of the rift's own shuffle, so the Hollow and the
+        /// Heart have the Breach's and one more.
         /// </summary>
         public static List<RiftMutator> Mutators(string riftId, RiftKind kind, int index) =>
             Shuffled(riftId).Take(MutatorCount(kind, index)).ToList();
 
+        /// <summary>A Riftborn fight outside a rift (an invaded land's ambush, Riftborn land) brings one mutator.</summary>
+        private static List<RiftMutator> OneMutator(string key) => Shuffled(key).Take(1).ToList();
+
         private static List<RiftMutator> Shuffled(string riftId)
         {
-            var pool = RolledMutators.ToList();
+            var pool = RiftRolledMutators.ToList();
             var random = RandomForRift(riftId, "mutators");
             random.Shuffle(pool);
             return pool;
@@ -473,10 +510,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const float LordScale = 1.2f;
 
         /// <summary>
-        /// The third mutator the Rift Lord brings (§4.3: "the Heart's boss adds 1 more"): the rift's next roll after
-        /// the Heart's two, so it is never one already on.
+        /// The mutator the Rift Lord brings (§4.3: "the Heart's boss adds 1 more"). Since 2.0.0 it is always Starless,
+        /// which no rift site rolls, so the Lord's arrival puts the field out (rift-fights §4, Mike's Q4).
         /// </summary>
-        public static RiftMutator LordMutator(string riftId) => Shuffled(riftId)[MutatorCount(RiftKind.Great, HeartIndex)];
+        public static RiftMutator LordMutator(string riftId) => RiftMutator.Starless;
+
+        // -----------------------------------------------------------------
+        // The Gloom (rift-fights §4; a client rule, the numbers live here so tests and the Codex agree)
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// Every Riftborn fight is dim: the shade's opacity away from the party's lights (1 is black). The game blends in
+        /// linear colour, so 0.85 reads as about half as bright, dim and not black (0.6 barely showed on snow; tried in the
+        /// Editor 2026-12-06). Starless is 0.96 for the same reason.
+        /// </summary>
+        public const float GloomDarkness = 0.85f;
+
+        /// <summary>The Gloom's light round every standing hero, in units.</summary>
+        public const float GloomLightRadius = 4.5f;
 
         // -----------------------------------------------------------------
         // The four mutators of phase 7 (client rules; the numbers live here so tests and the Codex agree)
@@ -635,7 +686,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The mutator a Riftborn warband brings to an ambush in an invaded region: the rift's first, as its own site
         /// has (R4: "the tint, a mutator").
         /// </summary>
-        public static List<RiftMutator> AmbushMutators(string riftId) => Mutators(riftId, RiftKind.Lesser, 0);
+        public static List<RiftMutator> AmbushMutators(string riftId) => OneMutator(riftId);
 
         // -----------------------------------------------------------------
         // The eruption and the Riftborn (R8, R6 phase 6)
@@ -691,7 +742,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static BiomeType LandDonorBiome(string regionId, BiomeType regionBiome) => DonorBiome(LandKey(regionId), regionBiome);
 
         /// <summary>A Riftborn region's one mutator.</summary>
-        public static List<RiftMutator> LandMutators(string regionId) => Mutators(LandKey(regionId), RiftKind.Lesser, 0);
+        public static List<RiftMutator> LandMutators(string regionId) => OneMutator(LandKey(regionId));
 
         // -----------------------------------------------------------------
         // The factions chip the rift (row 7, §3.2)

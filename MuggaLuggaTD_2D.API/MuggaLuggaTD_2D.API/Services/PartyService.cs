@@ -1077,9 +1077,13 @@ public class PartyService
         AmbushDto Riftborn(AmbushDto dto, WorldRegionData struck)
         {
             var invasion = p.HaltedAt is DateTime at ? RiftRules.InvasionAt(invasions, struck.RegionId, at) : null;
+            // In land the Riftborn hold, a tier up too (rift-fights §3); the client knows them from the land (RiftFight.OfLand).
+            if (invasion == null && FactionStrengthRules.Holds(FactionId.Riftborn, struck))
+                return dto with { Level = RiftRules.SteppedLevel(dto.Level) };
             return invasion == null || !Guid.TryParse(invasion.RiftId, out var riftId) ? dto
-                : dto with { Riftborn = new RiftbornDto(riftId, RiftRules.DonorBiome(invasion.RiftId, struck.Biome),
-                    RiftRules.AmbushMutators(invasion.RiftId)) };
+                // One tier up (rift-fights §3, Mike's Q3): the prompt, the drop plan and the claim all read this level.
+                : dto with { Level = RiftRules.SteppedLevel(dto.Level), Riftborn = new RiftbornDto(riftId,
+                    RiftRules.DonorBiome(invasion.RiftId, struck.Biome), RiftRules.AmbushMutators(invasion.RiftId)) };
         }
 
         // A caravan's warband is fought as the caravan fight, at its tier, with the wagons still standing.
