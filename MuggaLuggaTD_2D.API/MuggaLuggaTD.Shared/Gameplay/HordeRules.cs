@@ -87,6 +87,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool IsHeld(WorldRegionData region, SiteSpec site) =>
             IsOverrun(region) && CanBeHeld(site) && !region.Horde.Freed.Contains(site.SiteId);
 
+        /// <summary>
+        /// True while the horde keeps this player out of the site: held, and not one a sharer may fight
+        /// (<see cref="OpenToSharer"/>). The land stays the horde's for everyone else, and the keep still waits.
+        /// </summary>
+        public static bool IsHeldFor(WorldRegionData region, SiteSpec site, string userId, RegionLayout layout = null) =>
+            IsHeld(region, site) && !OpenToSharer(region, site, userId, layout);
+
+        /// <summary>
+        /// A wild region's caves, camps and ruins open to a player with <see cref="StakeToShare"/> warbands broken there,
+        /// before its warlord falls, so chapter 3 has fights and loot while the party grows (Mike, testers 2026-12-06).
+        /// Claiming its keep still waits for the warlord (<see cref="KeepLocked"/>), and the lair stays the warlord's fight.
+        /// </summary>
+        public static bool OpenToSharer(WorldRegionData region, SiteSpec site, string userId, RegionLayout layout = null) =>
+            IsWild(region) && IsOverrun(region) && site != null
+            && (site.Type == LocationType.Dungeon || site.Type == LocationType.Camp || site.Type == LocationType.Ruin)
+            && (StakeOf(region, userId)?.Broken ?? 0) >= StakeToShare
+            && !IsLair(region, layout ?? RegionGenerator.Generate(region), site.SiteId);
+
         /// <summary>The sites a horde holds or held, nearest the keep first.</summary>
         public static List<SiteSpec> HeldSites(RegionLayout layout)
         {
@@ -203,7 +221,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const string RoadsHeld = "The roads out are held by the horde. Take back your land first.";
         public const string Protected = "That land is overrun, and its holder is taking it back. It can't be attacked yet.";
         public const string SiteHeld = "The horde holds it. Free it first.";
-        public const string WildSiteHeld = "The horde holds this land. Break its warbands and kill its warlord, and it opens.";
+        public const string WildSiteHeld = "The horde holds this land. Break two of its warbands to fight its caves, camps and ruins; kill its warlord, and it opens.";
         public const string KeepHeld = "The horde holds this land. Cleanse it before you claim it.";
 
         // -----------------------------------------------------------------
