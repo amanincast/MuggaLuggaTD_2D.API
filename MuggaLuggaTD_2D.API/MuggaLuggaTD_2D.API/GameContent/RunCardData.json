@@ -47,7 +47,7 @@
       { "Id": "Spoils", "Name": "Spoils", "Kind": "Party", "Value": 1, "Effect": "Elites and bosses count {0} more toward the run level", "Stat": "ELITE KILLS", "Steps": true, "Icon": 577 }
     ]
   },
-  // Twists (design run-upgrade-rarity §3.4), pass A: Bow, Bolts, Explosions, Melee slashes, Healers. What a twist does is
+  // Twists (design run-upgrade-rarity §3.4), passes A and B: every family in §3.4. What a twist does is
   // code (AbilityTwists, by Id); its numbers are here. {Name} in an Effect takes a number; a name ending in "Share" prints
   // as a percent. A twist has no rarity. An ability can twist once it has taken PicksToUnlock picks, once a run.
   "Twists": {
@@ -67,7 +67,14 @@
       { "Id": "WaveCut", "Name": "Wave Cut", "Abilities": ["Melee_Slash_1", "Cleaving_Blow_1"], "Effect": "Every {Every}rd swing sends a blade wave", "Numbers": { "Every": 3 } },
       { "Id": "Executioner", "Name": "Executioner", "Abilities": ["Melee_Slash_1", "Sweeping_Slash_1", "Cleaving_Blow_1"], "Effect": "A kill makes it ready again at once" },
       { "Id": "Ward", "Name": "Ward", "Abilities": ["Mend_1", "Sanctuary_1"], "Effect": "Healing past full becomes a shield, up to {CapShare} of max health, for {Seconds}s", "Numbers": { "CapShare": 0.2, "Seconds": 8 } },
-      { "Id": "Judgement", "Name": "Judgement", "Abilities": ["Smite_1", "Radiant_Burst_1"], "Effect": "Marks the target: the party deals {BonusShare} more to it for {Seconds}s", "Numbers": { "BonusShare": 0.15, "Seconds": 4 } }
+      { "Id": "Judgement", "Name": "Judgement", "Abilities": ["Smite_1", "Radiant_Burst_1"], "Effect": "Marks the target: the party deals {BonusShare} more to it for {Seconds}s", "Numbers": { "BonusShare": 0.15, "Seconds": 4 } },
+      // Pass B
+      { "Id": "Seeker", "Name": "Seeker", "Abilities": ["Magic_Missile_1"], "Effect": "Missiles home in on the nearest enemy, and turn to another when theirs falls (up to {Seeks} times)", "Numbers": { "Seeks": 2 } },
+      { "Id": "LingeringField", "Name": "Lingering Field", "Abilities": ["Magic_Burst_1"], "Effect": "Leaves a field that deals the burst's damage again over {Seconds}s", "Numbers": { "Seconds": 3, "Radius": 1.5, "Share": 1 } },
+      { "Id": "Riposte", "Name": "Riposte", "Abilities": ["Melee_Stab_1"], "Effect": "After the hero is hit, the next stab within {Window}s deals {Times}× damage", "Numbers": { "Window": 2, "Times": 2 } },
+      { "Id": "Maelstrom", "Name": "Maelstrom", "Abilities": ["Whirlwind_1"], "Effect": "Pulls nearby enemies in while it spins, and holds what it cuts", "Numbers": { "Reach": 2.5, "Pull": 3 } },
+      { "Id": "FaultLine", "Name": "Fault Line", "Abilities": ["Ground_Slam_1", "Tremor_1"], "Effect": "Leaves a crack that bursts again {Delay}s later, at {Share} damage", "Numbers": { "Delay": 1, "Radius": 1.2, "Share": 0.6 } },
+      { "Id": "Shatter", "Name": "Shatter", "Abilities": ["Frost_Nova_1"], "Effect": "A chilled enemy that dies bursts for {Share} of the nova's damage", "Numbers": { "Share": 0.5, "Size": 0.7 } }
     ]
   }
 }
