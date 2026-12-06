@@ -25,5 +25,26 @@
     { "Property": "ChainCount", "Max": 4 },
     { "Property": "PierceCount", "Max": 4 },
     { "Property": "ActivationCooldown", "Max": 0.6 }
-  ]
+  ],
+  // Boons (design §3.3): cards that help every hero for the rest of the run. Values are the Common ones; rarity scales
+  // them like an upgrade (Steps: Common and Rare the value, Epic + 1, Legendary x 2; Fixed: as it is).
+  // Spread boons become an upgrade on every ability of every hero; party boons are read where the effect happens.
+  // Icon: a cell of Admurin's skill sheet (approved by Mike 2026-12-04).
+  "Boons": {
+    "Chance": 0.25,
+    "Every": 4,
+    "MaxRanks": 3,
+    "List": [
+      { "Id": "WarDrums", "Name": "War Drums", "Kind": "Spread", "Value": 0.06, "Effect": "All cooldowns −{0}", "Stat": "COOLDOWNS", "Property": "ActivationCooldown", "Modifier": "BaseMultiplierDecrease", "Icon": 440 },
+      { "Id": "BattleFervor", "Name": "Battle Fervor", "Kind": "Spread", "Value": 0.08, "Effect": "All damage +{0}", "Stat": "DAMAGE", "Property": "Damage", "Modifier": "BaseMultiplierIncrease", "Icon": 449 },
+      { "Id": "LongShadows", "Name": "Long Shadows", "Kind": "Spread", "Value": 0.08, "Effect": "All range +{0}", "Stat": "RANGE", "Property": "Range", "Modifier": "BaseMultiplierIncrease", "Icon": 442 },
+      { "Id": "IronRanks", "Name": "Iron Ranks", "Kind": "Party", "Value": 0.06, "Effect": "Heroes take {0} less damage", "Stat": "DAMAGE TAKEN", "Icon": 483 },
+      { "Id": "Quickstep", "Name": "Quickstep", "Kind": "Party", "Value": 0.08, "Effect": "Heroes move {0} faster", "Stat": "MOVE SPEED", "Icon": 576 },
+      { "Id": "BloodBond", "Name": "Blood Bond", "Kind": "Party", "Value": 0.02, "Effect": "{0} of all damage dealt heals the most-hurt hero", "Stat": "BLOOD BOND", "Icon": 455 },
+      { "Id": "PackHunters", "Name": "Pack Hunters", "Kind": "Party", "Value": 0.12, "Effect": "+{0} damage to an enemy another hero hit in the last 2s", "Stat": "PACK DAMAGE", "NeedsParty": true, "Icon": 494 },
+      { "Id": "SecondWind", "Name": "Second Wind", "Kind": "Party", "Value": 0.30, "Effect": "Downed heroes get up {0} faster", "Stat": "GET UP", "NeedsParty": true, "Icon": 59 },
+      { "Id": "ResonantChord", "Name": "Resonant Chord", "Kind": "Party", "Value": 1, "Effect": "The party's strongest resonance counts one more hero", "Stat": "RESONANCE", "Fixed": true, "Icon": 474 },
+      { "Id": "Spoils", "Name": "Spoils", "Kind": "Party", "Value": 1, "Effect": "Elites and bosses count {0} more toward the run level", "Stat": "ELITE KILLS", "Steps": true, "Icon": 577 }
+    ]
+  }
 }
