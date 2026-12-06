@@ -265,6 +265,55 @@ public class WildHordeTests : IDisposable
     }
 
     [Fact]
+    public void ASharer_MayFightItsCavesCampsAndRuins_ButNotTheLairOrTheRest()
+    {
+        var region = Wild(tier: 3);
+        var layout = RegionGenerator.Generate(region);
+        var lair = HordeRules.LairOf(region, layout)!;
+        var fights = layout.Sites.Where(s => s.SiteId != lair.SiteId
+            && (s.Type == LocationType.Dungeon || s.Type == LocationType.Camp || s.Type == LocationType.Ruin)).ToList();
+        Assert.NotEmpty(fights);
+
+        // One warband is not a stake: everything stays held.
+        region.Horde!.Stakes.Add(new HordeStake { UserId = TestIds.Player, Broken = 1 });
+        Assert.All(fights, s => Assert.True(HordeRules.IsHeldFor(region, s, TestIds.Player, layout)));
+
+        region.Horde.Stakes[0].Broken = HordeRules.StakeToShare;
+        Assert.All(fights, s => Assert.False(HordeRules.IsHeldFor(region, s, TestIds.Player, layout)));
+        Assert.All(fights, s => Assert.True(HordeRules.IsHeldFor(region, s, TestIds.Rival, layout)));
+        Assert.True(HordeRules.IsHeldFor(region, lair, TestIds.Player, layout));
+        Assert.All(layout.Sites.Where(s => HordeRules.CanBeHeld(s) && !fights.Contains(s)),
+            s => Assert.True(HordeRules.IsHeldFor(region, s, TestIds.Player, layout)));
+        Assert.True(HordeRules.KeepLocked(region, layout.Sites.Single(s => s.Type == LocationType.Castle)));
+    }
+
+    [Fact]
+    public async Task ASharer_BeginsAFightInWildLand_WhileOthersAreTurnedAway()
+    {
+        var region = Wild(tier: 3);
+        var layout = RegionGenerator.Generate(region);
+        var lair = HordeRules.LairOf(region, layout)!;
+        var camp = layout.Sites.First(s => s.SiteId != lair.SiteId
+            && (s.Type == LocationType.Camp || s.Type == LocationType.Ruin || s.Type == LocationType.Dungeon)).SiteId;
+        region.Horde!.Stakes.Add(new HordeStake { UserId = TestIds.Player, Broken = HordeRules.StakeToShare });
+        var instance = await SeedAsync(region);
+
+        var party = await StandAtAsync(instance, TestIds.Player, camp);
+        var (open, _) = await Pve.BeginAsync(instance, TestIds.Player, new PveBeginRequest(camp, Contract, null, party.Id));
+        Assert.True(open.Succeeded, open.Message);
+
+        var rivals = await StandAtAsync(instance, TestIds.Rival, camp);
+        var (shut, _) = await Pve.BeginAsync(instance, TestIds.Rival, new PveBeginRequest(camp, Contract, null, rivals.Id));
+        Assert.Equal(PveError.NotPveTarget, shut.Error);
+        Assert.Equal(HordeRules.WildSiteHeld, shut.Message);
+
+        var keep = TestWorld.KeepIn(region);
+        var atKeep = await StandAtAsync(instance, TestIds.Player, keep);
+        var (claim, _) = await Pve.BeginAsync(instance, TestIds.Player, new PveBeginRequest(keep, Contract, null, atKeep.Id));
+        Assert.Equal(PveError.NotPveTarget, claim.Error);
+    }
+
+    [Fact]
     public async Task TheWarlordsFall_CleansesTheRegion_AndPaysEverySharerAChest()
     {
         var region = Wild(tier: 3);
