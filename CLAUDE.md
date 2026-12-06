@@ -185,6 +185,11 @@ faction per realm, and `FactionRaid` rows for what they do.
   Its `OfferId` is fixed (`envoy.earth`, the unique index keeps one). Outside `MaxActive`, not abandonable; the hand-in
   needs a company `Idle` in its region and not abroad, and writes the unlock (`OtherWorldService.UnlockAsync`). Debug:
   `POST worlds/debug/envoy`, `worlds/debug/envoy/forget`. Unity `docs/systems/other-worlds.md`.
+- **The delve** (`DelveRules`, `DelveService`, `WorldPveService.Delve`, earth-kingdom #3, shared 2.6.0): a leg is a PvE run at
+  `world:earth:{depth}`. `PveController.Begin`/`Claim` route delve sites to `BeginDelveAsync`/`ClaimDelveAsync` (the company
+  fights abroad: `WhyCannotFightAsync(..., abroadMayFight: true)`). A win moves `PlayerDelves.Deepest` (`ReachAsync`); a loss
+  keeps nothing. The season's end clears the realm (`ResetRealmAsync`). `GET worlds/earth/delve`; debug
+  `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
 
 ## Realm goal of the day (`RealmGoalService`, `RealmGoalController`; Unity `docs/systems/quests.md`)
 

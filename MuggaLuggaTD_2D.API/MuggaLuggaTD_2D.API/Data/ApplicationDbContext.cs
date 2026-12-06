@@ -48,6 +48,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
+    public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
     public DbSet<InviteCode> InviteCodes => Set<InviteCode>();
     public DbSet<PlayerSiteClear> PlayerSiteClears => Set<PlayerSiteClear>();
     public DbSet<BloodiedCharacter> BloodiedCharacters => Set<BloodiedCharacter>();
@@ -414,6 +415,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<PlayerOtherWorld>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.World }).IsUnique();
+        });
+
+        // Configure PlayerDelve (one row per player per realm: the season's deepest checkpoint; the board reads Deepest)
+        builder.Entity<PlayerDelve>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique();
+            entity.HasIndex(e => new { e.GameInstanceId, e.Deepest });
         });
 
         // Configure TavernState (one row per player per realm; it is read and written on every

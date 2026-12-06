@@ -1469,6 +1469,39 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("MarketplaceListings");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.PlayerDelve", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Deepest")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("DeepestAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "Deepest");
+
+                    b.HasIndex("GameInstanceId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("PlayerDelves");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.PlayerGameData", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3245,6 +3278,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
 
                     b.Navigation("Seller");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.PlayerDelve", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.PlayerGameData", b =>

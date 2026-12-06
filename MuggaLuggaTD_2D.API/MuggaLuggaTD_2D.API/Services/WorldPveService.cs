@@ -268,6 +268,13 @@ public partial class WorldPveService
             return (riftOutcome, riftResponse, null);
         }
 
+        // A leg of the delve changes no land (earth-kingdom #3).
+        if (DelveRules.IsSiteId(run.LocationId))
+        {
+            var (delveOutcome, delveResponse) = await ClaimDelveAsync(gameInstanceId, userId, run, request);
+            return (delveOutcome, delveResponse, null);
+        }
+
         if (BountyRules.IsSiteId(run.LocationId))
         {
             var (bountyOutcome, bountyResponse) = await ClaimBountyAsync(gameInstanceId, userId, displayName, run, request);

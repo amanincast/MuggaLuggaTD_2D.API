@@ -20,10 +20,13 @@ public class OtherWorldController : ControllerBase
     private readonly RealmMembershipService _membership;
     private readonly IWebHostEnvironment _environment;
     private readonly EnvoyService _envoy;
+    private readonly DelveService? _delve;
 
-    public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy)
+    public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
+        DelveService? delve = null)
     {
         _worlds = worlds;
+        _delve = delve;
         _envoy = envoy;
         _membership = membership;
         _environment = environment;
@@ -85,6 +88,32 @@ public class OtherWorldController : ControllerBase
 
         await _worlds.SealAsync(gameInstanceId, userId, which);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
+    }
+
+    // -----------------------------------------------------------------
+    // The delve (earth-kingdom #3). Its legs are fought through pve/begin and pve/claim at world:earth:{depth}.
+    // -----------------------------------------------------------------
+
+    /// <summary>The Shaft's numbers: open or not, your deepest, the realm's deepest, the season.</summary>
+    [HttpGet("earth/delve")]
+    public async Task<ActionResult<DelveStateDto>> Delve(Guid gameInstanceId)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (_delve == null) return NotFound();
+        return Ok(await _delve.StateAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>Debug: sets your deepest checkpoint (Combat Debug → Other Worlds). 0 sends you back to the gate.</summary>
+    [HttpPost("earth/delve/debug")]
+    public async Task<ActionResult<DelveStateDto>> DebugDelve(Guid gameInstanceId, [FromBody] DelveDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (_delve == null) return NotFound();
+        await _delve.DebugSetDeepestAsync(gameInstanceId, userId, request?.Deepest ?? 0);
+        return Ok(await _delve.StateAsync(gameInstanceId, userId));
     }
 
     private async Task<string?> MemberAsync(Guid gameInstanceId)
