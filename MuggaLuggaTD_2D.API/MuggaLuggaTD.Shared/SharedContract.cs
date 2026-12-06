@@ -409,6 +409,8 @@ namespace MuggaLuggaTD.Shared
         // 2.6.0 - The delve (design earth-kingdom §5, queue earth-kingdom #3): DelveRules. Leg n is world:earth:n, a cave
         //   fight at level 8+2n, tier II/III/IV, a boss every 5th, a stratum every 10th; modifiers stack 0/1/2/3, +1 per 10,
         //   at most 6 (the rift mutators, in the realm's order for the season).
-        public const string Version = "2.6.0";
+        // 2.7.0 - Glimmer (design earth-kingdom §6, queue earth-kingdom #4): MaterialCategory.Fuel, GlimmerRules. A leg burns
+        //   1/2/3 by depth; diggers turn up 1 per 40 goods; a cleared cave drops 1-3 by tier, a delve boss chamber 1 or 2.
+        public const string Version = "2.7.0";
     }
 }

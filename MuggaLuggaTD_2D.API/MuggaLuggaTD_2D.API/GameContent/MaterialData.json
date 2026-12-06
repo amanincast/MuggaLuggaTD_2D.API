@@ -491,6 +491,19 @@
             "Tier": 1,
             "MaxStackSize": 99999,
             "Description": "Taken by trappers. Tents a besieging army."
+        },
+        {
+            "ItemName": "Glimmer",
+            "ItemLinkName": "Glimmer",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_40",
+            "Category": 5,
+            "Tier": 1,
+            "MaxStackSize": 9999,
+            "Description": "Glowing stone that lights the way down the Shaft. Each leg of the delve burns some. Diggers at mines and quarries turn it up, and caves give it."
         }
     ]
 }

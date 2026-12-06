@@ -190,6 +190,9 @@ faction per realm, and `FactionRaid` rows for what they do.
   fights abroad: `WhyCannotFightAsync(..., abroadMayFight: true)`). A win moves `PlayerDelves.Deepest` (`ReachAsync`); a loss
   keeps nothing. The season's end clears the realm (`ResetRealmAsync`). `GET worlds/earth/delve`; debug
   `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
+- **Glimmer** (`GlimmerRules`, `MaterialCategory.Fuel`, earth-kingdom #4, shared 2.7.0): a leg burns 1/2/3 by depth
+  (`BeginDelveAsync`, after every other check; `PveError.NotEnoughMaterials`). Mine and Quarry workers turn up 1 per 40
+  goods (`HiringService.SettleAllAsync`); a cleared Dungeon site drops 1-3 by tier, a delve boss chamber 1 or 2.
 
 ## Realm goal of the day (`RealmGoalService`, `RealmGoalController`; Unity `docs/systems/quests.md`)
 

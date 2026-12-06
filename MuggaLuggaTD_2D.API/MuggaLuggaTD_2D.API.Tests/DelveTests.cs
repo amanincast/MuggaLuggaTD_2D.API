@@ -38,7 +38,7 @@ public class DelveTests : IDisposable
     private DelveService Delve => new(_db);
 
     /// <summary>A realm with the player's capital; the Earth Kingdom open (or not), and their company abroad there (or at home).</summary>
-    private async Task<(Guid Instance, Guid Company)> SeedAsync(bool unlocked = true, bool abroad = true)
+    private async Task<(Guid Instance, Guid Company)> SeedAsync(bool unlocked = true, bool abroad = true, int glimmer = 20)
     {
         var instance = await _db.AddInstanceAsync();
         var capital = TestWorld.OwnedBy(TestIds.Player, "r0");
@@ -59,8 +59,14 @@ public class DelveTests : IDisposable
             party.SiteId = null;
             await _db.SaveChangesAsync();
         }
+        if (glimmer > 0)
+            await Wallet.GrantAsync(instance.Id, TestIds.Player,
+                new List<MaterialGrant> { new MaterialGrant { MaterialName = GlimmerRules.Name, Quantity = glimmer } }, "test");
         return (instance.Id, id);
     }
+
+    private async Task<int> GlimmerAsync(Guid instance) =>
+        (await Wallet.ReadAsync(instance, TestIds.Player)).Where(m => m.MaterialName == GlimmerRules.Name).Sum(m => m.Quantity);
 
     private Task<(PveOutcome Outcome, Guid RunId, DelveEncounterDto? Encounter)> BeginAsync(Guid instance, Guid company, int depth) =>
         Pve.BeginDelveAsync(instance, TestIds.Player, new PveBeginRequest(DelveRules.SiteId(depth), SharedContract.Version, PartyId: company));
@@ -165,6 +171,34 @@ public class DelveTests : IDisposable
         Assert.Equal("world:earth:1", run.LocationId);
         Assert.Equal((int)LocationType.Dungeon, run.LocationType);
         Assert.NotNull(run.DropsJson);
+    }
+
+    [Fact]
+    public async Task ALeg_BurnsItsGlimmer_AndWithoutEnoughItIsRefused()
+    {
+        var (instance, company) = await SeedAsync(glimmer: 1);
+        var (outcome, _, _) = await BeginAsync(instance, company, 1);
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(0, await GlimmerAsync(instance));
+
+        var (refused, runId, _) = await BeginAsync(instance, company, 1);
+        Assert.Equal(PveError.NotEnoughMaterials, refused.Error);
+        Assert.Equal(Guid.Empty, runId);
+        Assert.Contains("burns 1 Glimmer", refused.Message);
+    }
+
+    [Fact]
+    public async Task ABossChamber_GivesGlimmerBack_AnOrdinaryOneNone()
+    {
+        var (instance, company) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 4);
+        var (_, boss, _) = await BeginAsync(instance, company, 5);
+        var bossDrops = WorldPveService.DropsOf(await _db.PveRuns.SingleAsync(r => r.Id == boss))!;
+        Assert.Equal(1, bossDrops.Where(d => d.Material == GlimmerRules.Name).Sum(d => d.Quantity));
+
+        var (_, plain, _) = await BeginAsync(instance, company, 4);
+        var plainDrops = WorldPveService.DropsOf(await _db.PveRuns.SingleAsync(r => r.Id == plain))!;
+        Assert.DoesNotContain(plainDrops, d => d.Material == GlimmerRules.Name);
     }
 
     [Fact]

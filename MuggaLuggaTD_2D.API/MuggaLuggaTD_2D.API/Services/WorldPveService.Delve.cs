@@ -47,6 +47,17 @@ public partial class WorldPveService
         if (cannot != null)
             return (new PveOutcome(PveError.FightersUnavailable, cannot), Guid.Empty, null);
 
+        // The leg's Glimmer (earth-kingdom #4), burned after every other check (the siege-declare order).
+        var burned = await _wallet.SpendAsync(gameInstanceId, userId,
+            new List<MaterialGrant> { new MaterialGrant { MaterialName = GlimmerRules.Name, Quantity = GlimmerRules.Cost(depth) } },
+            $"delve-leg depth={depth}");
+        if (!burned.Succeeded)
+        {
+            long held = (await _wallet.ReadAsync(gameInstanceId, userId))
+                .FirstOrDefault(m => m.MaterialName == GlimmerRules.Name)?.Quantity ?? 0;
+            return (new PveOutcome(PveError.NotEnoughMaterials, GlimmerRules.WhyShort(depth, held)), Guid.Empty, null);
+        }
+
         // One leg open at a time: a new one closes whichever was left (a crash, a closed game).
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null
@@ -64,7 +75,11 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow
         };
-        StoreDrops(run, PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType));
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType);
+        // A boss chamber gives some Glimmer back; an ordinary one none, so a push never pays for itself.
+        plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
+        StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
