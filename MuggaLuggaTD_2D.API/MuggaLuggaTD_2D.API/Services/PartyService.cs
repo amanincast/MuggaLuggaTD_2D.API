@@ -7,6 +7,7 @@ using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
@@ -22,6 +23,8 @@ public enum PartyError
     NotYourCharacter,
     CharacterCommitted,
     InAnotherCompany,
+    /// <summary>A hero is somewhere else: heroes change companies only in the same region (world roster, Mike 2026-12-05).</summary>
+    NotHere,
     BadName,
     BadBanner,
     LastCompany,
@@ -157,9 +160,11 @@ public class PartyService
             .Select(u => new { u.Id, u.DisplayName, u.UserName })
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? u.UserName ?? "A rival");
         var sheets = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+        var saves = new Dictionary<string, UserSaveData?>(StringComparer.Ordinal);
         foreach (var owner in owners)
         {
             var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, owner);
+            saves[owner] = save;
             sheets[owner] = save?.Characters?
                 .Where(c => c?.Id != null && !string.IsNullOrEmpty(c.SpriteLibraryAssetLocation))
                 .GroupBy(c => c.Id)
@@ -183,12 +188,17 @@ public class PartyService
             var looks = MarchingArmy.ReadIds(p.CharacterIdsJson)
                 .Select(id => sheets[p.UserId].TryGetValue(id, out var sheet) ? sheet : null)
                 .Where(s => s != null).Select(s => s!).ToList();
+            float power = PartyPowerCalculator.CalculatePartyPower(saves[p.UserId], MarchingArmy.ReadIds(p.CharacterIdsJson),
+                _content.AbilityTemplates, _content.Signatures);
             return new RivalCompanyDto(p.Id, p.Name, p.Banner, p.State, p.RegionId, p.SiteId, journey,
-                p.UserId, names.TryGetValue(p.UserId, out var name) ? name : "A rival", looks);
+                p.UserId, names.TryGetValue(p.UserId, out var name) ? name : "A rival", looks, ApproxPower(power));
         }).ToList();
 
         return (new PartyOutcome(PartyError.None), new RivalCompaniesResponse(companies, now));
     }
+
+    /// <summary>A rival's power as the roster shows it: to the nearest 100, never below 100 for anyone at all.</summary>
+    public static int ApproxPower(float power) => power <= 0 ? 0 : Math.Max(100, (int)(Math.Round(power / 100f) * 100));
 
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> CreateAsync(
         Guid gameInstanceId, string userId, PartyCreateRequest request)
@@ -247,7 +257,7 @@ public class PartyService
         if (request.CharacterIds != null && party.State != CompanyState.Idle)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is away. Change who marches with it when it is at rest."), null);
 
-        var check = await ApplyAsync(party, request.Name, request.Banner, request.CharacterIds, parties, world, gameInstanceId, userId);
+        var check = await ApplyAsync(party, request.Name, request.Banner, request.CharacterIds, parties, world, gameInstanceId, userId, swapping: true);
         if (!check.Succeeded) return (check, null);
 
         // UpdatedAt is the company's walk clock (WalkArriveAsync's floor is measured from it), and re-manning moves
@@ -1107,8 +1117,10 @@ public class PartyService
     private static PartyOutcome Mismatch => new(PartyError.ContractMismatch, "Your game is running different rules from the server.");
 
     /// <summary>Validates and applies a name, banner and member list to <paramref name="party"/>; nothing is changed on a refusal.</summary>
+    /// <param name="swapping">Changing an existing company's members: a hero may come straight from another company at rest in
+    /// the same region (they leave it). Forming a company never takes heroes from another.</param>
     private async Task<PartyOutcome> ApplyAsync(PlayerParty party, string? name, string? banner, List<string>? characterIds,
-        List<PlayerParty> parties, JsonNode world, Guid gameInstanceId, string userId)
+        List<PlayerParty> parties, JsonNode world, Guid gameInstanceId, string userId, bool swapping = false)
     {
         string? newName = null;
         if (name != null)
@@ -1122,24 +1134,32 @@ public class PartyService
             return new PartyOutcome(PartyError.BadBanner, "A banner is a colour, #rrggbb.");
 
         List<string>? members = null;
+        var moving = new List<(PlayerParty From, string Id)>();
         if (characterIds != null)
         {
             members = characterIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
             if (members.Count > CompanyRules.MaxSize)
                 return new PartyOutcome(PartyError.TooManyMembers, $"A company is at most {CompanyRules.MaxSize}.");
 
-            var refusal = await CheckMembersAsync(members, party, parties, world, gameInstanceId, userId);
+            var refusal = await CheckMembersAsync(members, party, parties, world, gameInstanceId, userId, swapping, moving);
             if (!refusal.Succeeded) return refusal;
         }
 
         if (newName != null) party.Name = newName;
         if (banner != null) party.Banner = banner.ToLowerInvariant();
         if (members != null) party.CharacterIdsJson = MarchingArmy.WriteIds(members);
+        foreach (var (from, id) in moving)
+        {
+            var left = MarchingArmy.ReadIds(from.CharacterIdsJson).Where(x => x != id).ToList();
+            from.CharacterIdsJson = MarchingArmy.WriteIds(left);
+            _sessionLog.Log("PARTY-MOVE", $"user={userId} hero={id} from={from.Id} to={party.Id}");
+        }
         return new PartyOutcome(PartyError.None);
     }
 
     private async Task<PartyOutcome> CheckMembersAsync(List<string> members, PlayerParty party,
-        List<PlayerParty> parties, JsonNode world, Guid gameInstanceId, string userId)
+        List<PlayerParty> parties, JsonNode world, Guid gameInstanceId, string userId,
+        bool swapping = false, List<(PlayerParty From, string Id)>? moving = null)
     {
         if (members.Count == 0) return new PartyOutcome(PartyError.None);
 
@@ -1155,14 +1175,34 @@ public class PartyService
             if (commitments.TryGetValue(id, out var why))
                 return new PartyOutcome(PartyError.CharacterCommitted, $"{NameOf(save, id)} is {Describe(why)}.");
 
+        // Where everyone is (world roster, Mike 2026-12-05): heroes change companies only in the same region. A hero in no
+        // company is at the Hall, in the capital region. Those already in this company stay, wherever it is.
+        var already = MarchingArmy.ReadIds(party.CharacterIdsJson).ToHashSet(StringComparer.Ordinal);
+        string? capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId))?.RegionId;
+        string? here = party.RegionId ?? capital;
+
         foreach (var other in parties)
         {
             if (other.Id == party.Id) continue;
             var theirs = MarchingArmy.ReadIds(other.CharacterIdsJson);
-            var shared = members.FirstOrDefault(theirs.Contains);
-            if (shared != null)
-                return new PartyOutcome(PartyError.InAnotherCompany, $"{NameOf(save, shared)} already marches with {other.Name}.");
+            foreach (var shared in members.Where(theirs.Contains))
+            {
+                if (!swapping)
+                    return new PartyOutcome(PartyError.InAnotherCompany, $"{NameOf(save, shared)} already marches with {other.Name}.");
+                if (other.AutoMode || other.State != CompanyState.Idle)
+                    return new PartyOutcome(PartyError.InAnotherCompany, $"{NameOf(save, shared)} marches with {other.Name}, which is away. Bring it to rest first.");
+                if ((other.RegionId ?? capital) != here)
+                    return new PartyOutcome(PartyError.NotHere, $"{NameOf(save, shared)} is with {other.Name} in another region. Heroes change companies only in the same region.");
+                if (theirs.Count(id => !members.Contains(id)) == 0)
+                    return new PartyOutcome(PartyError.InAnotherCompany, $"{NameOf(save, shared)} is all {other.Name} has left. Disband it instead.");
+                moving?.Add((other, shared));
+            }
         }
+
+        bool inACompany(string id) => parties.Any(p => p.Id != party.Id && MarchingArmy.ReadIds(p.CharacterIdsJson).Contains(id));
+        var fromTheHall = members.FirstOrDefault(id => !already.Contains(id) && !inACompany(id));
+        if (fromTheHall != null && here != capital)
+            return new PartyOutcome(PartyError.NotHere, $"{NameOf(save, fromTheHall)} is at the Hall. A hero in no company joins one in your capital region.");
         return new PartyOutcome(PartyError.None);
     }
 
