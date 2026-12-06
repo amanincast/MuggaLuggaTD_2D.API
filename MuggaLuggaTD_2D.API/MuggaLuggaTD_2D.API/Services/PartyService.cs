@@ -334,17 +334,25 @@ public class PartyService
             return (new PartyOutcome(PartyError.AlreadyThere, $"{party.Name} is already there."), null);
 
         var now = DateTime.UtcNow;
-        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, request.SiteId, now, 1.0);
+        // The Guided Path's march out is quick and safe (testers 2026-12-06): the path waits on it.
+        bool marchOut = false;
+        if (_firstSteps != null)
+        {
+            var path = await _firstSteps.PathAsync(gameInstanceId, userId);
+            marchOut = GuidedPathRules.IsMarchOut(path.Current, path.TargetRegionId, regionId);
+        }
+        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, request.SiteId, now, 1.0,
+            marchOut ? GuidedPathRules.MarchSeconds : null);
         if (refused != null) return (refused, null);
 
         // The road is rolled now, once (§4): re-reading the journey cannot re-roll it, and the client
         // is not told until it strikes.
-        party.AmbushAt = AmbushRules.Roll(chance, Dice);
+        party.AmbushAt = marchOut ? null : AmbushRules.Roll(chance, Dice);
         party.SecondAmbushAt = null;
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("PARTY-TRAVEL",
-            $"user={userId} party={party.Id} {party.FromSiteId}->{party.ToSiteId} regions={route!.Legs.Count} secs={route.Duration.TotalSeconds:F0} " +
+            $"user={userId} party={party.Id} {party.FromSiteId}->{party.ToSiteId} regions={route!.Legs.Count} secs={route.Duration.TotalSeconds:F0}{(marchOut ? " march-out" : "")} " +
             $"ambush-chance={chance:F2} ambush={(party.AmbushAt.HasValue ? party.AmbushAt.Value.ToString("F2") : "none")}");
         if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, FirstStepsRules.March);
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
@@ -496,9 +504,10 @@ public class PartyService
     /// Plans and stamps a journey for an idle company from where it stands to <paramref name="toSiteId"/>: the route
     /// across the world (each region's walk stretched by its weather and by <paramref name="pace"/>), the clock, and the
     /// route's chance of an ambush. Rolling the ambush is the caller's. Refused with a reason, or the route and chance.
+    /// <paramref name="most"/>, when given, is the longest the journey may take (<see cref="TravelRules.Hurried"/>).
     /// </summary>
     private async Task<(PartyOutcome? Refused, RoutePlan? Route, double Chance)> DepartAsync(Guid gameInstanceId, string userId,
-        JsonNode world, List<PlayerParty> parties, PlayerParty party, string toSiteId, DateTime now, double pace)
+        JsonNode world, List<PlayerParty> parties, PlayerParty party, string toSiteId, DateTime now, double pace, TimeSpan? most = null)
     {
         var regionId = SiteSpec.RegionIdOf(toSiteId);
         var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
@@ -525,6 +534,7 @@ public class PartyService
         var route = TravelRules.PlanRoute(RegionAt, home, from.Cell, region, to.Cell, walk);
         if (route == null)
             return (new PartyOutcome(PartyError.NoRoute, "No road or open ground leads there from where the company stands."), null, 0);
+        if (most.HasValue) route = TravelRules.Hurried(route, most.Value);
 
         party.State = CompanyState.Travelling;
         party.FromSiteId = party.SiteId;
