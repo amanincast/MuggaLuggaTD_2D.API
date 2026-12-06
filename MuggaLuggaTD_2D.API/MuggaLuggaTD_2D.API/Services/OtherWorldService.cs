@@ -23,8 +23,11 @@ public class OtherWorldService
         _sessionLog = sessionLog;
     }
 
-    /// <summary>Every other world, and whether this player has opened it.</summary>
-    public async Task<OtherWorldsResponse> ListAsync(Guid gameInstanceId, string userId)
+    /// <summary>
+    /// Every other world, and whether this player has opened it. <paramref name="envoyRegionId"/>: where the Deep Envoy waits
+    /// for the Earth Kingdom (<see cref="EnvoyService.CheckAsync"/>), so the map shows it sealed with her region named.
+    /// </summary>
+    public async Task<OtherWorldsResponse> ListAsync(Guid gameInstanceId, string userId, string? envoyRegionId = null)
     {
         var open = await _context.PlayerOtherWorlds.AsNoTracking()
             .Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId)
@@ -32,7 +35,7 @@ public class OtherWorldService
         return new OtherWorldsResponse(OtherWorldRules.All
             .Select(info => open.TryGetValue(info.Key, out var at)
                 ? new OtherWorldDto(info.Key, true, DateTime.SpecifyKind(at, DateTimeKind.Utc))
-                : new OtherWorldDto(info.Key, false, null))
+                : new OtherWorldDto(info.Key, false, null, info.World == OtherWorld.Earth ? envoyRegionId : null))
             .ToList());
     }
 

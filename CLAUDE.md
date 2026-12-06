@@ -179,6 +179,12 @@ faction per realm, and `FactionRaid` rows for what they do.
   answers): `Progress` = wagons through, `Perfect`. Hand-in pays the whole chest and gold/goods by the share
   (`CaravanRules.DeliveredGold`/`DeliveredMaterials`). A lost caravan fight deletes the quest; giving it up lets the
   company drop the caravan (`DropCaravanAsync`). Setting out: `POST parties/{id}/escort`. Unity `docs/systems/caravans.md`.
+- **Seek, the Deep Envoy** (`QuestKind.Seek`, `EnvoyService`, earth-kingdom #2, shared 2.5.0): never on a board. `EnvoyService.CheckAsync`
+  (run by `GET worlds` and `QuestService.BoardAsync`, never throws) writes the `EnvoyCalls` letter and the quest once the
+  Guided Path is done and a hero is level 10 (`EnvoyRules.Due`), in a region 5+ hexes from the capital (`PickRegion`).
+  Its `OfferId` is fixed (`envoy.earth`, the unique index keeps one). Outside `MaxActive`, not abandonable; the hand-in
+  needs a company `Idle` in its region and not abroad, and writes the unlock (`OtherWorldService.UnlockAsync`). Debug:
+  `POST worlds/debug/envoy`, `worlds/debug/envoy/forget`. Unity `docs/systems/other-worlds.md`.
 
 ## Realm goal of the day (`RealmGoalService`, `RealmGoalController`; Unity `docs/systems/quests.md`)
 

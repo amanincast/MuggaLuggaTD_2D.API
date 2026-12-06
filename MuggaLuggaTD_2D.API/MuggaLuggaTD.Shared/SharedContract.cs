@@ -403,6 +403,9 @@ namespace MuggaLuggaTD.Shared
         //   (BloodiedRules.RecoveryFor / RecoversAt(at, level)); an escort's road takes at most 5 minutes
         //   (CaravanRules.LongestEscort); a company can HALT on the road at the nearest site of the region it has reached
         //   (TravelRules.CellAlong / HaltSite).
-        public const string Version = "2.4.0";
+        // 2.5.0 - The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): QuestKind.Seek (handed in where the giver
+        //   stands, with a company at rest there; never done by deeds), EnvoyRules (due after the Guided Path with a hero at
+        //   level 10; waits on the nearest ring at least 5 hexes from the capital), LetterKind.EnvoyCalls.
+        public const string Version = "2.5.0";
     }
 }
