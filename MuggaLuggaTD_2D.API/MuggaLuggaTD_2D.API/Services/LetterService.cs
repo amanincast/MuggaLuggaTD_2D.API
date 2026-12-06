@@ -356,6 +356,17 @@ public class LetterService
                 if (letter.SubjectId != null && waiting.Contains(letter.SubjectId)) flagged.Add(letter.Id);
         }
 
+        // The Envoy's letter needs the player until her quest is handed in (earth-kingdom #2).
+        var envoy = candidates.Where(l => l.Kind == nameof(LetterKind.EnvoyCalls) && l.SubjectId != null).ToList();
+        if (envoy.Count > 0)
+        {
+            var open = (await _context.PlayerQuests.AsNoTracking()
+                .Where(q => q.GameInstanceId == gameInstanceId && q.UserId == userId && q.HandedInAt == null && q.OfferId.StartsWith("envoy."))
+                .Select(q => q.Id).ToListAsync()).Select(id => id.ToString()).ToHashSet();
+            foreach (var letter in envoy)
+                if (open.Contains(letter.SubjectId!)) flagged.Add(letter.Id);
+        }
+
         // A rift letter needs the player while its rift can still be sealed, or its chest is unopened.
         var rifts = candidates.Where(l => l.SubjectId != null &&
             (l.Kind == nameof(LetterKind.RiftOmen) || l.Kind == nameof(LetterKind.RegionInvaded) || l.Kind == nameof(LetterKind.RiftSealed))).ToList();

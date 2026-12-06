@@ -102,6 +102,7 @@ builder.Services.AddScoped<FortifyService>();
 builder.Services.AddScoped<TalentService>();
 builder.Services.AddScoped<PartyService>();
 builder.Services.AddScoped<OtherWorldService>();
+builder.Services.AddScoped<EnvoyService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<WorldSiegeService>();
 builder.Services.AddScoped<FactionService>();

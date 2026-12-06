@@ -117,6 +117,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// their points given back. Detail: "heroes:points". Sent once a realm.
         /// </summary>
         TalentsReset,
+
+        /// <summary>
+        /// The Deep Envoy writes (design earth-kingdom §4): a stone-folk envoy waits in a far region and her quest is in the
+        /// log. Region: where she waits. Subject: the quest. Detail: the world's key ("earth"). ⚑ until handed in.
+        /// </summary>
+        EnvoyCalls,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -150,7 +156,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.CompanyAmbushed || kind == LetterKind.QuestReady || kind == LetterKind.SeasonEnded ||
             kind == LetterKind.RiftOmen || kind == LetterKind.RegionInvaded || kind == LetterKind.RiftSealed ||
             kind == LetterKind.CaravanAmbushed || kind == LetterKind.CaravanDelivered ||
-            kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell;
+            kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls;
 
         public static LetterCategory CategoryOf(LetterKind kind)
         {
@@ -165,6 +171,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.QuestReady:
                 case LetterKind.CaravanDelivered:
                 case LetterKind.BountyClaimed:
+                case LetterKind.EnvoyCalls:
                     return LetterCategory.Quests;
                 case LetterKind.SeasonEnded:
                 case LetterKind.RealmGoalReached:

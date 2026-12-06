@@ -18,7 +18,9 @@ public enum QuestError
     QuestNotFound,
     NotDone,
     NotEnoughToBring,
-    NoEscort
+    NoEscort,
+    NotThere,
+    MayNotAbandon
 }
 
 public record QuestOutcome(QuestError Error, string? Message = null)
@@ -52,12 +54,16 @@ public class QuestService
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     private readonly RealmGoalService? _goals;
+    private readonly OtherWorldService? _worlds;
+    private readonly EnvoyService? _envoy;
 
     public QuestService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items,
         GoldService gold, MaterialWalletService wallet, ISessionLog sessionLog, HiringService? hiring = null,
-        LetterService? letters = null, RealmGoalService? goals = null)
+        LetterService? letters = null, RealmGoalService? goals = null, OtherWorldService? worlds = null, EnvoyService? envoy = null)
     {
         _goals = goals;
+        _worlds = worlds;
+        _envoy = envoy;
         _letters = letters;
         _context = context;
         _content = content;
@@ -75,6 +81,8 @@ public class QuestService
 
         // A caravan that arrived while nobody looked is delivered now, so its quest reads as done.
         await PartyService.SettleCaravansAsync(_context, gameInstanceId, userId, _sessionLog, _letters);
+        // The Deep Envoy writes once she is due (earth-kingdom #2); her quest is then in the log. Never fails the read.
+        if (_envoy != null) await _envoy.CheckAsync(gameInstanceId, userId);
         var state = await StateAsync(gameInstanceId, userId);
         await _context.SaveChangesAsync();
         return (new QuestOutcome(QuestError.None), await ResponseAsync(gameInstanceId, userId, state, regions));
@@ -91,8 +99,7 @@ public class QuestService
         if (offer == null)
             return (new QuestOutcome(QuestError.OfferNotFound, "That quest is no longer offered."), null);
 
-        int active = await _context.PlayerQuests.CountAsync(q =>
-            q.GameInstanceId == gameInstanceId && q.UserId == userId && q.HandedInAt == null);
+        int active = await CountActiveAsync(gameInstanceId, userId);
         if (active >= QuestRules.MaxActive)
             return (new QuestOutcome(QuestError.TooManyActive,
                 $"You already have {QuestRules.MaxActive} quests. Finish or abandon one first."), null);
@@ -117,6 +124,8 @@ public class QuestService
         var quest = await _context.PlayerQuests.FirstOrDefaultAsync(q =>
             q.Id == questId && q.GameInstanceId == gameInstanceId && q.UserId == userId && q.HandedInAt == null);
         if (quest == null) return (new QuestOutcome(QuestError.QuestNotFound, "No such quest."), null);
+        if (quest.Offer.Kind == QuestKind.Seek)
+            return (new QuestOutcome(QuestError.MayNotAbandon, "The Envoy's quest stays in your log until you find her."), null);
 
         _context.PlayerQuests.Remove(quest);
         await _context.SaveChangesAsync();
@@ -158,6 +167,15 @@ public class QuestService
             if (quest.DoneAt == null || quest.Progress <= 0)
                 return (new QuestOutcome(QuestError.NoEscort, "The caravan has not arrived yet."), null);
         }
+        else if (offer.Kind == QuestKind.Seek)
+        {
+            // Talked to where she stands: a company of the player's at rest in her region, on its board (earth-kingdom #2).
+            bool there = await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId
+                && p.RegionId == offer.RegionId && p.State == CompanyState.Idle && p.WorldId == null);
+            string? why = EnvoyRules.WhyNotHandIn(null, there);
+            if (why != null) return (new QuestOutcome(QuestError.NotThere, why), null);
+            quest.Progress = offer.Count;
+        }
         else if (!QuestRules.IsDone(offer, quest.Progress))
         {
             return (new QuestOutcome(QuestError.NotDone, "That quest is not done yet."), null);
@@ -178,6 +196,9 @@ public class QuestService
         await _items.GrantAsync(gameInstanceId, userId, pieces, source);
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
         long balance = await _gold.GrantAsync(gameInstanceId, userId, gold, source);
+        // The Envoy's hand-in opens her world, for good (kept through the season's end).
+        if (offer.Kind == QuestKind.Seek && _worlds != null && OtherWorldRules.TryParseKey(offer.Target, out var world))
+            await _worlds.UnlockAsync(gameInstanceId, userId, world, $"envoy {quest.Id}");
 
         _sessionLog.Log("QUEST-HANDIN",
             $"user={userId} realm={gameInstanceId} offer={offer.Id} chest={offer.ChestTier} pieces={string.Join(",", pieces.Select(p => p.Rarity))} gold={gold}" +
@@ -296,8 +317,7 @@ public class QuestService
     {
         var regions = await RegionsAsync(gameInstanceId);
         if (regions == null) return null;
-        int active = await _context.PlayerQuests.CountAsync(q => q.GameInstanceId == gameInstanceId && q.UserId == userId && q.HandedInAt == null);
-        if (active >= QuestRules.MaxActive) return null;
+        if (await CountActiveAsync(gameInstanceId, userId) >= QuestRules.MaxActive) return null;
 
         var party = await _context.PlayerParties.AsNoTracking()
             .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).OrderBy(p => p.SortOrder).FirstOrDefaultAsync();
@@ -330,7 +350,7 @@ public class QuestService
         foreach (var quest in quests)
         {
             var offer = quest.Offer;
-            if (offer.Kind == QuestKind.Gather) continue;
+            if (offer.Kind == QuestKind.Gather || offer.Kind == QuestKind.Seek) continue;
             // An escort is done as if its caravan arrived whole.
             quest.Progress = offer.Kind == QuestKind.Escort ? CaravanRules.Wagons : offer.Count;
             quest.DoneAt = Clock();
@@ -441,6 +461,11 @@ public class QuestService
         if (row == null) return null;
         return WorldRegionBlob.ReadAllRegions(JsonNode.Parse(row.GameData));
     }
+
+    /// <summary>The quests that count against <see cref="QuestRules.MaxActive"/>: taken and not handed in, less the Envoy's (Seek).</summary>
+    private Task<int> CountActiveAsync(Guid gameInstanceId, string userId) =>
+        _context.PlayerQuests.CountAsync(q => q.GameInstanceId == gameInstanceId && q.UserId == userId && q.HandedInAt == null
+            && !q.OfferId.StartsWith("envoy."));
 
     private static string Join(IEnumerable<string> ids) => string.Join(',', ids.Distinct(StringComparer.Ordinal));
 }

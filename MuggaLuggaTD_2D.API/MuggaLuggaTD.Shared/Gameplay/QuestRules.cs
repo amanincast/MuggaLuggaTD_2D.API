@@ -29,7 +29,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// company sets out with it from the village; the road meets a guaranteed ambush, fought as the caravan fight.
         /// Done on arrival, with the share of the cargo that got through (<see cref="CaravanRules"/>).
         /// </summary>
-        Escort = 4
+        Escort = 4,
+
+        /// <summary>
+        /// Seek someone far away (design earth-kingdom §4): reach the giver in <see cref="QuestOffer.RegionId"/> with a company at
+        /// rest there and talk to them. Not advanced by deeds; handed in there. The Deep Envoy's (<see cref="EnvoyRules"/>); never
+        /// on a board, and not counted against <see cref="QuestRules.MaxActive"/>.
+        /// </summary>
+        Seek = 5
     }
 
     /// <summary>
@@ -703,7 +710,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// caravan arrives (the server stamps it; its progress is then the wagons that got through).
         /// </summary>
         public static bool IsDone(QuestOffer quest, int progress) =>
-            quest != null && quest.Kind != QuestKind.Gather && quest.Kind != QuestKind.Escort && progress >= quest.Count;
+            quest != null && quest.Kind != QuestKind.Gather && quest.Kind != QuestKind.Escort && quest.Kind != QuestKind.Seek
+            && progress >= quest.Count;
 
         /// <summary>
         /// The chest's pieces: one of <paramref name="tier"/>, and <see cref="ChestPieces"/> - 1 more, each one

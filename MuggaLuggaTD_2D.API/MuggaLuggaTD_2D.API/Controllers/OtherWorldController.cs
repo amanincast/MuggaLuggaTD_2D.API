@@ -19,10 +19,12 @@ public class OtherWorldController : ControllerBase
     private readonly OtherWorldService _worlds;
     private readonly RealmMembershipService _membership;
     private readonly IWebHostEnvironment _environment;
+    private readonly EnvoyService _envoy;
 
-    public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment)
+    public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy)
     {
         _worlds = worlds;
+        _envoy = envoy;
         _membership = membership;
         _environment = environment;
     }
@@ -32,6 +34,28 @@ public class OtherWorldController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
+        // The Deep Envoy writes once she is due (earth-kingdom #2), so the map's first read shows the land sealed.
+        return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
+    }
+
+    /// <summary>Debug: the Envoy writes now, whatever the Path and levels (Combat Debug → Other Worlds).</summary>
+    [HttpPost("debug/envoy")]
+    public async Task<ActionResult<OtherWorldsResponse>> DebugEnvoy(Guid gameInstanceId)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId, force: true)));
+    }
+
+    /// <summary>Debug: forgets the Envoy's quest, so she writes again when next due.</summary>
+    [HttpPost("debug/envoy/forget")]
+    public async Task<ActionResult<OtherWorldsResponse>> DebugForgetEnvoy(Guid gameInstanceId)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        await _envoy.DebugForgetAsync(gameInstanceId, userId);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId));
     }
 
@@ -48,7 +72,7 @@ public class OtherWorldController : ControllerBase
         if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         await _worlds.UnlockAsync(gameInstanceId, userId, which, "debug");
-        return Ok(await _worlds.ListAsync(gameInstanceId, userId));
+        return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
 
     [HttpPost("{world}/debug/seal")]
@@ -60,7 +84,7 @@ public class OtherWorldController : ControllerBase
         if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         await _worlds.SealAsync(gameInstanceId, userId, which);
-        return Ok(await _worlds.ListAsync(gameInstanceId, userId));
+        return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
 
     private async Task<string?> MemberAsync(Guid gameInstanceId)
