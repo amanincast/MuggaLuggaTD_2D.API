@@ -328,6 +328,28 @@ public class HordeTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
+    public async Task WildLand_DoesNotHoldItsRoadsOut()
+    {
+        // Testers 2026-12-06: a company marched into chapter 3's region could not leave it until its warlord fell.
+        var seat = TestWorld.OwnedBy(TestIds.Player, "r1", tier: 1);
+        seat.IsCapital = true;
+        seat.Hex = new HexCoord(0, 0);
+        var wild = TestWorld.Region("r2", tier: 1);
+        wild.Hex = new HexCoord(1, 0);
+        wild.Horde = HordeRules.NewWildHorde(1);
+        var instance = await SeedAsync(seat, wild);
+
+        Assert.False(HordeRules.HoldsRoadsOut(wild));
+        Assert.True(HordeRules.HoldsRoadsOut(Overrun()));
+
+        var inWild = RegionGenerator.Generate(wild).Sites.First(s => s.Type != LocationType.Castle).SiteId;
+        var begin = await StandAtAsync(instance, inWild);
+        var home = RegionGenerator.Generate(seat).Sites.First(s => s.Type == LocationType.Castle).SiteId;
+        var (back, _) = await Parties.TravelAsync(instance, TestIds.Player, begin.PartyId!.Value, new PartyTravelRequest(home, Contract));
+        Assert.True(back.Succeeded, back.Message);
+    }
+
+    [Fact]
     public async Task TheRoadsOutAreHeld_ButInsideTheCompanyGoesWhereItLikes()
     {
         var home = Overrun("r1");
