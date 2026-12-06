@@ -46,5 +46,28 @@
       { "Id": "ResonantChord", "Name": "Resonant Chord", "Kind": "Party", "Value": 1, "Effect": "The party's strongest resonance counts one more hero", "Stat": "RESONANCE", "Fixed": true, "Icon": 474 },
       { "Id": "Spoils", "Name": "Spoils", "Kind": "Party", "Value": 1, "Effect": "Elites and bosses count {0} more toward the run level", "Stat": "ELITE KILLS", "Steps": true, "Icon": 577 }
     ]
+  },
+  // Twists (design run-upgrade-rarity §3.4), pass A: Bow, Bolts, Explosions, Melee slashes, Healers. What a twist does is
+  // code (AbilityTwists, by Id); its numbers are here. {Name} in an Effect takes a number; a name ending in "Share" prints
+  // as a percent. A twist has no rarity. An ability can twist once it has taken PicksToUnlock picks, once a run.
+  "Twists": {
+    "Chance": 0.2,
+    "PicksToUnlock": 2,
+    "List": [
+      { "Id": "Ricochet", "Name": "Ricochet", "Abilities": ["Bow_Attack_1", "Snipe_Shot_1", "Volley_1"], "Effect": "Arrows glance off walls and rocks once and fly on", "Numbers": { "Bounces": 1 } },
+      { "Id": "Hail", "Name": "Hail", "Abilities": ["Bow_Attack_1", "Snipe_Shot_1", "Volley_1"], "Effect": "Every {Every}th shot also looses {Count} arrows in a cone, at {Share} damage", "Numbers": { "Every": 5, "Count": 5, "Cone": 50, "Share": 0.5 } },
+      { "Id": "ScorchedEarth", "Name": "Scorched Earth", "Abilities": ["Fire_Bolt_1"], "Effect": "Leaves burning ground for {Seconds}s that sets alight whatever stands in it", "Numbers": { "Seconds": 2, "Radius": 1.4, "Share": 0.35 } },
+      { "Id": "Splinter", "Name": "Splinter", "Abilities": ["Ice_Lance_1"], "Effect": "A kill shatters the lance into {Count} shards, at {Share} damage", "Numbers": { "Count": 3, "Share": 0.5 } },
+      { "Id": "Upheaval", "Name": "Upheaval", "Abilities": ["Stone_Spike_1"], "Effect": "Hurls what it hits back, {Knock}× as hard", "Numbers": { "Knock": 3 } },
+      { "Id": "Dawnlight", "Name": "Dawnlight", "Abilities": ["Sunbeam_1"], "Effect": "Heals the hero nearest the target for {HealShare} of the damage", "Numbers": { "HealShare": 0.1 } },
+      { "Id": "HungeringDark", "Name": "Hungering Dark", "Abilities": ["Shadow_Bolt_1"], "Effect": "A kill sends the bolt on to a new target, at {Share} damage, up to {Leaps} times", "Numbers": { "Share": 0.75, "Leaps": 3 } },
+      { "Id": "LeyLine", "Name": "Ley Line", "Abilities": ["Arcane_Lance_1"], "Effect": "Pierces everything in its line", "Numbers": { "Pierce": 99 } },
+      { "Id": "Echo", "Name": "Echo", "Abilities": ["Arcane_Detonation_1", "Impact_Strike_1", "Inferno_Blast_1", "Plasma_Burst_1", "Shadow_Explosion_1", "Volatile_Eruption_1"], "Effect": "Erupts again {Delay}s later, at {Share} damage", "Numbers": { "Delay": 0.6, "Share": 0.5 } },
+      { "Id": "Cluster", "Name": "Cluster", "Abilities": ["Arcane_Detonation_1", "Impact_Strike_1", "Inferno_Blast_1", "Plasma_Burst_1", "Shadow_Explosion_1", "Volatile_Eruption_1"], "Effect": "Splits into {Count} smaller blasts around the target, at {Share} damage each", "Numbers": { "Count": 3, "Spread": 1.8, "Size": 0.6, "Share": 0.4 } },
+      { "Id": "WaveCut", "Name": "Wave Cut", "Abilities": ["Melee_Slash_1", "Cleaving_Blow_1"], "Effect": "Every {Every}rd swing sends a blade wave", "Numbers": { "Every": 3 } },
+      { "Id": "Executioner", "Name": "Executioner", "Abilities": ["Melee_Slash_1", "Sweeping_Slash_1", "Cleaving_Blow_1"], "Effect": "A kill makes it ready again at once" },
+      { "Id": "Ward", "Name": "Ward", "Abilities": ["Mend_1", "Sanctuary_1"], "Effect": "Healing past full becomes a shield, up to {CapShare} of max health, for {Seconds}s", "Numbers": { "CapShare": 0.2, "Seconds": 8 } },
+      { "Id": "Judgement", "Name": "Judgement", "Abilities": ["Smite_1", "Radiant_Burst_1"], "Effect": "Marks the target: the party deals {BonusShare} more to it for {Seconds}s", "Numbers": { "BonusShare": 0.15, "Seconds": 4 } }
+    ]
   }
 }
