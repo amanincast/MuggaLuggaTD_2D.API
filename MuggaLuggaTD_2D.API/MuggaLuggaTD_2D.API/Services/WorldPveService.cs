@@ -21,7 +21,9 @@ public enum PveError
     NoConquestEffect,
     FightersUnavailable,
     NoCompanyThere,
-    SiteLocked
+    SiteLocked,
+    /// <summary>Too little of a material the fight burns (a delve leg's Glimmer).</summary>
+    NotEnoughMaterials
 }
 
 public record PveOutcome(PveError Error, string? Message = null)
@@ -189,7 +191,14 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow
         };
         // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-        PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+        var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+        // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
+        if (resolved.Site.Type == LocationType.Dungeon)
+        {
+            plan.AddRange(GlimmerRules.ForCave(resolved.Site.Tier,
+                RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type), Random.Shared));
+            StoreDrops(run, plan);
+        }
 
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
