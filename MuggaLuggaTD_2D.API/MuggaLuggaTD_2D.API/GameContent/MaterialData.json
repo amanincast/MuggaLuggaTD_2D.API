@@ -415,6 +415,19 @@
             "Description": "At the Forge: ascends gear to Legendary."
         },
         {
+            "ItemName": "Rift Shard",
+            "ItemLinkName": "RiftShard",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_77",
+            "Category": 4,
+            "Tier": 2,
+            "MaxStackSize": 999,
+            "Description": "A splinter of the other shore, dropped only in rift fights. At the Forge: rift-touches gear with a Dark or Arcane line no other fight gives."
+        },
+        {
             "ItemName": "Ore",
             "ItemLinkName": "Ore",
             "IsDroppable": false,

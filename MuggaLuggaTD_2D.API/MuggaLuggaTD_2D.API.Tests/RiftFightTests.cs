@@ -402,4 +402,30 @@ public class RiftFightTests : IDisposable
         Assert.Equal((int)RiftRules.Boosted(1), essence.Quantity);   // the rift's quarter still scales materials
     }
 
+    [Fact]
+    public async Task ARiftRunsPlan_HoldsItsRiftDropAndShards_AndAWinGrantsThem()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
+
+        var (began, runId, encounter) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        Assert.True(began.Succeeded, began.Message);
+        var plan = (await Pve.DropsOfAsync(runId))!;
+        int planned = RunRewardCalculator.PlannedEnemies(encounter!.Tier, _content.RunTuning, RiftRules.SiteType);
+        Assert.Contains(plan, d => d.Item != null && d.Item.Rarity >= ItemRarityTypes.Magic && d.Kill == (int)Math.Round(planned * 0.5));
+        int shards = plan.Where(d => d.Material == RiftLoot.ShardName).Sum(d => d.Quantity);
+        Assert.True(shards >= RiftLoot.ShardsForWin(RiftKind.Great, 1).Least, $"{shards} shards");
+
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+        var (claimed, response, _) = await Pve.ClaimAsync(_realm, TestIds.Player, TestIds.Player,
+            new PveClaimRequest(runId, SharedContract.Version, KillCount: planned));
+        Assert.True(claimed.Succeeded, claimed.Message);
+        Assert.Contains(response!.Materials!, m => m.MaterialName == RiftLoot.ShardName && m.Quantity >= shards);
+        Assert.Contains(response.Items, i => i.Rarity >= ItemRarityTypes.Magic);
+    }
+
 }

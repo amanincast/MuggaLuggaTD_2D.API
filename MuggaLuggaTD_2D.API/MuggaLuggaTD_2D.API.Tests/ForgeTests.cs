@@ -473,6 +473,42 @@ public class ForgeTests : IDisposable
     }
 
     [Fact]
+    public async Task RiftTouching_SpendsShards_AddsTheLine_AndASecondIsRefused()
+    {
+        await RealmAsync(12, Blade("blade", ItemRarityTypes.Magic, tier: 3));
+        await Give(RiftLoot.ShardName, 2 * ForgeRules.RiftTouchShards);
+        await Gold.GrantAsync(_realm, Me, 20000, "test");
+
+        var outcome = await Forge.RiftTouchAsync(_realm, Me, "blade", AffinityTypes.Arcane);
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var line = Assert.Single(outcome.Response!.Item!.ExplicitAttributes, a => a.IsRiftTouched);
+        Assert.Equal(AffinityTypes.Arcane, line.AffinityType);
+        Assert.Equal(ForgeRules.RiftTouchShards, await Held(RiftLoot.ShardName));
+        Assert.True((bool?)(await StoredItemAsync("blade"))!["ExplicitAttributes"]!.AsArray()
+            .Any(a => (bool?)a!["IsRiftTouched"] == true));   // the save is rewritten with it
+
+        var again = await Forge.RiftTouchAsync(_realm, Me, "blade", AffinityTypes.Dark);
+        Assert.Equal(ForgeError.Refused, again.Error);
+        Assert.Equal(ForgeRules.RiftTouchShards, await Held(RiftLoot.ShardName));
+    }
+
+    [Fact]
+    public async Task RiftTouching_WithoutShards_SpendsNothing_AndFireIsNotARiftAffinity()
+    {
+        await RealmAsync(12, Blade("blade", ItemRarityTypes.Magic, tier: 3));
+        await Gold.GrantAsync(_realm, Me, 20000, "test");
+
+        var poor = await Forge.RiftTouchAsync(_realm, Me, "blade", AffinityTypes.Dark);
+        Assert.Equal(ForgeError.NotEnough, poor.Error);
+        Assert.Equal(20000, await Gold.BalanceAsync(_realm, Me));
+
+        await Give(RiftLoot.ShardName, ForgeRules.RiftTouchShards);
+        var fire = await Forge.RiftTouchAsync(_realm, Me, "blade", AffinityTypes.Fire);
+        Assert.Equal(ForgeError.Refused, fire.Error);
+        Assert.Equal(ForgeRules.RiftTouchShards, await Held(RiftLoot.ShardName));
+    }
+
+    [Fact]
     public void TheVault_SaysWhatEachMaterialIsForAtTheForge()
     {
         Assert.Equal("Tempers gear to tiers 5–7; reforges tiers 5–7", ForgeRules.ForgeUse(MaterialCategory.Essence, MaterialTier.Tier2, null));

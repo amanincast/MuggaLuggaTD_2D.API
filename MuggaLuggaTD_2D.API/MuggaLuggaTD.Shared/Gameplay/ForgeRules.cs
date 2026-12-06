@@ -44,6 +44,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const string RareShard = "Rare Shard";
         public const string LegendaryShard = "Legendary Shard";
 
+        /// <summary>
+        /// An ordinary explicit line: one of the piece's main count, not an influence star's bonus nor a rift-touch. A
+        /// reforge re-rolls these, and tempering or ascending opens slots for more of them.
+        /// </summary>
+        public static bool IsOrdinary(ItemExplicitAttribute attribute) =>
+            attribute != null && !attribute.IsInfluenceBonus && !attribute.IsRiftTouched;
+
+        /// <summary>The most a line of this kind can roll at a tier and rarity: an ordinary line's, a star bonus's, or a rift-touch's.</summary>
+        public static float MaxValueOf(ItemExplicitAttribute attribute, ItemPowerTier tier, ItemRarityTypes rarity) =>
+            attribute.IsRiftTouched
+                ? RiftTouchMax(attribute.Type, tier, rarity)
+                : ItemAttributeRoller.MaxExplicitValue(attribute.Type, tier, rarity, attribute.IsInfluenceBonus);
+
         /// <summary>Equipment the Forge works on: anything worn, not a material, potion or scroll.</summary>
         public static bool IsForgeable(IItemData item) =>
             item != null && item.ItemType != ItemTypes.Material && item.ItemType != ItemTypes.Potion &&
@@ -247,19 +260,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string CantReforge(IItemData item)
         {
             if (!IsForgeable(item)) return "Only gear can be forged.";
-            if ((item.ExplicitAttributes?.Count(a => !a.IsInfluenceBonus) ?? 0) == 0) return "It has no attributes to re-roll.";
+            if ((item.ExplicitAttributes?.Count(IsOrdinary) ?? 0) == 0) return "It has no attributes to re-roll.";
             return null;
         }
 
         /// <summary>
         /// Re-rolls every ordinary explicit attribute, as a drop of this tier and rarity would roll them: the same
-        /// number of them, fresh types and values. The implicit, the influences and their bonuses are kept. It can
-        /// come out worse; that is the gamble the player asked for.
+        /// number of them, fresh types and values. The implicit, the influences and their bonuses, and a rift-touch are
+        /// kept. It can come out worse; that is the gamble the player asked for.
         /// </summary>
         public static void Reforge(IItemData item, List<ItemExplicitTypes> explicitPool = null)
         {
-            var kept = item.ExplicitAttributes?.Where(a => a.IsInfluenceBonus).ToList() ?? new List<ItemExplicitAttribute>();
-            int count = item.ExplicitAttributes?.Count(a => !a.IsInfluenceBonus) ?? 0;
+            var kept = item.ExplicitAttributes?.Where(a => !IsOrdinary(a)).ToList() ?? new List<ItemExplicitAttribute>();
+            int count = item.ExplicitAttributes?.Count(IsOrdinary) ?? 0;
             var fresh = new List<ItemExplicitAttribute>();
             for (int i = 0; i < count; i++)
             {
@@ -268,6 +281,94 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 fresh.Add(attribute);
             }
             item.ExplicitAttributes = fresh.Concat(kept).ToList();
+        }
+
+        // -----------------------------------------------------------------
+        // Rift-touch (design rift-fights §7, Mike's Q6 (a))
+        // -----------------------------------------------------------------
+
+        /// <summary>The affinities a rift-touch may give: the rift's own.</summary>
+        public static readonly AffinityTypes[] RiftTouchAffinities = { AffinityTypes.Dark, AffinityTypes.Arcane };
+
+        /// <summary>Rift Shards a rift-touch costs (tune: about two or three rift wins).</summary>
+        public const int RiftTouchShards = 10;
+
+        /// <summary>Gold a rift-touch costs a power tier, before the worth it adds.</summary>
+        public const long RiftTouchGoldPerTier = 150;
+
+        /// <summary>A rift-touch's line is this many times the most an ordinary line of its kind rolls.</summary>
+        public const float RiftTouchFactor = 1.5f;
+
+        /// <summary>The shards breaking down a rift-touched piece gives back.</summary>
+        public const int RiftTouchSalvage = 3;
+
+        /// <summary>Whether the piece carries a rift-touch (one at most).</summary>
+        public static bool IsRiftTouched(IItemData item) => item?.ExplicitAttributes?.Any(a => a != null && a.IsRiftTouched) == true;
+
+        /// <summary>
+        /// The kind of line a rift-touch adds to a piece of this pool: damage % on a piece whose pool rolls damage (a weapon,
+        /// a ring), defense % on one that rolls only defense (armour).
+        /// </summary>
+        public static ItemExplicitTypes RiftTouchType(List<ItemExplicitTypes> explicitPool)
+        {
+            var kinds = ItemAttributeRoller.InfluenceTypesFor(explicitPool);
+            return kinds.Length == 1 && kinds[0] == ItemExplicitTypes.AffinityDefenseFlat
+                ? ItemExplicitTypes.AffinityDefensePercent
+                : ItemExplicitTypes.AffinityDamagePercent;
+        }
+
+        /// <summary>The most a rift-touch's line rolls at a tier and rarity: <see cref="RiftTouchFactor"/> × an ordinary line's.</summary>
+        public static float RiftTouchMax(ItemExplicitTypes type, ItemPowerTier tier, ItemRarityTypes rarity) =>
+            ItemAttributeRoller.MaxExplicitValue(type, tier, rarity, false) * RiftTouchFactor;
+
+        /// <summary>Why a piece can't be rift-touched with <paramref name="affinity"/>, or null if it can.</summary>
+        public static string CantRiftTouch(IItemData item, AffinityTypes? affinity = null)
+        {
+            if (!IsForgeable(item)) return "Only gear can be forged.";
+            if (IsRiftTouched(item)) return "It is already rift-touched: a piece takes one.";
+            if (affinity.HasValue && Array.IndexOf(RiftTouchAffinities, affinity.Value) < 0)
+                return "A rift-touch is Dark or Arcane.";
+            return null;
+        }
+
+        /// <summary>What rift-touching a piece costs: the shards, gold by tier, and the Bazaar worth the line adds.</summary>
+        public static ForgeCost RiftTouchCost(IItemData item, AffinityTypes affinity, List<ItemExplicitTypes> explicitPool = null)
+        {
+            var cost = Cost(RiftLoot.ShardName, RiftTouchShards, RiftTouchGoldPerTier * Math.Max(1, (int)item.PowerTier));
+            cost.Gold += Math.Max(0, BazaarAssay.PriceOf(PreviewRiftTouch(item, affinity, explicitPool)) - BazaarAssay.PriceOf(item));
+            return cost;
+        }
+
+        /// <summary>
+        /// Adds the rift-touch: a line of <see cref="RiftTouchType"/> and <paramref name="affinity"/>, rolled between half
+        /// and all of <see cref="RiftTouchMax"/> as any line is.
+        /// </summary>
+        public static void RiftTouch(IItemData item, AffinityTypes affinity, Random random, List<ItemExplicitTypes> explicitPool = null)
+        {
+            if (item.ExplicitAttributes == null) item.ExplicitAttributes = new List<ItemExplicitAttribute>();
+            var type = RiftTouchType(explicitPool);
+            double quality = LeastQuality + (random?.NextDouble() ?? 1.0) * (MostQuality - LeastQuality);
+            item.ExplicitAttributes.Add(new ItemExplicitAttribute
+            {
+                Type = type,
+                AffinityType = affinity,
+                Value = (float)(quality * RiftTouchMax(type, item.PowerTier, item.Rarity)),
+                IsRiftTouched = true,
+            });
+        }
+
+        /// <summary>The piece after a rift-touch, its line at the middle of its range (the preview and the worth added).</summary>
+        public static StateManagement.Models.ItemSaveData PreviewRiftTouch(IItemData item, AffinityTypes affinity,
+            List<ItemExplicitTypes> explicitPool = null)
+        {
+            var copy = Preview(item, item.PowerTier, item.Rarity);
+            var type = RiftTouchType(explicitPool);
+            copy.ExplicitAttributes.Add(new ItemExplicitAttribute
+            {
+                Type = type, AffinityType = affinity, IsRiftTouched = true,
+                Value = (float)((LeastQuality + MostQuality) / 2 * RiftTouchMax(type, item.PowerTier, item.Rarity)),
+            });
+            return copy;
         }
 
         // -----------------------------------------------------------------
@@ -290,6 +391,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case MaterialCategory.AffinityCrystal:
                     int most = tier == MaterialTier.Tier1 ? 2 : tier == MaterialTier.Tier2 ? 4 : MostStars;
                     return $"Imbues gear with {(affinity.HasValue ? affinity.Value.ToString() : "its affinity")}, up to ★{most}";
+                case MaterialCategory.RiftShard:
+                    return $"Rift-touches gear: a Dark or Arcane line only rifts give ({RiftTouchShards} a piece)";
                 default:
                     return null;
             }
@@ -334,6 +437,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 default: lines.Add(new SalvageLine { MaterialName = LegendaryShard, Quantity = 1 }); break;
             }
 
+            if (IsRiftTouched(item))
+                lines.Add(new SalvageLine { MaterialName = RiftLoot.ShardName, Quantity = RiftTouchSalvage });
+
             if (item.Influences != null && crystalName != null)
                 foreach (var influence in item.Influences)
                 {
@@ -373,10 +479,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             foreach (var attribute in item.ExplicitAttributes ?? new List<ItemExplicitAttribute>())
             {
-                float oldMax = ItemAttributeRoller.MaxExplicitValue(attribute.Type, oldTier, oldRarity, attribute.IsInfluenceBonus);
+                float oldMax = MaxValueOf(attribute, oldTier, oldRarity);
                 double quality = oldMax > 0 ? attribute.Value / oldMax : LeastQuality;
-                attribute.Value = (float)(Drifted(quality, random) *
-                    ItemAttributeRoller.MaxExplicitValue(attribute.Type, tier, rarity, attribute.IsInfluenceBonus));
+                attribute.Value = (float)(Drifted(quality, random) * MaxValueOf(attribute, tier, rarity));
             }
 
             item.PowerTier = tier;
@@ -384,10 +489,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (item.ExplicitAttributes == null) item.ExplicitAttributes = new List<ItemExplicitAttribute>();
 
             int wanted = ItemAttributeRoller.GetTotalExplicitCount(tier, rarity);
-            int have = item.ExplicitAttributes.Count(a => !a.IsInfluenceBonus);
+            int have = item.ExplicitAttributes.Count(IsOrdinary);
             for (int i = have; i < wanted && random != null; i++)
             {
-                var used = item.ExplicitAttributes.Where(a => !a.IsInfluenceBonus).Select(a => a.Type);
+                var used = item.ExplicitAttributes.Where(IsOrdinary).Select(a => a.Type);
                 var fresh = ItemAttributeRoller.RollAdditionalExplicit(tier, rarity, used, explicitPool);
                 if (fresh == null) break;
                 item.ExplicitAttributes.Add(fresh);
@@ -429,7 +534,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 ImplicitAttribute = item.ImplicitAttribute == null ? null
                     : new ItemImplicitAttribute { Type = item.ImplicitAttribute.Type, Value = item.ImplicitAttribute.Value },
                 ExplicitAttributes = item.ExplicitAttributes?.Select(a => new ItemExplicitAttribute
-                    { Type = a.Type, AffinityType = a.AffinityType, Value = a.Value, IsInfluenceBonus = a.IsInfluenceBonus }).ToList()
+                    { Type = a.Type, AffinityType = a.AffinityType, Value = a.Value, IsInfluenceBonus = a.IsInfluenceBonus,
+                      IsRiftTouched = a.IsRiftTouched }).ToList()
                     ?? new List<ItemExplicitAttribute>(),
             };
             int opened = SlotsOpened(copy, tier, rarity);
@@ -441,7 +547,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How many explicit slots tempering or ascending would open.</summary>
         public static int SlotsOpened(IItemData item, ItemPowerTier tier, ItemRarityTypes rarity) =>
             Math.Max(0, ItemAttributeRoller.GetTotalExplicitCount(tier, rarity) -
-                        (item.ExplicitAttributes?.Count(a => !a.IsInfluenceBonus) ?? 0));
+                        (item.ExplicitAttributes?.Count(IsOrdinary) ?? 0));
 
         // -----------------------------------------------------------------
 
