@@ -30,5 +30,12 @@ namespace Items.Models
         /// Influence bonuses are separate from the main explicit attribute count.
         /// </summary>
         public bool IsInfluenceBonus { get; set; }
+
+        /// <summary>
+        /// True for the line a rift-touch adds at the Forge (design rift-fights §7): a Dark or Arcane line larger than an
+        /// ordinary one, one per piece, that only Rift Shards buy. Like an influence bonus it sits outside the main count,
+        /// and a reforge keeps it.
+        /// </summary>
+        public bool IsRiftTouched { get; set; }
     }
 }

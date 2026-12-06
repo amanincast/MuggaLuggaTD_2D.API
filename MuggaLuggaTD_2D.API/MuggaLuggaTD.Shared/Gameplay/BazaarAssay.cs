@@ -45,6 +45,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 case MaterialCategory.AffinityCrystal: return 1.5;
                 case MaterialCategory.RarityShard: return 3.0;
+                case MaterialCategory.RiftShard: return 3.0;
                 default: return 1.0;
             }
         }

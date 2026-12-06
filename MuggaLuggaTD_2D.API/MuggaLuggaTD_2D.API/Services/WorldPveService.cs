@@ -671,8 +671,13 @@ public partial class WorldPveService
             StartedAt = now
         };
         var encounter = EncounterOf(rift, index, region);
-        // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them.
-        PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
+        // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them. A rift adds its
+        // own (rift-fights §7): a drop one rarity up and Rift Shards.
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
+        plan.AddRange(RiftLoot.Roll(rift.Kind, index, encounter.Level,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+        StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 

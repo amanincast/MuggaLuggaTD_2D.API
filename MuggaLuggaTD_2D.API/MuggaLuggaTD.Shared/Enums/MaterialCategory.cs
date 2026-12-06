@@ -24,6 +24,12 @@ namespace Enums
         /// Goods gathered by hired workers at resource sites (ore, timber, grain, stone, hides). Spent
         /// on fortifying regions and supplying sieges, never on gear, and never dropped by a fight.
         /// </summary>
-        Goods = 3
+        Goods = 3,
+
+        /// <summary>
+        /// Rift Shards (design rift-fights §7): dropped only by rift fights, spent at the Forge to rift-touch a piece.
+        /// Never rolled by an ordinary fight's material odds.
+        /// </summary>
+        RiftShard = 4
     }
 }

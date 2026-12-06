@@ -11,7 +11,7 @@ public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes
 /// <summary>A bulk action's body (design 18e): the pieces.</summary>
 public record ForgeManyRequest(List<string>? ItemIds);
 
-/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Reforge and Salvage, and the debug hooks.</summary>
+/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Rift-touch, Reforge and Salvage, and the debug hooks.</summary>
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/forge")]
 [Authorize]
@@ -47,6 +47,14 @@ public class ForgeController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         return userId == null ? Forbid() : Answer(await _forge.ImbueAsync(gameInstanceId, userId, request.ItemId, request.Affinity));
+    }
+
+    /// <summary>Rift-touches a piece (design rift-fights §7): Rift Shards for one Dark or Arcane line.</summary>
+    [HttpPost("rift-touch")]
+    public async Task<ActionResult<ForgeResponse>> RiftTouch(Guid gameInstanceId, [FromBody] ForgeRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        return userId == null ? Forbid() : Answer(await _forge.RiftTouchAsync(gameInstanceId, userId, request.ItemId, request.Affinity));
     }
 
     [HttpPost("reforge")]

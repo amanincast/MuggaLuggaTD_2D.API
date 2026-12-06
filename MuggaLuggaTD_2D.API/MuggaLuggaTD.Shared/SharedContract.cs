@@ -391,6 +391,10 @@ namespace MuggaLuggaTD.Shared
         //   mutators at the Breach and a Lesser Rift, three at the Hollow and Heart, rolled from RiftRolledMutators (no
         //   Starless); the Rift Lord always brings Starless. An ambush in invaded land and a fight in Riftborn land are
         //   fought one tier up (SteppedLevel) with one mutator; so is an ambush in Riftborn land, and a site fought there.
-        public const string Version = "2.0.0";
+        // 2.1.0 - Rift loot (design rift-fights §7, major-items #2): every rift run plans a rift drop one rarity up (at least
+        //   Magic) and Rift Shards (RiftLoot: 1-3, the Hollow 2-4, the Heart 3-5; each wave's elite a chance at a shard and at
+        //   another drop; the Lord a chance at one more). Shards rift-touch a piece at the Forge (ForgeRules.RiftTouch: one
+        //   Dark or Arcane line at 1.5x an ordinary one's range, kept by a reforge, outside the main count: IsOrdinary).
+        public const string Version = "2.1.0";
     }
 }

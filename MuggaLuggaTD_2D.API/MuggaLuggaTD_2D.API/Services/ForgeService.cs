@@ -148,6 +148,27 @@ public class ForgeService
                 $"Imbued: {item.ItemName} carries {affinity.Value} {new string('★', stars)}.");
         });
 
+    /// <summary>
+    /// Rift-touches a piece (design rift-fights §7): spends Rift Shards for one Dark or Arcane line larger than an ordinary
+    /// one. A piece takes one.
+    /// </summary>
+    public Task<ForgeOutcome> RiftTouchAsync(Guid realm, string userId, string? itemId, AffinityTypes? affinity) =>
+        RunAsync(realm, userId, itemId, async item =>
+        {
+            if (affinity == null) return new ForgeOutcome(ForgeError.Refused, "Choose Dark or Arcane.");
+            if (ForgeRules.CantRiftTouch(item, affinity) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
+
+            var pool = PoolOf(item);
+            var cost = ForgeRules.RiftTouchCost(item, affinity.Value, pool);
+            if (await PayAsync(realm, userId, cost, $"forge-rift-touch {item.Id}") is { } unpaid) return unpaid;
+
+            ForgeRules.RiftTouch(item, affinity.Value, Dice, pool);
+            await _items.ReplaceAsync(realm, userId, item, $"forge rift-touch {affinity.Value}");
+            await _context.SaveChangesAsync();
+            return await DoneAsync(realm, userId, item, null, cost, new List<MaterialGrant>(),
+                $"Rift-touched: {item.ItemName} carries a {affinity.Value} line from the other shore.");
+        });
+
     /// <summary>Re-rolls a piece's ordinary explicit attributes: the gamble a player asks for.</summary>
     public Task<ForgeOutcome> ReforgeAsync(Guid realm, string userId, string? itemId) =>
         RunAsync(realm, userId, itemId, async item =>
@@ -297,16 +318,17 @@ public class ForgeService
     // -----------------------------------------------------------------
 
     /// <summary>Fills the wallet for trying the Forge: every essence and shard, crystals of every grade (3 Minor,
-    /// 2 Major, 1 Perfect of each affinity), and gold.</summary>
+    /// 2 Major, 1 Perfect of each affinity), two rift-touches' Rift Shards, and gold.</summary>
     public async Task DebugStockAsync(Guid realm, string userId)
     {
         var grants = _content.Materials
             .Where(m => m.Category == MaterialCategory.Essence || m.Category == MaterialCategory.RarityShard ||
-                        m.Category == MaterialCategory.AffinityCrystal)
+                        m.Category == MaterialCategory.AffinityCrystal || m.Category == MaterialCategory.RiftShard)
             .Select(m => new MaterialGrant
             {
                 MaterialName = m.MaterialName,
                 Quantity = m.Category == MaterialCategory.Essence ? 20 : m.Category == MaterialCategory.RarityShard ? 5
+                    : m.Category == MaterialCategory.RiftShard ? 2 * ForgeRules.RiftTouchShards
                     : m.Tier == MaterialTier.Tier1 ? 3 : m.Tier == MaterialTier.Tier2 ? 2 : 1,
             })
             .ToList();
