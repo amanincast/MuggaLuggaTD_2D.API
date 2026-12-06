@@ -570,7 +570,10 @@ public class PartyServiceTests : IDisposable
     }
 
     /// <summary>A realm of regions in a row, west to east from the player's capital at (0, 0).</summary>
-    private async Task<(Guid Instance, List<WorldRegionData> Regions)> SeedRowAsync(params int[] qs)
+    private Task<(Guid Instance, List<WorldRegionData> Regions)> SeedRowAsync(params int[] qs) => SeedRowAsync(false, qs);
+
+    /// <summary>As above; <paramref name="wild"/> overruns every region but the capital (wild land, Reclaiming phase 2).</summary>
+    private async Task<(Guid Instance, List<WorldRegionData> Regions)> SeedRowAsync(bool wild, params int[] qs)
     {
         var instance = await _db.AddInstanceAsync();
         var regions = new List<WorldRegionData>();
@@ -578,6 +581,7 @@ public class PartyServiceTests : IDisposable
         {
             var region = q == 0 ? TestWorld.OwnedBy(TestIds.Player, "r" + q) : TestWorld.Region("r" + q, q: q, r: 0);
             if (q == 0) region.IsCapital = true;
+            else if (wild) region.Horde = HordeRules.NewWildHorde(region.Tier);
             regions.Add(region);
         }
         await _db.AddWorldAsync(instance.Id, TestWorld.Blob(regions.ToArray()));
@@ -626,6 +630,48 @@ public class PartyServiceTests : IDisposable
         Assert.Equal(CompanyState.Idle, after!.Parties[0].State);
         Assert.Equal("r2", after.Parties[0].RegionId);
         Assert.Equal(target, after.Parties[0].SiteId);
+    }
+
+    /// <summary>
+    /// Testers 2026-12-06: the Guided Path stood still for about three minutes while chapter 3's march walked two regions'
+    /// roads. The march out to the named region now takes at most <see cref="GuidedPathRules.MarchSeconds"/> and is never
+    /// ambushed; any other march keeps its pace.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheGuidedPathsMarchOut_IsQuickAndSafe_OnlyWhileItIsTheStep(bool onTheStep)
+    {
+        var (instance, regions) = await SeedRowAsync(wild: true, 0, 1);
+
+        var steps = new FirstStepsService(_db, _content, Items, new FakeSessionLog(), Wallet, Gold);
+        if (onTheStep)
+            foreach (var step in GuidedPathRules.StepsOf(2)) await steps.RecordAsync(instance, TestIds.Player, step);
+        var path = await steps.PathAsync(instance, TestIds.Player);
+        Assert.Equal("r1", path.TargetRegionId);
+        Assert.Equal(onTheStep, path.Current == GuidedPathRules.MarchOut);
+
+        _dice = new FixedDice(0.0); // an ambush, were one rolled
+        var parties = new PartyService(_db, Tavern, _content, Wallet, Gold, new FakeSessionLog(), NullLogger<PartyService>.Instance,
+            Items, steps) { Dice = _dice };
+        var first = await FirstAsync(instance);
+        var (outcome, response) = await parties.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.DungeonIn(regions[1])));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var journey = response!.Parties[0].Journey!;
+        double seconds = (journey.ArrivesAt - journey.DepartedAt).TotalSeconds;
+        var party = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+        if (onTheStep)
+        {
+            Assert.InRange(seconds, 1, GuidedPathRules.MarchSeconds.TotalSeconds + 0.01);
+            Assert.Equal(seconds, journey.Legs[^1].Seconds[^1], 3);
+            Assert.Equal(new[] { "r0", "r1" }, journey.Legs.Select(l => l.RegionId));
+            Assert.Null(party.AmbushAt);
+        }
+        else
+        {
+            Assert.True(seconds >= TravelRules.MinimumJourney.TotalSeconds * 2, $"{seconds}s");
+        }
     }
 
     // -----------------------------------------------------------------

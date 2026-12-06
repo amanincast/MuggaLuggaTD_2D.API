@@ -91,6 +91,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The warbands a player breaks in the named region for chapter 3 (their stake, as the chest rule).</summary>
         public const int TargetBandsNeeded = HordeRules.StakeToShare;
 
+        /// <summary>
+        /// The longest chapter 3's march to its named region takes, and it is never ambushed (testers 2026-12-06: the
+        /// path stood still for about three minutes while the company walked two regions' roads).
+        /// </summary>
+        public static readonly TimeSpan MarchSeconds = TimeSpan.FromSeconds(20);
+
+        /// <summary>Whether a march to <paramref name="regionId"/> is the path's march out: the step is current and the region is its own.</summary>
+        public static bool IsMarchOut(string current, string targetRegionId, string regionId) =>
+            current == MarchOut && !string.IsNullOrEmpty(targetRegionId) && targetRegionId == regionId;
+
         public static bool IsStep(string key) => key != null && Steps.Any(s => s.Key == key);
 
         public static bool MayClientReport(string key) => key != null && ClientReported.Contains(key);

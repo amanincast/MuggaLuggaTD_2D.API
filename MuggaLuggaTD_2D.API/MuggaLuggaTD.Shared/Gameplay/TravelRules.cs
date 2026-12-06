@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
@@ -41,6 +42,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// the other. Not walked on either map; the company is between them.
         /// </summary>
         public const double CrossingSeconds = 20;
+
+        /// <summary>
+        /// <paramref name="route"/> walked faster, so it takes no longer than <paramref name="most"/>: every stamp scaled
+        /// alike, so the company still walks the same road and crosses at the same places. A route already as short is
+        /// returned as it is. The Guided Path's march out (<see cref="GuidedPathRules.MarchSeconds"/>) is one.
+        /// </summary>
+        public static RoutePlan Hurried(RoutePlan route, TimeSpan most)
+        {
+            if (route == null || route.Duration <= most || route.Duration.TotalSeconds <= 0) return route;
+            double scale = most.TotalSeconds / route.Duration.TotalSeconds;
+            return new RoutePlan(route.Legs.Select(leg => new RouteLeg
+            {
+                RegionId = leg.RegionId,
+                Cells = leg.Cells.Select(c => (int[])c.Clone()).ToList(),
+                Seconds = leg.Seconds.Select(t => t * scale).ToList(),
+            }).ToList());
+        }
 
         /// <summary>
         /// A journey from a cell of one region to a cell of another - or of the same one - across the
