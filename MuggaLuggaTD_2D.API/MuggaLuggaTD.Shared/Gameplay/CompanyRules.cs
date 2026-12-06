@@ -79,5 +79,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         InRun = 4,
         /// <summary>Assigned as a site's garrison; its members are stationed there.</summary>
         Stationed = 5,
+        /// <summary>Beyond the map, in another world (earth-kingdom §2): on no hex, out of reach of everything at home.</summary>
+        Abroad = 6,
     }
 }

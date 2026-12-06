@@ -47,6 +47,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
+    public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
     public DbSet<InviteCode> InviteCodes => Set<InviteCode>();
     public DbSet<PlayerSiteClear> PlayerSiteClears => Set<PlayerSiteClear>();
     public DbSet<BloodiedCharacter> BloodiedCharacters => Set<BloodiedCharacter>();
@@ -407,6 +408,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<PlayerParty>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId });
+        });
+
+        // Configure PlayerOtherWorld (one row per player per world per realm: opened once, kept through seasons)
+        builder.Entity<PlayerOtherWorld>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.World }).IsUnique();
         });
 
         // Configure TavernState (one row per player per realm; it is read and written on every

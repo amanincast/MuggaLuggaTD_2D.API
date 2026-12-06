@@ -41,6 +41,8 @@ public static class MarchingArmy
 
         var committed = WorldRegionBlob.CollectCommittedCharacterIds(world, userId);
         committed.UnionWith(await SiegeLockedIdsAsync(context, gameInstanceId, userId));
+        // A company beyond the map is out of reach of everything at home (design earth-kingdom §2).
+        committed.UnionWith(await PartyService.AbroadIdsAsync(context, gameInstanceId, userId));
         // A Bloodied champion may march on a raid or a siege the player chose, at a quarter less; nobody
         // steers a garrison, so it takes none of them (BloodiedRules).
         var bloodied = (await AutoFightService.BloodiedAsync(context, gameInstanceId, userId, DateTime.UtcNow)).Keys
