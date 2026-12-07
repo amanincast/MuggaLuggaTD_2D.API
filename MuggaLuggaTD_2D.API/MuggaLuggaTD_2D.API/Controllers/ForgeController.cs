@@ -6,12 +6,12 @@ using MuggaLuggaTD_2D.API.Services;
 namespace MuggaLuggaTD_2D.API.Controllers;
 
 /// <summary>A Forge action's body: the piece, the piece Ascend eats, and the affinity Imbue adds.</summary>
-public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes? Affinity = null);
+public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes? Affinity = null, string? Material = null);
 
 /// <summary>A bulk action's body (design 18e): the pieces.</summary>
 public record ForgeManyRequest(List<string>? ItemIds);
 
-/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Rift-touch, Reforge and Salvage, and the debug hooks.</summary>
+/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Rift-touch, Set a gem, Crack a geode, Reforge and Salvage, and the debug hooks.</summary>
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/forge")]
 [Authorize]
@@ -55,6 +55,22 @@ public class ForgeController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         return userId == null ? Forbid() : Answer(await _forge.RiftTouchAsync(gameInstanceId, userId, request.ItemId, request.Affinity));
+    }
+
+    /// <summary>Sets a gem (<c>material</c>) in the piece's socket (design earth-kingdom §7); a gem it held goes back to the wallet.</summary>
+    [HttpPost("set-gem")]
+    public async Task<ActionResult<ForgeResponse>> SetGem(Guid gameInstanceId, [FromBody] ForgeRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        return userId == null ? Forbid() : Answer(await _forge.SetGemAsync(gameInstanceId, userId, request.ItemId, request.Material));
+    }
+
+    /// <summary>Cracks a geode (<c>material</c>, no piece): <c>gained</c> is what it held.</summary>
+    [HttpPost("crack")]
+    public async Task<ActionResult<ForgeResponse>> Crack(Guid gameInstanceId, [FromBody] ForgeRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        return userId == null ? Forbid() : Answer(await _forge.CrackAsync(gameInstanceId, userId, request.Material));
     }
 
     [HttpPost("reforge")]

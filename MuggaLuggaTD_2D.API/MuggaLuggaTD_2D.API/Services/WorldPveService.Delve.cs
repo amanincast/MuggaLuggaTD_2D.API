@@ -79,6 +79,9 @@ public partial class WorldPveService
         // A boss chamber gives some Glimmer back; an ordinary one none, so a push never pays for itself.
         plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
+        // Every chamber holds a Geode; a boss's a Deep Geode, a stratum boss's both (§7).
+        plan.AddRange(GemRules.Drops(depth,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();

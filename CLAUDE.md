@@ -307,6 +307,16 @@ faction per realm, and `FactionRaid` rows for what they do.
     1.5× an ordinary top). One per piece. Not `IsOrdinary`: no slot, a reforge keeps it, Raise uses `MaxValueOf`.
     Rift Shards come only from `RiftLoot.Roll`, planned at `BeginRiftAsync`; salvage of a touched piece gives 3 back.
   - `ForgeRules.ForgeUse` is the Vault's line for a material (null for goods).
+- **Gems and geodes** (earth-kingdom §7, queue #5, shared 2.8.0; `GemRules`):
+  - **Geodes** (`MaterialCategory.Geode`): every delve leg plans a Geode, a boss leg a Deep Geode instead, a stratum boss
+    both (`GemRules.Drops` beside Glimmer at `BeginDelveAsync`). `POST forge/crack` `{ material }` (no piece, own
+    transaction): the geode + 50/100 gold for 2-4 (3-5) crystals, 60% Earth (a Deep one's Major 30%), a shard or two,
+    and a 25% (60%) chance at a gem; only a Deep Geode gives a Flawless one (a third of its gems).
+  - **Gems** (`MaterialCategory.Gem`): Garnet/Topaz/Jade/Onyx and `Flawless ` each. `POST forge/set-gem`
+    `{ itemId, material }`: the gem + 100 + 20/tier gold sets a line flagged `ItemExplicitAttribute.Gem` (Health 40,
+    `DamagePercent` 6, `CooldownPercent` 5, `IncreasedDefensePercent` 8; Flawless double). One socket: a taken one is
+    swapped and the old gem granted back (in `gained`). Not `IsOrdinary`; `Raise` skips it; salvage returns it.
+    Worth 25 power (Flawless 40) in `CalculateItemPower` instead of a line's 15. Every number is a first pass.
 - **Rolls keep their quality** (where in its range each value sat), `±Drift` (5%), so a perfect roll
   stays near-perfect but never exactly. A step that opens slots rolls the new ones from the piece's
   content pool; the implicit is re-valued for the tier.
@@ -316,7 +326,7 @@ faction per realm, and `FactionRaid` rows for what they do.
   (which also rewrites the stored save, so a worn piece's hero is stronger everywhere at once) or taken with
   `RevokeAsync`. One transaction under `BazaarService.TradeLock`: a piece can't be listed and forged at
   once. Materials are spent before gold, and refunded if the gold fails.
-- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, 5,000 gold) and
+- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, geodes, gems, 5,000 gold) and
   `forge/debug/pieces` (two Common tier-1 pieces of one kind).
 
 ## Leaderboards (`LeaderboardService`, `LeaderboardController`, `LeaderboardRules`; spec: Leaderboards, revised)

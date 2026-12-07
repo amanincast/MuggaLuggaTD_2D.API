@@ -36,6 +36,12 @@ namespace Enums
         /// Fuel (design earth-kingdom §6): Glimmer, burned by each leg of the delve. Mined by diggers and found in caves
         /// (<see cref="Gameplay.GlimmerRules"/>); never rolled by an ordinary fight's material odds.
         /// </summary>
-        Fuel = 5
+        Fuel = 5,
+        /// <summary>
+        /// Geodes (design earth-kingdom §7): dropped in the delve's chambers, cracked at the Forge (<see cref="Gameplay.GemRules"/>).
+        /// </summary>
+        Geode = 6,
+        /// <summary>Gems: set into a piece's one socket at the Forge (<see cref="Gameplay.GemRules"/>).</summary>
+        Gem = 7
     }
 }

@@ -199,6 +199,11 @@ public class DelveTests : IDisposable
         var (_, plain, _) = await BeginAsync(instance, company, 4);
         var plainDrops = WorldPveService.DropsOf(await _db.PveRuns.SingleAsync(r => r.Id == plain))!;
         Assert.DoesNotContain(plainDrops, d => d.Material == GlimmerRules.Name);
+
+        // Every chamber holds a geode: a Deep Geode at the boss, a plain one otherwise (§7).
+        Assert.Equal(1, bossDrops.Where(d => d.Material == GemRules.DeepGeode).Sum(d => d.Quantity));
+        Assert.DoesNotContain(bossDrops, d => d.Material == GemRules.Geode);
+        Assert.Equal(1, plainDrops.Where(d => d.Material == GemRules.Geode).Sum(d => d.Quantity));
     }
 
     [Fact]
