@@ -33,7 +33,18 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// </summary>
     List<MuggaLuggaTD.Shared.Gameplay.RunDrop>? Drops = null,
     /// <summary>A leg of the Earth Kingdom's delve (earth-kingdom #3): what waits on it.</summary>
-    DelveEncounterDto? Delve = null);
+    DelveEncounterDto? Delve = null,
+    /// <summary>
+    /// What a win would pay (testers 2026-12-07): the fight shows it as it goes, scaled by its kills against
+    /// <see cref="PvePayDto.PlannedEnemies"/>. Priced as the claim prices it; the claim still decides.
+    /// </summary>
+    PvePayDto? Pay = null);
+
+/// <summary>
+/// A full win's pay, as the claim would price it now: the clear's experience (before each hero's share), its gold, and
+/// the enemies the fight plans.
+/// </summary>
+public record PvePayDto(long Experience, long Gold, int PlannedEnemies);
 
 /// <summary>
 /// A leg of the delve (design earth-kingdom §5, <see cref="MuggaLuggaTD.Shared.Gameplay.DelveRules"/>): the checkpoint it

@@ -100,7 +100,9 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-DROPS", $"user={userId} run={runId} items={drops.Count(d => d.Item != null)} " +
                 $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve));
+        // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
+        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve);
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay));
     }
 
     /// <summary>
