@@ -497,6 +497,30 @@ public class LeaderboardService
     }
 
     // -----------------------------------------------------------------
+    // Delvers (earth-kingdom #6)
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// The deepest delvers across every realm, this season (each realm's own; its end clears them). One row a player: their
+    /// deepest anywhere, the earlier first on a tie. <c>Value</c> is the checkpoint, <c>RealmName</c> where, <c>EndedAt</c>
+    /// when it was reached. Built live, as the Trial's.
+    /// </summary>
+    public async Task<LeaderboardPage> DelversAsync(string me)
+    {
+        var all = await _context.PlayerDelves.AsNoTracking()
+            .Where(d => d.Deepest > 0)
+            .Select(d => new { d.UserId, d.Deepest, d.DeepestAt, Realm = d.GameInstance!.Name })
+            .ToListAsync();
+        var rows = all.GroupBy(d => d.UserId)
+            .Select(g => g.OrderByDescending(d => d.Deepest).ThenBy(d => d.DeepestAt).First())
+            .OrderByDescending(d => d.Deepest).ThenBy(d => d.DeepestAt)
+            .Select(d => new LeaderboardRow { UserId = d.UserId, Value = d.Deepest, RealmName = d.Realm, EndedAt = d.DeepestAt })
+            .ToList();
+        return await PageAsync(rows, me, Clock(), alreadyOrdered: true,
+            sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
+    }
+
+    // -----------------------------------------------------------------
 
     /// <summary>Ranks the rows (ties share a rank), names them, and returns the top with the asker's own row.</summary>
     private async Task<LeaderboardPage> PageAsync(List<LeaderboardRow> rows, string me, DateTime at,

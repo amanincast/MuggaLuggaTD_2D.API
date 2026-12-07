@@ -2346,6 +2346,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<bool>("Crowned")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("DelveDepth")
+                        .HasColumnType("integer");
+
                     b.Property<int>("EndedMonth")
                         .HasColumnType("integer");
 

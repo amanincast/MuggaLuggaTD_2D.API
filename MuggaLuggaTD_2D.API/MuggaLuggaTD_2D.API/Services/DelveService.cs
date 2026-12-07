@@ -29,7 +29,30 @@ public class DelveService
             .Where(d => d.GameInstanceId == gameInstanceId)
             .Select(d => (int?)d.Deepest).MaxAsync() ?? 0;
         return new DelveStateDto(await IsUnlockedAsync(_context, gameInstanceId, userId),
-            await DeepestOfAsync(_context, gameInstanceId, userId), realm, Math.Max(1, season));
+            await DeepestOfAsync(_context, gameInstanceId, userId), realm, Math.Max(1, season),
+            await RealmListAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>How many of the realm's delvers the Shaft is sent: five in the panel, the rest as flags on the ladder.</summary>
+    public const int RealmListSize = 10;
+
+    /// <summary>The realm's deepest this season, best first (earlier first on a tie), with names.</summary>
+    public async Task<List<DelverDto>> RealmListAsync(Guid gameInstanceId, string userId)
+    {
+        var rows = await _context.PlayerDelves.AsNoTracking()
+            .Where(d => d.GameInstanceId == gameInstanceId && d.Deepest > 0)
+            .OrderByDescending(d => d.Deepest).ThenBy(d => d.DeepestAt)
+            .Take(RealmListSize)
+            .Select(d => new { d.UserId, d.Deepest })
+            .ToListAsync();
+        var ids = rows.Select(r => r.UserId).ToList();
+        var names = await _context.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.DisplayName, u.UserName }).ToListAsync();
+        return rows.Select(r =>
+        {
+            var user = names.FirstOrDefault(u => u.Id == r.UserId);
+            return new DelverDto(PlayerNames.Of(user?.DisplayName, user?.UserName), r.Deepest, r.UserId == userId);
+        }).ToList();
     }
 
     public static Task<bool> IsUnlockedAsync(ApplicationDbContext context, Guid gameInstanceId, string userId)

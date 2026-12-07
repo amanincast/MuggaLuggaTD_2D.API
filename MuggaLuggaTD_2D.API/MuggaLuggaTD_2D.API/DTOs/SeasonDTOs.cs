@@ -82,6 +82,9 @@ public record SeasonResultEntry(
 
     /// <summary>The realm, or null once it is deleted.</summary>
     public Guid? GameInstanceId { get; init; }
+
+    /// <summary>The deepest checkpoint of the delve that season (earth-kingdom #6), kept by the Chronicles; 0 for none.</summary>
+    public int DelveDepth { get; init; }
 }
 
 /// <summary>

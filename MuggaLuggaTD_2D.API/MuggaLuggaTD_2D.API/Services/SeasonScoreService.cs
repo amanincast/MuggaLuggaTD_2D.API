@@ -394,6 +394,10 @@ public class SeasonScoreService
                 .OrderByDescending(e => e.Points)
                 .ToList();
             var names = await DisplayNamesAsync(scores.Select(s => s.UserId).ToList());
+            // The delve's depths, read before the reset sends everyone back to the gate (earth-kingdom #6).
+            var depths = await _context.PlayerDelves.AsNoTracking()
+                .Where(d => d.GameInstanceId == instance.Id)
+                .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
             // Everyone ranked, factions too: the rank counts them, so "3rd of 3" must as well.
             int ranked = scores.Count + factions.Count;
             // Contested: anyone else in the table, player or faction. A lone first is not a crown.
@@ -444,6 +448,7 @@ public class SeasonScoreService
                 result.HoursInSeason = Math.Round(LeaderboardRules.HoursIn(score.JoinedAt, startedAt, endedAt), 2);
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
+                result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
                 _context.SeasonResults.Add(result);
@@ -823,5 +828,6 @@ public class SeasonScoreService
         Chest = result.ChestRarity,
         EndedMonth = result.EndedMonth,
         GameInstanceId = result.GameInstanceId,
+        DelveDepth = result.DelveDepth,
     };
 }
