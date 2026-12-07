@@ -169,6 +169,51 @@ public class ForgeService
                 $"Rift-touched: {item.ItemName} carries a {affinity.Value} line from the other shore.");
         });
 
+    /// <summary>
+    /// Sets a gem in a piece's one socket (design earth-kingdom §7, 23g): spends the gem and the gold; a gem the socket held
+    /// goes back to the wallet. A worn piece takes one too: the gem only adds.
+    /// </summary>
+    public Task<ForgeOutcome> SetGemAsync(Guid realm, string userId, string? itemId, string? gem) =>
+        RunAsync(realm, userId, itemId, async item =>
+        {
+            if (GemRules.CantSet(item, gem) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
+
+            var cost = GemRules.SetCost(item, gem!);
+            if (await PayAsync(realm, userId, cost, $"forge-set-gem {item.Id}") is { } unpaid) return unpaid;
+
+            string? was = GemRules.Set(item, gem!);
+            await _items.ReplaceAsync(realm, userId, item, $"forge set gem {gem}" + (was != null ? $" (was {was})" : ""));
+            await _context.SaveChangesAsync();
+            var returned = new List<MaterialGrant>();
+            if (was != null)
+            {
+                returned.Add(new MaterialGrant { MaterialName = was, Quantity = 1 });
+                await _wallet.GrantAsync(realm, userId, returned, $"forge-set-gem {item.Id} returned");
+            }
+            return await DoneAsync(realm, userId, item, null, cost, returned,
+                $"Set: {item.ItemName} holds a {gem}." + (was != null ? $" The {was} is back in your Vault." : ""));
+        });
+
+    /// <summary>
+    /// Cracks a geode (design earth-kingdom §7, 23g2): spends it and the gold, and grants what it held. Needs no piece, so
+    /// it runs in its own transaction rather than the piece's frame.
+    /// </summary>
+    public Task<ForgeOutcome> CrackAsync(Guid realm, string userId, string? geode) =>
+        Concurrency.TransactionAsync(_context, async () =>
+        {
+            if (string.IsNullOrEmpty(geode) || !GemRules.IsGeode(geode))
+                return new ForgeOutcome(ForgeError.Refused, "Choose a Geode to crack.");
+
+            var cost = GemRules.CrackCost(geode);
+            if (await PayAsync(realm, userId, cost, $"forge-crack {geode}") is { } unpaid) return unpaid;
+
+            var gained = GemRules.Crack(geode, Dice, CrystalOf, CrystalAffinities());
+            await _wallet.GrantAsync(realm, userId, gained, $"forge-crack {geode}");
+            string message = $"Cracked: the {geode} gave {string.Join(", ", gained.Select(g => $"{g.Quantity} {g.MaterialName}"))}.";
+            _sessionLog.Log("FORGE", $"realm={realm} user={userId} {message}");
+            return await DoneAsync(realm, userId, null, null, cost, gained, message);
+        });
+
     /// <summary>Re-rolls a piece's ordinary explicit attributes: the gamble a player asks for.</summary>
     public Task<ForgeOutcome> ReforgeAsync(Guid realm, string userId, string? itemId) =>
         RunAsync(realm, userId, itemId, async item =>
@@ -305,6 +350,11 @@ public class ForgeService
         _content.Materials.FirstOrDefault(m => m.Category == MaterialCategory.AffinityCrystal &&
                                                m.Tier == grade && m.AffinityType == affinity)?.MaterialName;
 
+    /// <summary>The affinities a crystal is made in, from content.</summary>
+    private List<AffinityTypes> CrystalAffinities() =>
+        _content.Materials.Where(m => m.Category == MaterialCategory.AffinityCrystal && m.AffinityType.HasValue)
+            .Select(m => m.AffinityType!.Value).Distinct().OrderBy(a => a).ToList();
+
     /// <summary>The level of the player's best hero, from their stored save.</summary>
     private async Task<int> HighestHeroLevelAsync(Guid realm, string userId)
     {
@@ -318,17 +368,20 @@ public class ForgeService
     // -----------------------------------------------------------------
 
     /// <summary>Fills the wallet for trying the Forge: every essence and shard, crystals of every grade (3 Minor,
-    /// 2 Major, 1 Perfect of each affinity), two rift-touches' Rift Shards, and gold.</summary>
+    /// 2 Major, 1 Perfect of each affinity), two rift-touches' Rift Shards, 3 of each geode, one of every gem, and gold.</summary>
     public async Task DebugStockAsync(Guid realm, string userId)
     {
         var grants = _content.Materials
             .Where(m => m.Category == MaterialCategory.Essence || m.Category == MaterialCategory.RarityShard ||
-                        m.Category == MaterialCategory.AffinityCrystal || m.Category == MaterialCategory.RiftShard)
+                        m.Category == MaterialCategory.AffinityCrystal || m.Category == MaterialCategory.RiftShard ||
+                        m.Category == MaterialCategory.Geode || m.Category == MaterialCategory.Gem)
             .Select(m => new MaterialGrant
             {
                 MaterialName = m.MaterialName,
                 Quantity = m.Category == MaterialCategory.Essence ? 20 : m.Category == MaterialCategory.RarityShard ? 5
                     : m.Category == MaterialCategory.RiftShard ? 2 * ForgeRules.RiftTouchShards
+                    : m.Category == MaterialCategory.Geode ? 3
+                    : m.Category == MaterialCategory.Gem ? 1
                     : m.Tier == MaterialTier.Tier1 ? 3 : m.Tier == MaterialTier.Tier2 ? 2 : 1,
             })
             .ToList();

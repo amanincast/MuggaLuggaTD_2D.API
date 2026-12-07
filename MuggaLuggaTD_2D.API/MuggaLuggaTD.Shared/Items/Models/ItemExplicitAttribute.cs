@@ -37,5 +37,12 @@ namespace Items.Models
         /// and a reforge keeps it.
         /// </summary>
         public bool IsRiftTouched { get; set; }
+
+        /// <summary>
+        /// The gem set in the piece's socket (design earth-kingdom §7, <see cref="MuggaLuggaTD.Shared.Gameplay.GemRules"/>), on the
+        /// one line it gives; null on every other line. Outside the main count like a rift-touch; a reforge keeps it, and
+        /// tempering or ascending leaves its value alone.
+        /// </summary>
+        public string Gem { get; set; }
     }
 }

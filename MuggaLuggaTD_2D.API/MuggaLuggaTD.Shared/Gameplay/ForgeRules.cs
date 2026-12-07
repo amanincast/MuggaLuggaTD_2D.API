@@ -49,7 +49,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// reforge re-rolls these, and tempering or ascending opens slots for more of them.
         /// </summary>
         public static bool IsOrdinary(ItemExplicitAttribute attribute) =>
-            attribute != null && !attribute.IsInfluenceBonus && !attribute.IsRiftTouched;
+            attribute != null && !attribute.IsInfluenceBonus && !attribute.IsRiftTouched && attribute.Gem == null;
 
         /// <summary>The most a line of this kind can roll at a tier and rarity: an ordinary line's, a star bonus's, or a rift-touch's.</summary>
         public static float MaxValueOf(ItemExplicitAttribute attribute, ItemPowerTier tier, ItemRarityTypes rarity) =>
@@ -393,6 +393,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     return $"Imbues gear with {(affinity.HasValue ? affinity.Value.ToString() : "its affinity")}, up to ★{most}";
                 case MaterialCategory.RiftShard:
                     return $"Rift-touches gear: a Dark or Arcane line only rifts give ({RiftTouchShards} a piece)";
+                case MaterialCategory.Geode:
+                    return "Cracked for crystals (mostly Earth), shards and a chance at a gem";
+                case MaterialCategory.Gem:
+                    return "Set into a piece's socket: one gem a piece";
                 default:
                     return null;
             }
@@ -440,6 +444,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (IsRiftTouched(item))
                 lines.Add(new SalvageLine { MaterialName = RiftLoot.ShardName, Quantity = RiftTouchSalvage });
 
+            // A set gem comes back whole.
+            if (GemRules.GemOf(item) is string gem) lines.Add(new SalvageLine { MaterialName = gem, Quantity = 1 });
+
             if (item.Influences != null && crystalName != null)
                 foreach (var influence in item.Influences)
                 {
@@ -479,6 +486,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             foreach (var attribute in item.ExplicitAttributes ?? new List<ItemExplicitAttribute>())
             {
+                if (attribute.Gem != null) continue;   // a gem gives what it gives, at any tier
                 float oldMax = MaxValueOf(attribute, oldTier, oldRarity);
                 double quality = oldMax > 0 ? attribute.Value / oldMax : LeastQuality;
                 attribute.Value = (float)(Drifted(quality, random) * MaxValueOf(attribute, tier, rarity));
@@ -525,7 +533,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static StateManagement.Models.ItemSaveData Preview(IItemData item, ItemPowerTier tier, ItemRarityTypes rarity)
         {
-            var copy = new StateManagement.Models.ItemSaveData
+            var copy = Copy(item);
+            int opened = SlotsOpened(copy, tier, rarity);
+            Raise(copy, tier, rarity, null);
+            for (int i = 0; i < opened; i++) copy.ExplicitAttributes.Add(new ItemExplicitAttribute { Value = 0 });
+            return copy;
+        }
+
+        /// <summary>A copy of the piece to preview a change on, the piece left alone.</summary>
+        public static StateManagement.Models.ItemSaveData Copy(IItemData item)
+        {
+            return new StateManagement.Models.ItemSaveData
             {
                 Id = item.Id, ItemName = item.ItemName, ItemType = item.ItemType, ItemCount = item.ItemCount,
                 Rarity = item.Rarity, PowerTier = item.PowerTier,
@@ -535,13 +553,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     : new ItemImplicitAttribute { Type = item.ImplicitAttribute.Type, Value = item.ImplicitAttribute.Value },
                 ExplicitAttributes = item.ExplicitAttributes?.Select(a => new ItemExplicitAttribute
                     { Type = a.Type, AffinityType = a.AffinityType, Value = a.Value, IsInfluenceBonus = a.IsInfluenceBonus,
-                      IsRiftTouched = a.IsRiftTouched }).ToList()
+                      IsRiftTouched = a.IsRiftTouched, Gem = a.Gem }).ToList()
                     ?? new List<ItemExplicitAttribute>(),
             };
-            int opened = SlotsOpened(copy, tier, rarity);
-            Raise(copy, tier, rarity, null);
-            for (int i = 0; i < opened; i++) copy.ExplicitAttributes.Add(new ItemExplicitAttribute { Value = 0 });
-            return copy;
         }
 
         /// <summary>How many explicit slots tempering or ascending would open.</summary>
@@ -551,7 +565,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // -----------------------------------------------------------------
 
-        private static ForgeCost Cost(string material, int quantity, long gold) => new ForgeCost
+        internal static ForgeCost Cost(string material, int quantity, long gold) => new ForgeCost
         {
             Materials = new List<MaterialGrant> { new MaterialGrant { MaterialName = material, Quantity = quantity } },
             Gold = gold,

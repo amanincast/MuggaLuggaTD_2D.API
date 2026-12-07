@@ -40,6 +40,8 @@ public class ForgeTests : IDisposable
             new MaterialTemplate { MaterialName = "Minor Fire Crystal", Category = MaterialCategory.AffinityCrystal, Tier = MaterialTier.Tier1, AffinityType = AffinityTypes.Fire },
             new MaterialTemplate { MaterialName = "Major Fire Crystal", Category = MaterialCategory.AffinityCrystal, Tier = MaterialTier.Tier2, AffinityType = AffinityTypes.Fire },
             new MaterialTemplate { MaterialName = "Perfect Fire Crystal", Category = MaterialCategory.AffinityCrystal, Tier = MaterialTier.Tier3, AffinityType = AffinityTypes.Fire },
+            new MaterialTemplate { MaterialName = "Minor Earth Crystal", Category = MaterialCategory.AffinityCrystal, Tier = MaterialTier.Tier1, AffinityType = AffinityTypes.Earth },
+            new MaterialTemplate { MaterialName = "Major Earth Crystal", Category = MaterialCategory.AffinityCrystal, Tier = MaterialTier.Tier2, AffinityType = AffinityTypes.Earth },
         }
     };
 
@@ -506,6 +508,124 @@ public class ForgeTests : IDisposable
         var fire = await Forge.RiftTouchAsync(_realm, Me, "blade", AffinityTypes.Fire);
         Assert.Equal(ForgeError.Refused, fire.Error);
         Assert.Equal(ForgeRules.RiftTouchShards, await Held(RiftLoot.ShardName));
+    }
+
+    // -----------------------------------------------------------------
+    // Gems and geodes (design earth-kingdom §7, queue #5)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task SettingAGem_SpendsItAndTheGold_AddsItsLine_AndRaisesThePower()
+    {
+        await RealmAsync(12, Blade("blade", ItemRarityTypes.Magic, tier: 3));
+        await Give("Garnet", 1);
+        await Gold.GrantAsync(_realm, Me, 1000, "test");
+        float before = PartyPowerCalculator.CalculateItemPower(Blade("blade", ItemRarityTypes.Magic, tier: 3));
+
+        var outcome = await Forge.SetGemAsync(_realm, Me, "blade", "Garnet");
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var item = outcome.Response!.Item!;
+        var line = Assert.Single(item.ExplicitAttributes, a => a.Gem != null);
+        Assert.Equal((ItemExplicitTypes.Health, 40f), (line.Type, line.Value));
+        Assert.Equal(before + GemRules.PowerOf("Garnet"), PartyPowerCalculator.CalculateItemPower(item));
+        Assert.Equal(0, await Held("Garnet"));
+        Assert.Equal(1000 - GemRules.SetGold(item), await Gold.BalanceAsync(_realm, Me));
+        Assert.Equal("Garnet", (string?)(await StoredItemAsync("blade"))!["ExplicitAttributes"]!.AsArray()
+            .Select(a => a!["Gem"]).Single(g => g != null));   // the save is rewritten with it
+    }
+
+    [Fact]
+    public async Task ATakenSocket_IsSwapped_AndTheOldGemComesBack()
+    {
+        await RealmAsync(12, Blade("blade", tier: 2));
+        await Give("Garnet", 1);
+        await Give("Flawless Topaz", 1);
+        await Gold.GrantAsync(_realm, Me, 1000, "test");
+        Assert.True((await Forge.SetGemAsync(_realm, Me, "blade", "Garnet")).Succeeded);
+
+        var swap = await Forge.SetGemAsync(_realm, Me, "blade", "Flawless Topaz");
+        Assert.True(swap.Succeeded, swap.Message);
+        var line = Assert.Single(swap.Response!.Item!.ExplicitAttributes, a => a.Gem != null);
+        Assert.Equal((ItemExplicitTypes.DamagePercent, 12f), (line.Type, line.Value));
+        Assert.Equal(1, await Held("Garnet"));
+        Assert.Equal("Garnet", Assert.Single(swap.Response.Gained).MaterialName);
+
+        var same = await Forge.SetGemAsync(_realm, Me, "blade", "Flawless Topaz");
+        Assert.Equal(ForgeError.Refused, same.Error);
+    }
+
+    [Fact]
+    public async Task AGem_StaysThroughTemperAndReforge_AndComesBackWhenThePieceIsBrokenDown()
+    {
+        await RealmAsync(12, Blade("blade", tier: 2));
+        await Give("Jade", 1);
+        await Give("Lesser Essence", 10);
+        await Gold.GrantAsync(_realm, Me, 5000, "test");
+        Assert.True((await Forge.SetGemAsync(_realm, Me, "blade", "Jade")).Succeeded);
+
+        var tempered = await Forge.TemperAsync(_realm, Me, "blade");
+        Assert.True(tempered.Succeeded, tempered.Message);
+        var reforged = await Forge.ReforgeAsync(_realm, Me, "blade");
+        Assert.True(reforged.Succeeded, reforged.Message);
+        var line = Assert.Single(reforged.Response!.Item!.ExplicitAttributes, a => a.Gem != null);
+        Assert.Equal((ItemExplicitTypes.CooldownPercent, 5f), (line.Type, line.Value));
+        Assert.Equal(ItemAttributeRoller.GetTotalExplicitCount(reforged.Response.Item.PowerTier, reforged.Response.Item.Rarity),
+            reforged.Response.Item.ExplicitAttributes.Count(ForgeRules.IsOrdinary));   // the gem opens no slot and takes none
+
+        var broken = await Forge.SalvageAsync(_realm, Me, "blade");
+        Assert.True(broken.Succeeded, broken.Message);
+        Assert.Equal(1, await Held("Jade"));
+    }
+
+    [Fact]
+    public async Task CrackingAGeode_SpendsItAndTheGold_AndGrantsWhatItHeld()
+    {
+        await RealmAsync(12);
+        await Give(GemRules.Geode, 1);
+        await Gold.GrantAsync(_realm, Me, 1000, "test");
+
+        var outcome = await Forge.CrackAsync(_realm, Me, GemRules.Geode);
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(0, await Held(GemRules.Geode));
+        Assert.Equal(1000 - GemRules.CrackGold(GemRules.Geode), await Gold.BalanceAsync(_realm, Me));
+        var gained = outcome.Response!.Gained;
+        Assert.InRange(gained.Where(g => g.MaterialName.EndsWith("Crystal")).Sum(g => g.Quantity), 2, 4);
+        foreach (var g in gained) Assert.Equal(g.Quantity, await Held(g.MaterialName));
+
+        var none = await Forge.CrackAsync(_realm, Me, GemRules.Geode);
+        Assert.Equal(ForgeError.NotEnough, none.Error);
+        Assert.Equal(1000 - GemRules.CrackGold(GemRules.Geode), await Gold.BalanceAsync(_realm, Me));
+        Assert.Equal(ForgeError.Refused, (await Forge.CrackAsync(_realm, Me, "Garnet")).Error);
+    }
+
+    [Fact]
+    public void Geodes_FavourEarth_AndOnlyADeepOneGivesAFlawlessGem()
+    {
+        var random = new Random(7);
+        string Crystal(AffinityTypes a, MaterialTier t) => $"{(t == MaterialTier.Tier1 ? "Minor" : "Major")} {a} Crystal";
+        var all = Enum.GetValues<AffinityTypes>();
+        var plain = Enumerable.Range(0, 400).SelectMany(_ => GemRules.Crack(GemRules.Geode, random, Crystal, all)).ToList();
+        var deep = Enumerable.Range(0, 400).SelectMany(_ => GemRules.Crack(GemRules.DeepGeode, random, Crystal, all)).ToList();
+
+        int earth = plain.Where(g => g.MaterialName.Contains("Earth")).Sum(g => g.Quantity);
+        int crystals = plain.Where(g => g.MaterialName.EndsWith("Crystal")).Sum(g => g.Quantity);
+        Assert.InRange((double)earth / crystals, 0.55, 0.75);
+        Assert.DoesNotContain(plain, g => GemRules.IsFlawless(g.MaterialName) || g.MaterialName.StartsWith("Major"));
+        Assert.InRange(plain.Count(g => GemRules.IsGem(g.MaterialName)), 60, 140);   // ~25% of 400
+        Assert.Contains(deep, g => GemRules.IsFlawless(g.MaterialName));
+        Assert.InRange(deep.Count(g => GemRules.IsGem(g.MaterialName)), 200, 280);   // ~60%
+    }
+
+    [Theory]
+    [InlineData(1, new[] { "Geode" })]
+    [InlineData(5, new[] { "Deep Geode" })]
+    [InlineData(10, new[] { "Deep Geode", "Geode" })]
+    public void EveryChamber_HoldsAGeode_ABossADeepOne(int depth, string[] geodes)
+    {
+        Assert.Equal(geodes, GemRules.ForLeg(depth));
+        var drops = GemRules.Drops(depth, 20);
+        Assert.Equal(geodes, drops.Select(d => d.Material));
+        Assert.All(drops, d => Assert.InRange(d.Kill, 1, 19));
     }
 
     [Fact]

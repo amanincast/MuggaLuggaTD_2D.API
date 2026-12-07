@@ -411,6 +411,9 @@ namespace MuggaLuggaTD.Shared
         //   at most 6 (the rift mutators, in the realm's order for the season).
         // 2.7.0 - Glimmer (design earth-kingdom §6, queue earth-kingdom #4): MaterialCategory.Fuel, GlimmerRules. A leg burns
         //   1/2/3 by depth; diggers turn up 1 per 40 goods; a cleared cave drops 1-3 by tier, a delve boss chamber 1 or 2.
-        public const string Version = "2.7.0";
+        // 2.8.0 - Geodes and gems (design earth-kingdom §7, queue earth-kingdom #5): GemRules, MaterialCategory.Geode/Gem,
+        //   ItemExplicitTypes.DamagePercent/CooldownPercent, ItemExplicitAttribute.Gem. A set gem is a line worth 25 power (a
+        //   Flawless one 40) in place of 15; it is never re-scaled, re-rolled or counted as an ordinary line.
+        public const string Version = "2.8.0";
     }
 }
