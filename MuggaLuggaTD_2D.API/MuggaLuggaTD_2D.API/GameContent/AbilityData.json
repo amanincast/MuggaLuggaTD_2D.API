@@ -80,6 +80,96 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Shard Volley",
+      "Description": "A Shardcaster's volley: violet crystal shards hurled at up to three foes.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Shadow_Bolt_1",
+      "AbilityLinkName": "Shard_Volley_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 4.5
+      },
+      "Range": {
+        "BaseValue": 9
+      },
+      "ProjectileCount": {
+        "BaseValue": 3
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 28
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Rift Rend",
+      "Description": "A Tearstalker's strike: forearm blades raked through the gloom.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Rift_Rend_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2
+      },
+      "Range": {
+        "BaseValue": 1.6
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 55
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Hollow Slam",
+      "Description": "A Hollow Warden's slam: the ground breaks in a ring of void.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_3",
+      "AbilityLinkName": "Hollow_Slam_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 10,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 6.5
+      },
+      "Range": {
+        "BaseValue": 4.5
+      },
+      "CollisionScale": {
+        "BaseValue": 3
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 90
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Sweeping Slash",
       "Description": "The Warrior's swing: a 110° sweep that hits every enemy in front of it. Every third swing also throws a Sword Wave.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
