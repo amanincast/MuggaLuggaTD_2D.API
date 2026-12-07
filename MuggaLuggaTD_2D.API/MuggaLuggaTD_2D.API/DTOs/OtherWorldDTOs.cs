@@ -11,7 +11,11 @@ public record OtherWorldsResponse(List<OtherWorldDto> Worlds);
 /// deepest checkpoint they have reached this season, the realm's deepest, and the season (which orders the modifiers:
 /// <c>DelveRules.Modifiers</c>).
 /// </summary>
-public record DelveStateDto(bool Unlocked, int Deepest, int RealmDeepest, int Season);
+/// <summary>What the Shaft shows. <paramref name="Realm"/>: the realm's deepest this season, best first (the top ten; earth-kingdom #6).</summary>
+public record DelveStateDto(bool Unlocked, int Deepest, int RealmDeepest, int Season, List<DelverDto>? Realm = null);
+
+/// <summary>One delver on the realm's list: a name, a depth, and whether it is the asker.</summary>
+public record DelverDto(string Name, int Deepest, bool Mine);
 
 /// <summary>Combat Debug: set this player's deepest checkpoint.</summary>
 public record DelveDebugRequest(int Deepest);

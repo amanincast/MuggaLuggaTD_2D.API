@@ -29,6 +29,10 @@ public class LeaderboardController : ControllerBase
         Ok(await _boards.TrialAsync(week ?? TrialRules.WeekOf(DateTime.UtcNow), Me));
 
     /// <summary>Every running season's rate so far.</summary>
+    /// <summary>The deepest delvers across every realm this season (earth-kingdom #6).</summary>
+    [HttpGet("delvers")]
+    public async Task<ActionResult<LeaderboardPage>> Delvers() => Ok(await _boards.DelversAsync(Me));
+
     [HttpGet("now")]
     public async Task<ActionResult<LeaderboardPage>> Now() => Ok(await _boards.NowAsync(Me));
 
@@ -44,7 +48,7 @@ public class LeaderboardController : ControllerBase
     [HttpGet("living/{board}/{bracket}")]
     public async Task<ActionResult<LeaderboardPage>> Living(string board, string bracket)
     {
-        if (!Enum.TryParse<LeaderboardBoard>(board, true, out var which) || which == LeaderboardBoard.Rate || which == LeaderboardBoard.Trial)
+        if (!Enum.TryParse<LeaderboardBoard>(board, true, out var which) || which == LeaderboardBoard.Rate || which == LeaderboardBoard.Trial || which == LeaderboardBoard.Delvers)
             return NotFound(new { message = "No such board." });
         bool known = which == LeaderboardBoard.Slayers
             ? Enum.TryParse<SlayerWindow>(bracket, true, out _)

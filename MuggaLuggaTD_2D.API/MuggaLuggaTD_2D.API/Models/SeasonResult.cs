@@ -96,4 +96,7 @@ public class SeasonResult
 
     /// <summary>The month it counts in, yyyymm (<c>LeaderboardRules.MonthOf</c>).</summary>
     public int EndedMonth { get; set; }
+
+    /// <summary>The deepest checkpoint reached in the Earth Kingdom's delve that season (earth-kingdom #6); 0 for none.</summary>
+    public int DelveDepth { get; set; }
 }

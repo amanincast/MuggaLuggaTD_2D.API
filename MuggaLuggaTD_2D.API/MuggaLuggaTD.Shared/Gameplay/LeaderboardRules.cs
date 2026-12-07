@@ -17,6 +17,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         Conquerors,
         /// <summary>The Weekly Trial (Active Content E): each player's best try in a week, live.</summary>
         Trial,
+        /// <summary>The Earth Kingdom's delve (earth-kingdom #6): each player's deepest checkpoint this season, any realm, live.</summary>
+        Delvers,
     }
 
     /// <summary>How long a realm's seasons run, so a 7-day realm's heroes are not ranked against a 90-day one's.</summary>

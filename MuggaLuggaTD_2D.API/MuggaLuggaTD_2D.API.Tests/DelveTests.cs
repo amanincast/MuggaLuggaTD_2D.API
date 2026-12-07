@@ -280,6 +280,46 @@ public class DelveTests : IDisposable
         Assert.False(await _db.PveRuns.AnyAsync(r => r.Id == left));
     }
 
+    private LeaderboardService Boards => new(_db, _content, NullLogger<LeaderboardService>.Instance);
+
+    [Fact]
+    public async Task TheShaft_ListsTheRealmsDeepest_BestFirst_AndMarksYou()
+    {
+        var (instance, _) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 6);
+        _db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = instance, UserId = TestIds.Rival, Deepest = 9, DeepestAt = DateTime.UtcNow });
+        await _db.SaveChangesAsync();
+
+        var realm = (await Delve.StateAsync(instance, TestIds.Player)).Realm!;
+        Assert.Equal(new[] { 9, 6 }, realm.Select(r => r.Deepest));
+        Assert.False(realm[0].Mine);
+        Assert.True(realm[1].Mine);
+    }
+
+    [Fact]
+    public async Task TheDelversBoard_TakesEachPlayersDeepestAnywhere_AndTheEarlierFirstOnATie()
+    {
+        var a = await _db.AddInstanceAsync();
+        var b = await _db.AddInstanceAsync(ownerId: "user-owner-2");
+        b.Name = "Second Realm";
+        var early = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        _db.PlayerDelves.AddRange(
+            new PlayerDelve { GameInstanceId = a.Id, UserId = TestIds.Player, Deepest = 4, DeepestAt = early },
+            new PlayerDelve { GameInstanceId = b.Id, UserId = TestIds.Player, Deepest = 12, DeepestAt = early.AddHours(5) },
+            new PlayerDelve { GameInstanceId = a.Id, UserId = TestIds.Rival, Deepest = 12, DeepestAt = early.AddHours(1) });
+        await _db.SaveChangesAsync();
+
+        var page = await Boards.DelversAsync(TestIds.Player);
+
+        Assert.Equal(2, page.Total);
+        Assert.Equal(TestIds.Rival, page.Rows[0].UserId);
+        Assert.Equal(1, page.Rows[0].Rank);
+        Assert.Equal(TestIds.Player, page.Rows[1].UserId);
+        Assert.Equal(2, page.Rows[1].Rank);
+        Assert.Equal(12, page.Me!.Value);
+        Assert.Equal(b.Name, page.Me.RealmName);
+    }
+
     [Fact]
     public async Task TheSeasonsEnd_SendsEveryoneBackToTheGate_ButTheLandStaysOpen()
     {
