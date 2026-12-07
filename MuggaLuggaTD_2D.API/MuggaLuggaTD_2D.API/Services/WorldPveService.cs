@@ -330,7 +330,7 @@ public partial class WorldPveService
 
         // A wild keep's claim ends on a boss whatever the tier (ClickUp 18): priced, and counted, as one. Read before the
         // capture below makes the land someone's.
-        bool claimBoss = resolved.Site.Type == LocationType.Castle && StewardRules.ClaimEndsOnBoss(resolved.Region);
+        bool claimBoss = SiteClaimEndsOnBoss(resolved);
 
         // Wild land (phase 2a-ii): the border and the stewards hold at the claim too; the world may have moved on.
         // The roster check was made when the fight began: the heroes who won it are the ones who could steward.
@@ -427,15 +427,12 @@ public partial class WorldPveService
         double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(gameInstanceId.ToString(),
             resolved.Region.RegionId, run.StartedAt, WorldRegionBlob.ReadAllRegions(world)), resolved.Site.Type);
         if (rats != 1.0)
-        {
-            rewards.Experience = (long)Math.Round(rewards.Experience * rats);
-            rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
             foreach (var grant in materials) grant.Quantity = (int)Math.Round(grant.Quantity * rats);
-        }
 
         // The realm's boon: today's goal reached, gold from clears is a tenth more until the day turns (Active Content B).
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
-        if (realmBoon) rewards.Gold = RealmGoalRules.WithBoon(rewards.Gold);
+        // The same factors the fight was shown at its start (PayOfAsync).
+        ApplySiteFactors(rewards, rats, realmBoon);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pve-claim run={run.Id}");
 
