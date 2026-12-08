@@ -107,6 +107,123 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Rat Bite",
+      "Description": "A Tunnel Rat's bite: quick and small, but they come in swarms.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Rat_Bite_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.1
+      },
+      "Range": {
+        "BaseValue": 1.2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 18
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Rock Throw",
+      "Description": "A Rock Imp's thrown stone, from a few strides off.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Rock_Throw_1",
+      "AbilityLinkName": "Rock_Throw_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.6
+      },
+      "Range": {
+        "BaseValue": 7
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 30
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 55
+    },
+    {
+      "AbilityName": "Foreman's Fist",
+      "Description": "The Foreman's stone fist, brought down on whoever stands closest.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Foreman_Fist_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2
+      },
+      "Range": {
+        "BaseValue": 1.8
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 60
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Foreman's Slam",
+      "Description": "The Foreman slams the ground: the rock breaks in a ring around him.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_3",
+      "AbilityLinkName": "Foreman_Slam_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 10,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 6.5
+      },
+      "Range": {
+        "BaseValue": 4.5
+      },
+      "CollisionScale": {
+        "BaseValue": 3
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 95
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
