@@ -414,6 +414,10 @@ namespace MuggaLuggaTD.Shared
         // 2.8.0 - Geodes and gems (design earth-kingdom §7, queue earth-kingdom #5): GemRules, MaterialCategory.Geode/Gem,
         //   ItemExplicitTypes.DamagePercent/CooldownPercent, ItemExplicitAttribute.Gem. A set gem is a line worth 25 power (a
         //   Flawless one 40) in place of 15; it is never re-scaled, re-rolled or counted as an ordinary line.
-        public const string Version = "2.8.0";
+        // 2.9.0 - The deep's modifiers and a slower curve (queue earth-kingdom #12, Mike 2026-12-07): a leg is level 10+d/2,
+        //   tier II/III/IV to 10/20/beyond, elites 2/3/4 to 10/20/40 then +1 every 20; modifiers 0/1/2/3/4 to 5/20/40/80 and
+        //   beyond, drawn by place (a stat, then a stat or one hazard, then Pitch Dark may come). RiftMutator.Tremors, CaveIn,
+        //   PitchDark.
+        public const string Version = "2.9.0";
     }
 }

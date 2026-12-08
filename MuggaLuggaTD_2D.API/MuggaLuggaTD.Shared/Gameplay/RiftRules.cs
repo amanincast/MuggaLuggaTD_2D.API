@@ -67,6 +67,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A gift: every Riftborn is weak to two elements, twice over, and immune to none.</summary>
         Fractured = 7,
+
+        /// <summary>
+        /// The deep's own (earth-kingdom #12, <see cref="DelveRules"/>): every <see cref="DelveRules.TremorEverySeconds"/> the
+        /// ground shakes, a ring round the hero that lands <see cref="DelveRules.HazardWarningSeconds"/> later on anyone in it,
+        /// enemies too: <see cref="DelveRules.HazardHealthShare"/> of their health and a stagger.
+        /// </summary>
+        Tremors = 8,
+
+        /// <summary>The deep's own: every <see cref="DelveRules.CaveInEverySeconds"/> rocks fall on marked circles near the heroes.</summary>
+        CaveIn = 9,
+
+        /// <summary>The deep's own: the delve's dark at its deepest, each hero's lamp smaller. Rolled only past depth 40.</summary>
+        PitchDark = 10,
     }
 
     /// <summary>What a Great Rift's eruption did (Invasions R8). Appended only: stored and sent as integers.</summary>

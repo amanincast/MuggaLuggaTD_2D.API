@@ -26,7 +26,8 @@ public class RiftPolishTests : IDisposable
     public void ARift_RollsFromEveryMutatorButStarless()
     {
         Assert.Equal(8, RiftRules.RolledMutators.Length);
-        Assert.Equal(Enum.GetValues<RiftMutator>().Length, RiftRules.RolledMutators.Distinct().Count());
+        // Every rift mutator; the deep's own (Tremors on, earth-kingdom #12) are the delve's alone.
+        Assert.Equal(Enum.GetValues<RiftMutator>().Count(m => m < RiftMutator.Tremors), RiftRules.RolledMutators.Distinct().Count());
 
         var seen = Enumerable.Range(0, 400)
             .SelectMany(n => RiftRules.Mutators($"rift-{n}", RiftKind.Great, 2))
