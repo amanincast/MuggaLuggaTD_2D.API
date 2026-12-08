@@ -549,4 +549,49 @@ public class HordeTests : IDisposable
         Assert.True(claimed.Succeeded, claimed.Message);
         Assert.True(response!.Horde!.Reclaimed);
     }
+    // -----------------------------------------------------------------
+    // What a win would pay (testers 2026-12-07)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AHordeFightsShownPay_IsWhatItsClaimPays()
+    {
+        var region = Overrun();
+        var instance = await SeedAsync(region);
+        var first = HordeRules.HeldSites(RegionGenerator.Generate(region))[0];
+        var (begun, _, encounter) = await Pve.BeginHordeAsync(instance, TestIds.Player, await StandAtAsync(instance, first.SiteId));
+        Assert.True(begun.Succeeded, begun.Message);
+
+        var pay = await Pve.PayOfAsync(instance, HordeRules.SiteId(first.SiteId), null, null, null, encounter, null);
+        var won = await FreeAsync(instance, first.SiteId);
+
+        Assert.NotNull(pay);
+        Assert.Equal(won.Experience, pay!.Experience);
+        Assert.Equal(won.Gold, pay.Gold);
+    }
+
+    [Fact]
+    public async Task AWarbandsShownPay_IsWhatItsClaimPays_AndItsEnemiesAreThePack()
+    {
+        var region = Overrun();
+        var instance = await SeedAsync(region);
+        var pack = HordeRules.Packs(region)[0];
+        var keep = TestWorld.SiteOfType(region, LocationType.Castle);
+        var request = (await StandAtAsync(instance, keep.SiteId)) with { SiteId = HordeRules.PackSiteId(pack.Id) };
+        var (begun, runId, encounter) = await Pve.BeginPackAsync(instance, TestIds.Player, request);
+        Assert.True(begun.Succeeded, begun.Message);
+
+        var pay = await Pve.PayOfAsync(instance, request.SiteId, null, null, null, encounter, null);
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow - TimeSpan.FromMinutes(1);
+        await _db.SaveChangesAsync();
+        var (claimed, won, _) = await Pve.ClaimAsync(instance, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
+        Assert.True(claimed.Succeeded, claimed.Message);
+
+        Assert.NotNull(pay);
+        Assert.Equal(won!.Experience, pay!.Experience);
+        Assert.Equal(won.Gold, pay.Gold);
+        Assert.Equal(pack.Size, pay.PlannedEnemies);
+    }
+
 }

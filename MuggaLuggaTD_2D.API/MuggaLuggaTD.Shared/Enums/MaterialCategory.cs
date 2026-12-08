@@ -30,6 +30,18 @@ namespace Enums
         /// Rift Shards (design rift-fights §7): dropped only by rift fights, spent at the Forge to rift-touch a piece.
         /// Never rolled by an ordinary fight's material odds.
         /// </summary>
-        RiftShard = 4
+        RiftShard = 4,
+
+        /// <summary>
+        /// Fuel (design earth-kingdom §6): Glimmer, burned by each leg of the delve. Mined by diggers and found in caves
+        /// (<see cref="Gameplay.GlimmerRules"/>); never rolled by an ordinary fight's material odds.
+        /// </summary>
+        Fuel = 5,
+        /// <summary>
+        /// Geodes (design earth-kingdom §7): dropped in the delve's chambers, cracked at the Forge (<see cref="Gameplay.GemRules"/>).
+        /// </summary>
+        Geode = 6,
+        /// <summary>Gems: set into a piece's one socket at the Forge (<see cref="Gameplay.GemRules"/>).</summary>
+        Gem = 7
     }
 }

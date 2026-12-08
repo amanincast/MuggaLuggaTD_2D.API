@@ -252,7 +252,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             power += GetRarityMultiplier(item.Rarity) * POWER_PER_RARITY_POINT;
 
             if (item.ExplicitAttributes != null)
-                power += item.ExplicitAttributes.Count * POWER_PER_EXPLICIT_ATTRIBUTE;
+                foreach (var attribute in item.ExplicitAttributes)
+                    power += attribute?.Gem != null ? GemRules.PowerOf(attribute.Gem) : POWER_PER_EXPLICIT_ATTRIBUTE;
 
             if (item.ImplicitAttribute != null)
                 power += POWER_PER_IMPLICIT_ATTRIBUTE;

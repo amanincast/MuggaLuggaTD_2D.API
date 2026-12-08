@@ -58,6 +58,14 @@ public class PlayerParty
     [MaxLength(64)]
     public string? SiteId { get; set; }
 
+    /// <summary>
+    /// The other world it is in (<c>OtherWorldRules.Key</c>, "earth"), or null at home (design earth-kingdom §2). Set while
+    /// it is beyond the map, whatever it does there; <see cref="RegionId"/> and <see cref="SiteId"/> are then null, since it
+    /// stands on no hex. RECALL stands it at the capital again.
+    /// </summary>
+    [MaxLength(32)]
+    public string? WorldId { get; set; }
+
     // ---- The journey, while Travelling (§3). SiteId is null on the road. ----
 
     /// <summary>Where the journey set out from, and where it is going.</summary>

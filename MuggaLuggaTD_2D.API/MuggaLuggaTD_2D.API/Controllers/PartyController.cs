@@ -94,6 +94,30 @@ public class PartyController : ControllerBase
         return await MovedAsync(gameInstanceId, outcome, response, userId, $"travel {partyId} -> {request.SiteId}");
     }
 
+    /// <summary>Sends a company through the portal into an other world (design earth-kingdom §3).</summary>
+    [HttpPost("{partyId:guid}/portal")]
+    public async Task<ActionResult<PartiesResponse>> Portal(Guid gameInstanceId, Guid partyId, [FromBody] PartyPortalRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.PortalAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"portal {partyId} -> {request.World}");
+    }
+
+    /// <summary>Brings a company home from an other world to its capital.</summary>
+    [HttpPost("{partyId:guid}/recall")]
+    public async Task<ActionResult<PartiesResponse>> Recall(Guid gameInstanceId, Guid partyId, [FromBody] PartyRecallRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.RecallAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"recall {partyId}");
+    }
+
     /// <summary>A company sets out on foot from where it stands (Exploration, phase 1): stamps its clock.</summary>
     [HttpPost("{partyId:guid}/walk/begin")]
     public async Task<ActionResult<PartiesResponse>> WalkBegin(Guid gameInstanceId, Guid partyId, [FromBody] PartyTravelRequest request)
@@ -153,6 +177,18 @@ public class PartyController : ControllerBase
 
         var (outcome, response) = await _parties.FleeAmbushAsync(gameInstanceId, userId, partyId, request);
         return await MovedAsync(gameInstanceId, outcome, response, userId, $"ambush-flee {partyId}");
+    }
+
+    /// <summary>HALTs a company on the road: it stops at the nearest site of the region it has reached.</summary>
+    [HttpPost("{partyId:guid}/halt")]
+    public async Task<ActionResult<PartiesResponse>> Halt(Guid gameInstanceId, Guid partyId, [FromBody] AmbushOrderRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.HaltAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"halt {partyId}");
     }
 
     /// <summary>Settles an ambush fight, won or lost.</summary>
@@ -276,7 +312,7 @@ public class PartyController : ControllerBase
             PartyError.ContractMismatch or PartyError.TooManyCompanies or PartyError.CharacterCommitted
                 or PartyError.InAnotherCompany or PartyError.NotHere or PartyError.LastCompany or PartyError.Busy
                 or PartyError.AlreadyThere or PartyError.NoRoute or PartyError.NotInThisRegion or PartyError.Empty
-                or PartyError.NotAmbushed or PartyError.RunNotFound or PartyError.RunTooFast
+                or PartyError.NotAmbushed or PartyError.RunNotFound or PartyError.RunTooFast or PartyError.NotMarching
                 => Conflict(new { message = outcome.Message }),
             _ => BadRequest(new { message = outcome.Message })
         };

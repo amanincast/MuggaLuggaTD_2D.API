@@ -179,6 +179,23 @@ faction per realm, and `FactionRaid` rows for what they do.
   answers): `Progress` = wagons through, `Perfect`. Hand-in pays the whole chest and gold/goods by the share
   (`CaravanRules.DeliveredGold`/`DeliveredMaterials`). A lost caravan fight deletes the quest; giving it up lets the
   company drop the caravan (`DropCaravanAsync`). Setting out: `POST parties/{id}/escort`. Unity `docs/systems/caravans.md`.
+- **Seek, the Deep Envoy** (`QuestKind.Seek`, `EnvoyService`, earth-kingdom #2, shared 2.5.0): never on a board. `EnvoyService.CheckAsync`
+  (run by `GET worlds` and `QuestService.BoardAsync`, never throws) writes the `EnvoyCalls` letter and the quest once the
+  Guided Path is done and a hero is level 10 (`EnvoyRules.Due`), in a region 5+ hexes from the capital (`PickRegion`).
+  Its `OfferId` is fixed (`envoy.earth`, the unique index keeps one). Outside `MaxActive`, not abandonable; the hand-in
+  needs a company `Idle` in its region and not abroad, and writes the unlock (`OtherWorldService.UnlockAsync`). Debug:
+  `POST worlds/debug/envoy`, `worlds/debug/envoy/forget`. Unity `docs/systems/other-worlds.md`.
+- **The delve** (`DelveRules`, `DelveService`, `WorldPveService.Delve`, earth-kingdom #3, shared 2.6.0): a leg is a PvE run at
+  `world:earth:{depth}`. `PveController.Begin`/`Claim` route delve sites to `BeginDelveAsync`/`ClaimDelveAsync` (the company
+  fights abroad: `WhyCannotFightAsync(..., abroadMayFight: true)`). A win moves `PlayerDelves.Deepest` (`ReachAsync`); a loss
+  keeps nothing. The season's end clears the realm (`ResetRealmAsync`). Since 2.9.0 (#12) a leg is level 10 + d/2 and its modifiers are drawn by place (a stat, then one hazard at most, Pitch Dark past 40); the hazards are client-side. `GET worlds/earth/delve`; debug
+  `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
+- **Delvers** (earth-kingdom #6): `GET leaderboards/delvers` (`LeaderboardService.DelversAsync`, live, each player's deepest in
+  any realm, the earlier first on a tie); the delve state carries the realm's ten (`DelveStateDto.Realm`). The season's close
+  writes `SeasonResult.DelveDepth` (read before `DelveService.ResetRealmAsync`) for the Chronicles.
+- **Glimmer** (`GlimmerRules`, `MaterialCategory.Fuel`, earth-kingdom #4, shared 2.7.0): a leg burns 1/2/3 by depth
+  (`BeginDelveAsync`, after every other check; `PveError.NotEnoughMaterials`). Mine and Quarry workers turn up 1 per 40
+  goods (`HiringService.SettleAllAsync`); a cleared Dungeon site drops 1-3 by tier, a delve boss chamber 1 or 2.
 
 ## Realm goal of the day (`RealmGoalService`, `RealmGoalController`; Unity `docs/systems/quests.md`)
 
@@ -290,6 +307,16 @@ faction per realm, and `FactionRaid` rows for what they do.
     1.5× an ordinary top). One per piece. Not `IsOrdinary`: no slot, a reforge keeps it, Raise uses `MaxValueOf`.
     Rift Shards come only from `RiftLoot.Roll`, planned at `BeginRiftAsync`; salvage of a touched piece gives 3 back.
   - `ForgeRules.ForgeUse` is the Vault's line for a material (null for goods).
+- **Gems and geodes** (earth-kingdom §7, queue #5, shared 2.8.0; `GemRules`):
+  - **Geodes** (`MaterialCategory.Geode`): every delve leg plans a Geode, a boss leg a Deep Geode instead, a stratum boss
+    both (`GemRules.Drops` beside Glimmer at `BeginDelveAsync`). `POST forge/crack` `{ material }` (no piece, own
+    transaction): the geode + 50/100 gold for 2-4 (3-5) crystals, 60% Earth (a Deep one's Major 30%), a shard or two,
+    and a 25% (60%) chance at a gem; only a Deep Geode gives a Flawless one (a third of its gems).
+  - **Gems** (`MaterialCategory.Gem`): Garnet/Topaz/Jade/Onyx and `Flawless ` each. `POST forge/set-gem`
+    `{ itemId, material }`: the gem + 100 + 20/tier gold sets a line flagged `ItemExplicitAttribute.Gem` (Health 40,
+    `DamagePercent` 6, `CooldownPercent` 5, `IncreasedDefensePercent` 8; Flawless double). One socket: a taken one is
+    swapped and the old gem granted back (in `gained`). Not `IsOrdinary`; `Raise` skips it; salvage returns it.
+    Worth 25 power (Flawless 40) in `CalculateItemPower` instead of a line's 15. Every number is a first pass.
 - **Rolls keep their quality** (where in its range each value sat), `±Drift` (5%), so a perfect roll
   stays near-perfect but never exactly. A step that opens slots rolls the new ones from the piece's
   content pool; the implicit is re-valued for the tier.
@@ -299,7 +326,7 @@ faction per realm, and `FactionRaid` rows for what they do.
   (which also rewrites the stored save, so a worn piece's hero is stronger everywhere at once) or taken with
   `RevokeAsync`. One transaction under `BazaarService.TradeLock`: a piece can't be listed and forged at
   once. Materials are spent before gold, and refunded if the gold fails.
-- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, 5,000 gold) and
+- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, geodes, gems, 5,000 gold) and
   `forge/debug/pieces` (two Common tier-1 pieces of one kind).
 
 ## Leaderboards (`LeaderboardService`, `LeaderboardController`, `LeaderboardRules`; spec: Leaderboards, revised)

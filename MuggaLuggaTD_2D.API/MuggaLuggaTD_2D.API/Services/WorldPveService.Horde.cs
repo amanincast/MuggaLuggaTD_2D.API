@@ -383,7 +383,7 @@ public partial class WorldPveService
         var materials = planned?.Materials ?? MaterialRewardCalculator.Calculate(pack.Level, Math.Max(1, region.Tier), _content.RunTuning,
             _content.Materials, Random.Shared, site: HordeRules.SiteType);
         double share = HordeRules.PackShareOfACamp(pack.Size);
-        rewards.Experience = Math.Max(1, (long)Math.Round(rewards.Experience * share));
+        rewards.Experience = PackExperience(rewards.Experience, pack.Size);
         rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
         if (planned != null) rewards.Items = planned.Value.Items;
         else

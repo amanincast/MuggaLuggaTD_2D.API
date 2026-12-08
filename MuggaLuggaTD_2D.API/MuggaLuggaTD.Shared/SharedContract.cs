@@ -396,6 +396,28 @@ namespace MuggaLuggaTD.Shared
         //   Magic) and Rift Shards (RiftLoot: 1-3, the Hollow 2-4, the Heart 3-5; each wave's elite a chance at a shard and at
         //   another drop; the Lord a chance at one more). Shards rift-touch a piece at the Forge (ForgeRules.RiftTouch: one
         //   Dark or Arcane line at 1.5x an ordinary one's range, kept by a reforge, outside the main count: IsOrdinary).
-        public const string Version = "2.2.0";
+        // 2.3.0 - Other Worlds (design earth-kingdom §2-§3, queue earth-kingdom #1): OtherWorldRules (world:earth, its places
+        //   world:earth:{n}), CompanyState.Abroad. A company in its capital region steps through the portal at once
+        //   (WhyNotSend); a company abroad is on no hex, and its heroes fight, garrison and march nowhere at home.
+        // 2.4.0 - Tester QoL (Mike 2026-12-06): Bloodied lasts a minute a hero level, none below level 5, at most 30
+        //   (BloodiedRules.RecoveryFor / RecoversAt(at, level)); an escort's road takes at most 5 minutes
+        //   (CaravanRules.LongestEscort); a company can HALT on the road at the nearest site of the region it has reached
+        //   (TravelRules.CellAlong / HaltSite).
+        // 2.5.0 - The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): QuestKind.Seek (handed in where the giver
+        //   stands, with a company at rest there; never done by deeds), EnvoyRules (due after the Guided Path with a hero at
+        //   level 10; waits on the nearest ring at least 5 hexes from the capital), LetterKind.EnvoyCalls.
+        // 2.6.0 - The delve (design earth-kingdom §5, queue earth-kingdom #3): DelveRules. Leg n is world:earth:n, a cave
+        //   fight at level 8+2n, tier II/III/IV, a boss every 5th, a stratum every 10th; modifiers stack 0/1/2/3, +1 per 10,
+        //   at most 6 (the rift mutators, in the realm's order for the season).
+        // 2.7.0 - Glimmer (design earth-kingdom §6, queue earth-kingdom #4): MaterialCategory.Fuel, GlimmerRules. A leg burns
+        //   1/2/3 by depth; diggers turn up 1 per 40 goods; a cleared cave drops 1-3 by tier, a delve boss chamber 1 or 2.
+        // 2.8.0 - Geodes and gems (design earth-kingdom §7, queue earth-kingdom #5): GemRules, MaterialCategory.Geode/Gem,
+        //   ItemExplicitTypes.DamagePercent/CooldownPercent, ItemExplicitAttribute.Gem. A set gem is a line worth 25 power (a
+        //   Flawless one 40) in place of 15; it is never re-scaled, re-rolled or counted as an ordinary line.
+        // 2.9.0 - The deep's modifiers and a slower curve (queue earth-kingdom #12, Mike 2026-12-07): a leg is level 10+d/2,
+        //   tier II/III/IV to 10/20/beyond, elites 2/3/4 to 10/20/40 then +1 every 20; modifiers 0/1/2/3/4 to 5/20/40/80 and
+        //   beyond, drawn by place (a stat, then a stat or one hazard, then Pitch Dark may come). RiftMutator.Tremors, CaveIn,
+        //   PitchDark.
+        public const string Version = "2.9.0";
     }
 }

@@ -40,6 +40,14 @@ public enum PartyError
     QuestNotFound,
     NotAtTheVillage,
     CaravanTaken,
+    /// <summary>An other world this player has not opened (design earth-kingdom).</summary>
+    Sealed,
+    /// <summary>The portal opens in the capital region only (Mike, 2026-12-06).</summary>
+    NotInCapital,
+    /// <summary>Recalled, but it is not beyond the map.</summary>
+    NotAbroad,
+    /// <summary>HALT asked of a company that is not on the road.</summary>
+    NotMarching,
 }
 
 public record PartyOutcome(PartyError Error, string? Message = null)
@@ -358,6 +366,129 @@ public class PartyService
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
     }
 
+    // ---- Other Worlds (design earth-kingdom §2-§3, Unity repo) ----
+
+    /// <summary>
+    /// Sends a company through the portal into another world (§3). From the capital region only, at once (Mike,
+    /// 2026-12-06), and only for a world this player has opened. The company then stands on no hex: its region and
+    /// site are cleared, so nothing at home finds it, and its heroes are committed "abroad" until it is recalled.
+    /// </summary>
+    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> PortalAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyPortalRequest request)
+    {
+        if (request.SharedContractVersion != SharedContract.Version)
+            return (Mismatch, null);
+        if (!OtherWorldRules.TryParseKey(request.World, out var target))
+            return (new PartyOutcome(PartyError.SiteNotFound, "There is no such world."), null);
+        var info = OtherWorldRules.Info(target);
+
+        var world = await LoadWorldAsync(gameInstanceId);
+        if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
+
+        var parties = await EnsureFirstAsync(gameInstanceId, userId, world);
+        var party = parties.FirstOrDefault(p => p.Id == partyId);
+        if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
+
+        bool unlocked = await _context.PlayerOtherWorlds.AnyAsync(w =>
+            w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == info.Key);
+        var capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
+        var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
+        bool inCapital = capital != null && party.WorldId == null
+                         && string.Equals(party.RegionId, capital.RegionId, StringComparison.Ordinal);
+
+        var why = OtherWorldRules.WhyNotSend(party.Name, unlocked, party.State, party.AutoMode, party.CaravanQuestId != null,
+            members.Count, inCapital, info.Name);
+        if (why != null)
+        {
+            var error = !unlocked ? PartyError.Sealed
+                : party.State == CompanyState.Abroad ? PartyError.AlreadyThere
+                : members.Count == 0 && !party.AutoMode && party.State == CompanyState.Idle && party.CaravanQuestId == null ? PartyError.Empty
+                : party.AutoMode || party.State != CompanyState.Idle || party.CaravanQuestId != null ? PartyError.Busy
+                : PartyError.NotInCapital;
+            return (new PartyOutcome(error, why), null);
+        }
+
+        // A company does not step through half-garrisoned, as it does not march so.
+        var commitments = await CommitmentsAsync(_context, world, gameInstanceId, userId);
+        var committed = members.FirstOrDefault(commitments.ContainsKey);
+        if (committed != null)
+            return (new PartyOutcome(PartyError.CharacterCommitted,
+                $"{committed} is {Describe(commitments[committed])}; take them out of {party.Name} first."), null);
+
+        string from = party.SiteId ?? "";
+        party.State = CompanyState.Abroad;
+        party.WorldId = info.Key;
+        party.RegionId = null;
+        party.SiteId = null;
+        ClearJourney(party);
+        party.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("PARTY-PORTAL", $"user={userId} party={party.Id} from={from} into={info.Key}");
+        return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
+    }
+
+    /// <summary>Brings a company home from another world: it stands at its capital's keep again, at once (§3).</summary>
+    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> RecallAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyRecallRequest request)
+    {
+        if (request.SharedContractVersion != SharedContract.Version)
+            return (Mismatch, null);
+
+        var world = await LoadWorldAsync(gameInstanceId);
+        if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
+
+        var parties = await EnsureFirstAsync(gameInstanceId, userId, world);
+        var party = parties.FirstOrDefault(p => p.Id == partyId);
+        if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
+        if (party.WorldId == null)
+            return (new PartyOutcome(PartyError.NotAbroad, $"{party.Name} is not beyond the map."), null);
+        if (party.State != CompanyState.Abroad)
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is busy. Recall it when it is at rest."), null);
+
+        string from = party.WorldId;
+        StandAtCapital(party, world, userId);
+        if (string.IsNullOrEmpty(party.SiteId))
+            return (new PartyOutcome(PartyError.NoRoute, "You have no capital to come home to."), null);
+        party.State = CompanyState.Idle;
+        party.WorldId = null;
+        party.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("PARTY-RECALL", $"user={userId} party={party.Id} from={from} to={party.SiteId}");
+        return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
+    }
+
+    /// <summary>Forgets a journey's road and its ambushes: the company is not on one.</summary>
+    private static void ClearJourney(PlayerParty party)
+    {
+        party.FromSiteId = null;
+        party.ToSiteId = null;
+        party.DepartedAt = null;
+        party.ArrivesAt = null;
+        party.RouteJson = null;
+        party.AmbushAt = null;
+        party.SecondAmbushAt = null;
+        party.HaltedAt = null;
+        party.AmbushRunId = null;
+        party.AmbushRunStartedAt = null;
+    }
+
+    /// <summary>
+    /// The heroes in this player's companies beyond the map (design earth-kingdom §2). They fight, garrison and march
+    /// nowhere at home: <see cref="CommitmentsAsync"/> and <see cref="MarchingArmy.MusterAsync"/> count them as committed.
+    /// </summary>
+    public static async Task<HashSet<string>> AbroadIdsAsync(ApplicationDbContext context, Guid gameInstanceId, string userId)
+    {
+        var abroad = await context.PlayerParties.AsNoTracking()
+            .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.WorldId != null)
+            .Select(p => new { p.CharacterIdsJson, p.WorldId })
+            .ToListAsync();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in abroad) ids.UnionWith(MarchingArmy.ReadIds(p.CharacterIdsJson));
+        return ids;
+    }
+
     /// <summary>
     /// A company sets out on foot in its region (Exploration spec, phase 1). Nothing moves: the company still stands
     /// where it is, as everyone else sees it. Only its clock is stamped (<see cref="PlayerParty.UpdatedAt"/>), and
@@ -478,7 +609,8 @@ public class PartyService
             return (new PartyOutcome(PartyError.NotAtTheVillage, $"The caravan waits at its village. Bring {party.Name} there first."), null);
 
         var now = DateTime.UtcNow;
-        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, offer.DestinationSiteId, now, CaravanRules.Pace);
+        var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, offer.DestinationSiteId, now, CaravanRules.Pace,
+            CaravanRules.LongestEscort);
         if (refused != null) return (refused, null);
 
         // Struck once, and twice on an escort three hexes long (Mike 2026-10-16).
@@ -896,6 +1028,63 @@ public class PartyService
     }
 
     /// <summary>
+    /// HALTs a company on the road (testers; Mike, 2026-12-06): it stops where it has got to, at the nearest site of
+    /// the region it has reached (<see cref="TravelRules.HaltSite"/>), at rest, to be sent anywhere from there or walked.
+    /// A caravan cannot be left on the road, and an auto company walks by its own orders.
+    /// </summary>
+    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> HaltAsync(
+        Guid gameInstanceId, string userId, Guid partyId, AmbushOrderRequest request)
+    {
+        if (request.SharedContractVersion != SharedContract.Version) return (Mismatch, null);
+
+        var world = await LoadWorldAsync(gameInstanceId);
+        if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
+
+        var parties = await EnsureFirstAsync(gameInstanceId, userId, world);
+        var party = parties.FirstOrDefault(p => p.Id == partyId);
+        if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
+        var now = DateTime.UtcNow;
+        SettleArrival(party, now);
+        if (party.AutoMode)
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Call it back to take the reins."), null);
+        if (party.State == CompanyState.Ambushed)
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is halted by an ambush: fight or flee."), null);
+        if (party.State is not (CompanyState.Travelling or CompanyState.Returning) || party.DepartedAt == null)
+            return (new PartyOutcome(PartyError.NotMarching, $"{party.Name} is not on the road."), null);
+        if (party.CaravanQuestId != null && party.CaravanWagons > 0)
+            return (new PartyOutcome(PartyError.Busy, "A caravan cannot be left on the road. See it through, or give up the quest."), null);
+
+        var along = TravelRules.CellAlong(LegsOf(party), (now - party.DepartedAt.Value).TotalSeconds);
+        var legs = LegsOf(party);
+        var regionId = along is { } a ? legs[a.Leg].RegionId : party.RegionId;
+        var region = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == regionId);
+        var site = region == null ? null
+            : TravelRules.HaltSite(RegionGenerator.Generate(region), along?.Cell ?? default, party.ToSiteId ?? "");
+        if (site == null)
+            return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to stop here."), null);
+
+        string? was = party.ToSiteId;
+        party.State = CompanyState.Idle;
+        party.SiteId = site.SiteId;
+        party.RegionId = SiteSpec.RegionIdOf(site.SiteId);
+        party.FromSiteId = null;
+        party.ToSiteId = null;
+        party.DepartedAt = null;
+        party.ArrivesAt = null;
+        party.RouteJson = null;
+        party.AmbushAt = null;
+        party.SecondAmbushAt = null;
+        party.HaltedAt = null;
+        party.AmbushRunId = null;
+        party.AmbushRunStartedAt = null;
+        party.UpdatedAt = now;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("PARTY-HALT", $"user={userId} party={party.Id} bound-for={was} stopped-at={site.SiteId}");
+        return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
+    }
+
+    /// <summary>
     /// Settles an ambush fight. Won: half of a tier-1 run at the land's level, and the company marches
     /// on. Lost: nothing, the company turns back, and its fighters are Bloodied. Neither conquers, recruits or restores anything.
     /// </summary>
@@ -1226,14 +1415,19 @@ public class PartyService
     /// or locked into a siege army. <b>The</b> question every path that takes characters asks - company
     /// membership, and the fighters a run opens with.
     /// </summary>
+    /// <param name="withAbroad">Count the heroes of companies beyond the map ("abroad"). The companies list leaves them
+    /// out: its companies already say where they are.</param>
     public static async Task<Dictionary<string, (string Reason, string? SiteId)>> CommitmentsAsync(
-        ApplicationDbContext context, JsonNode? world, Guid gameInstanceId, string userId)
+        ApplicationDbContext context, JsonNode? world, Guid gameInstanceId, string userId, bool withAbroad = true)
     {
         var all = new Dictionary<string, (string, string?)>(StringComparer.Ordinal);
         foreach (var pair in WorldRegionBlob.CollectCommitments(world, userId))
             all[pair.Key] = (pair.Value.Why == WorldRegionBlob.Commitment.Garrisoned ? "garrisoned" : "held", pair.Value.SiteId);
         foreach (var id in await MarchingArmy.SiegeLockedIdsAsync(context, gameInstanceId, userId))
             all.TryAdd(id, ("siege", null));
+        if (withAbroad)
+            foreach (var id in await AbroadIdsAsync(context, gameInstanceId, userId))
+                all.TryAdd(id, ("abroad", null));
         return all;
     }
 
@@ -1246,7 +1440,7 @@ public class PartyService
     /// quarter less (BloodiedRules; Mike, 2026-10-04). Only auto mode and garrisons bar them.</para>
     /// </summary>
     public static async Task<string?> WhyCannotFightAsync(ApplicationDbContext context, ILogger logger,
-        JsonNode? world, Guid gameInstanceId, string userId, IReadOnlyCollection<string> fighters)
+        JsonNode? world, Guid gameInstanceId, string userId, IReadOnlyCollection<string> fighters, bool abroadMayFight = false)
     {
         if (fighters.Count == 0) return "Nobody is going in.";
         if (fighters.Count > CompanyRules.MaxSize) return $"A company is at most {CompanyRules.MaxSize}.";
@@ -1255,7 +1449,8 @@ public class PartyService
         var owned = save?.Characters?.Where(c => c?.Id != null).Select(c => c.Id).ToHashSet(StringComparer.Ordinal)
                     ?? new HashSet<string>(StringComparer.Ordinal);
 
-        var commitments = await CommitmentsAsync(context, world, gameInstanceId, userId);
+        // A company beyond the map fights there (the delve, earth-kingdom #3): its own heroes are "abroad" only to home.
+        var commitments = await CommitmentsAsync(context, world, gameInstanceId, userId, withAbroad: !abroadMayFight);
         foreach (var id in fighters)
         {
             if (!owned.Contains(id)) return $"{id} is not one of your characters.";
@@ -1294,6 +1489,7 @@ public class PartyService
         "garrisoned" => "stationed in a garrison",
         "held" => "held prisoner",
         "siege" => "marching with a siege army",
+        "abroad" => "beyond the map, in another world",
         _ => "committed elsewhere",
     };
 
@@ -1418,7 +1614,7 @@ public class PartyService
             .OrderBy(p => p.SortOrder).ThenBy(p => p.CreatedAt)
             .ToListAsync();
         var standing = await _tavern.RosterStandingAsync(gameInstanceId, userId);
-        var commitments = await CommitmentsAsync(_context, world, gameInstanceId, userId);
+        var commitments = await CommitmentsAsync(_context, world, gameInstanceId, userId, withAbroad: false);
         var now = DateTime.UtcNow;
         var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
         var invasions = parties.Any(p => p.State == CompanyState.Ambushed)
@@ -1427,7 +1623,7 @@ public class PartyService
         return new PartiesResponse(
             parties.Select(p => new PartyDto(p.Id, p.Name, p.Banner, MarchingArmy.ReadIds(p.CharacterIdsJson),
                 p.SortOrder, p.State, p.RegionId, p.SiteId, JourneyOf(p), AmbushOf(p, world, invasions), AutoOf(p),
-                p.CaravanQuestId is Guid q && p.CaravanWagons > 0 ? new CaravanDto(q, p.CaravanWagons) : null)).ToList(),
+                p.CaravanQuestId is Guid q && p.CaravanWagons > 0 ? new CaravanDto(q, p.CaravanWagons) : null, p.WorldId)).ToList(),
             CompanyRules.MaxCompanies(standing.Cap),
             CompanyRules.MaxSize,
             standing.Cap,

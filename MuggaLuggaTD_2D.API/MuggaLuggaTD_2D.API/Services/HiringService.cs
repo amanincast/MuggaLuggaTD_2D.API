@@ -355,6 +355,7 @@ public class HiringService
                     harried, worker.AssignedAt, FairsIn(regionId));
                 int whole = (int)Math.Floor(gathered);
                 worker.Carry = gathered - whole;
+                long lifetimeBefore = worker.LifetimeOutput;
                 worker.LifetimeOutput += whole;
 
                 if (!pay.TryGetValue(worker.UserId, out var goods)) pay[worker.UserId] = goods = new();
@@ -363,6 +364,12 @@ public class HiringService
                 {
                     string good = ResourceNodeRules.GoodOf(trade.Value);
                     goods[good] = goods.GetValueOrDefault(good) + whole;
+                    // Diggers turn up Glimmer as they go (earth-kingdom #4): one in every GlimmerRules.MinedEvery goods.
+                    if (GlimmerRules.MinedBy(trade.Value))
+                    {
+                        int glimmer = GlimmerRules.Mined(lifetimeBefore, worker.LifetimeOutput);
+                        if (glimmer > 0) goods[GlimmerRules.Name] = goods.GetValueOrDefault(GlimmerRules.Name) + glimmer;
+                    }
                 }
                 // Keen Eye and Lucky Strike turn things up now and then.
                 if (siteRegion != null)

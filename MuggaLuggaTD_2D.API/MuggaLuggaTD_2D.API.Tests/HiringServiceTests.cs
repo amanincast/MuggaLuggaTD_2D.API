@@ -37,7 +37,8 @@ public class HiringServiceTests : IDisposable
     /// site. Region ids are searched rather than assumed: whether a region has a node is the
     /// generator's call.
     /// </summary>
-    private async Task<(WorldRegionData Region, SiteSpec Site, ResourceTrade Trade)> WorldAsync(int regions = 1, string owner = Player)
+    private async Task<(WorldRegionData Region, SiteSpec Site, ResourceTrade Trade)> WorldAsync(int regions = 1, string owner = Player,
+        Func<ResourceTrade, bool>? wanted = null)
     {
         _realm = (await _db.AddInstanceAsync()).Id;
         for (int i = 0; i < 200; i++)
@@ -45,6 +46,7 @@ public class HiringServiceTests : IDisposable
             var region = TestWorld.OwnedBy(owner, $"r{i}", tier: 2);
             var site = RegionGenerator.Generate(region).Sites.FirstOrDefault(s => s.Type == LocationType.ResourceNode);
             if (site == null) continue;
+            if (wanted != null && !wanted(ResourceNodeRules.TradeOf(site.SiteId, region.Biome))) continue;
 
             var all = new List<WorldRegionData> { region };
             for (int n = 1; n < regions; n++)
@@ -266,6 +268,25 @@ public class HiringServiceTests : IDisposable
         double expected = Expected(worker, rate, site.SiteId, from, _now);
         Assert.Equal((int)Math.Floor(expected), await GoodsAsync(trade));
         Assert.Equal(expected - Math.Floor(expected), worker.Carry, 6);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Diggers_TurnUpGlimmer_OneInEveryForty(bool digger)
+    {
+        var (region, site, trade) = await WorldAsync(wanted: t => GlimmerRules.MinedBy(t) == digger);
+        ToAFairFreeDay(region.RegionId);
+        var worker = await WorkerAsync(trade);
+        await Hiring.AssignAsync(_realm, Player, worker.Id, site.SiteId);
+
+        _now += TimeSpan.FromHours(12);
+        await Hiring.SettlePlayerAsync(_realm, Player);
+
+        int goods = await GoodsAsync(trade);
+        int glimmer = (await Wallet.ReadAsync(_realm, Player)).Where(m => m.MaterialName == GlimmerRules.Name).Sum(m => m.Quantity);
+        Assert.True(goods >= GlimmerRules.MinedEvery, $"only {goods} goods in 12 hours");
+        Assert.Equal(digger ? goods / GlimmerRules.MinedEvery : 0, glimmer);
     }
 
     [Fact]

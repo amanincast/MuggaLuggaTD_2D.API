@@ -13,6 +13,12 @@ namespace Enums
         EvasionFlat = 2,
         EvasionPercent = 3,
 
+        // Only a gem gives these (GemRules): never in a drop's pool
+        /// <summary>Damage % of every affinity (Topaz).</summary>
+        DamagePercent = 4,
+        /// <summary>Cooldown reduction % of every ability (Jade).</summary>
+        CooldownPercent = 5,
+
         // Affinity-based attributes (require AffinityType)
         AffinityDamageFlat = 10,
         AffinityDefenseFlat = 11,

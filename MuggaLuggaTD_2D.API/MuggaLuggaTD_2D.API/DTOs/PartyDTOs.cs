@@ -21,7 +21,9 @@ public record PartyDto(
     /// <summary>Its auto mode, while it is in it (auto-fight.md).</summary>
     AutoStateDto? Auto = null,
     /// <summary>The caravan it is taking, while it escorts one (Active Content F).</summary>
-    CaravanDto? Caravan = null
+    CaravanDto? Caravan = null,
+    /// <summary>The other world it is in ("earth"), or null at home (design earth-kingdom §2). Region and site are then null.</summary>
+    string? WorldId = null
 );
 
 /// <summary>A caravan in a company's care: the Escort quest it serves and how many of its wagons still stand.</summary>
@@ -116,6 +118,17 @@ public record PartyEscortRequest(
 );
 
 /// <summary>Sends a company to a site in the region it stands in.</summary>
+/// <summary>Sends a company through the portal into an other world ("earth"): from the capital region, at once.</summary>
+public record PartyPortalRequest(
+    [Required] string World,
+    [Required] string SharedContractVersion
+);
+
+/// <summary>Brings a company home from an other world to its capital.</summary>
+public record PartyRecallRequest(
+    [Required] string SharedContractVersion
+);
+
 public record PartyTravelRequest(
     [Required] string SiteId,
     [Required] string SharedContractVersion

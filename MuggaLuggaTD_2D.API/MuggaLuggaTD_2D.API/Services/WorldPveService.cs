@@ -21,7 +21,9 @@ public enum PveError
     NoConquestEffect,
     FightersUnavailable,
     NoCompanyThere,
-    SiteLocked
+    SiteLocked,
+    /// <summary>Too little of a material the fight burns (a delve leg's Glimmer).</summary>
+    NotEnoughMaterials
 }
 
 public record PveOutcome(PveError Error, string? Message = null)
@@ -189,7 +191,14 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow
         };
         // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-        PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+        var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+        // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
+        if (resolved.Site.Type == LocationType.Dungeon)
+        {
+            plan.AddRange(GlimmerRules.ForCave(resolved.Site.Tier,
+                RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type), Random.Shared));
+            StoreDrops(run, plan);
+        }
 
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
@@ -268,6 +277,13 @@ public partial class WorldPveService
             return (riftOutcome, riftResponse, null);
         }
 
+        // A leg of the delve changes no land (earth-kingdom #3).
+        if (DelveRules.IsSiteId(run.LocationId))
+        {
+            var (delveOutcome, delveResponse) = await ClaimDelveAsync(gameInstanceId, userId, run, request);
+            return (delveOutcome, delveResponse, null);
+        }
+
         if (BountyRules.IsSiteId(run.LocationId))
         {
             var (bountyOutcome, bountyResponse) = await ClaimBountyAsync(gameInstanceId, userId, displayName, run, request);
@@ -314,7 +330,7 @@ public partial class WorldPveService
 
         // A wild keep's claim ends on a boss whatever the tier (ClickUp 18): priced, and counted, as one. Read before the
         // capture below makes the land someone's.
-        bool claimBoss = resolved.Site.Type == LocationType.Castle && StewardRules.ClaimEndsOnBoss(resolved.Region);
+        bool claimBoss = SiteClaimEndsOnBoss(resolved);
 
         // Wild land (phase 2a-ii): the border and the stewards hold at the claim too; the world may have moved on.
         // The roster check was made when the fight began: the heroes who won it are the ones who could steward.
@@ -411,15 +427,12 @@ public partial class WorldPveService
         double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(gameInstanceId.ToString(),
             resolved.Region.RegionId, run.StartedAt, WorldRegionBlob.ReadAllRegions(world)), resolved.Site.Type);
         if (rats != 1.0)
-        {
-            rewards.Experience = (long)Math.Round(rewards.Experience * rats);
-            rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
             foreach (var grant in materials) grant.Quantity = (int)Math.Round(grant.Quantity * rats);
-        }
 
         // The realm's boon: today's goal reached, gold from clears is a tenth more until the day turns (Active Content B).
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
-        if (realmBoon) rewards.Gold = RealmGoalRules.WithBoon(rewards.Gold);
+        // The same factors the fight was shown at its start (PayOfAsync).
+        ApplySiteFactors(rewards, rats, realmBoon);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pve-claim run={run.Id}");
 

@@ -175,6 +175,21 @@ public class SeasonEndTests : IDisposable
     }
 
     [Fact]
+    public async Task TheChronicles_KeepTheSeasonsDelveDepth_BeforeTheResetClearsIt()
+    {
+        var realm = await SeedAsync(TestWorld.OwnedBy(TestIds.Player, "p1", tier: 4), TestWorld.OwnedBy(TestIds.Player, "p2", tier: 4));
+        await Seasons.SettleAllAsync(realm, at: SeasonStart);
+        _db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm, UserId = TestIds.Player, Deepest = 17, DeepestAt = DateTime.UtcNow });
+        await _db.SaveChangesAsync();
+
+        await CloseAsync(realm);
+
+        var result = await _db.SeasonResults.AsNoTracking().SingleAsync(r => r.UserId == TestIds.Player);
+        Assert.Equal(17, result.DelveDepth);
+        Assert.False(await _db.PlayerDelves.AnyAsync(d => d.GameInstanceId == realm));
+    }
+
+    [Fact]
     public async Task ALonePlayersFirstPlace_InASeasonWithNobodyElseRanked_IsNoCrown()
     {
         // A realm closed before the factions were scored had one row: winning it beat nobody.

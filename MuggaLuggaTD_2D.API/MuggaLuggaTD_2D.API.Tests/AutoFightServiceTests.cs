@@ -260,12 +260,28 @@ public class AutoFightServiceTests : IDisposable
 
         var reports = await ReportsAsync(instance);
         Assert.False(reports[0].Won);
-        Assert.True(reports[1].At - reports[0].At >= BloodiedRules.Recovery,
+        Assert.True(reports[1].At - reports[0].At >= BloodiedRules.MostRecovery,
             "after a loss the company rests until its fighters recover");
 
         var wounds = await _db.BloodiedCharacters.AsNoTracking().Where(b => b.GameInstanceId == instance).ToListAsync();
         Assert.Equal(3, wounds.Count);
-        Assert.All(wounds, w => Assert.Equal(BloodiedRules.RecoversAt(reports[0].At), w.RecoversAt));
+        Assert.All(wounds, w => Assert.Equal(BloodiedRules.RecoversAt(reports[0].At, 40), w.RecoversAt));
+    }
+
+    [Theory]
+    [InlineData(3, 0)]      // a new company that fails early is not held back (testers; Mike, 2026-12-06)
+    [InlineData(8, 8)]      // a minute a hero level
+    public async Task ALostFightBloodiesByEachHerosLevel(long level, int minutes)
+    {
+        var (instance, _, _, _) = await SeedAsync(level);
+
+        await AutoFightService.BloodyAsync(_db, instance, TestIds.Player, new[] { "hero-1", "hero-2" }, _now);
+        await _db.SaveChangesAsync();
+
+        var wounds = await _db.BloodiedCharacters.AsNoTracking().Where(b => b.GameInstanceId == instance).ToListAsync();
+        if (minutes == 0) { Assert.Empty(wounds); return; }
+        Assert.Equal(2, wounds.Count);
+        Assert.All(wounds, w => Assert.Equal(_now.AddMinutes(minutes), w.RecoversAt));
     }
 
     [Fact]
@@ -491,7 +507,7 @@ public class AutoFightServiceTests : IDisposable
         await Auto.SettleAsync(instance, TestIds.Player);
         var reports = await ReportsAsync(instance);
         Assert.True(reports.Count > 1);
-        Assert.True(reports[1].At - lost.At >= BloodiedRules.Recovery);
+        Assert.True(reports[1].At - lost.At >= BloodiedRules.MostRecovery);
     }
 
     [Fact]
