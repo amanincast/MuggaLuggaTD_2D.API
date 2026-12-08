@@ -1922,6 +1922,7 @@
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
       "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CaveCrawler",
       "LinkName": "Enemy_Deep_CaveCrawler",
+      "Burrows": true,
       "MovementSpeed": {
         "BaseValue": 3.6
       },
