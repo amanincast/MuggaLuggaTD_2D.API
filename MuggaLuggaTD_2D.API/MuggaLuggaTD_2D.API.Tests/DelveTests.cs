@@ -88,17 +88,18 @@ public class DelveTests : IDisposable
 
     [Theory]
     [InlineData(1, 10, 2, false, 2, 0)]
-    [InlineData(4, 16, 2, false, 2, 0)]
-    [InlineData(5, 18, 2, true, 2, 0)]
-    [InlineData(6, 20, 3, false, 3, 1)]
-    [InlineData(10, 28, 3, true, 3, 1)]
-    [InlineData(11, 30, 4, false, 4, 2)]
-    [InlineData(16, 40, 4, false, 5, 2)]
-    [InlineData(20, 48, 4, true, 5, 2)]
-    [InlineData(21, 50, 4, false, 6, 3)]
-    [InlineData(31, 70, 4, false, 8, 4)]
-    [InlineData(41, 90, 4, false, 8, 5)]
-    [InlineData(80, 168, 4, true, 8, 6)]
+    [InlineData(5, 12, 2, true, 2, 0)]
+    [InlineData(6, 13, 2, false, 2, 1)]
+    [InlineData(10, 15, 2, true, 2, 1)]
+    [InlineData(11, 15, 3, false, 3, 1)]
+    [InlineData(20, 20, 3, true, 3, 1)]
+    [InlineData(21, 20, 4, false, 4, 2)]
+    [InlineData(40, 30, 4, true, 4, 2)]       // Mike: a well-geared party at the cap (30) pushes past 40
+    [InlineData(41, 30, 4, false, 5, 3)]
+    [InlineData(60, 40, 4, true, 5, 3)]
+    [InlineData(61, 40, 4, false, 6, 3)]
+    [InlineData(81, 50, 4, false, 7, 4)]
+    [InlineData(200, 110, 4, true, 8, 4)]
     public void EachDepth_FollowsTheCurve(int depth, int level, int tier, bool boss, int elites, int modifiers)
     {
         Assert.Equal(level, DelveRules.Level(depth));
@@ -132,13 +133,30 @@ public class DelveTests : IDisposable
         const string realm = "8d5b0c1e-0000-0000-0000-000000000001";
         Assert.Empty(DelveRules.Modifiers(realm, 1, 5));
         var six = DelveRules.Modifiers(realm, 1, 6);
-        var eleven = DelveRules.Modifiers(realm, 1, 11);
+        var deep = DelveRules.Modifiers(realm, 1, 21);
         Assert.Single(six);
-        Assert.Equal(2, eleven.Count);
-        Assert.Equal(six[0], eleven[0]);
-        Assert.Equal(eleven, DelveRules.Modifiers(realm, 1, 11));
-        Assert.DoesNotContain(RiftMutator.Starless, DelveRules.Modifiers(realm, 1, 80));
-        Assert.Equal(6, DelveRules.Modifiers(realm, 1, 80).Distinct().Count());
+        Assert.Equal(2, deep.Count);
+        Assert.Equal(six[0], deep[0]);
+        Assert.Equal(deep, DelveRules.Modifiers(realm, 1, 21));
+        Assert.Equal(DelveRules.Modifiers(realm, 1, 90).Take(3), DelveRules.Modifiers(realm, 1, 50));
+        Assert.Equal(4, DelveRules.Modifiers(realm, 1, 90).Distinct().Count());
+    }
+
+    [Fact]
+    public void Modifiers_KeepToTheirDepths_AStatFirst_OneHazardAtMost_PitchDarkOnlyPast40()
+    {
+        var everyRealm = Enumerable.Range(0, 300).Select(n => $"realm-{n}").ToList();
+        var deepest = everyRealm.SelectMany(r => Enumerable.Range(1, 3).Select(s => DelveRules.Modifiers(r, s, 100))).ToList();
+        Assert.All(deepest, m => Assert.Contains(m[0], DelveRules.StatModifiers));
+        Assert.All(deepest, m => Assert.True(m.Count(DelveRules.ReactModifiers.Contains) <= 1));
+        Assert.All(deepest, m => Assert.DoesNotContain(RiftMutator.Grasping, m));
+        Assert.All(deepest, m => Assert.DoesNotContain(RiftMutator.Fractured, m));
+        Assert.All(deepest, m => Assert.DoesNotContain(RiftMutator.Starless, m));
+        Assert.All(everyRealm, r => Assert.DoesNotContain(RiftMutator.PitchDark, DelveRules.Modifiers(r, 1, 40)));
+        // Every one of them turns up somewhere, so none is dead weight.
+        var seen = deepest.SelectMany(m => m).ToHashSet();
+        foreach (var m in DelveRules.StatModifiers.Concat(DelveRules.ReactModifiers).Concat(DelveRules.ControlModifiers))
+            Assert.Contains(m, seen);
     }
 
     [Fact]
@@ -263,7 +281,7 @@ public class DelveTests : IDisposable
         var (instance, company) = await SeedAsync();
         await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 13);
         var (_, runId, encounter) = await BeginAsync(instance, company, 14);
-        Assert.Equal(2, encounter!.Mutators.Count);
+        Assert.Single(encounter!.Mutators);   // 1 to depth 20 (#12)
 
         var (gaveUp, _) = await Pve.AbandonAsync(instance, TestIds.Player, new PveAbandonRequest(runId, SharedContract.Version));
 

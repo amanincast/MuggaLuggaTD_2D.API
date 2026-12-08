@@ -30,7 +30,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int LegsPerStratum = 10;
         public const int BossEvery = 5;
         public const int StrataLooks = 4;
-        public const int MaxModifiers = 6;
+        public const int MaxModifiers = 4;
 
         // -----------------------------------------------------------------
         // Ids
@@ -56,11 +56,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // A depth
         // -----------------------------------------------------------------
 
-        /// <summary>The enemies' level on leg <paramref name="depth"/>: 8 + 2d (10 at 1, 18 at 5, 28 at 10), no cap.</summary>
-        public static int Level(int depth) => 8 + 2 * Math.Max(1, depth);
+        /// <summary>
+        /// The enemies' level on leg <paramref name="depth"/>: 10 + d/2 (10 at 1, 15 at 10, 20 at 20, 30 at 40), no cap.
+        /// Mike, 2026-12-07 (#12): a well-geared party at the level cap (30) pushes past depth 40, which is their even fight;
+        /// past it the climb goes on for ever (enemy health is linear in level, so it never walls).
+        /// </summary>
+        public static int Level(int depth) => 10 + Math.Max(1, depth) / 2;
 
-        /// <summary>The wave tier: II to depth 5, III to 10, then IV (the waves stop growing at IV; level does the rest).</summary>
-        public static int Tier(int depth) => depth <= 5 ? 2 : depth <= 10 ? 3 : 4;
+        /// <summary>The wave tier: II to depth 10, III to 20, then IV (the waves stop growing at IV; level does the rest).</summary>
+        public static int Tier(int depth) => depth <= 10 ? 2 : depth <= 20 ? 3 : 4;
 
         /// <summary>A boss waits in this checkpoint's chamber: every 5th.</summary>
         public static bool IsBoss(int depth) => depth > 0 && depth % BossEvery == 0;
@@ -71,27 +75,60 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The next boss at or after <paramref name="depth"/>.</summary>
         public static int NextBoss(int depth) => ((Math.Max(1, depth) + BossEvery - 1) / BossEvery) * BossEvery;
 
-        /// <summary>How many elites guard the chamber: 2 to depth 5, 3 to 10, then one more every 5 (4 at 11-15), at most 8.</summary>
+        /// <summary>How many elites guard the chamber: 2 to depth 10, 3 to 20, 4 to 40, then one more every 20, at most 8.</summary>
         public static int ChamberElites(int depth) =>
-            depth <= 5 ? 2 : depth <= 10 ? 3 : Math.Min(8, 4 + (depth - 11) / 5);
+            depth <= 10 ? 2 : depth <= 20 ? 3 : depth <= 40 ? 4 : Math.Min(8, 5 + (depth - 41) / 20);
 
-        /// <summary>How many modifiers a leg carries: 0 to 5, 1 to 10, 2 to 20, 3 to 30, one more every 10, at most 6.</summary>
+        /// <summary>How many modifiers a leg carries: 0 to 5, 1 to 20, 2 to 40, 3 to 80, then 4 (<see cref="MaxModifiers"/>).</summary>
         public static int ModifierCount(int depth) =>
-            depth <= 5 ? 0 : depth <= 10 ? 1 : depth <= 20 ? 2 : Math.Min(MaxModifiers, 3 + (depth - 21) / 10);
+            depth <= 5 ? 0 : depth <= 20 ? 1 : depth <= 40 ? 2 : depth <= 80 ? 3 : MaxModifiers;
+
+        /// <summary>Plain stats, never irritating: the first modifier, from depth 6. Warded is shown as Hardened in the delve.</summary>
+        public static readonly RiftMutator[] StatModifiers = { RiftMutator.Warded, RiftMutator.Hasted, RiftMutator.Splitting };
+
+        /// <summary>Hazards to react to: the second modifier may be one (depth 21+), and a leg never has two.</summary>
+        public static readonly RiftMutator[] ReactModifiers = { RiftMutator.Tremors, RiftMutator.CaveIn, RiftMutator.Unstable };
+
+        /// <summary>Takes sight away: may roll from the third modifier on (depth 41+). Mike: Pitch Dark only past 40.</summary>
+        public static readonly RiftMutator[] ControlModifiers = { RiftMutator.PitchDark };
+
+        // The deep's hazards (Tremors, Cave-in), agreed with Mike 2026-12-07: slow and clearly warned, they hit enemies too,
+        // their blow is a share of each one's own health (never scaled by depth), and they hold off while a boss winds up.
+        // Allies do not dodge (they take the telegraphed half); revisit when the party dodges with the hero.
+        public const float HazardWarningSeconds = 1.5f;
+        public const float HazardHealthShare = 0.08f;
+        public const float TremorEverySeconds = 15f;
+        public const float TremorRadius = 3f;
+        public const float CaveInEverySeconds = 10f;
+        public const int CaveInLeastRocks = 2;
+        public const int CaveInMostRocks = 3;
+        public const float CaveInRockRadius = 1.1f;
+        /// <summary>A rock lands this far from a hero at least, at most <see cref="CaveInFarthest"/>: near, never on one.</summary>
+        public const float CaveInNearest = 1.6f;
+        public const float CaveInFarthest = 4f;
 
         /// <summary>
         /// The leg's modifiers: the realm's order for the season, the first <see cref="ModifierCount"/> of it, so they stack
-        /// as the delve goes down (depth 11 keeps depth 6's and adds one). The rift mutators for now (the deep's own come
-        /// with queue #12); Starless is left out, as in rifts.
+        /// as the delve goes down (depth 21 keeps depth 6's and adds one). Each place draws from what it may be: the first a
+        /// stat (<see cref="StatModifiers"/>); the second a stat or a hazard (<see cref="ReactModifiers"/>); the third and fourth
+        /// those or Pitch Dark (<see cref="ControlModifiers"/>). Never two hazards, never one twice. A place's pool depends only
+        /// on the place, so a deeper leg never changes a shallower one's draw.
         /// </summary>
         public static List<RiftMutator> Modifiers(string realmId, int season, int depth)
         {
-            var pool = RiftRules.RiftRolledMutators.ToList();
             var random = DeterministicRandom.ForSubject(
                 Naming.Hash((realmId ?? "").ToLowerInvariant()),
                 Naming.Hash($"delve-modifiers:{season}"));
-            random.Shuffle(pool);
-            return pool.Take(Math.Min(pool.Count, ModifierCount(depth))).ToList();
+            var chosen = new List<RiftMutator>();
+            for (int place = 0; place < MaxModifiers; place++)
+            {
+                var pool = StatModifiers.ToList();
+                if (place >= 1 && !chosen.Any(m => ReactModifiers.Contains(m))) pool.AddRange(ReactModifiers);
+                if (place >= 2) pool.AddRange(ControlModifiers);
+                pool.RemoveAll(chosen.Contains);
+                chosen.Add(pool[random.Next(pool.Count)]);
+            }
+            return chosen.Take(ModifierCount(depth)).ToList();
         }
 
         // -----------------------------------------------------------------

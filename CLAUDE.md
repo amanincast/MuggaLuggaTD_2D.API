@@ -188,7 +188,7 @@ faction per realm, and `FactionRaid` rows for what they do.
 - **The delve** (`DelveRules`, `DelveService`, `WorldPveService.Delve`, earth-kingdom #3, shared 2.6.0): a leg is a PvE run at
   `world:earth:{depth}`. `PveController.Begin`/`Claim` route delve sites to `BeginDelveAsync`/`ClaimDelveAsync` (the company
   fights abroad: `WhyCannotFightAsync(..., abroadMayFight: true)`). A win moves `PlayerDelves.Deepest` (`ReachAsync`); a loss
-  keeps nothing. The season's end clears the realm (`ResetRealmAsync`). `GET worlds/earth/delve`; debug
+  keeps nothing. The season's end clears the realm (`ResetRealmAsync`). Since 2.9.0 (#12) a leg is level 10 + d/2 and its modifiers are drawn by place (a stat, then one hazard at most, Pitch Dark past 40); the hazards are client-side. `GET worlds/earth/delve`; debug
   `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
 - **Delvers** (earth-kingdom #6): `GET leaderboards/delvers` (`LeaderboardService.DelversAsync`, live, each player's deepest in
   any realm, the earlier first on a tie); the delve state carries the realm's ten (`DelveStateDto.Realm`). The season's close
