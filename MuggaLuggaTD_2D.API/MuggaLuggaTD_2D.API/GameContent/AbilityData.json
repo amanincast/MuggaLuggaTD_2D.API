@@ -53,6 +53,60 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Pick Strike",
+      "Description": "A Kobold Picker's blow: the miner's pick or spear-pick, in the earth's own element.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Pick_Strike_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.8
+      },
+      "Range": {
+        "BaseValue": 1.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 45
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Crawler Bite",
+      "Description": "A Cave Crawler's bite: quick mandibles, in the earth's own element.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Crawler_Bite_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.4
+      },
+      "Range": {
+        "BaseValue": 1.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 35
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",

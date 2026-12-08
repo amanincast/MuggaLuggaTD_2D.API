@@ -1862,6 +1862,83 @@
       ]
     },
     {
+      "TypeName": "Kobold Picker",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_KoboldPicker2",
+      "LinkName": "Enemy_Deep_KoboldPicker2",
+      "MovementSpeed": {
+        "BaseValue": 3.2
+      },
+      "MaxHealth": {
+        "BaseValue": 55
+      },
+      "Pack": {
+        "Min": 2,
+        "Max": 3
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Pick_Strike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Kobold Picker",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_KoboldPicker4",
+      "LinkName": "Enemy_Deep_KoboldPicker4",
+      "MovementSpeed": {
+        "BaseValue": 3.2
+      },
+      "MaxHealth": {
+        "BaseValue": 55
+      },
+      "Pack": {
+        "Min": 2,
+        "Max": 3
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Pick_Strike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Cave Crawler",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CaveCrawler",
+      "LinkName": "Enemy_Deep_CaveCrawler",
+      "MovementSpeed": {
+        "BaseValue": 3.6
+      },
+      "MaxHealth": {
+        "BaseValue": 70
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Crawler_Bite_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Cave Bear",
       "Biome": "Highland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
