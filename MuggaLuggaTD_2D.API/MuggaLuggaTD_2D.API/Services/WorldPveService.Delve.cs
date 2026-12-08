@@ -120,6 +120,13 @@ public partial class WorldPveService
             encounter.Level, encounter.Tier, DelveRules.SiteType);
         rewards.Items = dropped;
 
+        // A stratum boss may leave a piece carrying its influence (earth-kingdom #13): rolled at the claim, since only a
+        // won leg is claimed and the boss falls last. The first defeat this season (a new deepest at a stratum boss) pays
+        // season points, which the controller awards.
+        var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), Random.Shared);
+        if (influenced != null) rewards.Items.Add(influenced);
+        double firstDefeatPoints = isNew ? BossInfluenceRules.FirstDefeatPoints(depth) : 0;
+
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"delve-claim run={run.Id}");
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"delve-claim run={run.Id}");
         long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, $"delve-claim run={run.Id}");
@@ -134,12 +141,13 @@ public partial class WorldPveService
             });
         }
 
-        _logger.LogInformation("Delve leg {Depth} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), deepest {Deepest}{New}.",
-            depth, userId, run.Id, rewards.Experience, rewards.Items.Count, deepest, isNew ? " (new)" : "");
+        _logger.LogInformation("Delve leg {Depth} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), deepest {Deepest}{New}{Influence}.",
+            depth, userId, run.Id, rewards.Experience, rewards.Items.Count, deepest, isNew ? " (new)" : "",
+            influenced != null ? $", influence {influenced.BossInfluence} on a {influenced.Rarity} {influenced.ItemType}" : "");
 
         return (new PveOutcome(PveError.None), new PveClaimResponse(
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: null, WorldRewardsBackAt: null,
-            Delve: new DelveWinDto(depth, deepest, isNew)));
+            Delve: new DelveWinDto(depth, deepest, isNew, influenced?.Id, firstDefeatPoints)));
     }
 }

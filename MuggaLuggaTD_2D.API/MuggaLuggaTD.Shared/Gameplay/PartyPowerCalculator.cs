@@ -261,6 +261,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (item.Influences != null)
                 power += item.Influences.Count * POWER_PER_INFLUENCE;
 
+            if (BossInfluenceRules.Find(item.BossInfluence) != null)
+                power += BossInfluenceRules.Power;
+
             return power;
         }
 

@@ -317,6 +317,13 @@ faction per realm, and `FactionRaid` rows for what they do.
     `DamagePercent` 6, `CooldownPercent` 5, `IncreasedDefensePercent` 8; Flawless double). One socket: a taken one is
     swapped and the old gem granted back (in `gained`). Not `IsOrdinary`; `Raise` skips it; salvage returns it.
     Worth 25 power (Flawless 40) in `CalculateItemPower` instead of a line's 15. Every number is a first pass.
+- **Boss influences** (earth-kingdom #13, shared 2.10.0; `BossInfluenceRules`): a field on the piece
+  (`IItemData.BossInfluence`, an id), not a line, so no Forge action touches it (`ForgeRules.Copy` carries it; salvage
+  destroys it). `ClaimDelveAsync` rolls it for a won stratum-boss leg whose look is live (only the Foreman until #9-#11):
+  25% a kill, the influence's own slot, at least Magic +1 tier a pass of 40. A new deepest at a stratum boss pays
+  `FirstDefeatPoints` (40/60/80/100 +80 a pass) as `SeasonDeed.DelveBossDefeated` (clearing), awarded by `PveController`.
+  Trophies and titles are derived from the season's deepest (nothing stored). Debug: `POST worlds/earth/delve/debug/influence`
+  `{ deepest }` grants the piece of the stratum boss at that depth.
 - **Rolls keep their quality** (where in its range each value sat), `±Drift` (5%), so a perfect roll
   stays near-perfect but never exactly. A step that opens slots rolls the new ones from the piece's
   content pool; the implicit is re-valued for the tier.
