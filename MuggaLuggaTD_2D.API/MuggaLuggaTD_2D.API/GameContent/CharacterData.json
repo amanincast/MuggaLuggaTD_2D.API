@@ -1940,6 +1940,87 @@
       ]
     },
     {
+      "TypeName": "Tunnel Rat",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_TunnelRat",
+      "LinkName": "Enemy_Deep_TunnelRat",
+      "MovementSpeed": {
+        "BaseValue": 4.2
+      },
+      "MaxHealth": {
+        "BaseValue": 25
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Rat_Bite_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Rock Imp",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_RockImp1",
+      "LinkName": "Enemy_Deep_RockImp1",
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Rock_Throw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Rock Imp",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_RockImp4",
+      "LinkName": "Enemy_Deep_RockImp4",
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Rock_Throw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Cave Bear",
       "Biome": "Highland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
@@ -3486,6 +3567,43 @@
     }
   ],
   "Bosses": [
+    {
+      "TypeName": "The Foreman",
+      "Roster": "Deep",
+      "Stratum": 1,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Foreman",
+      "LinkName": "Enemy_Deep_Foreman",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 110
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Foreman_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Foreman_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
     {
       "TypeName": "Riftmaw",
       "Roster": "Riftborn",
