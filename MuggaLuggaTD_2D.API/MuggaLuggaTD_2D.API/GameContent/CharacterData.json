@@ -1101,6 +1101,239 @@
       ]
     },
     {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling4",
+      "LinkName": "Enemy_Rift_Voidling4",
+      "MovementSpeed": {
+        "BaseValue": 4.0
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling1",
+      "LinkName": "Enemy_Rift_Voidling1",
+      "MovementSpeed": {
+        "BaseValue": 4.0
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling2",
+      "LinkName": "Enemy_Rift_Voidling2",
+      "MovementSpeed": {
+        "BaseValue": 4.0
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling3",
+      "LinkName": "Enemy_Rift_Voidling3",
+      "MovementSpeed": {
+        "BaseValue": 4.0
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 5
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Voidling",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_UprightVoidling1",
+      "LinkName": "Enemy_Rift_UprightVoidling1",
+      "MovementSpeed": {
+        "BaseValue": 3.5
+      },
+      "MaxHealth": {
+        "BaseValue": 55
+      },
+      "Pack": {
+        "Min": 2,
+        "Max": 3
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Shardcaster",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Shardcaster1",
+      "LinkName": "Enemy_Rift_Shardcaster1",
+      "MovementSpeed": {
+        "BaseValue": 2.8
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Shard_Volley_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Tearstalker",
+      "Roster": "Riftborn",
+      "Dashes": true,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Tearstalker1",
+      "LinkName": "Enemy_Rift_Tearstalker1",
+      "MovementSpeed": {
+        "BaseValue": 4.5
+      },
+      "MaxHealth": {
+        "BaseValue": 45
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Rift_Rend_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Hollow Warden",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_HollowWarden1",
+      "LinkName": "Enemy_Rift_HollowWarden1",
+      "MovementSpeed": {
+        "BaseValue": 1.8
+      },
+      "MaxHealth": {
+        "BaseValue": 140
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Hollow_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Hollow Warden",
+      "Roster": "Riftborn",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_HollowWarden4",
+      "LinkName": "Enemy_Rift_HollowWarden4",
+      "MovementSpeed": {
+        "BaseValue": 1.8
+      },
+      "MaxHealth": {
+        "BaseValue": 140
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Hollow_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Lakeland Lizard Warrior",
       "Biome": "Lakeland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
@@ -3175,6 +3408,43 @@
     }
   ],
   "Bosses": [
+    {
+      "TypeName": "Riftmaw",
+      "Roster": "Riftborn",
+      "MorphLibrary": "Animation/Characters/Enemies/Rift/Enemy_Rift_Riftmaw2",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Riftmaw1",
+      "LinkName": "Enemy_Rift_Riftmaw1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 100
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shard_Volley_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Hollow_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
     {
       "TypeName": "Lizard Warlord",
       "Biome": "Grassland",
