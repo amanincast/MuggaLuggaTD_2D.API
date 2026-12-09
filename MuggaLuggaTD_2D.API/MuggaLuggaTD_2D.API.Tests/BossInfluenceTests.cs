@@ -53,12 +53,12 @@ public class BossInfluenceTests : IDisposable
     [InlineData(10, true)]     // the Foreman
     [InlineData(5, false)]     // a boss, not a stratum boss
     [InlineData(9, false)]
-    [InlineData(20, false)]    // the Crystal Matriarch: not live until queue #9
-    [InlineData(30, false)]
+    [InlineData(20, true)]     // the Crystal Matriarch (queue #9)
+    [InlineData(30, false)]    // the Champion: not live until queue #10
     [InlineData(40, false)]
     [InlineData(50, true)]     // the Elder Foreman
     [InlineData(90, true)]
-    public void OnlyTheFormansStratum_DropsForNow(int depth, bool drops) =>
+    public void OnlyTheBuiltStrata_Drop(int depth, bool drops) =>
         Assert.Equal(drops, BossInfluenceRules.Drops(depth));
 
     [Theory]
@@ -236,11 +236,26 @@ public class BossInfluenceTests : IDisposable
     }
 
     [Fact]
-    public async Task TheMatriarch_PaysHerFirstDefeat_ButDropsNothingUntilHerStratumIsBuilt()
+    public async Task TheMatriarch_PaysHerFirstDefeat_AndFarmingHerDropsCrystalSplitWeapons()
     {
         var (instance, company) = await SeedAtAsync(19);
-        var won = await WinAsync(instance, company, 20);
-        Assert.Equal(60, won.Delve!.FirstDefeatPoints);
-        Assert.Null(won.Delve.InfluenceItemId);
+        var first = await WinAsync(instance, company, 20);
+        Assert.Equal(60, first.Delve!.FirstDefeatPoints);
+
+        // Her stratum is built (queue #9): 25% a kill, so 60 kills all but never miss.
+        var influenced = new List<ItemSaveData>();
+        if (first.Delve.InfluenceItemId != null) influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
+        for (int i = 0; i < 60; i++)
+        {
+            var again = await WinAsync(instance, company, 20);
+            if (again.Delve!.InfluenceItemId != null) influenced.Add(again.Items.Single(p => p.Id == again.Delve.InfluenceItemId));
+        }
+
+        Assert.NotEmpty(influenced);
+        Assert.All(influenced, piece =>
+        {
+            Assert.Equal(BossInfluenceRules.CrystalSplit, piece.BossInfluence);
+            Assert.Equal(ItemTypes.Weapon, piece.ItemType);
+        });
     }
 }
