@@ -55,7 +55,7 @@ public class BossInfluenceTests : IDisposable
     [InlineData(9, false)]
     [InlineData(20, true)]     // the Crystal Matriarch (queue #9)
     [InlineData(30, true)]     // the Deposed King's Champion (queue #10)
-    [InlineData(40, false)]
+    [InlineData(40, true)]     // the Heart Wyrm (queue #11)
     [InlineData(50, true)]     // the Elder Foreman
     [InlineData(90, true)]
     public void OnlyTheBuiltStrata_Drop(int depth, bool drops) =>
@@ -256,6 +256,30 @@ public class BossInfluenceTests : IDisposable
         {
             Assert.Equal(BossInfluenceRules.CrystalSplit, piece.BossInfluence);
             Assert.Equal(ItemTypes.Weapon, piece.ItemType);
+        });
+    }
+
+    [Fact]
+    public async Task TheHeartWyrm_PaysItsFirstDefeat_AndFarmingItDropsTremorStepBoots()
+    {
+        var (instance, company) = await SeedAtAsync(39);
+        var first = await WinAsync(instance, company, 40);
+        Assert.Equal(100, first.Delve!.FirstDefeatPoints);
+
+        // Its stratum is built (queue #11): 25% a kill, so 60 kills all but never miss.
+        var influenced = new List<ItemSaveData>();
+        if (first.Delve.InfluenceItemId != null) influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
+        for (int i = 0; i < 60; i++)
+        {
+            var again = await WinAsync(instance, company, 40);
+            if (again.Delve!.InfluenceItemId != null) influenced.Add(again.Items.Single(p => p.Id == again.Delve.InfluenceItemId));
+        }
+
+        Assert.NotEmpty(influenced);
+        Assert.All(influenced, piece =>
+        {
+            Assert.Equal(BossInfluenceRules.TremorStep, piece.BossInfluence);
+            Assert.Equal(ItemTypes.Boots, piece.ItemType);
         });
     }
 }

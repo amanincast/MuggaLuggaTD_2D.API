@@ -425,6 +425,8 @@ namespace MuggaLuggaTD.Shared
         //   (BossInfluenceRules.LiveLooks 0 and 1), so a won leg at 20, 60, 100... may drop a Crystal Split weapon.
         // 2.12.0 - Stratum III, the Sunken Kingdom (queue earth-kingdom #10): the Deposed King's Champion is live (LiveLooks 0, 1
         //   and 2), so a won leg at 30, 70, 110... may drop the Royal Standard. EnemyCharacter.ArmorFront is client content only.
-        public const string Version = "2.12.0";
+        // 2.13.0 - Stratum IV, the Molten Root (queue earth-kingdom #11): the Heart Wyrm is live (LiveLooks 0-3), so a won leg
+        //   at 40, 80, 120... may drop Tremor Step boots.
+        public const string Version = "2.13.0";
     }
 }

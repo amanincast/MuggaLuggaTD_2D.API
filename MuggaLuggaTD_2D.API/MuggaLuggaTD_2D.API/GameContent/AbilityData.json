@@ -602,6 +602,212 @@
       "TravelSpeed": 0
     },
     {
+      "AbilityName": "Magma Fist",
+      "Description": "A Magma Elemental's burning fist: heavy, and hot enough to blister.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Magma_Fist_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.8
+      },
+      "Range": {
+        "BaseValue": 1.6
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 45
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Petrifying Gaze",
+      "Description": "A Basilisk's stare from across the cavern: it chills whoever it lands on.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Petrifying_Gaze_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Ice_Lance_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 3.5
+      },
+      "Range": {
+        "BaseValue": 7
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 2,
+          "Damage": {
+            "BaseValue": 22
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Cinder Spit",
+      "Description": "A Cinder Wyrmling spits a gobbet of embers: small, quick, and they hunt in pairs.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Cinder_Spit_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.6
+      },
+      "Range": {
+        "BaseValue": 8
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 34
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Obsidian Slam",
+      "Description": "An Obsidian Golem brings both fists down: slow, and crushing.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Obsidian_Slam_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.4
+      },
+      "Range": {
+        "BaseValue": 1.8
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 80
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Heart Wyrm's Fang",
+      "Description": "The Heart Wyrm's jaws, for whoever comes closest.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Wyrm_Fang_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2
+      },
+      "Range": {
+        "BaseValue": 2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 80
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Molten Breath",
+      "Description": "The Heart Wyrm breathes a spray of molten rock at up to five foes.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Molten_Breath_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 9
+      },
+      "ProjectileCount": {
+        "BaseValue": 5
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 30
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Eruption",
+      "Description": "The Heart Wyrm stirs the root of the world: the floor round it erupts in a ring of fire.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_7_3",
+      "AbilityLinkName": "Wyrm_Eruption_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_7_3",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 6,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 7
+      },
+      "Range": {
+        "BaseValue": 5
+      },
+      "CollisionScale": {
+        "BaseValue": 3.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 120
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
