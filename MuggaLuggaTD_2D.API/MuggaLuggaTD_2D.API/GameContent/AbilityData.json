@@ -431,6 +431,177 @@
       "TravelSpeed": 50
     },
     {
+      "AbilityName": "Sentinel Bash",
+      "Description": "A Stone Sentinel's blow from behind its shield: slow, and heavy.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Sentinel_Bash_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.2
+      },
+      "Range": {
+        "BaseValue": 1.7
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 55
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Mole Club",
+      "Description": "A mole-folk warrior's club or chop: quick, and they come in warbands.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Mole_Club_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.6
+      },
+      "Range": {
+        "BaseValue": 1.4
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 32
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Stone Shards",
+      "Description": "A Stoneshaper's volley: shards of the hall's own stone, hurled at up to three foes.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Rock_Throw_1",
+      "AbilityLinkName": "Stone_Shards_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 3.2
+      },
+      "Range": {
+        "BaseValue": 8
+      },
+      "ProjectileCount": {
+        "BaseValue": 3
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 24
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Worm Maw",
+      "Description": "A Burrower Worm's bite: the toothed maw closing, in the earth's own element.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Worm_Maw_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.8
+      },
+      "Range": {
+        "BaseValue": 1.7
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 48
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Champion's Blow",
+      "Description": "The Deposed King's Champion strikes whoever stands closest: a spear thrust or an axe's chop.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Champion_Blow_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2
+      },
+      "Range": {
+        "BaseValue": 2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 70
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Champion's Judgement",
+      "Description": "The Champion brings its weapon down for the fallen king: the hall's floor breaks in a wide ring.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_3",
+      "AbilityLinkName": "Champion_Judgement_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 10,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 6
+      },
+      "Range": {
+        "BaseValue": 5
+      },
+      "CollisionScale": {
+        "BaseValue": 3.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 105
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
