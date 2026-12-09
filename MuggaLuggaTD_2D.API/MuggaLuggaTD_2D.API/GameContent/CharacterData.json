@@ -2376,6 +2376,103 @@
       ]
     },
     {
+      "TypeName": "Magma Elemental",
+      "Roster": "Deep",
+      "Stratum": 4,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_MagmaElemental",
+      "LinkName": "Enemy_Deep_MagmaElemental",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 110
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Magma_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Basilisk",
+      "Roster": "Deep",
+      "Stratum": 4,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Basilisk",
+      "LinkName": "Enemy_Deep_Basilisk",
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 75
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Petrifying_Gaze_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Cinder Wyrmling",
+      "Roster": "Deep",
+      "Stratum": 4,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CinderWyrmling",
+      "LinkName": "Enemy_Deep_CinderWyrmling",
+      "MovementSpeed": {
+        "BaseValue": 3.4
+      },
+      "MaxHealth": {
+        "BaseValue": 45
+      },
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Cinder_Spit_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Obsidian Golem",
+      "Roster": "Deep",
+      "Stratum": 4,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_ObsidianGolem",
+      "LinkName": "Enemy_Deep_ObsidianGolem",
+      "ArmorFront": 0.6,
+      "MovementSpeed": {
+        "BaseValue": 1.9
+      },
+      "MaxHealth": {
+        "BaseValue": 190
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Obsidian_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Cave Bear",
       "Biome": "Highland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
@@ -4137,6 +4234,43 @@
         },
         {
           "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Heart Wyrm",
+      "Roster": "Deep",
+      "Stratum": 4,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_HeartWyrm",
+      "LinkName": "Enemy_Deep_HeartWyrm",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 130
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Wyrm_Fang_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Molten_Breath_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Wyrm_Eruption_1",
           "ValidTargetTags": [
             "Player",
             "Ally"

@@ -95,9 +95,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The looks whose boss stands in the deep and drops its influences: the Foreman, the Crystal Matriarch since her
-        /// stratum was built (queue #9) and the Deposed King's Champion since his (#10). The Heart Wyrm switches on with #11.
+        /// stratum was built (queue #9), the Deposed King's Champion since his (#10) and the Heart Wyrm since the Molten Root (#11):
+        /// all four.
         /// </summary>
-        public static readonly IReadOnlyCollection<int> LiveLooks = new[] { 0, 1, 2 };
+        public static readonly IReadOnlyCollection<int> LiveLooks = new[] { 0, 1, 2, 3 };
 
         public static BossInfluence Find(string id) =>
             string.IsNullOrEmpty(id) ? null : All.FirstOrDefault(i => i.Id == id);
