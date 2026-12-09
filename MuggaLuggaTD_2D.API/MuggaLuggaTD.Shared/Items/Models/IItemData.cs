@@ -16,5 +16,11 @@ namespace Items.Models
         List<ItemInfluence> Influences { get; set; }
         ItemImplicitAttribute ImplicitAttribute { get; set; }
         List<ItemExplicitAttribute> ExplicitAttributes { get; set; }
+
+        /// <summary>
+        /// A stratum boss's influence on the piece (queue earth-kingdom #13, <see cref="MuggaLuggaTD.Shared.Gameplay.BossInfluenceRules"/>),
+        /// by id; null on every other piece. Not an affinity influence (<see cref="Influences"/>): no Forge action touches it.
+        /// </summary>
+        string BossInfluence { get; set; }
     }
 }

@@ -418,6 +418,9 @@ namespace MuggaLuggaTD.Shared
         //   tier II/III/IV to 10/20/beyond, elites 2/3/4 to 10/20/40 then +1 every 20; modifiers 0/1/2/3/4 to 5/20/40/80 and
         //   beyond, drawn by place (a stat, then a stat or one hazard, then Pitch Dark may come). RiftMutator.Tremors, CaveIn,
         //   PitchDark.
-        public const string Version = "2.9.0";
+        // 2.10.0 - Boss influences and delve trophies (queue earth-kingdom #13, Mike 2026-12-08): BossInfluenceRules,
+        //   IItemData.BossInfluence (an influence id on the piece, worth 40 power), SeasonDeed.DelveBossDefeated. A live stratum boss drops an influenced
+        //   piece 25% a kill, at least Magic (+1 tier a pass of 40); first defeats pay 40/60/80/100 +80 a pass.
+        public const string Version = "2.10.0";
     }
 }

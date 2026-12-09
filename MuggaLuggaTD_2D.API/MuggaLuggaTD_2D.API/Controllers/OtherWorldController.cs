@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Services;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
@@ -21,11 +22,15 @@ public class OtherWorldController : ControllerBase
     private readonly IWebHostEnvironment _environment;
     private readonly EnvoyService _envoy;
     private readonly DelveService? _delve;
+    private readonly ItemLedgerService? _items;
+    private readonly IGameContentProvider? _content;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
-        DelveService? delve = null)
+        DelveService? delve = null, ItemLedgerService? items = null, IGameContentProvider? content = null)
     {
         _worlds = worlds;
+        _items = items;
+        _content = content;
         _delve = delve;
         _envoy = envoy;
         _membership = membership;
@@ -114,6 +119,25 @@ public class OtherWorldController : ControllerBase
         if (_delve == null) return NotFound();
         await _delve.DebugSetDeepestAsync(gameInstanceId, userId, request?.Deepest ?? 0);
         return Ok(await _delve.StateAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>
+    /// Debug: grants a piece carrying the influence of the stratum boss at <c>depth</c> (earth-kingdom #13), at that
+    /// leg's level and rarity floor, whether or not its boss is live yet. Combat Debug → Other Worlds.
+    /// </summary>
+    [HttpPost("earth/delve/debug/influence")]
+    public async Task<ActionResult<ItemSaveData>> DebugInfluence(Guid gameInstanceId, [FromBody] DelveDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (_items == null || _content == null) return NotFound();
+        int depth = Math.Max(DelveRules.LegsPerStratum, request?.Deepest ?? DelveRules.LegsPerStratum);
+        depth -= depth % DelveRules.LegsPerStratum;
+        var piece = BossInfluenceRules.Make(depth, DelveRules.Level(depth), _content.DroppableItems.ToList(), Random.Shared);
+        if (piece == null) return NotFound();
+        await _items.GrantAsync(gameInstanceId, userId, new[] { piece }, $"delve-debug influence depth={depth}");
+        return Ok(piece);
     }
 
     private async Task<string?> MemberAsync(Guid gameInstanceId)

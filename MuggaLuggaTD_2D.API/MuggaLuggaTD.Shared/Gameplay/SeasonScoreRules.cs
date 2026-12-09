@@ -41,7 +41,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Shared in cleansing a wild region (Reclaiming row P2-7). Its points follow the region's chest
         /// (<see cref="HordeRules.CleansingPoints"/>); they count as clearing.
         /// </summary>
-        RegionCleansed = 8
+        RegionCleansed = 8,
+
+        /// <summary>
+        /// Beat a delve stratum boss for the first time this season (queue earth-kingdom #13). Its points follow the boss
+        /// and the pass (<see cref="BossInfluenceRules.FirstDefeatPoints"/>); they count as clearing.
+        /// </summary>
+        DelveBossDefeated = 9
     }
 
     /// <summary>

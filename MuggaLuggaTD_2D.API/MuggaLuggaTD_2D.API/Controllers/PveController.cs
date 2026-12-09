@@ -149,8 +149,12 @@ public class PveController : ControllerBase
         // Nor does a leg of the delve (earth-kingdom #3).
         if (response?.Delve != null)
         {
+            // A stratum boss beaten for the first time this season scores (earth-kingdom #13).
+            if (response.Delve.FirstDefeatPoints > 0)
+                await _seasons.AwardAsync(gameInstanceId, userId, SeasonDeed.DelveBossDefeated, response.Delve.FirstDefeatPoints);
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} delve={response.Delve.Depth} " +
-                $"deepest={response.Delve.Deepest} new={response.Delve.NewDeepest} xp={response.Experience} items={response.Items.Count}");
+                $"deepest={response.Delve.Deepest} new={response.Delve.NewDeepest} xp={response.Experience} items={response.Items.Count}" +
+                $" influence={response.Delve.InfluenceItemId ?? "-"} points={response.Delve.FirstDefeatPoints:F0}");
             return Ok(response);
         }
 

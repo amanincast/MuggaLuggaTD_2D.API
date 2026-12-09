@@ -210,5 +210,6 @@ namespace StateManagement.Models
         public List<ItemInfluence> Influences { get; set; } = new List<ItemInfluence>();
         public ItemImplicitAttribute ImplicitAttribute { get; set; }
         public List<ItemExplicitAttribute> ExplicitAttributes { get; set; } = new List<ItemExplicitAttribute>();
+        public string BossInfluence { get; set; }
     }
 }

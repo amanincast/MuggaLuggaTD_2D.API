@@ -555,6 +555,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     { Type = a.Type, AffinityType = a.AffinityType, Value = a.Value, IsInfluenceBonus = a.IsInfluenceBonus,
                       IsRiftTouched = a.IsRiftTouched, Gem = a.Gem }).ToList()
                     ?? new List<ItemExplicitAttribute>(),
+                BossInfluence = item.BossInfluence,
             };
         }
 

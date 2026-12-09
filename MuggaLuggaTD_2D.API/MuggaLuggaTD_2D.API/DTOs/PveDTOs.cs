@@ -55,7 +55,11 @@ public record DelveEncounterDto(int Depth, int Level, int Tier, bool Boss, int E
     List<MuggaLuggaTD.Shared.Gameplay.RiftMutator> Mutators);
 
 /// <summary>A won leg: the checkpoint reached, the deepest now, and whether that is new.</summary>
-public record DelveWinDto(int Depth, int Deepest, bool NewDeepest);
+/// <summary>
+/// A won leg: the depth, the deepest now, whether it is new; the id of the piece carrying a boss's influence, if one
+/// dropped (it is also in the claim's items); and the season points a stratum boss's first defeat paid (earth-kingdom #13).
+/// </summary>
+public record DelveWinDto(int Depth, int Deepest, bool NewDeepest, string? InfluenceItemId = null, double FirstDefeatPoints = 0);
 
 /// <summary>
 /// A fight to free a site from the horde (Reclaiming), sent with the run: the site, its land, the horde's level there,
