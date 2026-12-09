@@ -423,6 +423,8 @@ namespace MuggaLuggaTD.Shared
         //   piece 25% a kill, at least Magic (+1 tier a pass of 40); first defeats pay 40/60/80/100 +80 a pass.
         // 2.11.0 - Stratum II, the Glimmer Deeps (queue earth-kingdom #9): the Crystal Matriarch is live
         //   (BossInfluenceRules.LiveLooks 0 and 1), so a won leg at 20, 60, 100... may drop a Crystal Split weapon.
-        public const string Version = "2.11.0";
+        // 2.12.0 - Stratum III, the Sunken Kingdom (queue earth-kingdom #10): the Deposed King's Champion is live (LiveLooks 0, 1
+        //   and 2), so a won leg at 30, 70, 110... may drop the Royal Standard. EnemyCharacter.ArmorFront is client content only.
+        public const string Version = "2.12.0";
     }
 }

@@ -54,7 +54,7 @@ public class BossInfluenceTests : IDisposable
     [InlineData(5, false)]     // a boss, not a stratum boss
     [InlineData(9, false)]
     [InlineData(20, true)]     // the Crystal Matriarch (queue #9)
-    [InlineData(30, false)]    // the Champion: not live until queue #10
+    [InlineData(30, true)]     // the Deposed King's Champion (queue #10)
     [InlineData(40, false)]
     [InlineData(50, true)]     // the Elder Foreman
     [InlineData(90, true)]

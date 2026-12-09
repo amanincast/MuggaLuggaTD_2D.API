@@ -2223,6 +2223,159 @@
       ]
     },
     {
+      "TypeName": "Stone Sentinel",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_StoneSentinel1",
+      "LinkName": "Enemy_Deep_StoneSentinel1",
+      "ArmorFront": 0.6,
+      "MovementSpeed": {
+        "BaseValue": 2.1
+      },
+      "MaxHealth": {
+        "BaseValue": 120
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Sentinel_Bash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Stone Sentinel",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_StoneSentinel2",
+      "LinkName": "Enemy_Deep_StoneSentinel2",
+      "ArmorFront": 0.6,
+      "MovementSpeed": {
+        "BaseValue": 2.1
+      },
+      "MaxHealth": {
+        "BaseValue": 120
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Sentinel_Bash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Mole-folk Warband",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Molefolk2",
+      "LinkName": "Enemy_Deep_Molefolk2",
+      "Pack": {
+        "Min": 3,
+        "Max": 4
+      },
+      "MovementSpeed": {
+        "BaseValue": 3.4
+      },
+      "MaxHealth": {
+        "BaseValue": 45
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Mole_Club_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Mole-folk Warband",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Molefolk3",
+      "LinkName": "Enemy_Deep_Molefolk3",
+      "Pack": {
+        "Min": 3,
+        "Max": 4
+      },
+      "MovementSpeed": {
+        "BaseValue": 3.4
+      },
+      "MaxHealth": {
+        "BaseValue": 45
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Mole_Club_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Stoneshaper",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Stoneshaper",
+      "LinkName": "Enemy_Deep_Stoneshaper",
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 50
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Stone_Shards_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Burrower Worm",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_BurrowerWorm",
+      "LinkName": "Enemy_Deep_BurrowerWorm",
+      "Burrows": true,
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 110
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Worm_Maw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Cave Bear",
       "Biome": "Highland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
@@ -3910,6 +4063,80 @@
         },
         {
           "AbilityLinkName": "Shard_Rain_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Deposed King's Champion",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Champion3",
+      "LinkName": "Enemy_Deep_Champion3",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 140
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Champion_Blow_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Champion_Judgement_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Deposed King's Champion",
+      "Roster": "Deep",
+      "Stratum": 3,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Champion4",
+      "LinkName": "Enemy_Deep_Champion4",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 140
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Champion_Blow_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Champion_Judgement_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
