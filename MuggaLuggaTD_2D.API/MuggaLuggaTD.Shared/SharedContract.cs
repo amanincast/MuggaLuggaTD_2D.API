@@ -421,6 +421,8 @@ namespace MuggaLuggaTD.Shared
         // 2.10.0 - Boss influences and delve trophies (queue earth-kingdom #13, Mike 2026-12-08): BossInfluenceRules,
         //   IItemData.BossInfluence (an influence id on the piece, worth 40 power), SeasonDeed.DelveBossDefeated. A live stratum boss drops an influenced
         //   piece 25% a kill, at least Magic (+1 tier a pass of 40); first defeats pay 40/60/80/100 +80 a pass.
-        public const string Version = "2.10.0";
+        // 2.11.0 - Stratum II, the Glimmer Deeps (queue earth-kingdom #9): the Crystal Matriarch is live
+        //   (BossInfluenceRules.LiveLooks 0 and 1), so a won leg at 20, 60, 100... may drop a Crystal Split weapon.
+        public const string Version = "2.11.0";
     }
 }

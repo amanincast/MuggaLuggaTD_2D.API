@@ -94,10 +94,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         };
 
         /// <summary>
-        /// The looks whose boss stands in the deep and drops its influences. Only the Foreman for now (Mike, 2026-12-08):
-        /// the Crystal Matriarch, the Champion and the Heart Wyrm switch on with their strata (queue #9-#11).
+        /// The looks whose boss stands in the deep and drops its influences: the Foreman, and the Crystal Matriarch since her
+        /// stratum was built (queue #9). The Champion and the Heart Wyrm switch on with theirs (#10, #11).
         /// </summary>
-        public static readonly IReadOnlyCollection<int> LiveLooks = new[] { 0 };
+        public static readonly IReadOnlyCollection<int> LiveLooks = new[] { 0, 1 };
 
         public static BossInfluence Find(string id) =>
             string.IsNullOrEmpty(id) ? null : All.FirstOrDefault(i => i.Id == id);
