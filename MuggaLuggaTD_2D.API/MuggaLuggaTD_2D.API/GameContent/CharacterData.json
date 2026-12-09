@@ -2021,6 +2021,208 @@
       ]
     },
     {
+      "TypeName": "Crystal Spider",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CrystalSpider1",
+      "LinkName": "Enemy_Deep_CrystalSpider1",
+      "MovementSpeed": {
+        "BaseValue": 3.8
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 4
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Crystal_Bite_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Crystal Spider",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CrystalSpider2",
+      "LinkName": "Enemy_Deep_CrystalSpider2",
+      "MovementSpeed": {
+        "BaseValue": 3.8
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "Pack": {
+        "Min": 3,
+        "Max": 4
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Crystal_Bite_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Shardback",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Shardback2",
+      "LinkName": "Enemy_Deep_Shardback2",
+      "ArmorFront": 0.6,
+      "MovementSpeed": {
+        "BaseValue": 2.1
+      },
+      "MaxHealth": {
+        "BaseValue": 150
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Shard_Ram_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Shardback",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_Shardback3",
+      "LinkName": "Enemy_Deep_Shardback3",
+      "ArmorFront": 0.6,
+      "MovementSpeed": {
+        "BaseValue": 2.1
+      },
+      "MaxHealth": {
+        "BaseValue": 150
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Shard_Ram_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Glowcap Shambler",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_GlowcapShambler1",
+      "LinkName": "Enemy_Deep_GlowcapShambler1",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 85
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Spore_Cloud_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Glowcap Shambler",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_GlowcapShambler3",
+      "LinkName": "Enemy_Deep_GlowcapShambler3",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 85
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Spore_Cloud_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Geode Wisp",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_GeodeWisp2",
+      "LinkName": "Enemy_Deep_GeodeWisp2",
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Geode_Shard_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Geode Wisp",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_GeodeWisp3",
+      "LinkName": "Enemy_Deep_GeodeWisp3",
+      "MovementSpeed": {
+        "BaseValue": 3
+      },
+      "MaxHealth": {
+        "BaseValue": 35
+      },
+      "Pack": {
+        "Min": 1,
+        "Max": 2
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Geode_Shard_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Cave Bear",
       "Biome": "Highland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
@@ -3597,6 +3799,117 @@
         },
         {
           "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Crystal Matriarch",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CrystalMatriarch1",
+      "LinkName": "Enemy_Deep_CrystalMatriarch1",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 130
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Matriarch_Fang_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Crystal_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shard_Rain_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Crystal Matriarch",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CrystalMatriarch2",
+      "LinkName": "Enemy_Deep_CrystalMatriarch2",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 130
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Matriarch_Fang_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Crystal_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shard_Rain_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Crystal Matriarch",
+      "Roster": "Deep",
+      "Stratum": 2,
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Deep/Enemy_Deep_CrystalMatriarch3",
+      "LinkName": "Enemy_Deep_CrystalMatriarch3",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 130
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Matriarch_Fang_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Crystal_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shard_Rain_1",
           "ValidTargetTags": [
             "Player",
             "Ally"

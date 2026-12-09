@@ -224,6 +224,213 @@
       "TravelSpeed": 0
     },
     {
+      "AbilityName": "Crystal Bite",
+      "Description": "A Crystal Spider's bite: glassy fangs, quick, and never alone.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Crystal_Bite_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.3
+      },
+      "Range": {
+        "BaseValue": 1.3
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 30
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Shard Ram",
+      "Description": "A Shardback's ram: its crystal crown driven into whoever stands before it.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Shard_Ram_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.2
+      },
+      "Range": {
+        "BaseValue": 1.7
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 70
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Spore Cloud",
+      "Description": "A Glowcap Shambler shakes its cap: glowing spores wither everyone around it, four times over.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Spore_Cloud_1",
+      "MovementType": 1,
+      "Shape": 2,
+      "AuraTicks": {
+        "BaseValue": 4
+      },
+      "AuraTickSeconds": 0.6,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5.5
+      },
+      "Range": {
+        "BaseValue": 2.2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 6,
+          "Damage": {
+            "BaseValue": 16
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Geode Shard",
+      "Description": "A Geode Wisp looses a shard of its own crystal from across the cavern.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Geode_Shard_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Arcane_Lance_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.8
+      },
+      "Range": {
+        "BaseValue": 8
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 7,
+          "Damage": {
+            "BaseValue": 32
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
+      "AbilityName": "Matriarch's Fang",
+      "Description": "The Crystal Matriarch's fangs, for whoever comes closest.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Matriarch_Fang_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.9
+      },
+      "Range": {
+        "BaseValue": 1.9
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 65
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
+      "AbilityName": "Crystal Burst",
+      "Description": "The Matriarch rears and the crystals round her burst outward in a ring.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_1",
+      "AbilityLinkName": "Crystal_Burst_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_4_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 10,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 6.5
+      },
+      "Range": {
+        "BaseValue": 4.5
+      },
+      "CollisionScale": {
+        "BaseValue": 3
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 3,
+          "Damage": {
+            "BaseValue": 90
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Shard Rain",
+      "Description": "The Matriarch flings a spray of violet shards at up to five foes.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Shard_Rain_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Arcane_Lance_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 5
+      },
+      "Range": {
+        "BaseValue": 9
+      },
+      "ProjectileCount": {
+        "BaseValue": 5
+      },
+      "AnimationPrefix": "SpellCast",
+      "AffinityStats": [
+        {
+          "AffinityType": 7,
+          "Damage": {
+            "BaseValue": 28
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
