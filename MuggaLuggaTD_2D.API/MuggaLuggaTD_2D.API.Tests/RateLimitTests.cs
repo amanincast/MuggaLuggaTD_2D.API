@@ -54,9 +54,11 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", Realm + "/bazaar/buy", true)]
     [InlineData("POST", Realm + "/quests/accept", true)]
     [InlineData("POST", Realm + "/hiring/hire", true)]
+    [InlineData("POST", Realm + "/forge/temper", true)]
+    [InlineData("POST", Realm + "/other-worlds/debug/forget", false)]
     [InlineData("GET", Realm + "/bazaar", false)]
     [InlineData("POST", Realm + "/parties/travel", false)]
-    public void TradesAreWritesToTheBazaarQuestsAndHiring(string method, string path, bool trade) =>
+    public void TradesAreWritesToTheBazaarQuestsHiringAndTheForge(string method, string path, bool trade) =>
         Assert.Equal(trade, RateLimits.IsTrade(Request(method, path).Request));
 
     [Fact]

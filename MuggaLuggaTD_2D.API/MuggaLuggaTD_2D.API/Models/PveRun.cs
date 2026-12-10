@@ -55,6 +55,14 @@ public class PveRun
     /// </summary>
     public string? DropsJson { get; set; }
 
+    /// <summary>
+    /// The level a site's run is fought at, fixed when it opened (one tier up in Riftborn land, <c>FightLevel</c>), so the
+    /// claim prices XP and gold at the level the drops were planned at even if the Riftborn take or lose the region
+    /// mid-fight. A re-begin that carries the plan carries its level too. Null on other run kinds and on runs opened
+    /// before it was kept: the claim reads the level again then.
+    /// </summary>
+    public int? FightLevel { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }

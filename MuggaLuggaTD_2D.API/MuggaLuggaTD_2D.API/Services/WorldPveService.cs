@@ -175,7 +175,7 @@ public partial class WorldPveService
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
         var started = DateTime.UtcNow;
-        var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, started);
+        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started);
 
         var run = new PveRun
         {
@@ -184,7 +184,9 @@ public partial class WorldPveService
             LocationId = request.SiteId,
             LocationType = (int)resolved.Site.Type,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = started
+            StartedAt = started,
+            // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's.
+            FightLevel = carried != null && carriedLevel.HasValue ? carriedLevel : FightLevel(resolved),
         };
         if (carried != null)
         {
@@ -193,7 +195,7 @@ public partial class WorldPveService
         else
         {
             // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-            var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+            var plan = PlanDrops(run, run.FightLevel.Value, resolved.Site.Tier, resolved.Site.Type);
             // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
             if (resolved.Site.Type == LocationType.Dungeon)
             {
@@ -458,7 +460,8 @@ public partial class WorldPveService
         // that PvP power is computed from.
         // Gear and materials are the run's plan, rolled when it opened, up to the kills made (ClickUp 32): what fell is
         // what is kept. So the pricing here rolls no gear of its own.
-        int fightLevel = FightLevel(resolved);
+        // The level it was begun at: the Riftborn may have taken or lost the region since (epic review).
+        int fightLevel = run.FightLevel ?? FightLevel(resolved);
         var rewards = RunRewardCalculator.Calculate(
             fightLevel,
             resolved.Site.Tier,

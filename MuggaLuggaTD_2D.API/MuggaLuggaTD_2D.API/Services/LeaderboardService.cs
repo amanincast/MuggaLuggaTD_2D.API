@@ -60,6 +60,7 @@ public class LeaderboardService
     private readonly ApplicationDbContext _context;
     private readonly IGameContentProvider _content;
     private readonly ILogger<LeaderboardService> _logger;
+    private readonly DelversBoardCache? _delvers;
 
     /// <summary>One rebuild at a time: two viewers arriving together build the board once.</summary>
     private static readonly SemaphoreSlim Building = new(1, 1);
@@ -67,11 +68,13 @@ public class LeaderboardService
     /// <summary>The clock, so tests can move it.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
-    public LeaderboardService(ApplicationDbContext context, IGameContentProvider content, ILogger<LeaderboardService> logger)
+    public LeaderboardService(ApplicationDbContext context, IGameContentProvider content, ILogger<LeaderboardService> logger,
+        DelversBoardCache? delvers = null)
     {
         _context = context;
         _content = content;
         _logger = logger;
+        _delvers = delvers;
     }
 
     // -----------------------------------------------------------------
@@ -513,6 +516,18 @@ public class LeaderboardService
     /// </remarks>
     public async Task<LeaderboardPage> DelversAsync(string me, bool allTime = false)
     {
+        // Every delver, grouped and ordered, is the costly part: kept for a few seconds (DelversBoardCache), so a crowd
+        // opening the Shaft or the board reads the table once. Names, crowns and the asker's own row are added per call.
+        var rows = _delvers == null
+            ? await DelverRowsAsync(allTime)
+            : await _delvers.GetAsync(allTime, Clock(), () => DelverRowsAsync(allTime));
+        return await PageAsync(rows, me, Clock(), alreadyOrdered: true,
+            sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
+    }
+
+    /// <summary>Each delver's best depth (this season, or ever with <paramref name="allTime"/>), deepest first.</summary>
+    private async Task<List<LeaderboardRow>> DelverRowsAsync(bool allTime)
+    {
         var all = await _context.PlayerDelves.AsNoTracking()
             .Where(d => d.Deepest > 0)
             .Select(d => new DelveMark(d.UserId, d.Deepest, d.DeepestAt, d.GameInstance!.Name, false))
@@ -531,8 +546,7 @@ public class LeaderboardService
                 Detail = d.Past ? DelversPastSeason : null,
             })
             .ToList();
-        return await PageAsync(rows, me, Clock(), alreadyOrdered: true,
-            sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
+        return rows;
     }
 
     /// <summary>A Delvers row's <c>Detail</c> when its depth is a finished season's (the ALL-TIME view).</summary>

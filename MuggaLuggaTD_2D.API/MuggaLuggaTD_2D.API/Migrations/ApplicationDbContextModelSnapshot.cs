@@ -1870,6 +1870,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<string>("DropsJson")
                         .HasColumnType("text");
 
+                    b.Property<int?>("FightLevel")
+                        .HasColumnType("integer");
+
                     b.Property<string>("FighterIdsJson")
                         .HasColumnType("text");
 

@@ -69,8 +69,11 @@ public class EnvoyService
             }
             if (taken != null) return taken.Offer.RegionId;
 
+            // The Path first: it is a cheap read, and reading the heroes' levels parses the whole save, which every
+            // worlds or quests read would otherwise do until the Path is walked.
+            if (!force && !await PathDoneAsync(gameInstanceId, userId)) return null;
             int level = await TopHeroLevelAsync(gameInstanceId, userId);
-            if (!force && !EnvoyRules.Due(await PathDoneAsync(gameInstanceId, userId), level)) return null;
+            if (!force && !EnvoyRules.Due(pathDone: true, level)) return null;
 
             var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
             if (row == null) return null;

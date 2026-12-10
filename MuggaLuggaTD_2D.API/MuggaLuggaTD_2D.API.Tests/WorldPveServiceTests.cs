@@ -532,6 +532,49 @@ public class WorldPveServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheClaim_PaysAtTheLevelTheRunWasBegunAt_EvenIfTheLandChangedHandsSince()
+    {
+        // The Riftborn taking or losing the region mid-fight moves FightLevel; the run keeps the level its drops were
+        // planned at, and the claim prices XP and gold there (epic review, 2026-12-10).
+        var region = TestWorld.Region();
+        var instanceId = await SeedWorldAsync(region);
+        var site = TestWorld.SiteOfType(region, LocationType.Dungeon);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, site.SiteId);
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        Assert.Equal(site.Level, run.FightLevel);
+
+        // As if it had been begun while the Riftborn held the land (a tier up), and they have lost it since.
+        run.FightLevel = RiftRules.SteppedLevel(site.Level);
+        await _db.SaveChangesAsync();
+        await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+
+        var (_, response, _) = await Service.ClaimAsync(
+            instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
+
+        var expected = RunRewardCalculator.Calculate(
+            RiftRules.SteppedLevel(site.Level), site.Tier, _content.RunTuning, _content.DroppableItems, new Random(1), site: site.Type);
+        Assert.Equal(expected.Experience, response!.Experience);
+    }
+
+    [Fact]
+    public async Task StartingAgain_CarriesThePlan_AndTheLevelItWasRolledAt()
+    {
+        var region = TestWorld.Region();
+        var instanceId = await SeedWorldAsync(region);
+        var site = TestWorld.SiteOfType(region, LocationType.Dungeon);
+        var firstId = await OpenRunAsync(instanceId, TestIds.Player, site.SiteId);
+        var first = await _db.PveRuns.SingleAsync(r => r.Id == firstId);
+        // As if begun while the Riftborn held the land.
+        first.FightLevel = RiftRules.SteppedLevel(site.Level);
+        await _db.SaveChangesAsync();
+
+        var againId = await OpenRunAsync(instanceId, TestIds.Player, site.SiteId);
+        var again = await _db.PveRuns.SingleAsync(r => r.Id == againId);
+        Assert.Equal(first.DropsJson, again.DropsJson);
+        Assert.Equal(RiftRules.SteppedLevel(site.Level), again.FightLevel);
+    }
+
+    [Fact]
     public async Task ARunCanOnlyBeClaimedOnce()
     {
         var region = TestWorld.Region();

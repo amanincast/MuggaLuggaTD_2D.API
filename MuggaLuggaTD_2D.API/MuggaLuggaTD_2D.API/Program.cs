@@ -124,6 +124,7 @@ builder.Services.AddScoped<HordeReturnService>();
 builder.Services.AddScoped<BountyService>();
 builder.Services.AddScoped<TreasureMapService>();
 builder.Services.AddScoped<ForgeService>();
+builder.Services.AddSingleton<DelversBoardCache>();
 builder.Services.AddScoped<LeaderboardService>();
 builder.Services.AddScoped<TrialService>();
 builder.Services.AddSingleton(new RealmPresence(RealmPresence.DefaultSnapshotPath));
