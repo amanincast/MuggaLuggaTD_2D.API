@@ -102,7 +102,7 @@ public partial class WorldPveService
         return EncounterOfLeg(gameInstanceId, season, depth);
     }
 
-    public static DelveEncounterDto EncounterOfLeg(Guid gameInstanceId, int season, int depth) =>
+    private static DelveEncounterDto EncounterOfLeg(Guid gameInstanceId, int season, int depth) =>
         new(depth, DelveRules.Level(depth), DelveRules.Tier(depth), DelveRules.IsBoss(depth), DelveRules.ChamberElites(depth),
             DelveRules.Stratum(depth), DelveRules.Modifiers(gameInstanceId.ToString(), season, depth));
 
