@@ -390,6 +390,10 @@ public partial class WorldPveService
         if (notWild != null)
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
 
+        // Every check has passed: the run is taken before anything else is written. A second claim racing this one must
+        // meet the run first (refused, RunAlreadyClaimed), not the site-clear row below (a duplicate key, a 500).
+        await TakeRunAsync(run, DateTime.UtcNow);
+
         switch (outcome)
         {
             case ConquestOutcome.CaptureForPlayer:
@@ -448,8 +452,6 @@ public partial class WorldPveService
                 resolveRestored = after - before;
             }
         }
-
-        await TakeRunAsync(run, DateTime.UtcNow);
 
         // Rewards are rolled here, from the site, rather than accepted from the client. A
         // self-reported total is unbounded, and fabricated XP/gear inflates the same persisted roster
