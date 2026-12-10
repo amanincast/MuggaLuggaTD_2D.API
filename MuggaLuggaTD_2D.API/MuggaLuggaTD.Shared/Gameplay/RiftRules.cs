@@ -452,12 +452,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int ExtraElitesPerWave = 1;
 
         /// <summary>
-        /// A wanted champion's base level (<c>BountyRules.LevelOf</c> adds to it): the middle of a cave's spread at that
-        /// tier (a cave is <c>tier × 5 − 4</c> plus 0–3). It was a rift site's level too, until 2.0.0.
-        /// </summary>
-        public static int SiteLevel(int tier) => Math.Max(1, tier) * 5 - 4 + 2;
-
-        /// <summary>
         /// How a rift fight is fought and priced: an open-field wave clearing, as a portal is. The
         /// type is never written anywhere; it is what the arena and the reward roll are told.
         /// </summary>

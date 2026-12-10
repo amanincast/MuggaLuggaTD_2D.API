@@ -152,7 +152,7 @@ public class BountyTests : IDisposable
         Assert.Equal(3, BountyRules.TierIn(1));
         Assert.Equal(4, BountyRules.TierIn(3));
         Assert.Equal(4, BountyRules.TierIn(4));
-        Assert.Equal(RiftRules.SiteLevel(3) + 2, BountyRules.LevelOf(3));
+        Assert.Equal(BountyRules.BaseLevel(3) + 2, BountyRules.LevelOf(3));
         Assert.Equal(80, SeasonScoreRules.PointsFor(SeasonDeed.BountyClaimed));
         Assert.Equal(300, BountyRules.Bounty(100));
         Assert.Equal(150, BountyRules.Consolation(300));

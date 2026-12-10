@@ -232,7 +232,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int TierIn(int regionTier) =>
             Math.Min(RiftRules.HighestTier, Math.Max(LeastTier, regionTier + TierBonus));
 
-        public static int LevelOf(int tier) => RiftRules.SiteLevel(tier) + LevelBonus;
+        public static int LevelOf(int tier) => BaseLevel(tier) + LevelBonus;
+
+        /// <summary>
+        /// A wanted champion's base level, before <see cref="LevelBonus"/>: the middle of a cave's spread at that tier (a
+        /// cave is <c>tier × 5 − 4</c> plus 0–3). It lived in RiftRules as a rift site's level until 2.0.0.
+        /// </summary>
+        public static int BaseLevel(int tier) => Math.Max(1, tier) * 5 - 4 + 2;
 
         // -----------------------------------------------------------------
         // The bounty

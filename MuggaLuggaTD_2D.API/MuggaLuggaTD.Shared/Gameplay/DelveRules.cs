@@ -15,8 +15,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// (0 is the gate).</item>
     /// <item>Every 5th checkpoint is a <b>boss</b>; every 10th ends a <b>stratum</b> (a look and a roster; four looks, then
     /// they come round again "Deeper", then "Deepest", Cowork 23f2).</item>
-    /// <item>The curve (Mike's Q7, 2026-12-06): enemy level 8 + 2 per depth, no cap; wave tier II to depth 5, III to 10,
-    /// then IV; modifiers 0, then 1 (6-10), 2 (11-20), 3 (21-30), one more every 10 after, at most 6.</item>
+    /// <item>The curve (as retuned since Mike's Q7, 2026-12-06): enemy level 10 + depth/2, no cap (<see cref="Level"/>);
+    /// wave tier II to depth 10, III to 20, then IV (<see cref="Tier"/>); modifiers 0 to depth 5, 1 to 20, 2 to 40, 3 to
+    /// 80, then <see cref="MaxModifiers"/> (<see cref="ModifierCount"/>).</item>
     /// </list>
     /// </summary>
     public static class DelveRules
