@@ -15,6 +15,13 @@ public interface IRevisioned
 
 public static class Concurrency
 {
+    /// <summary>
+    /// Whether a save failed on a unique index (two requests inserting the same row at once). Inside a transaction EF
+    /// wraps each save in its own savepoint, so the transaction survives one of these (ConcurrencyTests).
+    /// </summary>
+    public static bool IsUniqueViolation(DbUpdateException failure) =>
+        failure.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
+
     public const int Tries = 3;
 
     /// <summary>

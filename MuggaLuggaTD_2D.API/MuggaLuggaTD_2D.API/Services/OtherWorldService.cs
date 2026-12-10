@@ -3,7 +3,6 @@ using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
-using Npgsql;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
@@ -58,7 +57,7 @@ public class OtherWorldService
         {
             await _context.SaveChangesAsync();
         }
-        catch (DbUpdateException duplicate) when (duplicate.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException duplicate) when (Concurrency.IsUniqueViolation(duplicate))
         {
             // Two unlocks at once: the unique index kept one, which is all that was wanted. Only this row is let go: the
             // caller has its own changes in hand. Any other failure is thrown, so a hand-in that could not open the world

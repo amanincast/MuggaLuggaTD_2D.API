@@ -21,12 +21,12 @@ public class OtherWorldController : ControllerBase
     private readonly RealmMembershipService _membership;
     private readonly IWebHostEnvironment _environment;
     private readonly EnvoyService _envoy;
-    private readonly DelveService? _delve;
-    private readonly ItemLedgerService? _items;
-    private readonly IGameContentProvider? _content;
+    private readonly DelveService _delve;
+    private readonly ItemLedgerService _items;
+    private readonly IGameContentProvider _content;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
-        DelveService? delve = null, ItemLedgerService? items = null, IGameContentProvider? content = null)
+        DelveService delve, ItemLedgerService items, IGameContentProvider content)
     {
         _worlds = worlds;
         _items = items;
@@ -105,7 +105,6 @@ public class OtherWorldController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (_delve == null) return NotFound();
         return Ok(await _delve.StateAsync(gameInstanceId, userId));
     }
 
@@ -116,7 +115,6 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (_delve == null) return NotFound();
         await _delve.DebugSetDeepestAsync(gameInstanceId, userId, request?.Deepest ?? 0);
         return Ok(await _delve.StateAsync(gameInstanceId, userId));
     }
@@ -131,7 +129,6 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (_items == null || _content == null) return NotFound();
         int depth = Math.Max(DelveRules.LegsPerStratum, request?.Deepest ?? DelveRules.LegsPerStratum);
         depth -= depth % DelveRules.LegsPerStratum;
         var piece = BossInfluenceRules.Make(depth, DelveRules.Level(depth), _content.DroppableItems.ToList(), Random.Shared);

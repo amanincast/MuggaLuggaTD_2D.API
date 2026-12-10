@@ -184,7 +184,8 @@ public partial class WorldPveService
             LocationId = request.SiteId,
             LocationType = (int)resolved.Site.Type,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = started
+            StartedAt = started,
+            FightLevel = FightLevel(resolved),
         };
         if (carried != null)
         {
@@ -193,7 +194,7 @@ public partial class WorldPveService
         else
         {
             // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-            var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+            var plan = PlanDrops(run, run.FightLevel.Value, resolved.Site.Tier, resolved.Site.Type);
             // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
             if (resolved.Site.Type == LocationType.Dungeon)
             {
@@ -458,7 +459,8 @@ public partial class WorldPveService
         // that PvP power is computed from.
         // Gear and materials are the run's plan, rolled when it opened, up to the kills made (ClickUp 32): what fell is
         // what is kept. So the pricing here rolls no gear of its own.
-        int fightLevel = FightLevel(resolved);
+        // The level it was begun at: the Riftborn may have taken or lost the region since (epic review).
+        int fightLevel = run.FightLevel ?? FightLevel(resolved);
         var rewards = RunRewardCalculator.Calculate(
             fightLevel,
             resolved.Site.Tier,

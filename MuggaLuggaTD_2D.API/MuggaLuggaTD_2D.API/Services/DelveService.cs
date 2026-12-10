@@ -89,9 +89,10 @@ public class DelveService
         {
             await context.SaveChangesAsync();
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException duplicate) when (Concurrency.IsUniqueViolation(duplicate))
         {
-            // Two legs claimed at once made the row twice: the other one stands; take the larger.
+            // Two legs claimed at once made the row twice: the other one stands; take the larger. Anything else is a real
+            // failure and goes up (the claim's transaction rolls back).
             context.Entry(row).State = EntityState.Detached;
             var other = await context.PlayerDelves.FirstAsync(d => d.GameInstanceId == gameInstanceId && d.UserId == userId);
             if (depth > other.Deepest)
