@@ -39,7 +39,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// always on its first defeat this season, then <see cref="DropChance"/> a kill (Mike, 2026-12-10; the boss leg can
     /// be replayed from the checkpoint before it, so it is farmed).
     /// Each boss has a <b>pool</b> (<see cref="PoolOf"/>; one each for now, more later as content); each influence has
-    /// its own slot. The piece is at least <see cref="MinimumRarity"/>: Magic on the first pass, a tier higher each pass
+    /// its own slot. The piece is at least <see cref="MinimumRarity"/>: Magic on the first pass (depths 1-40), a tier higher each pass
     /// of 40 below that.</item>
     /// <item>The influence is a field of the piece, not a line: no Forge action adds, changes or removes it; Salvage
     /// destroys it with the piece. Its numbers are fixed here, so the piece's rolled stats are what a farmer chases.</item>
