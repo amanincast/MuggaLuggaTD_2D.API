@@ -427,6 +427,8 @@ namespace MuggaLuggaTD.Shared
         //   and 2), so a won leg at 30, 70, 110... may drop the Royal Standard. EnemyCharacter.ArmorFront is client content only.
         // 2.13.0 - Stratum IV, the Molten Root (queue earth-kingdom #11): the Heart Wyrm is live (LiveLooks 0-3), so a won leg
         //   at 40, 80, 120... may drop Tremor Step boots.
-        public const string Version = "2.13.0";
+        // 2.14.0 - A stratum boss always drops its influence on its first defeat this season (Mike, 2026-12-10); a replay
+        //   still drops one 25% of the time.
+        public const string Version = "2.14.0";
     }
 }

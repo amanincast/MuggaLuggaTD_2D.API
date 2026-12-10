@@ -321,7 +321,7 @@ faction per realm, and `FactionRaid` rows for what they do.
 - **Boss influences** (earth-kingdom #13, shared 2.10.0; `BossInfluenceRules`): a field on the piece
   (`IItemData.BossInfluence`, an id), not a line, so no Forge action touches it (`ForgeRules.Copy` carries it; salvage
   destroys it). `ClaimDelveAsync` rolls it for a won stratum-boss leg whose look is live (the Foreman, the Matriarch from #9 at shared 2.11.0, the Champion from #10 at 2.12.0, the Heart Wyrm from #11 at 2.13.0: all four):
-  25% a kill, the influence's own slot, at least Magic +1 tier a pass of 40. A new deepest at a stratum boss pays
+  certain on the first defeat this season, then 25% a kill (shared 2.14.0), the influence's own slot, at least Magic +1 tier a pass of 40. A new deepest at a stratum boss pays
   `FirstDefeatPoints` (40/60/80/100 +80 a pass) as `SeasonDeed.DelveBossDefeated` (clearing), awarded by `PveController`.
   Trophies and titles are derived from the season's deepest (nothing stored). Debug: `POST worlds/earth/delve/debug/influence`
   `{ deepest }` grants the piece of the stratum boss at that depth.
