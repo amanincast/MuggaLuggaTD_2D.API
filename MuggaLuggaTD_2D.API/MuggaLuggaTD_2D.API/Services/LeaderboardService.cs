@@ -505,20 +505,40 @@ public class LeaderboardService
     /// deepest anywhere, the earlier first on a tie. <c>Value</c> is the checkpoint, <c>RealmName</c> where, <c>EndedAt</c>
     /// when it was reached. Built live, as the Trial's.
     /// </summary>
-    public async Task<LeaderboardPage> DelversAsync(string me)
+    /// <remarks>
+    /// <paramref name="allTime"/> (earth-kingdom #17): each player's deepest ever, the best of this season's depths and every
+    /// finished season's (<see cref="SeasonResult.DelveDepth"/>, kept by the season's close). A past season's row is dated
+    /// by its season's end, since when the depth was reached is not kept, and carries <c>Detail</c> "season"; a tie goes to
+    /// the earlier date, as on the season's board.
+    /// </remarks>
+    public async Task<LeaderboardPage> DelversAsync(string me, bool allTime = false)
     {
         var all = await _context.PlayerDelves.AsNoTracking()
             .Where(d => d.Deepest > 0)
-            .Select(d => new { d.UserId, d.Deepest, d.DeepestAt, Realm = d.GameInstance!.Name })
+            .Select(d => new DelveMark(d.UserId, d.Deepest, d.DeepestAt, d.GameInstance!.Name, false))
             .ToListAsync();
+        if (allTime)
+            all.AddRange(await _context.SeasonResults.AsNoTracking()
+                .Where(r => r.DelveDepth > 0)
+                .Select(r => new DelveMark(r.UserId, r.DelveDepth, r.SeasonEndedAt, r.RealmName, true))
+                .ToListAsync());
         var rows = all.GroupBy(d => d.UserId)
-            .Select(g => g.OrderByDescending(d => d.Deepest).ThenBy(d => d.DeepestAt).First())
-            .OrderByDescending(d => d.Deepest).ThenBy(d => d.DeepestAt)
-            .Select(d => new LeaderboardRow { UserId = d.UserId, Value = d.Deepest, RealmName = d.Realm, EndedAt = d.DeepestAt })
+            .Select(g => g.OrderByDescending(d => d.Deepest).ThenBy(d => d.At).First())
+            .OrderByDescending(d => d.Deepest).ThenBy(d => d.At)
+            .Select(d => new LeaderboardRow
+            {
+                UserId = d.UserId, Value = d.Deepest, RealmName = d.Realm, EndedAt = d.At,
+                Detail = d.Past ? DelversPastSeason : null,
+            })
             .ToList();
         return await PageAsync(rows, me, Clock(), alreadyOrdered: true,
             sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
     }
+
+    /// <summary>A Delvers row's <c>Detail</c> when its depth is a finished season's (the ALL-TIME view).</summary>
+    public const string DelversPastSeason = "season";
+
+    private sealed record DelveMark(string UserId, int Deepest, DateTime? At, string? Realm, bool Past);
 
     // -----------------------------------------------------------------
 

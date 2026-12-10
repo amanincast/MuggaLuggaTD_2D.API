@@ -28,11 +28,20 @@ public class LeaderboardController : ControllerBase
     public async Task<ActionResult<LeaderboardPage>> Trial([FromQuery] int? week = null) =>
         Ok(await _boards.TrialAsync(week ?? TrialRules.WeekOf(DateTime.UtcNow), Me));
 
-    /// <summary>Every running season's rate so far.</summary>
-    /// <summary>The deepest delvers across every realm this season (earth-kingdom #6).</summary>
+    /// <summary>
+    /// The deepest delvers across every realm this season (earth-kingdom #6); <c>?view=alltime</c> for each player's deepest
+    /// ever, past seasons included (#17).
+    /// </summary>
     [HttpGet("delvers")]
-    public async Task<ActionResult<LeaderboardPage>> Delvers() => Ok(await _boards.DelversAsync(Me));
+    public async Task<ActionResult<LeaderboardPage>> Delvers([FromQuery] string? view = null)
+    {
+        bool allTime = string.Equals(view, "alltime", StringComparison.OrdinalIgnoreCase);
+        if (!allTime && !string.IsNullOrEmpty(view) && !string.Equals(view, "season", StringComparison.OrdinalIgnoreCase))
+            return NotFound(new { message = "No such view." });
+        return Ok(await _boards.DelversAsync(Me, allTime));
+    }
 
+    /// <summary>Every running season's rate so far.</summary>
     [HttpGet("now")]
     public async Task<ActionResult<LeaderboardPage>> Now() => Ok(await _boards.NowAsync(Me));
 

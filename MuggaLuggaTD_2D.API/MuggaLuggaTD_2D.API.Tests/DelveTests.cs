@@ -344,6 +344,42 @@ public class DelveTests : IDisposable
     }
 
     [Fact]
+    public async Task TheDelversAllTime_TakesTheDeepestOfEverySeason_AndTheSeasonViewOnlyThisOne()
+    {
+        var a = await _db.AddInstanceAsync();
+        var now = new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc);
+        // The player went to 34 last season; this season only to 8. The rival: 12 now, never deeper before.
+        _db.PlayerDelves.AddRange(
+            new PlayerDelve { GameInstanceId = a.Id, UserId = TestIds.Player, Deepest = 8, DeepestAt = now },
+            new PlayerDelve { GameInstanceId = a.Id, UserId = TestIds.Rival, Deepest = 12, DeepestAt = now });
+        _db.SeasonResults.AddRange(
+            new SeasonResult { GameInstanceId = a.Id, UserId = TestIds.Player, SeasonNumber = 1, DelveDepth = 34,
+                RealmName = "Old Realm", SeasonEndedAt = now.AddDays(-10) },
+            new SeasonResult { GameInstanceId = a.Id, UserId = TestIds.Rival, SeasonNumber = 1, DelveDepth = 5,
+                RealmName = "Old Realm", SeasonEndedAt = now.AddDays(-10) },
+            // Someone who delved only in a past season, and a season with no delve at all.
+            new SeasonResult { GameInstanceId = a.Id, UserId = "user-ghost", SeasonNumber = 1, DelveDepth = 20,
+                RealmName = "Old Realm", SeasonEndedAt = now.AddDays(-10) },
+            new SeasonResult { GameInstanceId = a.Id, UserId = "user-idle", SeasonNumber = 1, DelveDepth = 0,
+                RealmName = "Old Realm", SeasonEndedAt = now.AddDays(-10) });
+        await _db.SaveChangesAsync();
+
+        var season = await Boards.DelversAsync(TestIds.Player);
+        Assert.Equal(new[] { TestIds.Rival, TestIds.Player }, season.Rows.Select(r => r.UserId));
+        Assert.All(season.Rows, r => Assert.Null(r.Detail));
+
+        var ever = await Boards.DelversAsync(TestIds.Player, allTime: true);
+        Assert.Equal(3, ever.Total);
+        Assert.Equal(new[] { TestIds.Player, "user-ghost", TestIds.Rival }, ever.Rows.Select(r => r.UserId));
+        Assert.Equal(34, ever.Me!.Value);
+        Assert.Equal("Old Realm", ever.Me.RealmName);
+        Assert.Equal(LeaderboardService.DelversPastSeason, ever.Me.Detail);
+        // The rival's best is this season's 12, not last season's 5.
+        Assert.Equal(12, ever.Rows[2].Value);
+        Assert.Null(ever.Rows[2].Detail);
+    }
+
+    [Fact]
     public async Task TheSeasonsEnd_SendsEveryoneBackToTheGate_ButTheLandStaysOpen()
     {
         var (instance, _) = await SeedAsync();
