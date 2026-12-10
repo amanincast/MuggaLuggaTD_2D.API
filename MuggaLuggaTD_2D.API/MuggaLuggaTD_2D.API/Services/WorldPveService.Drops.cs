@@ -37,6 +37,29 @@ public partial class WorldPveService
         return plan;
     }
 
+    /// <summary>
+    /// Closes this player's open attempts at <paramref name="siteId"/> (one open run per player per site) and returns the
+    /// drops the latest of them planned, while it lasts (<see cref="RunExpiry"/>), or null to roll afresh.
+    ///
+    /// <para>Starting a fight again keeps what it was going to drop (epic review, 2026-12-10). The begin response shows
+    /// the plan, so a plan rolled anew on every begin let a player start over and over, free, until it showed the drop
+    /// they wanted, a rift's boosted piece above all. Winning (the claim) or giving up (abandon, which Bloodies) ends a
+    /// plan; the next attempt rolls its own.</para>
+    /// </summary>
+    private async Task<List<RunDrop>?> ReplaceOpenRunsAsync(Guid gameInstanceId, string userId, string siteId, DateTime now)
+    {
+        var open = await _context.PveRuns
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null)
+            .ToListAsync();
+        if (open.Count == 0) return null;
+        _context.PveRuns.RemoveRange(open);
+        return open
+            .Where(r => now - r.StartedAt <= RunExpiry)
+            .OrderByDescending(r => r.StartedAt)
+            .Select(DropsOf)
+            .FirstOrDefault(plan => plan != null);
+    }
+
     /// <summary>Stores a plan on a run (before it is saved): the record the claim grants from.</summary>
     public static void StoreDrops(PveRun run, List<RunDrop> plan) =>
         run.DropsJson = JsonSerializer.Serialize(plan ?? new List<RunDrop>(), DropJson);

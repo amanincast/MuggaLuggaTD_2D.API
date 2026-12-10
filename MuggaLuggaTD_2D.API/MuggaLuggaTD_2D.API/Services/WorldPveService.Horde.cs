@@ -112,7 +112,7 @@ public partial class WorldPveService
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         var now = DateTime.UtcNow;
-        run.ClaimedAt = now;
+        await TakeRunAsync(run, now);
 
         var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         if (worldRow == null)
@@ -340,7 +340,7 @@ public partial class WorldPveService
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimPackAsync(
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
-        run.ClaimedAt = DateTime.UtcNow;
+        await TakeRunAsync(run, DateTime.UtcNow);
 
         var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         string? packId = HordeRules.PackOf(run.LocationId);

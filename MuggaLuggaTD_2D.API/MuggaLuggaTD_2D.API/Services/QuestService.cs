@@ -140,8 +140,19 @@ public class QuestService
     /// Pays the chest, the gold and the materials. Once every offer on the board has been handed in, a fresh
     /// set is rolled at once.
     /// </summary>
-    public Task<(QuestOutcome Outcome, QuestHandInResponse? Response)> HandInAsync(Guid gameInstanceId, string userId, Guid questId)
-        => Concurrency.TransactionAsync(_context, () => HandInCoreAsync(gameInstanceId, userId, questId));
+    public async Task<(QuestOutcome Outcome, QuestHandInResponse? Response)> HandInAsync(Guid gameInstanceId, string userId, Guid questId)
+    {
+        try
+        {
+            return await Concurrency.TransactionAsync(_context, () => HandInCoreAsync(gameInstanceId, userId, questId));
+        }
+        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PlayerQuest))
+        {
+            // Another request handed it in first (HandedInAt is a concurrency token): that one paid, this one pays nothing.
+            _context.ChangeTracker.Clear();
+            return (new QuestOutcome(QuestError.QuestNotFound, "That quest has already been handed in."), null);
+        }
+    }
 
     private async Task<(QuestOutcome Outcome, QuestHandInResponse? Response)> HandInCoreAsync(Guid gameInstanceId, string userId, Guid questId)
     {

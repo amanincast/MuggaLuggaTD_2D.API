@@ -424,8 +424,56 @@ public class RiftFightTests : IDisposable
         var (claimed, response, _) = await Pve.ClaimAsync(_realm, TestIds.Player, TestIds.Player,
             new PveClaimRequest(runId, SharedContract.Version, KillCount: planned));
         Assert.True(claimed.Succeeded, claimed.Message);
-        Assert.Contains(response!.Materials!, m => m.MaterialName == RiftLoot.ShardName && m.Quantity >= shards);
+        // The shards come as rolled: the rift's boost is on its loot, not its own rule (Mike, 2026-12-10).
+        Assert.Equal(shards, response!.Materials!.Where(m => m.MaterialName == RiftLoot.ShardName).Sum(m => m.Quantity));
         Assert.Contains(response.Items, i => i.Rarity >= ItemRarityTypes.Magic);
+    }
+
+    [Fact]
+    public async Task StartingARiftAgain_KeepsWhatItWasGoingToDrop()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
+
+        var (began, first, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        Assert.True(began.Succeeded, began.Message);
+        string plan = (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == first)).DropsJson!;
+
+        // Starting over, again and again, shows the same drops: no re-rolling the boosted piece for free (epic review).
+        for (int again = 0; again < 3; again++)
+        {
+            var (rebegan, next, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+            Assert.True(rebegan.Succeeded, rebegan.Message);
+            Assert.NotEqual(first, next);
+            Assert.Equal(plan, (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == next)).DropsJson);
+        }
+        Assert.Single(await _db.PveRuns.Where(r => r.LocationId == hollow && r.ClaimedAt == null).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ARiftRunSettled_OrExpired_LetsTheNextOneRollItsOwn()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
+
+        // Settled (won or given up): the next attempt is a new fight with its own drops.
+        var (_, settled, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        await TestDrops.PlanAsync(_db, settled, TestDrops.Gear(1, "settled"));
+        (await _db.PveRuns.SingleAsync(r => r.Id == settled)).ClaimedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        var (_, afterSettled, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        Assert.DoesNotContain((await Pve.DropsOfAsync(afterSettled))!, d => d.Item?.Id == "settled");
+
+        // Left open past its expiry: no plan is carried from a run that could no longer be claimed.
+        await TestDrops.PlanAsync(_db, afterSettled, TestDrops.Gear(1, "expired"));
+        (await _db.PveRuns.SingleAsync(r => r.Id == afterSettled)).StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromMinutes(1);
+        await _db.SaveChangesAsync();
+        var (_, afterExpired, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        Assert.DoesNotContain((await Pve.DropsOfAsync(afterExpired))!, d => d.Item?.Id == "expired");
     }
 
 }

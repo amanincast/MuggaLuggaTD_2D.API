@@ -43,6 +43,11 @@ public partial class WorldPveService
         if (why != null)
             return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty, null);
 
+        // One open run per cache, and digging again keeps what it was going to drop (ReplaceOpenRunsAsync). Before, every
+        // dig opened another run with its own plan, and the best of them could be claimed (epic review, 2026-12-10).
+        var started = DateTime.UtcNow;
+        var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, started);
+
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
@@ -50,10 +55,11 @@ public partial class WorldPveService
             LocationId = request.SiteId,
             LocationType = (int)TreasureMapRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = DateTime.UtcNow
+            StartedAt = started
         };
         // What it drops, decided now (ClickUp 32, phase 2). The cache's chest is still the claim's.
-        PlanDrops(run, state.Level, state.Tier, TreasureMapRules.SiteType);
+        if (carried != null) StoreDrops(run, carried);
+        else PlanDrops(run, state.Level, state.Tier, TreasureMapRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -75,8 +81,7 @@ public partial class WorldPveService
         if (_maps != null && TreasureMapRules.TryParseSiteId(run.LocationId, out var mapId))
             state = await _maps.HeldAsync(gameInstanceId, userId, mapId);
 
-        run.ClaimedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+        await TakeRunAsync(run, DateTime.UtcNow);
         if (state == null || !await _maps!.TryOpenAsync(state.Map.Id))
             return (new PveOutcome(PveError.LocationNotFound, "That cache has already been opened."), null);
 

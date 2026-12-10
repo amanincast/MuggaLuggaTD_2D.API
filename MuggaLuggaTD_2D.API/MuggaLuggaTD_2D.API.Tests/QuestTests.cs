@@ -19,8 +19,12 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// </summary>
 public class QuestTests : IDisposable
 {
-    private readonly ApplicationDbContext _db = TestDb.Create();
+    /// <summary>The store's name: a second context on it is a second request at the same time.</summary>
+    private readonly string _store = $"quests-{Guid.NewGuid()}";
+    private readonly ApplicationDbContext _db;
     private readonly FakeSessionLog _log = new();
+
+    public QuestTests() => _db = TestDb.Create(_store);
 
     private readonly FakeGameContent _content = new()
     {
@@ -338,6 +342,32 @@ public class QuestTests : IDisposable
 
         var (twice, _) = await Quests().HandInAsync(realm, TestIds.Player, quest.Id);
         Assert.Equal(QuestError.QuestNotFound, twice.Error);
+    }
+
+    [Fact]
+    public async Task AHandInRacingAnother_CannotMarkTheQuestHandedInTwice()
+    {
+        var realm = await SeedAsync();
+        var quest = await TakeAsync(realm, new QuestOffer
+        {
+            Id = "x.0.r0:1", GiverId = "r0:1", RegionId = "r0", Kind = QuestKind.Slay, Target = "Goblin", Count = 10,
+            Level = 6, ChestTier = ItemRarityTypes.Rare, Gold = 120
+        });
+        await Quests().RecordAsync(realm, TestIds.Player, new QuestDeed { RegionId = "r0", Kills = new() { ["Goblin"] = 12 } });
+
+        // The second request read the quest still open, before the first one handed it in.
+        await using var second = TestDb.Create(_store);
+        var stale = await second.PlayerQuests.SingleAsync(q => q.Id == quest.Id);
+
+        var (paid, _) = await Quests().HandInAsync(realm, TestIds.Player, quest.Id);
+        Assert.True(paid.Succeeded, paid.Message);
+
+        // Its mark, the step before the chest (HandInCoreAsync), is refused: HandedInAt is a concurrency token, and
+        // HandInAsync turns the refusal into "already handed in", so the chest is paid once.
+        stale.HandedInAt = Now;
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        await using var check = TestDb.Create(_store);
+        Assert.Equal(QuestRules.ChestPieces, await check.ItemGrants.CountAsync(g => g.UserId == TestIds.Player));
     }
 
     [Fact]
