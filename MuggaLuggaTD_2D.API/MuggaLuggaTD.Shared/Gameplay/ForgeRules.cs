@@ -551,9 +551,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                              ?? new List<ItemInfluence>(),
                 ImplicitAttribute = item.ImplicitAttribute == null ? null
                     : new ItemImplicitAttribute { Type = item.ImplicitAttribute.Type, Value = item.ImplicitAttribute.Value },
-                ExplicitAttributes = item.ExplicitAttributes?.Select(a => new ItemExplicitAttribute
-                    { Type = a.Type, AffinityType = a.AffinityType, Value = a.Value, IsInfluenceBonus = a.IsInfluenceBonus,
-                      IsRiftTouched = a.IsRiftTouched, Gem = a.Gem }).ToList()
+                ExplicitAttributes = item.ExplicitAttributes?.Select(a => a?.Clone()).ToList()
                     ?? new List<ItemExplicitAttribute>(),
                 BossInfluence = item.BossInfluence,
             };

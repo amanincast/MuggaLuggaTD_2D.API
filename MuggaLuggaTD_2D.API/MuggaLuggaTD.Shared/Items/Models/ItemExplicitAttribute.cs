@@ -44,5 +44,10 @@ namespace Items.Models
         /// tempering or ascending leaves its value alone.
         /// </summary>
         public string Gem { get; set; }
+
+        /// <summary>
+        /// A copy of the line, every field included (so a field added here is never lost by a copy written out by hand).
+        /// </summary>
+        public ItemExplicitAttribute Clone() => (ItemExplicitAttribute)MemberwiseClone();
     }
 }
