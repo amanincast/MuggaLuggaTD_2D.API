@@ -51,10 +51,8 @@ public partial class WorldPveService
         if (unavailable != null)
             return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
 
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0) _context.PveRuns.RemoveRange(existing);
+        // The open attempt is replaced; its plan is not carried: giving a horde fight up is free, so it would stop nothing.
+        await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
         var run = new PveRun
         {
@@ -112,7 +110,7 @@ public partial class WorldPveService
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         var now = DateTime.UtcNow;
-        run.ClaimedAt = now;
+        await TakeRunAsync(run, now);
 
         var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         if (worldRow == null)
@@ -304,10 +302,8 @@ public partial class WorldPveService
         if (unavailable != null)
             return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
 
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0) _context.PveRuns.RemoveRange(existing);
+        // As a horde fight: replaced, its plan not carried (giving a warband up is free).
+        await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
         var run = new PveRun
         {
@@ -340,7 +336,7 @@ public partial class WorldPveService
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimPackAsync(
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
-        run.ClaimedAt = DateTime.UtcNow;
+        await TakeRunAsync(run, DateTime.UtcNow);
 
         var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         string? packId = HordeRules.PackOf(run.LocationId);

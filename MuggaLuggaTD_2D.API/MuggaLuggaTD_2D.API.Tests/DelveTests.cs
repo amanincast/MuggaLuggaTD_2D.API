@@ -20,11 +20,15 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// </summary>
 public class DelveTests : IDisposable
 {
-    private readonly ApplicationDbContext _db = TestDb.Create();
+    /// <summary>The store's name: a second context on it is a second request at the same time.</summary>
+    private readonly string _store = $"delve-{Guid.NewGuid()}";
+    private readonly ApplicationDbContext _db;
     private readonly FakeGameContent _content = new()
     {
         DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } }
     };
+
+    public DelveTests() => _db = TestDb.Create(_store);
 
     public void Dispose() => _db.Dispose();
 
@@ -34,7 +38,17 @@ public class DelveTests : IDisposable
     private TavernService Tavern => new(_db, _content, Wallet, Gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
     private PartyService Parties => new(_db, Tavern, _content, Wallet, Gold, new FakeSessionLog(), NullLogger<PartyService>.Instance, Items);
     private OtherWorldService Worlds => new(_db, new FakeSessionLog());
-    private WorldPveService Pve => new(_db, _content, Wallet, Gold, Tavern, NullLogger<WorldPveService>.Instance, Items);
+    private WorldPveService Pve => PveOn(_db);
+
+    /// <summary>The delve's service on <paramref name="db"/>: another context is another request.</summary>
+    private WorldPveService PveOn(ApplicationDbContext db)
+    {
+        var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
+        var wallet = new MaterialWalletService(db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
+        var tavern = new TavernService(db, _content, wallet, gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
+        return new(db, _content, wallet, gold, tavern, NullLogger<WorldPveService>.Instance,
+            new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance));
+    }
     private DelveService Delve => new(_db);
 
     /// <summary>A realm with the player's capital; the Earth Kingdom open (or not), and their company abroad there (or at home).</summary>
@@ -222,6 +236,56 @@ public class DelveTests : IDisposable
         Assert.Equal(1, bossDrops.Where(d => d.Material == GemRules.DeepGeode).Sum(d => d.Quantity));
         Assert.DoesNotContain(bossDrops, d => d.Material == GemRules.Geode);
         Assert.Equal(1, plainDrops.Where(d => d.Material == GemRules.Geode).Sum(d => d.Quantity));
+    }
+
+    [Fact]
+    public async Task ABoss_GivesGlimmerBack_OnlyUntilItFirstFalls()
+    {
+        var (instance, company) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 9);
+        async Task<int> GlimmerPlannedAsync(Guid run) =>
+            WorldPveService.DropsOf(await _db.PveRuns.SingleAsync(r => r.Id == run))!
+                .Where(d => d.Material == GlimmerRules.Name).Sum(d => d.Quantity);
+
+        // Not beaten yet: the stratum boss gives 2 back (it burns 1), and still does on a second try after a loss.
+        var (_, tried, _) = await BeginAsync(instance, company, 10);
+        Assert.Equal(2, await GlimmerPlannedAsync(tried));
+        var (_, triedAgain, _) = await BeginAsync(instance, company, 10);
+        Assert.Equal(2, await GlimmerPlannedAsync(triedAgain));
+        await WinAsync(instance, triedAgain);
+
+        // Beaten: replaying it gives none back, so the leg never pays for itself (Mike, 2026-12-10). Its geodes stay.
+        var (_, replay, _) = await BeginAsync(instance, company, 10);
+        Assert.Equal(0, await GlimmerPlannedAsync(replay));
+        Assert.Contains(WorldPveService.DropsOf(await _db.PveRuns.SingleAsync(r => r.Id == replay))!, d => d.Material == GemRules.DeepGeode);
+        var (_, earlierBoss, _) = await BeginAsync(instance, company, 5);
+        Assert.Equal(0, await GlimmerPlannedAsync(earlierBoss));
+    }
+
+    [Fact]
+    public async Task TwoClaimsOfOneLeg_SentAtOnce_PayOnce()
+    {
+        var (instance, company) = await SeedAsync();
+        await Delve.DebugSetDeepestAsync(instance, TestIds.Player, 9);
+        var (_, runId, _) = await BeginAsync(instance, company, 10);
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+        await _db.SaveChangesAsync();
+        int glimmerBefore = await GlimmerAsync(instance);
+
+        // The second request has read the open run before the first one claims it.
+        await using var second = TestDb.Create(_store);
+        await second.PveRuns.SingleAsync(r => r.Id == runId);
+
+        var (won, paid, _) = await Pve.ClaimAsync(instance, TestIds.Player, "Mira", new PveClaimRequest(runId, SharedContract.Version, KillCount: 999));
+        var (late, twice, _) = await PveOn(second).ClaimAsync(instance, TestIds.Player, "Mira", new PveClaimRequest(runId, SharedContract.Version, KillCount: 999));
+
+        Assert.True(won.Succeeded, won.Message);
+        Assert.True(paid!.Delve!.NewDeepest);
+        Assert.Equal(PveError.RunAlreadyClaimed, late.Error);
+        Assert.Null(twice);
+        // The boss's Glimmer came once.
+        Assert.Equal(glimmerBefore + 2, await GlimmerAsync(instance));
     }
 
     [Fact]

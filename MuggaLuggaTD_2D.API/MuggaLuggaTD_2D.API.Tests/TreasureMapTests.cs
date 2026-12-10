@@ -183,8 +183,13 @@ public class TreasureMapTests : IDisposable
         var map = (await Maps.GrantAsync(_realm, TestIds.Player, "debug", null, regionId: "r2"))!;
 
         var first = await Pve.BeginCacheAsync(_realm, TestIds.Player, await CompanyInAsync("r2", map.Id));
+        string firstPlan = (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == first.RunId)).DropsJson!;
         var second = await Pve.BeginCacheAsync(_realm, TestIds.Player, await CompanyInAsync("r2", map.Id));
-        var won = await ClaimAsync(first.RunId);
+        // Digging again replaces the open run and keeps its drops (epic review, 2026-12-10): before, both stood, each with
+        // its own plan, and the better could be claimed. The first is gone.
+        Assert.Equal(firstPlan, (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == second.RunId)).DropsJson);
+        Assert.False(await _db.PveRuns.AnyAsync(r => r.Id == first.RunId));
+        var won = await ClaimAsync(second.RunId);
 
         Assert.NotNull(won!.Cache);
         Assert.True(won.Cache!.ChestRarity >= ItemRarityTypes.Rare);
@@ -193,7 +198,7 @@ public class TreasureMapTests : IDisposable
         Assert.Equal(TreasureMapRules.CacheGold(GoldRules.GoldForClear(won.Experience)), won.Gold);
         Assert.Equal(won.GoldBalance, await Gold.BalanceAsync(_realm, TestIds.Player));
 
-        // The second run, opened while the map was still held, finds the cache empty.
+        // Claimed once: a second claim of it pays nothing.
         Assert.Null(await ClaimAsync(second.RunId));
         var view = await Maps.ViewAsync(_realm, TestIds.Player);
         Assert.DoesNotContain(view.Held, m => m.Id == map.Id);

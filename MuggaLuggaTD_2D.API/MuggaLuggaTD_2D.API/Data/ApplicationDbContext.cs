@@ -127,6 +127,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             // Claims look up a user's open runs for an instance, so index that path.
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.ClaimedAt });
 
+            // A run pays once: the claim's save updates the row only while ClaimedAt is still what it read (null), so of
+            // two claims racing for one run the second is refused (WorldPveService.TakeRunAsync). No schema change.
+            entity.Property(e => e.ClaimedAt).IsConcurrencyToken();
+
             entity.HasOne(e => e.GameInstance)
                 .WithMany()
                 .HasForeignKey(e => e.GameInstanceId)
@@ -461,6 +465,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<PlayerQuest>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.OfferId }).IsUnique();
+
+            // A quest is handed in once: of two hand-ins racing, the second's save finds HandedInAt set and is refused
+            // (QuestService.HandInAsync), so its chest is paid once. No schema change.
+            entity.Property(e => e.HandedInAt).IsConcurrencyToken();
         });
 
         // Configure FirstStepsProgress (one row per player per realm: a second row would be a second chest)

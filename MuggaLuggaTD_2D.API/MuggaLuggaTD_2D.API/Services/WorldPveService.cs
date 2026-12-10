@@ -173,13 +173,9 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty);
 
         // One open run per player per site: re-entering replaces the previous attempt rather
-        // than accumulating claimable runs.
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
-                        && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0)
-            _context.PveRuns.RemoveRange(existing);
+        // than accumulating claimable runs, and keeps what it was going to drop.
+        var started = DateTime.UtcNow;
+        var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, started);
 
         var run = new PveRun
         {
@@ -188,16 +184,23 @@ public partial class WorldPveService
             LocationId = request.SiteId,
             LocationType = (int)resolved.Site.Type,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = DateTime.UtcNow
+            StartedAt = started
         };
-        // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-        var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
-        // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
-        if (resolved.Site.Type == LocationType.Dungeon)
+        if (carried != null)
         {
-            plan.AddRange(GlimmerRules.ForCave(resolved.Site.Tier,
-                RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type), Random.Shared));
-            StoreDrops(run, plan);
+            StoreDrops(run, carried);
+        }
+        else
+        {
+            // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
+            var plan = PlanDrops(run, FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type);
+            // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
+            if (resolved.Site.Type == LocationType.Dungeon)
+            {
+                plan.AddRange(GlimmerRules.ForCave(resolved.Site.Tier,
+                    RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type), Random.Shared));
+                StoreDrops(run, plan);
+            }
         }
 
         _context.PveRuns.Add(run);
@@ -213,6 +216,21 @@ public partial class WorldPveService
     /// as a lost claim of its own, which Bloodies them there.
     /// </summary>
     public async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> AbandonAsync(
+        Guid gameInstanceId, string userId, PveAbandonRequest request)
+    {
+        try
+        {
+            return await AbandonCoreAsync(gameInstanceId, userId, request);
+        }
+        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        {
+            // A claim settled it first (ClaimedAt is a concurrency token): it was won, so nobody is Bloodied.
+            _context.ChangeTracker.Clear();
+            return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
+        }
+    }
+
+    private async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> AbandonCoreAsync(
         Guid gameInstanceId, string userId, PveAbandonRequest request)
     {
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
@@ -248,8 +266,40 @@ public partial class WorldPveService
     /// <summary>
     /// Claims the conquest for a completed run. Returns the mutated world for the caller to persist
     /// and broadcast, so persistence stays in one place.
+    ///
+    /// <para>A run pays once, and whole (epic review, 2026-12-10). Every kind of claim marks its run claimed and saves
+    /// it before paying anything (<see cref="TakeRunAsync"/>), and ClaimedAt is a concurrency token, so of two claims
+    /// of one run sent at once the second is refused rather than paid again. The claim runs in one transaction, so a
+    /// grant that fails part-way leaves the run open to claim again instead of spent and unpaid.</para>
     /// </summary>
     public async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? UpdatedWorld)> ClaimAsync(
+        Guid gameInstanceId, string userId, string? displayName, PveClaimRequest request)
+    {
+        try
+        {
+            return await Concurrency.TransactionAsync(_context,
+                () => ClaimCoreAsync(gameInstanceId, userId, displayName, request));
+        }
+        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        {
+            _context.ChangeTracker.Clear();
+            return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been claimed."), null, null);
+        }
+    }
+
+    /// <summary>
+    /// Marks <paramref name="run"/> claimed and saves at once, before anything is paid. Of two claims racing for one run,
+    /// the second's save finds ClaimedAt already set (a concurrency token) and throws, which <see cref="ClaimAsync"/>
+    /// turns into <see cref="PveError.RunAlreadyClaimed"/>. It must be its own save: a grant's save retries on a lost
+    /// race (<see cref="Concurrency.RetryAsync{T}"/>) and would reload the run and pay anyway.
+    /// </summary>
+    private async Task TakeRunAsync(PveRun run, DateTime at)
+    {
+        run.ClaimedAt = at;
+        await _context.SaveChangesAsync();
+    }
+
+    private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? UpdatedWorld)> ClaimCoreAsync(
         Guid gameInstanceId, string userId, string? displayName, PveClaimRequest request)
     {
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
@@ -340,6 +390,10 @@ public partial class WorldPveService
         if (notWild != null)
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
 
+        // Every check has passed: the run is taken before anything else is written. A second claim racing this one must
+        // meet the run first (refused, RunAlreadyClaimed), not the site-clear row below (a duplicate key, a 500).
+        await TakeRunAsync(run, DateTime.UtcNow);
+
         switch (outcome)
         {
             case ConquestOutcome.CaptureForPlayer:
@@ -398,8 +452,6 @@ public partial class WorldPveService
                 resolveRestored = after - before;
             }
         }
-
-        run.ClaimedAt = DateTime.UtcNow;
 
         // Rewards are rolled here, from the site, rather than accepted from the client. A
         // self-reported total is unbounded, and fabricated XP/gear inflates the same persisted roster
@@ -669,11 +721,8 @@ public partial class WorldPveService
         if (why != null)
             return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty, null);
 
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
-                        && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0) _context.PveRuns.RemoveRange(existing);
+        // Starting again keeps the open attempt's drops, its boosted piece with them (ReplaceOpenRunsAsync).
+        var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, now);
 
         var run = new PveRun
         {
@@ -685,12 +734,16 @@ public partial class WorldPveService
             StartedAt = now
         };
         var encounter = EncounterOf(rift, index, region);
-        // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them. A rift adds its
-        // own (rift-fights §7): a drop one rarity up and Rift Shards.
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
-        plan.AddRange(RiftLoot.Roll(rift.Kind, index, encounter.Level,
-            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
-            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+        var plan = carried;
+        if (plan == null)
+        {
+            // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them. A rift adds
+            // its own (rift-fights §7): a drop one rarity up and Rift Shards.
+            plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
+            plan.AddRange(RiftLoot.Roll(rift.Kind, index, encounter.Level,
+                RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
+                WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+        }
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
@@ -754,7 +807,7 @@ public partial class WorldPveService
         var region = WorldRegionBlob.ReadRegion(regionNode);
         var encounter = EncounterOf(rift, index, region);
         var now = DateTime.UtcNow;
-        run.ClaimedAt = now;
+        await TakeRunAsync(run, now);
 
         var clear = await ClearOfAsync(gameInstanceId, userId, run.LocationId);
         if (clear == null)
@@ -774,7 +827,10 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
             encounter.Level, encounter.Tier, RiftRules.SiteType);
         rewards.Items = dropped;
-        foreach (var grant in materials) grant.Quantity = (int)RiftRules.Boosted(grant.Quantity);
+        // A rift's boost is on its loot; its Rift Shards are the rift's own rule (RiftLoot.ShardsForWin) and come as rolled
+        // (Mike, 2026-12-10: 1-3 / 2-4 / 3-5 a win, as designed).
+        foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
+            grant.Quantity = (int)RiftRules.Boosted(grant.Quantity);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"rift-claim run={run.Id}");
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"rift-claim run={run.Id}");

@@ -1793,6 +1793,7 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("HandedInAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("OfferId")
@@ -1863,6 +1864,7 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("ClaimedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("DropsJson")

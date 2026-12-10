@@ -60,28 +60,10 @@ public class PveController : ControllerBase
         // so the closing happens here too rather than only when the map is opened.
         await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
 
-        // A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.
-        RiftEncounterDto? rift = null;
-        BountyEncounterDto? bounty = null;
-        CacheEncounterDto? cache = null;
-        HordeEncounterDto? horde = null;
-        DelveEncounterDto? delve = null;
-        PveOutcome outcome;
-        Guid runId;
-        if (RiftRules.IsSiteId(request.SiteId))
-            (outcome, runId, rift) = await _pve.BeginRiftAsync(gameInstanceId, userId, request);
-        else if (BountyRules.IsSiteId(request.SiteId))
-            (outcome, runId, bounty) = await _pve.BeginBountyAsync(gameInstanceId, userId, request);
-        else if (TreasureMapRules.IsSiteId(request.SiteId))
-            (outcome, runId, cache) = await _pve.BeginCacheAsync(gameInstanceId, userId, request);
-        else if (HordeRules.IsSiteId(request.SiteId))
-            (outcome, runId, horde) = await _pve.BeginHordeAsync(gameInstanceId, userId, request);
-        else if (HordeRules.IsPackSiteId(request.SiteId))
-            (outcome, runId, horde) = await _pve.BeginPackAsync(gameInstanceId, userId, request);
-        else if (DelveRules.IsSiteId(request.SiteId))
-            (outcome, runId, delve) = await _pve.BeginDelveAsync(gameInstanceId, userId, request);
-        else
-            (outcome, runId) = await _pve.BeginAsync(gameInstanceId, userId, request);
+        // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
+        // run and open one apiece, every one claimable.
+        var (outcome, runId, rift, bounty, cache, horde, delve) = await _pve.OneBeginAtATimeAsync(gameInstanceId, userId,
+            () => BeginByKindAsync(gameInstanceId, userId, request));
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-BEGIN-DENY", $"user={userId} site={request.SiteId} {outcome.Error}: {outcome.Message}");
@@ -103,6 +85,44 @@ public class PveController : ControllerBase
         // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
         var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve);
         return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay));
+    }
+
+    /// <summary>Opens the run its site's kind calls for. A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.</summary>
+    private async Task<(PveOutcome Outcome, Guid RunId, RiftEncounterDto? Rift, BountyEncounterDto? Bounty, CacheEncounterDto? Cache,
+        HordeEncounterDto? Horde, DelveEncounterDto? Delve)> BeginByKindAsync(Guid gameInstanceId, string userId, PveBeginRequest request)
+    {
+        if (RiftRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, rift) = await _pve.BeginRiftAsync(gameInstanceId, userId, request);
+            return (outcome, runId, rift, null, null, null, null);
+        }
+        if (BountyRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, bounty) = await _pve.BeginBountyAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, bounty, null, null, null);
+        }
+        if (TreasureMapRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, cache) = await _pve.BeginCacheAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, null, cache, null, null);
+        }
+        if (HordeRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, horde) = await _pve.BeginHordeAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, null, null, horde, null);
+        }
+        if (HordeRules.IsPackSiteId(request.SiteId))
+        {
+            var (outcome, runId, horde) = await _pve.BeginPackAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, null, null, horde, null);
+        }
+        if (DelveRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, delve) = await _pve.BeginDelveAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, null, null, null, delve);
+        }
+        var (siteOutcome, siteRunId) = await _pve.BeginAsync(gameInstanceId, userId, request);
+        return (siteOutcome, siteRunId, null, null, null, null, null);
     }
 
     /// <summary>

@@ -57,7 +57,17 @@ public class EnvoyService
             string questId = EnvoyRules.QuestId(world);
             var taken = await _context.PlayerQuests.AsNoTracking()
                 .FirstOrDefaultAsync(q => q.GameInstanceId == gameInstanceId && q.UserId == userId && q.OfferId == questId);
-            if (taken != null) return taken.HandedInAt == null ? taken.Offer.RegionId : null;
+            if (taken != null && taken.HandedInAt != null)
+            {
+                // Handed in, yet the world is still sealed: an unlock that failed before the hand-in rolled back with it
+                // (epic review, 2026-12-10). The quest is paid and gone from the log, so she can never be found again:
+                // open the world now rather than leave the player shut out for good.
+                if (await _worlds.UnlockAsync(gameInstanceId, userId, world, $"envoy {taken.Id} (repaired)"))
+                    _logger.LogWarning("Envoy quest {Quest} was handed in by {User} in {Realm} without opening the world; opened it now.",
+                        taken.Id, userId, gameInstanceId);
+                return null;
+            }
+            if (taken != null) return taken.Offer.RegionId;
 
             int level = await TopHeroLevelAsync(gameInstanceId, userId);
             if (!force && !EnvoyRules.Due(await PathDoneAsync(gameInstanceId, userId), level)) return null;

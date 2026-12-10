@@ -101,8 +101,7 @@ public partial class WorldPveService
             state = await _bounties.StateAsync(gameInstanceId, slot, run.StartedAt);
 
         var now = DateTime.UtcNow;
-        run.ClaimedAt = now;
-        await _context.SaveChangesAsync();
+        await TakeRunAsync(run, now);
         if (state == null)
             return (new PveOutcome(PveError.LocationNotFound, "That champion is gone."), null);
 

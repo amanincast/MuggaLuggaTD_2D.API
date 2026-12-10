@@ -1091,6 +1091,24 @@ public class PartyService
     public async Task<(PartyOutcome Outcome, AmbushClaimResponse? Response)> ClaimAmbushAsync(
         Guid gameInstanceId, string userId, Guid partyId, AmbushClaimRequest request)
     {
+        // Settled once, and whole (epic review, 2026-12-10): the run is marked claimed and saved before anything is paid,
+        // and ClaimedAt is a concurrency token, so of two settles sent at once the second is refused; in one transaction,
+        // so a grant failing part-way leaves the fight to settle again.
+        try
+        {
+            return await Concurrency.TransactionAsync(_context,
+                () => ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request));
+        }
+        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        {
+            _context.ChangeTracker.Clear();
+            return (new PartyOutcome(PartyError.RunNotFound, "That fight has already been settled."), null);
+        }
+    }
+
+    private async Task<(PartyOutcome Outcome, AmbushClaimResponse? Response)> ClaimAmbushCoreAsync(
+        Guid gameInstanceId, string userId, Guid partyId, AmbushClaimRequest request)
+    {
         if (request.SharedContractVersion != SharedContract.Version) return (Mismatch, null);
 
         var world = await LoadWorldAsync(gameInstanceId);
@@ -1120,6 +1138,8 @@ public class PartyService
         run.ClaimedAt = now;
         party.AmbushRunId = null;
         party.AmbushRunStartedAt = null;
+        // Its own save, before any grant: a grant's save retries on a lost race and would reload the run and pay anyway.
+        await _context.SaveChangesAsync();
 
         long experience = 0, gold = 0, balance = 0;
         string? lostCaravanIn = null;

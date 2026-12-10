@@ -76,9 +76,12 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow
         };
         var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType);
-        // A boss chamber gives some Glimmer back; an ordinary one none, so a push never pays for itself.
-        plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
-            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
+        // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
+        // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
+        // itself: leg 10 burns 1 and its boss gave 2 (Mike, 2026-12-10).
+        if (depth > deepest)
+            plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
+                RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
         // Every chamber holds a Geode; a boss's a Deep Geode, a stratum boss's both (§7).
         plan.AddRange(GemRules.Drops(depth,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
@@ -109,7 +112,7 @@ public partial class WorldPveService
     {
         DelveRules.TryParseSiteId(run.LocationId, out int depth);
         var encounter = await DelveEncounterAsync(gameInstanceId, depth);
-        run.ClaimedAt = DateTime.UtcNow;
+        await TakeRunAsync(run, DateTime.UtcNow);
 
         var (deepest, isNew) = await DelveService.ReachAsync(_context, gameInstanceId, userId, depth, run.ClaimedAt.Value);
 

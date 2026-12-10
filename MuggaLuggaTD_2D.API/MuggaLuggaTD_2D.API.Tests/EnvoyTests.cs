@@ -221,6 +221,23 @@ public class EnvoyTests : IDisposable
     }
 
     [Fact]
+    public async Task HerQuestHandedIn_ButTheWorldStillSealed_IsOpenedAtTheNextCheck()
+    {
+        // An unlock lost after the hand-in was kept (before the epic review's fix) left a player shut out for good: the
+        // quest paid and gone, so she could never be found again. The next check opens the world.
+        var (instance, _) = await SeedAsync();
+        await Envoy.CheckAsync(instance, TestIds.Player);
+        var quest = (await _db.PlayerQuests.SingleAsync(q => q.UserId == TestIds.Player && q.OfferId == EnvoyRules.QuestId(OtherWorld.Earth)));
+        quest.DoneAt = quest.HandedInAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        Assert.False(await Worlds.IsUnlockedAsync(instance, TestIds.Player, OtherWorld.Earth));
+
+        Assert.Null(await Envoy.CheckAsync(instance, TestIds.Player));
+
+        Assert.True(await Worlds.IsUnlockedAsync(instance, TestIds.Player, OtherWorld.Earth));
+    }
+
+    [Fact]
     public async Task ACompanyOnTheRoadThere_DoesNotCount()
     {
         var (instance, company) = await SeedAsync();
