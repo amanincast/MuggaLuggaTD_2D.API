@@ -536,7 +536,7 @@ public class LeaderboardService
     }
 
     /// <summary>A Delvers row's <c>Detail</c> when its depth is a finished season's (the ALL-TIME view).</summary>
-    public const string DelversPastSeason = "season";
+    public const string DelversPastSeason = LeaderboardRules.DelversPastSeason;
 
     private sealed record DelveMark(string UserId, int Deepest, DateTime? At, string? Realm, bool Past);
 

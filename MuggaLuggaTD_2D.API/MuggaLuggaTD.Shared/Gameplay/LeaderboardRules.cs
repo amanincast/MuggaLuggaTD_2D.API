@@ -58,6 +58,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How many rows a board shows; the player's own row is pinned below if it is not among them.</summary>
         public const int Top = 50;
 
+        /// <summary>
+        /// A Delvers row's detail when its depth is a finished season's (the ALL-TIME view): the server writes it, the
+        /// client reads it.
+        /// </summary>
+        public const string DelversPastSeason = "season";
+
         /// <summary>A living board is rebuilt when it is older than this.</summary>
         public static readonly TimeSpan LivingMaxAge = TimeSpan.FromHours(1);
 
