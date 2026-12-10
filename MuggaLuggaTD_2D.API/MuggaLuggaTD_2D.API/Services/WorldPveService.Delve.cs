@@ -123,10 +123,10 @@ public partial class WorldPveService
             encounter.Level, encounter.Tier, DelveRules.SiteType);
         rewards.Items = dropped;
 
-        // A stratum boss may leave a piece carrying its influence (earth-kingdom #13): rolled at the claim, since only a
-        // won leg is claimed and the boss falls last. The first defeat this season (a new deepest at a stratum boss) pays
-        // season points, which the controller awards.
-        var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), Random.Shared);
+        // A stratum boss leaves a piece carrying its influence (earth-kingdom #13): rolled at the claim, since only a won
+        // leg is claimed and the boss falls last. Its first defeat this season (a new deepest at a stratum boss) always
+        // drops one and pays season points, which the controller awards; a replay drops one 25% of the time.
+        var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared);
         if (influenced != null) rewards.Items.Add(influenced);
         double firstDefeatPoints = isNew ? BossInfluenceRules.FirstDefeatPoints(depth) : 0;
 

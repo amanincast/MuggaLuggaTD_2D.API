@@ -35,8 +35,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// Boss influences and delve trophies (design earth-kingdom §7 items 3-4, queue earth-kingdom #13; Mike's answers
     /// 2026-12-08 in the queue's ANSWERS.md).
     /// <list type="bullet">
-    /// <item>A <b>stratum boss</b> (every 10th checkpoint) may drop a piece carrying one of its <b>influences</b>
-    /// (<see cref="DropChance"/> a kill; the boss leg can be replayed from the checkpoint before it, so it is farmed).
+    /// <item>A <b>stratum boss</b> (every 10th checkpoint) drops a piece carrying one of its <b>influences</b>:
+    /// always on its first defeat this season, then <see cref="DropChance"/> a kill (Mike, 2026-12-10; the boss leg can
+    /// be replayed from the checkpoint before it, so it is farmed).
     /// Each boss has a <b>pool</b> (<see cref="PoolOf"/>; one each for now, more later as content); each influence has
     /// its own slot. The piece is at least <see cref="MinimumRarity"/>: Magic on the first pass, a tier higher each pass
     /// of 40 below that.</item>
@@ -110,7 +111,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // The drop
         // -----------------------------------------------------------------
 
-        /// <summary>The chance a stratum boss's kill drops an influenced piece (Mike: 25%, the boss leg is replayable).</summary>
+        /// <summary>
+        /// The chance a replayed stratum boss's kill drops an influenced piece (Mike: 25%, the boss leg is replayable).
+        /// Its first defeat always drops one (Mike, 2026-12-10), whatever Glimmer it gave back.
+        /// </summary>
         public const double DropChance = 0.25;
 
         /// <summary>Of drops, the share one tier above the floor, and of those the share two above (a first pass).</summary>
@@ -142,12 +146,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A won leg's influenced piece, or null: none at this depth, the dice said no, or no template fits the
-        /// influence's slot. Rolled at the leg's level like any drop, then the influence is written on it.
+        /// influence's slot. <paramref name="firstDefeat"/> (the leg is a new deepest this season) skips the dice: a
+        /// first defeat always drops one. Rolled at the leg's level like any drop, then the influence is written on it.
         /// </summary>
-        public static ItemSaveData Roll(int depth, int level, IList<ItemTemplate> templates, Random random)
+        public static ItemSaveData Roll(int depth, int level, IList<ItemTemplate> templates, bool firstDefeat, Random random)
         {
             if (!Drops(depth) || templates == null) return null;
-            if (random.NextDouble() >= DropChance) return null;
+            if (!firstDefeat && random.NextDouble() >= DropChance) return null;
             return Make(depth, level, templates, random);
         }
 

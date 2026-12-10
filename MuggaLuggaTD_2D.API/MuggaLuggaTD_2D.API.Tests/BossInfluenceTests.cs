@@ -132,6 +132,23 @@ public class BossInfluenceTests : IDisposable
     }
 
     [Fact]
+    public void AFirstDefeat_AlwaysDrops_AndAReplay_DropsAQuarterOfTheTime()
+    {
+        // Mike, 2026-12-10: certain the first time, 25% on every replay of the same depth.
+        var templates = _content.DroppableItems.ToList();
+        var random = new Random(7);
+        for (int i = 0; i < 200; i++)
+            Assert.NotNull(BossInfluenceRules.Roll(10, DelveRules.Level(10), templates, firstDefeat: true, random));
+
+        int dropped = Enumerable.Range(0, 4000)
+            .Count(_ => BossInfluenceRules.Roll(10, DelveRules.Level(10), templates, firstDefeat: false, random) != null);
+        Assert.InRange(dropped / 4000.0, 0.22, 0.28);
+
+        // A leg with no stratum boss drops nothing, first defeat or not.
+        Assert.Null(BossInfluenceRules.Roll(5, DelveRules.Level(5), templates, firstDefeat: true, random));
+    }
+
+    [Fact]
     public void TheForge_NeverTouchesTheInfluence()
     {
         var piece = BossInfluenceRules.Make(10, 15, _content.DroppableItems.ToList(), new Random(5))!;
@@ -199,7 +216,9 @@ public class BossInfluenceTests : IDisposable
 
         // Farm the boss leg from checkpoint 9: 25% a kill, so 60 kills all but never miss (0.75^60 ≈ 3e-8).
         var influenced = new List<ItemSaveData>();
-        if (first.Delve.InfluenceItemId != null) influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
+        // The first defeat always drops one (Mike, 2026-12-10).
+        Assert.NotNull(first.Delve.InfluenceItemId);
+        influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
         for (int i = 0; i < 60; i++)
         {
             var again = await WinAsync(instance, company, 10);
@@ -244,7 +263,9 @@ public class BossInfluenceTests : IDisposable
 
         // Her stratum is built (queue #9): 25% a kill, so 60 kills all but never miss.
         var influenced = new List<ItemSaveData>();
-        if (first.Delve.InfluenceItemId != null) influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
+        // The first defeat always drops one (Mike, 2026-12-10).
+        Assert.NotNull(first.Delve.InfluenceItemId);
+        influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
         for (int i = 0; i < 60; i++)
         {
             var again = await WinAsync(instance, company, 20);
@@ -268,7 +289,9 @@ public class BossInfluenceTests : IDisposable
 
         // Its stratum is built (queue #11): 25% a kill, so 60 kills all but never miss.
         var influenced = new List<ItemSaveData>();
-        if (first.Delve.InfluenceItemId != null) influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
+        // The first defeat always drops one (Mike, 2026-12-10).
+        Assert.NotNull(first.Delve.InfluenceItemId);
+        influenced.Add(first.Items.Single(i => i.Id == first.Delve.InfluenceItemId));
         for (int i = 0; i < 60; i++)
         {
             var again = await WinAsync(instance, company, 40);
