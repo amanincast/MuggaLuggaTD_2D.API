@@ -35,7 +35,7 @@ public static class RateLimits
 
     public const string Refused = "Slow down a moment.";
 
-    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge" };
+    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/" };
 
     /// <summary>Routes never limited: content, login and register, saves, the hub, the version check, health.</summary>
     public static bool IsExempt(HttpRequest request)

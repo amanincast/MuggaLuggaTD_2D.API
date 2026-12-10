@@ -175,7 +175,7 @@ public partial class WorldPveService
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
         var started = DateTime.UtcNow;
-        var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, started);
+        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started);
 
         var run = new PveRun
         {
@@ -185,7 +185,8 @@ public partial class WorldPveService
             LocationType = (int)resolved.Site.Type,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = started,
-            FightLevel = FightLevel(resolved),
+            // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's.
+            FightLevel = carried != null && carriedLevel.HasValue ? carriedLevel : FightLevel(resolved),
         };
         if (carried != null)
         {

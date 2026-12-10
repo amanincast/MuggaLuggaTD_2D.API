@@ -48,18 +48,27 @@ public partial class WorldPveService
     /// plan; the next attempt rolls its own. Horde fights and warbands replace their open run here too but roll afresh,
     /// since giving them up is free and carrying would stop nothing.</para>
     /// </summary>
-    private async Task<List<RunDrop>?> ReplaceOpenRunsAsync(Guid gameInstanceId, string userId, string siteId, DateTime now)
+    private async Task<List<RunDrop>?> ReplaceOpenRunsAsync(Guid gameInstanceId, string userId, string siteId, DateTime now) =>
+        (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, now)).Plan;
+
+    /// <summary>
+    /// <see cref="ReplaceOpenRunsAsync"/>, with the level the carried plan was rolled at (<see cref="PveRun.FightLevel"/>,
+    /// null when none was kept), so a site's re-begin keeps pricing at the level its drops came from.
+    /// </summary>
+    private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
+        string siteId, DateTime now)
     {
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null)
             .ToListAsync();
-        if (open.Count == 0) return null;
+        if (open.Count == 0) return (null, null);
         _context.PveRuns.RemoveRange(open);
-        return open
+        var carried = open
             .Where(r => now - r.StartedAt <= RunExpiry)
             .OrderByDescending(r => r.StartedAt)
-            .Select(DropsOf)
-            .FirstOrDefault(plan => plan != null);
+            .Select(r => (Plan: DropsOf(r), r.FightLevel))
+            .FirstOrDefault(c => c.Plan != null);
+        return (carried.Plan, carried.FightLevel);
     }
 
     /// <summary>

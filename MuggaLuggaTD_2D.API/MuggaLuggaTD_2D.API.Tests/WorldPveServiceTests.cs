@@ -557,6 +557,24 @@ public class WorldPveServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartingAgain_CarriesThePlan_AndTheLevelItWasRolledAt()
+    {
+        var region = TestWorld.Region();
+        var instanceId = await SeedWorldAsync(region);
+        var site = TestWorld.SiteOfType(region, LocationType.Dungeon);
+        var firstId = await OpenRunAsync(instanceId, TestIds.Player, site.SiteId);
+        var first = await _db.PveRuns.SingleAsync(r => r.Id == firstId);
+        // As if begun while the Riftborn held the land.
+        first.FightLevel = RiftRules.SteppedLevel(site.Level);
+        await _db.SaveChangesAsync();
+
+        var againId = await OpenRunAsync(instanceId, TestIds.Player, site.SiteId);
+        var again = await _db.PveRuns.SingleAsync(r => r.Id == againId);
+        Assert.Equal(first.DropsJson, again.DropsJson);
+        Assert.Equal(RiftRules.SteppedLevel(site.Level), again.FightLevel);
+    }
+
+    [Fact]
     public async Task ARunCanOnlyBeClaimedOnce()
     {
         var region = TestWorld.Region();

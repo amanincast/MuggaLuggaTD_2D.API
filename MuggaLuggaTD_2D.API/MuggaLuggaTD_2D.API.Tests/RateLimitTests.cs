@@ -55,6 +55,7 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", Realm + "/quests/accept", true)]
     [InlineData("POST", Realm + "/hiring/hire", true)]
     [InlineData("POST", Realm + "/forge/temper", true)]
+    [InlineData("POST", Realm + "/other-worlds/debug/forget", false)]
     [InlineData("GET", Realm + "/bazaar", false)]
     [InlineData("POST", Realm + "/parties/travel", false)]
     public void TradesAreWritesToTheBazaarQuestsHiringAndTheForge(string method, string path, bool trade) =>
