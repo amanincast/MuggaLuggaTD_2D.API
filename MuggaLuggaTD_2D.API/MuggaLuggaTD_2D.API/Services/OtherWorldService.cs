@@ -61,8 +61,10 @@ public class OtherWorldService
         catch (DbUpdateException duplicate) when (duplicate.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             // Two unlocks at once: the unique index kept one, which is all that was wanted. Only this row is let go: the
-            // caller (the Envoy's hand-in) has its own changes in hand. Any other failure is thrown, so a hand-in that
-            // could not open the world rolls back whole rather than being kept without it (epic review, 2026-12-10).
+            // caller has its own changes in hand. Any other failure is thrown, so a hand-in that could not open the world
+            // rolls back whole rather than being kept without it (epic review, 2026-12-10). Inside the hand-in's
+            // transaction the failed insert does not abort the rest: EF Core saves behind a savepoint of its own and
+            // rolls back to it (pinned on Postgres by ConcurrencyTests.AnUnlockThatLosesTheRace_InsideATransaction).
             _context.Entry(row).State = EntityState.Detached;
             return false;
         }

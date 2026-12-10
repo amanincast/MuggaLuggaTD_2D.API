@@ -156,6 +156,97 @@ public class ConcurrencyTests
         await using var check = scratch.Context();
         Assert.Equal(20, (long)(await check.PlayerGold.SingleAsync()).SettledGold);
     }
+
+    [PostgresFact]
+    public async Task AnUnlockThatLosesTheRace_InsideATransaction_KeepsTheRestOfIt()
+    {
+        // The Envoy's hand-in pays, then unlocks, in one transaction. If another unlock commits the same row while this
+        // one waits on it, the unique violation must not abort the hand-in: on Postgres its COMMIT would then roll the
+        // chest and gold back while the request reported success (epic review, 2026-12-10). EF Core's own savepoint
+        // around SaveChanges confines it; this pins that on a real database.
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realmId;
+        await using (var seed = scratch.Context())
+        {
+            realmId = (await seed.AddInstanceAsync()).Id;
+            seed.Users.Add(new ApplicationUser { Id = User, UserName = "Player" });
+            seed.PlayerGold.Add(new PlayerGold { GameInstanceId = realmId, UserId = User, SettledGold = 100, LastSettledAt = DateTime.UtcNow });
+            await seed.SaveChangesAsync();
+        }
+
+        // The other unlock has written its row and not yet committed.
+        await using var other = scratch.Context();
+        await using var otherTransaction = await other.Database.BeginTransactionAsync();
+        other.PlayerOtherWorlds.Add(new PlayerOtherWorld { GameInstanceId = realmId, UserId = User, World = OtherWorldRules.Key(OtherWorld.Earth) });
+        await other.SaveChangesAsync();
+
+        await using var handIn = scratch.Context();
+        var paying = Concurrency.TransactionAsync(handIn, async () =>
+        {
+            await Gold(handIn).GrantAsync(realmId, User, 50, "the Envoy's gold");
+            // Sees no row yet (not committed), inserts, and waits on the other's key until it commits.
+            bool opened = await new OtherWorldService(handIn, new FakeSessionLog()).UnlockAsync(realmId, User, OtherWorld.Earth, "test");
+            await Gold(handIn).GrantAsync(realmId, User, 5, "after the unlock");
+            return opened;
+        });
+        // Commit the other only once the hand-in's insert is waiting on its row, so the race is the one we mean.
+        await using (var watch = scratch.Context())
+        {
+            var waitingSince = DateTime.UtcNow;
+            while (await watch.Database.SqlQuery<int>(
+                       $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+                       .SingleAsync() == 0)
+            {
+                Assert.True(DateTime.UtcNow - waitingSince < TimeSpan.FromSeconds(15), "the hand-in never waited on the other's row");
+                Assert.False(paying.IsCompleted, "the hand-in finished without inserting (it saw the row already)");
+                await Task.Delay(50);
+            }
+        }
+        await otherTransaction.CommitAsync();
+
+        Assert.False(await paying);   // the other unlock opened it
+        await using var check = scratch.Context();
+        Assert.Equal(155, (long)(await check.PlayerGold.SingleAsync()).SettledGold);
+        Assert.Single(await check.PlayerOtherWorlds.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task TwoBeginsAtOnce_ByOnePlayer_RunOneAfterTheOther_WhileAnotherPlayersDoNotWait()
+    {
+        // Begins sent at once each missed the other's open run and opened one apiece (epic review, 2026-12-10).
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realmId;
+        await using (var seed = scratch.Context()) realmId = (await seed.AddInstanceAsync()).Id;
+        WorldPveService PveOn(ApplicationDbContext db) =>
+            new(db, new FakeGameContent(), Wallet(db), Gold(db), null!, NullLogger<WorldPveService>.Instance,
+                new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance));
+
+        await using var first = scratch.Context();
+        await using var second = scratch.Context();
+        await using var rival = scratch.Context();
+        var firstHolds = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
+
+        var firstBegin = PveOn(first).OneBeginAtATimeAsync(realmId, User, async () =>
+        {
+            order.Enqueue("first in");
+            firstHolds.SetResult();
+            await release.Task;
+            order.Enqueue("first out");
+            return 1;
+        });
+        await firstHolds.Task;
+        var secondBegin = PveOn(second).OneBeginAtATimeAsync(realmId, User, async () => { order.Enqueue("second in"); await Task.Yield(); return 2; });
+        // Another player's begin does not wait on this one's.
+        Assert.Equal(3, await PveOn(rival).OneBeginAtATimeAsync(realmId, TestIds.Rival, () => Task.FromResult(3)));
+
+        await Task.Delay(300);
+        Assert.DoesNotContain("second in", order);   // still waiting on the first
+        release.SetResult();
+        await Task.WhenAll(firstBegin, secondBegin);
+        Assert.Equal(new[] { "first in", "first out", "second in" }, order.ToArray());
+    }
 }
 
 /// <summary>Runs only where the local Postgres (Docker) answers; skipped elsewhere.</summary>

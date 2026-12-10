@@ -51,10 +51,8 @@ public partial class WorldPveService
         if (unavailable != null)
             return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
 
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0) _context.PveRuns.RemoveRange(existing);
+        // The open attempt is replaced; its plan is not carried: giving a horde fight up is free, so it would stop nothing.
+        await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
         var run = new PveRun
         {
@@ -304,10 +302,8 @@ public partial class WorldPveService
         if (unavailable != null)
             return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
 
-        var existing = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == request.SiteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (existing.Count > 0) _context.PveRuns.RemoveRange(existing);
+        // As a horde fight: replaced, its plan not carried (giving a warband up is free).
+        await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
         var run = new PveRun
         {

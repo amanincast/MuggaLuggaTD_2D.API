@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 using StateManagement.Models;
 
@@ -44,7 +45,8 @@ public partial class WorldPveService
     /// <para>Starting a fight again keeps what it was going to drop (epic review, 2026-12-10). The begin response shows
     /// the plan, so a plan rolled anew on every begin let a player start over and over, free, until it showed the drop
     /// they wanted, a rift's boosted piece above all. Winning (the claim) or giving up (abandon, which Bloodies) ends a
-    /// plan; the next attempt rolls its own.</para>
+    /// plan; the next attempt rolls its own. Horde fights and warbands replace their open run here too but roll afresh,
+    /// since giving them up is free and carrying would stop nothing.</para>
     /// </summary>
     private async Task<List<RunDrop>?> ReplaceOpenRunsAsync(Guid gameInstanceId, string userId, string siteId, DateTime now)
     {
@@ -59,6 +61,24 @@ public partial class WorldPveService
             .Select(DropsOf)
             .FirstOrDefault(plan => plan != null);
     }
+
+    /// <summary>
+    /// Runs one begin for this player at a time (epic review, 2026-12-10). Begins sent at once would each read the
+    /// player's open runs before the others had saved theirs, so none replaced the rest: N runs at one site, each with
+    /// its own plan, every one claimable. In a transaction holding a lock on (realm, player), a second begin waits for
+    /// the first and then sees, and replaces, its run. A Postgres advisory lock: no row or schema of its own, and gone
+    /// with the transaction. The in-memory store (tests) runs the begin as it is.
+    /// </summary>
+    public Task<T> OneBeginAtATimeAsync<T>(Guid gameInstanceId, string userId, Func<Task<T>> begin) =>
+        Concurrency.TransactionAsync(_context, async () =>
+        {
+            if (_context.Database.IsRelational())
+            {
+                long key = unchecked((long)Naming.Hash($"pve-begin:{gameInstanceId}:{userId}"));
+                await _context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})");
+            }
+            return await begin();
+        });
 
     /// <summary>Stores a plan on a run (before it is saved): the record the claim grants from.</summary>
     public static void StoreDrops(PveRun run, List<RunDrop> plan) =>
