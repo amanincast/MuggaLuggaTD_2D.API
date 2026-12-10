@@ -192,7 +192,8 @@ faction per realm, and `FactionRaid` rows for what they do.
   `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
 - **Delvers** (earth-kingdom #6): `GET leaderboards/delvers` (`LeaderboardService.DelversAsync`, live, each player's deepest in
   any realm, the earlier first on a tie); the delve state carries the realm's ten (`DelveStateDto.Realm`). The season's close
-  writes `SeasonResult.DelveDepth` (read before `DelveService.ResetRealmAsync`) for the Chronicles.
+  writes `SeasonResult.DelveDepth` (read before `DelveService.ResetRealmAsync`) for the Chronicles and for `?view=alltime`
+  (#17: the best of this season and every finished one; a past season's row carries `Detail` "season").
 - **Glimmer** (`GlimmerRules`, `MaterialCategory.Fuel`, earth-kingdom #4, shared 2.7.0): a leg burns 1/2/3 by depth
   (`BeginDelveAsync`, after every other check; `PveError.NotEnoughMaterials`). Mine and Quarry workers turn up 1 per 40
   goods (`HiringService.SettleAllAsync`); a cleared Dungeon site drops 1-3 by tier, a delve boss chamber 1 or 2.
