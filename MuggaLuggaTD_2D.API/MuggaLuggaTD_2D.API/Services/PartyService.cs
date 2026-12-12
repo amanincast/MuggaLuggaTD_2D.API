@@ -1068,7 +1068,7 @@ public partial class PartyService
         var now = DateTime.UtcNow;
         SettleArrival(party, now);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Call it back to take the reins."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. STOP it first."), null);
         if (party.State == CompanyState.Ambushed)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is halted by an ambush: fight or flee."), null);
         if (party.State is not (CompanyState.Travelling or CompanyState.Returning) || party.DepartedAt == null)
