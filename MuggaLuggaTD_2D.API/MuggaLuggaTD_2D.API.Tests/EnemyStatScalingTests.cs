@@ -35,6 +35,17 @@ public class EnemyStatScalingTests
     }
 
     [Fact]
+    public void FightsToughenFromLevelSix_AndStopAtThirty()
+    {
+        Assert.Equal(EnemyStatScaling.ScaledHealth(100, 5), EnemyStatScaling.FightHealth(100, 5));
+        Assert.Equal(1.1f, EnemyStatScaling.Toughness(6), 3);
+        Assert.Equal(2.5f, EnemyStatScaling.Toughness(20), 3);
+        Assert.Equal(3.5f, EnemyStatScaling.Toughness(30), 3);
+        Assert.Equal(3.5f, EnemyStatScaling.Toughness(120), 3);
+        Assert.Equal(1438, EnemyStatScaling.FightHealth(100, 20)); // 575 x 2.5
+    }
+
+    [Fact]
     public void TheRewardIsPricedFromTheSameGrowthTheFightUses()
     {
         // The fight scales by HealthPerLevel; the reward by SurvivalData's EnemyHealthMultiplierPerLevel. They agreed by

@@ -430,7 +430,8 @@ namespace MuggaLuggaTD.Shared
         // 2.14.0 - A stratum boss always drops its influence on its first defeat this season (Mike, 2026-12-10); a replay
         //   still drops one 25% of the time.
         // 2.15.0 - Gear balance (Mike 2026-12-12): a piece with no pool never rolls the gem-only lines (RolledTypes; old ones
-        //   re-rolled by the API's migration).
+        //   re-rolled by the API's migration); health lines roll half as much (HealthBaseMax 20, old ones halved); enemies
+        //   fight with more health from level 6 (EnemyStatScaling.Toughness), and pay the same.
         public const string Version = "2.15.0";
     }
 }

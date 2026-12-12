@@ -29,6 +29,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const float HealthPerLevel = 0.25f;
 
         /// <summary>
+        /// What a fight's enemies have on top of that, against heroes in gear (Mike, 2026-12-12): nothing to level 5, then a
+        /// tenth of their health more each level, so x2.5 at 20 and x3.5 at 30, where it stops (the Shaft goes past 100). A
+        /// geared level-20 party killed 96% of a Great Rift Heart's enemies before they landed a blow. The reward is not
+        /// priced from this (<see cref="ScaledHealth"/> is), so tougher enemies pay the same.
+        /// </summary>
+        public const int ToughnessFrom = 5, ToughnessTo = 30;
+        public const float ToughnessPerLevel = 0.1f;
+
+        /// <summary>How many times its <see cref="ScaledHealth"/> an enemy of <paramref name="level"/> fights with.</summary>
+        public static float Toughness(long level) =>
+            1f + ToughnessPerLevel * Math.Max(0, Math.Min(level, ToughnessTo) - ToughnessFrom);
+
+        /// <summary>The health an enemy of <paramref name="level"/> fights with.</summary>
+        public static long FightHealth(long baseHealth, long level, float healthPerLevel = HealthPerLevel) =>
+            (long)Math.Round(ScaledHealth(baseHealth, level, healthPerLevel) * (double)Toughness(level));
+
+        /// <summary>
         /// What share of an ability's listed damage an enemy actually deals. The ability's own number
         /// is what a <i>player</i> hits for; an enemy swinging the same weapon hits for less, because
         /// the player faces a wave of them at once.

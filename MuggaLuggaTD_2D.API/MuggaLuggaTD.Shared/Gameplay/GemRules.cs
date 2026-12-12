@@ -53,7 +53,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // -----------------------------------------------------------------
 
         /// <summary>
-        /// The line a gem adds: Garnet +40 health (a Common tier-1 health line's top), Topaz +6% damage of every affinity,
+        /// The line a gem adds: Garnet +40 health (twice a Common tier-1 health line's top), Topaz +6% damage of every affinity,
         /// Jade -5% cooldown, Onyx +8% defense. A Flawless gem twice that. Null for a name that is not a gem.
         /// </summary>
         public static (ItemExplicitTypes Type, float Value)? StatOf(string gem)

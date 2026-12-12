@@ -325,12 +325,19 @@ namespace Items.Utilities
         /// <summary>What a flat damage value rolled at the old base (5) is multiplied by to sit at the same place now.</summary>
         public const float FlatDamageRescale = FlatDamageBaseMax / 5f;
 
+        /// <summary>
+        /// The most a Common health attribute rolls at tier 1. Was 40: a full Rare set took level-30 heroes from 216-581 health
+        /// to 1,380-3,581, so nobody needed a healer (Mike, 2026-12-12). The API's HalveGearHealth migration halved the
+        /// lines rolled before. A gem's health is its own number (<c>GemRules</c>).
+        /// </summary>
+        public const float HealthBaseMax = 20f;
+
         private static float GetBaseMaxValue(ItemExplicitTypes type)
         {
             switch (type)
             {
                 case ItemExplicitTypes.Health:
-                    return 40f;
+                    return HealthBaseMax;
                 case ItemExplicitTypes.IncreasedDefensePercent:
                     return 5f;
                 case ItemExplicitTypes.EvasionFlat:
