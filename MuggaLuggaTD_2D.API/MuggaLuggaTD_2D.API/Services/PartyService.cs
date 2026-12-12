@@ -73,14 +73,6 @@ public record PartyOutcome(PartyError Error, string? Message = null)
 /// </summary>
 public partial class PartyService
 {
-    /// <summary>
-    /// One first company per player per realm. Forming it is lazy (the first read of anyone's companies), and
-    /// the Hall opens with several such reads at once (the companies, the letters' catch-up): two arriving
-    /// together each saw none and each formed a Vanguard, the same four in both (playtest 2026-10-08).
-    /// Per-process, like the season's close; a second API instance would need a database-level claim.
-    /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> FirstCompanyLocks = new();
-
     private readonly ApplicationDbContext _context;
     private readonly TavernService _tavern;
     private readonly IGameContentProvider _content;
@@ -210,7 +202,11 @@ public partial class PartyService
     /// <summary>A rival's power as the roster shows it: to the nearest 100, never below 100 for anyone at all.</summary>
     public static int ApproxPower(float power) => power <= 0 ? 0 : Math.Max(100, (int)(Math.Round(power / 100f) * 100));
 
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> CreateAsync(
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> CreateAsync(
+        Guid gameInstanceId, string userId, PartyCreateRequest request) =>
+        OneMusterAtATimeAsync(_context, gameInstanceId, userId, () => CreateCoreAsync(gameInstanceId, userId, request));
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> CreateCoreAsync(
         Guid gameInstanceId, string userId, PartyCreateRequest request)
     {
         if (request.SharedContractVersion != SharedContract.Version)
@@ -248,7 +244,11 @@ public partial class PartyService
         return (check, await ResponseAsync(gameInstanceId, userId, world));
     }
 
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> UpdateAsync(
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> UpdateAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyUpdateRequest request) =>
+        OneMusterAtATimeAsync(_context, gameInstanceId, userId, () => UpdateCoreAsync(gameInstanceId, userId, partyId, request));
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> UpdateCoreAsync(
         Guid gameInstanceId, string userId, Guid partyId, PartyUpdateRequest request)
     {
         if (request.SharedContractVersion != SharedContract.Version)
@@ -282,7 +282,11 @@ public partial class PartyService
     /// Disbands a company; its members are simply free. A player always keeps one, and a company that
     /// is away - on the road, in a fight, stationed - comes home before it can be disbanded.
     /// </summary>
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> DisbandAsync(
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> DisbandAsync(
+        Guid gameInstanceId, string userId, Guid partyId) =>
+        OneMusterAtATimeAsync(_context, gameInstanceId, userId, () => DisbandCoreAsync(gameInstanceId, userId, partyId));
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> DisbandCoreAsync(
         Guid gameInstanceId, string userId, Guid partyId)
     {
         var world = await LoadWorldAsync(gameInstanceId);
@@ -379,7 +383,11 @@ public partial class PartyService
     /// 2026-12-06), and only for a world this player has opened. The company then stands on no hex: its region and
     /// site are cleared, so nothing at home finds it, and its heroes are committed "abroad" until it is recalled.
     /// </summary>
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> PortalAsync(
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> PortalAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyPortalRequest request) =>
+        OneMusterAtATimeAsync(_context, gameInstanceId, userId, () => PortalCoreAsync(gameInstanceId, userId, partyId, request));
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> PortalCoreAsync(
         Guid gameInstanceId, string userId, Guid partyId, PartyPortalRequest request)
     {
         if (request.SharedContractVersion != SharedContract.Version)
@@ -397,7 +405,7 @@ public partial class PartyService
 
         bool unlocked = await _context.PlayerOtherWorlds.AnyAsync(w =>
             w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == info.Key);
-        var capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
+        var capital = CapitalOf(world, userId);
         var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
         bool inCapital = capital != null && party.WorldId == null
                          && string.Equals(party.RegionId, capital.RegionId, StringComparison.Ordinal);
@@ -428,6 +436,7 @@ public partial class PartyService
         party.SiteId = null;
         ClearJourney(party);
         ClearPurpose(party);
+        party.PledgedIdsJson = NoPledges;
         party.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
@@ -1395,7 +1404,15 @@ public partial class PartyService
 
         if (newName != null) party.Name = newName;
         if (banner != null) party.Banner = banner.ToLowerInvariant();
-        if (members != null) party.CharacterIdsJson = MarchingArmy.WriteIds(members);
+        if (members != null)
+        {
+            party.CharacterIdsJson = MarchingArmy.WriteIds(members);
+            ForgetPledges(parties.Append(party), members);   // placed by hand: nobody waits for them any more
+            // A place given away by hand is gone for whoever waited for it: the last to ask stay at the Hall.
+            var waiting = MarchingArmy.ReadIds(party.PledgedIdsJson);
+            int room = CompanyRules.MaxSize - members.Count;
+            if (waiting.Count > room) party.PledgedIdsJson = MarchingArmy.WriteIds(waiting.Take(room).ToList());
+        }
         foreach (var (from, id) in moving)
         {
             var left = MarchingArmy.ReadIds(from.CharacterIdsJson).Where(x => x != id).ToList();
@@ -1415,6 +1432,8 @@ public partial class PartyService
         if (save == null) return new PartyOutcome(PartyError.NoRoster, "You have no roster in this realm yet.");
 
         var owned = save.Characters.Where(c => c?.Id != null).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        // Hired since the save was last written: theirs from the hire on.
+        owned.UnionWith((await _tavern.ReadHiredAsync(gameInstanceId, userId)).Select(h => h.CharacterId));
         var stranger = members.FirstOrDefault(id => !owned.Contains(id));
         if (stranger != null) return new PartyOutcome(PartyError.NotYourCharacter, $"{stranger} is not one of your characters.");
 
@@ -1426,7 +1445,7 @@ public partial class PartyService
         // Where everyone is (world roster, Mike 2026-12-05): heroes change companies only in the same region. A hero in no
         // company is at the Hall, in the capital region. Those already in this company stay, wherever it is.
         var already = MarchingArmy.ReadIds(party.CharacterIdsJson).ToHashSet(StringComparer.Ordinal);
-        string? capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId))?.RegionId;
+        string? capital = CapitalOf(world, userId)?.RegionId;
         string? here = party.RegionId ?? capital;
 
         foreach (var other in parties)
@@ -1511,9 +1530,18 @@ public partial class PartyService
     {
         var ids = characterIds.ToHashSet(StringComparer.Ordinal);
         if (ids.Count == 0) return;
+        await OneMusterAtATimeAsync(context, gameInstanceId, userId, async () =>
+        {
+            await ReleaseCoreAsync(context, gameInstanceId, userId, ids);
+            return true;
+        });
+    }
 
+    private static async Task ReleaseCoreAsync(ApplicationDbContext context, Guid gameInstanceId, string userId, HashSet<string> ids)
+    {
+        await Concurrency.RefreshAsync<PlayerParty>(context, p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         var parties = await context.PlayerParties.Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).ToListAsync();
-        bool changed = false;
+        bool changed = ForgetPledges(parties, ids);
         foreach (var party in parties)
         {
             var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
@@ -1554,22 +1582,18 @@ public partial class PartyService
         if (parties.Count > 0)
         {
             await PlaceStraysAsync(parties, world, userId);
-            return await SettledAsync(gameInstanceId, parties);
+            return await SettlePledgesAsync(gameInstanceId, userId, world, await SettledAsync(gameInstanceId, parties));
         }
 
-        var gate = FirstCompanyLocks.GetOrAdd($"{gameInstanceId}:{userId}", _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync();
-        try
+        return await OneMusterAtATimeAsync(_context, gameInstanceId, userId, async () =>
         {
-            // Re-read inside the gate: a request that got here first may have formed it while we waited.
+            // One first company per player per realm. Forming it is lazy, and the Hall opens with several reads at once: two
+            // arriving together each saw none and each formed a Vanguard, the same four in both (playtest 2026-10-08).
+            // Re-read inside the lock: a request that got here first may have formed it while we waited.
             parties = await ReadPartiesAsync(gameInstanceId, userId);
             if (parties.Count > 0) return await SettledAsync(gameInstanceId, parties);
             return new List<PlayerParty> { await FormFirstAsync(gameInstanceId, userId, world) };
-        }
-        finally
-        {
-            gate.Release();
-        }
+        });
     }
 
     private Task<List<PlayerParty>> ReadPartiesAsync(Guid gameInstanceId, string userId) =>
@@ -1625,11 +1649,11 @@ public partial class PartyService
     /// <summary>Stands a company at the keep of its player's capital, if they have one.</summary>
     private static void StandAtCapital(PlayerParty party, JsonNode world, string userId)
     {
-        var capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
+        var capital = CapitalOf(world, userId);
         if (capital == null) return;
 
         party.RegionId = capital.RegionId;
-        party.SiteId = RegionGenerator.Generate(capital).Sites.FirstOrDefault(s => s.Type == LocationType.Castle)?.SiteId;
+        party.SiteId = KeepOf(capital);
     }
 
     /// <summary>
@@ -1668,7 +1692,8 @@ public partial class PartyService
             parties.Select(p => new PartyDto(p.Id, p.Name, p.Banner, MarchingArmy.ReadIds(p.CharacterIdsJson),
                 p.SortOrder, p.State, p.RegionId, p.SiteId, JourneyOf(p), AmbushOf(p, world, invasions), AutoOf(p),
                 p.CaravanQuestId is Guid q && p.CaravanWagons > 0 ? new CaravanDto(q, p.CaravanWagons) : null, p.WorldId,
-                p.PurposeSiteId, p.PurposeAt is DateTime sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null)).ToList(),
+                p.PurposeSiteId, p.PurposeAt is DateTime sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null,
+                MarchingArmy.ReadIds(p.PledgedIdsJson))).ToList(),
             CompanyRules.MaxCompanies(standing.Cap),
             CompanyRules.MaxSize,
             standing.Cap,
