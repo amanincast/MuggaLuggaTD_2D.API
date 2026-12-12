@@ -717,7 +717,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The chest's pieces: one of <paramref name="tier"/>, and <see cref="ChestPieces"/> - 1 more, each one
         /// or more tiers lower and never below Common.
         /// </summary>
-        public static List<ItemSaveData> RollChest(IList<ItemTemplate> templates, Random random, int level, ItemRarityTypes tier)
+        public static List<ItemSaveData> RollChest(IReadOnlyList<ItemTemplate> templates, Random random, int level, ItemRarityTypes tier)
         {
             var pieces = new List<ItemSaveData>();
             var best = FirstStepsRules.RollPiece(templates, random, level, tier);
