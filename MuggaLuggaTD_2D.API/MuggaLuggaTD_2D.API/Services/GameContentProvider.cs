@@ -258,7 +258,8 @@ public class GameContentProvider : IGameContentProvider
                     ItemName = i.ItemName,
                     ItemType = i.ItemType,
                     ImplicitPool = i.ImplicitPool,
-                    ExplicitPool = i.ExplicitPool
+                    ExplicitPool = i.ExplicitPool,
+                    Classes = i.Classes
                 })
                 .ToList();
 
@@ -345,6 +346,7 @@ public class GameContentProvider : IGameContentProvider
         public Enums.ItemTypes ItemType { get; set; }
         public List<Enums.ItemImplicitTypes> ImplicitPool { get; set; } = new();
         public List<Enums.ItemExplicitTypes> ExplicitPool { get; set; } = new();
+        public List<string> Classes { get; set; } = new();
     }
 
     /// <summary>
