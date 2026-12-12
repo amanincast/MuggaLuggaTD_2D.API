@@ -14,7 +14,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// </summary>
 public class ShippedFactionDataTests
 {
-    private sealed class ContentRoot : IWebHostEnvironment
+    internal sealed class ContentRoot : IWebHostEnvironment
     {
         public string WebRootPath { get; set; } = string.Empty;
         public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();

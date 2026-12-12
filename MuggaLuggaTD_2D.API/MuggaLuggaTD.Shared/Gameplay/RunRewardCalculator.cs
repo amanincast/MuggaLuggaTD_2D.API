@@ -29,6 +29,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public ItemTypes ItemType { get; set; }
         public List<ItemImplicitTypes> ImplicitPool { get; set; }
         public List<ItemExplicitTypes> ExplicitPool { get; set; }
+
+        /// <summary>The classes that can wield or wear it (<see cref="GearClassRules"/>); none named is everyone.</summary>
+        public List<string> Classes { get; set; }
     }
 
     /// <summary>

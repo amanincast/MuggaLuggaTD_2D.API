@@ -110,7 +110,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static ItemSaveData RiftItem(int level, IReadOnlyList<ItemTemplate> templates, Random random)
         {
             if (templates == null || templates.Count == 0 || random == null) return null;
-            var template = templates[random.Next(templates.Count)];
+            var template = GearClassRules.Pick(templates, random);
             if (template == null) return null;
             var item = new ItemSaveData
             {

@@ -340,7 +340,7 @@ public class ForgeService
 
     /// <summary>The explicit pool of the piece's kind, from content, so a new slot rolls what a drop of it could.</summary>
     private List<ItemExplicitTypes>? PoolOf(IItemData item) =>
-        _content.DroppableItems.FirstOrDefault(t => t.ItemName == item.ItemName)?.ExplicitPool;
+        _content.DroppableItems.FirstOrDefault(t => t.ItemName == item.ItemName && t.ItemType == item.ItemType)?.ExplicitPool;
 
     /// <summary>The Minor crystal of an affinity, from content.</summary>
     private string? MinorCrystalOf(AffinityTypes affinity) => CrystalOf(affinity, MaterialTier.Tier1);

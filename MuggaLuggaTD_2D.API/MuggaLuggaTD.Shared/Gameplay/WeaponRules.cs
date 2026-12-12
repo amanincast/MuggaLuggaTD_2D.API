@@ -3,7 +3,7 @@ using Enums;
 namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
-    /// A weapon's own damage (its content <c>AffinityStats[].BaseDamage</c>, 4-18), which adds to every damaging ability
+    /// A weapon's own damage (its content <c>AffinityStats[].BaseDamage</c>, 7-18), which adds to every damaging ability
     /// of the hero who wields it, whatever the element (Mike, 2026-12-04). It grows with the piece's power tier (+15% a
     /// tier) and with its rarity (<see cref="RarityFactor"/>).
     ///
