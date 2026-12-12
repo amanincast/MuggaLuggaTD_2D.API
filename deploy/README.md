@@ -20,6 +20,8 @@ Secrets: `~/muggalugga-api/deploy/.env` (gitignored, server only; see `.env.exam
 cd ~/muggalugga-api && git pull
 cd deploy
 docker compose --env-file .env build api
+docker compose --env-file .env stop api                 # when a migration rewrites stored items (2.15.0 does): the old API
+                                                        # would go on rolling them the old way behind it
 docker compose --env-file .env run --rm api migrate     # startup never migrates by itself
 docker compose --env-file .env up -d
 docker compose --env-file .env ps                       # api should read (healthy)
