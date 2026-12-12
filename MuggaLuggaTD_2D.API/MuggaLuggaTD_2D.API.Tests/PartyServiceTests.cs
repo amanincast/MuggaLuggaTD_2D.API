@@ -683,6 +683,7 @@ public class PartyServiceTests : IDisposable
         var (instance, regions) = await SeedRowAsync(0, 1, 2);
         var first = await FirstAsync(instance);
         var elsewhere = await RiftInAsync(instance, "r2");
+        var there = await RiftInAsync(instance, "r1");
         var theirs = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Rival, RegionId = "r1" };
         var mine = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Player, RegionId = "r1" };
         _db.TreasureMaps.AddRange(theirs, mine);
@@ -692,6 +693,9 @@ public class PartyServiceTests : IDisposable
         foreach (string wrong in new[]
                  {
                      RiftRules.SiteId(elsewhere.Id.ToString(), 0), RiftRules.SiteId(Guid.NewGuid().ToString(), 0), "rift:nonsense:0",
+                     // Real, but not as the game writes them.
+                     $"rift:{there.Id.ToString().ToUpperInvariant()}:0", $"rift:{there.Id}: +0", $"rift:{there.Id}:0\0", $"rift:{there.Id}:99",
+                     TreasureMapRules.SiteId(mine.Id).Replace(mine.Id.ToString("N"), mine.Id.ToString("N").ToUpperInvariant()),
                      TreasureMapRules.SiteId(theirs.Id), "bounty:-1", "bounty:+5", "bounty:x", HordeRules.SiteId(to),
                      TestWorld.DungeonIn(regions[2]), "anything", new string('x', 500),
                  })

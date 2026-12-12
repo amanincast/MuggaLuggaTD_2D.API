@@ -33,17 +33,22 @@ public partial class PartyService
         if (string.Equals(purpose, toSiteId, StringComparison.Ordinal)) return null;
 
         string? regionId = SiteSpec.RegionIdOf(toSiteId);
-        if (RiftRules.TryParseSiteId(purpose, out var rift, out _))
-            return Guid.TryParse(rift, out var riftId)
-                   && await _context.Rifts.AsNoTracking().AnyAsync(r => r.Id == riftId && r.GameInstanceId == gameInstanceId && r.RegionId == regionId)
-                ? null : nothing;
+        // Only the ids the game itself writes: "bounty:+5" or a rift's id in capitals would parse, and match nothing afterwards.
+        bool Exactly(string id) => string.Equals(purpose, id, StringComparison.Ordinal);
+        if (RiftRules.TryParseSiteId(purpose, out var rift, out int index))
+        {
+            if (!Guid.TryParse(rift, out var riftId) || !Exactly(RiftRules.SiteId(riftId.ToString(), index))) return nothing;
+            var kind = await _context.Rifts.AsNoTracking()
+                .Where(r => r.Id == riftId && r.GameInstanceId == gameInstanceId && r.RegionId == regionId)
+                .Select(r => (RiftKind?)r.Kind).FirstOrDefaultAsync();
+            return kind.HasValue && index >= 0 && index < RiftRules.SiteCount(kind.Value) ? null : nothing;
+        }
         if (TreasureMapRules.TryParseSiteId(purpose, out var mapId))
-            return await _context.TreasureMaps.AsNoTracking().AnyAsync(m =>
+            return Exactly(TreasureMapRules.SiteId(mapId)) && await _context.TreasureMaps.AsNoTracking().AnyAsync(m =>
                 m.Id == mapId && m.GameInstanceId == gameInstanceId && m.UserId == userId && m.OpenedAt == null && m.RegionId == regionId)
                 ? null : nothing;
-        // Only the id the game itself writes: "bounty:+5" would parse, and match nothing afterwards.
         if (BountyRules.TryParseSiteId(purpose, out var slot) && slot >= 0
-            && string.Equals(purpose, BountyRules.SitePrefix + slot.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            && Exactly(BountyRules.SitePrefix + slot.ToString(CultureInfo.InvariantCulture)))
             return null;
         return nothing;
     }
