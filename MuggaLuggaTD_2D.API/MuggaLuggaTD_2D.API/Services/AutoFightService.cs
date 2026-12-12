@@ -136,6 +136,7 @@ public class AutoFightService
                 return new AutoOutcome(AutoError.Busy, $"The horde holds this land. Lead {party.Name} yourself until it is taken back.");
 
             party.AutoMode = true;
+            PartyService.ClearPurpose(party);
             party.AutoOrder = AutoOrder.None;
             party.AutoRegionId = null;
             party.AutoStatus = AutoStatus.Ready;

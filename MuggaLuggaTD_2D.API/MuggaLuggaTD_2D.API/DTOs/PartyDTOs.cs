@@ -23,7 +23,11 @@ public record PartyDto(
     /// <summary>The caravan it is taking, while it escorts one (Active Content F).</summary>
     CaravanDto? Caravan = null,
     /// <summary>The other world it is in ("earth"), or null at home (design earth-kingdom §2). Region and site are then null.</summary>
-    string? WorldId = null
+    string? WorldId = null,
+    /// <summary>The fight it was sent for (a site's id, or a rift's, champion's or cache's own), or null.</summary>
+    string? PurposeSiteId = null,
+    /// <summary>When it was sent for it, so each order's arrival is told once.</summary>
+    DateTime? PurposeAt = null
 );
 
 /// <summary>A caravan in a company's care: the Escort quest it serves and how many of its wagons still stand.</summary>
@@ -117,7 +121,6 @@ public record PartyEscortRequest(
     [Required] string SharedContractVersion
 );
 
-/// <summary>Sends a company to a site in the region it stands in.</summary>
 /// <summary>Sends a company through the portal into an other world ("earth"): from the capital region, at once.</summary>
 public record PartyPortalRequest(
     [Required] string World,
@@ -129,9 +132,12 @@ public record PartyRecallRequest(
     [Required] string SharedContractVersion
 );
 
+/// <summary>Sends a company to a site.</summary>
 public record PartyTravelRequest(
     [Required] string SiteId,
-    [Required] string SharedContractVersion
+    [Required] string SharedContractVersion,
+    /// <summary>The fight the march is for (<c>PartyService.Purposes</c>), or null. Read by a march only.</summary>
+    [MaxLength(MuggaLuggaTD_2D.API.Services.PartyService.MaxPurposeLength)] string? Purpose = null
 );
 
 /// <summary>
