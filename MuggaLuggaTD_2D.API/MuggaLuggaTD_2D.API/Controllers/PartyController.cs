@@ -94,6 +94,30 @@ public class PartyController : ControllerBase
         return await MovedAsync(gameInstanceId, outcome, response, userId, $"travel {partyId} -> {request.SiteId}");
     }
 
+    /// <summary>A hero at the Hall joins a company: at once where it rests at home, else it is called home for them.</summary>
+    [HttpPost("{partyId:guid}/join")]
+    public async Task<ActionResult<PartiesResponse>> Join(Guid gameInstanceId, Guid partyId, [FromBody] PartyJoinRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.JoinAsync(gameInstanceId, userId, partyId, request);
+        return await MovedAsync(gameInstanceId, outcome, response, userId, $"join {partyId}");
+    }
+
+    /// <summary>A hero waiting to join a company no longer does.</summary>
+    [HttpDelete("{partyId:guid}/join/{characterId}")]
+    public async Task<ActionResult<PartiesResponse>> Unpledge(Guid gameInstanceId, Guid partyId, string characterId)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        var (outcome, response) = await _parties.UnpledgeAsync(gameInstanceId, userId, partyId, characterId);
+        return Respond(outcome, response, userId, $"unpledge {partyId}");
+    }
+
     /// <summary>Sends a company through the portal into an other world (design earth-kingdom §3).</summary>
     [HttpPost("{partyId:guid}/portal")]
     public async Task<ActionResult<PartiesResponse>> Portal(Guid gameInstanceId, Guid partyId, [FromBody] PartyPortalRequest request)

@@ -27,7 +27,9 @@ public record PartyDto(
     /// <summary>The fight it was sent for (a site's id, or a rift's, champion's or cache's own), or null.</summary>
     string? PurposeSiteId = null,
     /// <summary>When it was sent for it, so each order's arrival is told once.</summary>
-    DateTime? PurposeAt = null
+    DateTime? PurposeAt = null,
+    /// <summary>Heroes waiting at the Hall to join it when it next rests in the capital region (<c>PartyService.Pledges</c>).</summary>
+    List<string>? PledgedIds = null
 );
 
 /// <summary>A caravan in a company's care: the Escort quest it serves and how many of its wagons still stand.</summary>
@@ -129,6 +131,12 @@ public record PartyPortalRequest(
 
 /// <summary>Brings a company home from an other world to its capital.</summary>
 public record PartyRecallRequest(
+    [Required] string SharedContractVersion
+);
+
+/// <summary>A hero at the Hall joins a company, which is called home for them if it is away (<c>PartyService.Pledges</c>).</summary>
+public record PartyJoinRequest(
+    [Required, MaxLength(128)] string CharacterId,
     [Required] string SharedContractVersion
 );
 

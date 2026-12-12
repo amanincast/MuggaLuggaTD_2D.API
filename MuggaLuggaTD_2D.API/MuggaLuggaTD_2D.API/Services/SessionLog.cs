@@ -53,7 +53,9 @@ public class SessionLog : ISessionLog
         if (!Enabled || _path == null)
             return;
 
-        var line = $"{Timestamp()} {category} {message}{System.Environment.NewLine}";
+        // One entry, one line: some of what is logged came from a client, and must not be able to start another.
+        var words = message.ReplaceLineEndings(" ");
+        var line = $"{Timestamp()} {category} {words}{System.Environment.NewLine}";
         try
         {
             lock (_gate)
