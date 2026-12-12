@@ -304,7 +304,7 @@ public class PartyService
     /// <summary>
     /// Sends a company to a site in the region it stands in (§3). The server finds the route on the
     /// region's roads (<see cref="RegionRoadNetwork"/>, the one the client paints), times it
-    /// (<see cref="TravelRules"/>: one to five minutes) and stamps it. Nothing ticks: the company is
+    /// (<see cref="TravelRules.Marched"/>) and stamps it. Nothing ticks: the company is
     /// noticed to have arrived by the first read after it does.
     /// </summary>
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> TravelAsync(
@@ -350,7 +350,7 @@ public class PartyService
             marchOut = GuidedPathRules.IsMarchOut(path.Current, path.TargetRegionId, regionId);
         }
         var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, request.SiteId, now, 1.0,
-            marchOut ? GuidedPathRules.MarchSeconds : null);
+            mayBeHome: true, marchOut ? GuidedPathRules.MarchSeconds : null);
         if (refused != null) return (refused, null);
 
         // The road is rolled now, once (§4): re-reading the journey cannot re-roll it, and the client
@@ -610,7 +610,7 @@ public class PartyService
 
         var now = DateTime.UtcNow;
         var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, offer.DestinationSiteId, now, CaravanRules.Pace,
-            CaravanRules.LongestEscort);
+            mayBeHome: false);
         if (refused != null) return (refused, null);
 
         // Struck once, and twice on an escort three hexes long (Mike 2026-10-16).
@@ -636,10 +636,11 @@ public class PartyService
     /// Plans and stamps a journey for an idle company from where it stands to <paramref name="toSiteId"/>: the route
     /// across the world (each region's walk stretched by its weather and by <paramref name="pace"/>), the clock, and the
     /// route's chance of an ambush. Rolling the ambush is the caller's. Refused with a reason, or the route and chance.
-    /// <paramref name="most"/>, when given, is the longest the journey may take (<see cref="TravelRules.Hurried"/>).
+    /// It marches at <see cref="TravelRules.Marched"/>; <paramref name="mayBeHome"/> lets the quicker march home apply (not to a
+    /// caravan). <paramref name="most"/>, when given, is the longest the journey may take (<see cref="TravelRules.Hurried"/>).
     /// </summary>
     private async Task<(PartyOutcome? Refused, RoutePlan? Route, double Chance)> DepartAsync(Guid gameInstanceId, string userId,
-        JsonNode world, List<PlayerParty> parties, PlayerParty party, string toSiteId, DateTime now, double pace, TimeSpan? most = null)
+        JsonNode world, List<PlayerParty> parties, PlayerParty party, string toSiteId, DateTime now, double pace, bool mayBeHome, TimeSpan? most = null)
     {
         var regionId = SiteSpec.RegionIdOf(toSiteId);
         var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
@@ -664,9 +665,10 @@ public class PartyService
         var weather = RegionConditionRules.TravelFactors(
             RegionConditionRules.For(gameInstanceId.ToString(), HarassmentRules.HourOf(now), regions));
         Func<string, double> walk = pace == 1.0 ? weather : id => (weather?.Invoke(id) ?? 1.0) * pace;
-        var route = TravelRules.PlanRoute(RegionAt, home, from.Cell, region, to.Cell, walk);
-        if (route == null)
+        var road = TravelRules.PlanRoute(RegionAt, home, from.Cell, region, to.Cell, walk);
+        if (road == null)
             return (new PartyOutcome(PartyError.NoRoute, "No road or open ground leads there from where the company stands."), null, 0);
+        var route = TravelRules.Marched(road, mayBeHome && TravelRules.IsHome(region, userId));
         if (most.HasValue) route = TravelRules.Hurried(route, most.Value);
 
         party.State = CompanyState.Travelling;
@@ -680,7 +682,7 @@ public class PartyService
         party.UpdatedAt = now;
 
         // Every region walked is a chance of its own, and one of the player's companies patrolling it makes it
-        // safer (auto-fight.md §6).
+        // safer (auto-fight.md §6). By the road, not the march: going faster is no safer.
         var byId = regions.ToDictionary(r => r.RegionId);
         var patrolled = parties.Where(p => p.AutoMode && AutoFightRules.Guards(p.AutoOrder, p.AutoStatus) && p.AutoRegionId != null)
             .Select(p => p.AutoRegionId!).ToHashSet(StringComparer.Ordinal);
@@ -688,7 +690,7 @@ public class PartyService
         // does an invasion (Invasions R4).
         var conditions = RegionConditionRules.For(gameInstanceId.ToString(), HarassmentRules.HourOf(now), regions);
         var invasions = await RiftService.InvasionsAsync(_context, gameInstanceId);
-        double chance = AmbushRules.ChanceForRoute(route.Legs.Select(leg =>
+        double chance = AmbushRules.ChanceForRoute(road.Legs.Select(leg =>
         {
             var land = byId[leg.RegionId];
             var walked = TimeSpan.FromSeconds(leg.Seconds.Count > 0 ? leg.Seconds[^1] - leg.Seconds[0] : 0);
@@ -1020,7 +1022,7 @@ public class PartyService
         if (party.State != CompanyState.Ambushed)
             return (new PartyOutcome(PartyError.NotAmbushed, $"Nobody has {party.Name} halted."), null);
 
-        TurnBack(party, DateTime.UtcNow);
+        TurnBack(party, DateTime.UtcNow, SetOutFromHome(party, world, userId));
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("AMBUSH-FLEE", $"user={userId} party={party.Id} back-to={party.ToSiteId}");
@@ -1214,7 +1216,7 @@ public class PartyService
                 ClearCaravan(party);
             }
             // A lost ambush turns the company back, its fighters Bloodied (BloodiedRules).
-            TurnBack(party, now);
+            TurnBack(party, now, SetOutFromHome(party, world, userId));
             await AutoFightService.BloodyAsync(_context, gameInstanceId, userId, MarchingArmy.ReadIds(run.FighterIdsJson), now);
         }
 
@@ -1252,14 +1254,23 @@ public class PartyService
             won, experience, items, materials, gold, balance, await ResponseAsync(gameInstanceId, userId, world)));
     }
 
+    /// <summary>Whether the journey this company is on began in its player's own capital region.</summary>
+    private static bool SetOutFromHome(PlayerParty party, JsonNode world, string userId)
+    {
+        var from = SiteSpec.RegionIdOf(party.FromSiteId);
+        return TravelRules.IsHome(WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == from), userId);
+    }
+
     /// <summary>
     /// Sends a halted company back where it set out, over every cell it walked - across each border it
-    /// crossed - as fast as it came.
+    /// crossed - as fast as it came, and no slower than a march home may be when <paramref name="home"/> is where it set
+    /// out (auto mode, which keeps the road's own pace, leaves it false).
     /// </summary>
-    internal static void TurnBack(PlayerParty party, DateTime now)
+    internal static void TurnBack(PlayerParty party, DateTime now, bool home = false)
     {
         double halted = party.DepartedAt == null ? 0 : ((party.HaltedAt ?? now) - party.DepartedAt.Value).TotalSeconds;
         var back = AmbushRules.RouteBack(LegsOf(party), halted);
+        if (home && back.Count > 0) back = TravelRules.Hurried(new RoutePlan(back), TravelRules.LongestMarchHome).Legs.ToList();
         var lastLeg = back.Count > 0 ? back[^1] : null;
         double walk = lastLeg != null && lastLeg.Seconds.Count > 0 ? lastLeg.Seconds[^1] : 0;
 

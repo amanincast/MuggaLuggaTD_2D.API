@@ -180,15 +180,15 @@ public class CaravanEscortTests : IDisposable
         await _db.SaveChangesAsync();
         var (_, alone) = await Parties.TravelAsync(instance, TestIds.Player, company.Id, new PartyTravelRequest(to, Contract));
         var walked = alone!.Parties[0].Journey!;
-        // ...unless that would pass the longest an escort may take (testers; Mike, 2026-12-06).
+        // ...unless that would pass the longest any march may take (Mike, 2026-12-12).
         var slower = (walked.ArrivesAt - walked.DepartedAt) * 1.3;
-        var expected = slower < CaravanRules.LongestEscort ? slower : CaravanRules.LongestEscort - TimeSpan.FromSeconds(1);
+        var expected = slower < TravelRules.LongestMarch ? slower : TravelRules.LongestMarch - TimeSpan.FromSeconds(1);
         Assert.True(caravanTook > expected, $"caravan {caravanTook} vs alone {walked.ArrivesAt - walked.DepartedAt}");
-        Assert.True(caravanTook <= CaravanRules.LongestEscort + TimeSpan.FromSeconds(1), $"caravan {caravanTook}");
+        Assert.True(caravanTook <= TravelRules.LongestMarch + TimeSpan.FromSeconds(1), $"caravan {caravanTook}");
     }
 
     [Fact]
-    public async Task ALongEscort_TakesNoMoreThanFiveMinutes()
+    public async Task ALongEscort_TakesNoMoreThanTheLongestMarch()
     {
         var (instance, company, quest, _, _) = await SeedAsync(hexes: 3);
 
@@ -197,7 +197,7 @@ public class CaravanEscortTests : IDisposable
         Assert.True(outcome.Succeeded, outcome.Message);
         var stored = await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == company.Id);
         var took = stored.ArrivesAt!.Value - stored.DepartedAt!.Value;
-        Assert.True(took <= CaravanRules.LongestEscort + TimeSpan.FromSeconds(1), $"a three-hex escort took {took}");
+        Assert.True(took <= TravelRules.LongestMarch + TimeSpan.FromSeconds(1), $"a three-hex escort took {took}");
         Assert.NotNull(stored.SecondAmbushAt);   // still struck twice, in its shares of the shorter road
     }
 

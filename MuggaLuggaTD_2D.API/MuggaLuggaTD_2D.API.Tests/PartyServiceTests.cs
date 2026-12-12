@@ -455,7 +455,7 @@ public class PartyServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ACompanyIsSentDownTheRoadAndTakesOneToFiveMinutes()
+    public async Task ACompanyIsSentDownTheRoad_AtTheMarchsPace()
     {
         var (instance, keep) = await SeedWithDungeonAsync();
         var first = await FirstAsync(instance);
@@ -471,7 +471,8 @@ public class PartyServiceTests : IDisposable
         Assert.Equal(DungeonId, dto.Journey.ToSiteId);
 
         var took = dto.Journey.ArrivesAt - dto.Journey.DepartedAt;
-        Assert.InRange(took.TotalSeconds, TravelRules.MinimumJourney.TotalSeconds - 1, TravelRules.MaximumJourney.TotalSeconds + 1);
+        Assert.InRange(took.TotalSeconds, TravelRules.MinimumJourney.TotalSeconds / TravelRules.PaceFactor - 1,
+            TravelRules.MaximumJourney.TotalSeconds / TravelRules.PaceFactor + 1);
 
         // The route runs from the keep's cell to the dungeon's, and its clock reads the same total.
         var region = TestWorld.ReadRegion(await _db.ReadWorldAsync(instance), "r1");
@@ -606,15 +607,15 @@ public class PartyServiceTests : IDisposable
         var legs = dto.Journey!.Legs;
         Assert.Equal(new[] { "r0", "r1", "r2" }, legs.Select(l => l.RegionId));
 
-        // Out by the east road, in by the west one, a crossing between; every region walked in 1-5 minutes.
+        // Out by the east road, in by the west one, a crossing between; the whole of it within the longest march.
         for (int i = 1; i < legs.Count; i++)
-            Assert.InRange(legs[i].Seconds[0] - legs[i - 1].Seconds[^1], TravelRules.CrossingSeconds - 0.01, TravelRules.CrossingSeconds + 0.01);
+            Assert.InRange(legs[i].Seconds[0] - legs[i - 1].Seconds[^1], 1, TravelRules.CrossingSeconds / TravelRules.PaceFactor + 0.02);
         Assert.Equal(RegionGenerator.Width - 1, legs[0].Cells[^1][0]);
         Assert.Equal(0, legs[1].Cells[0][0]);
         Assert.Equal(RegionGenerator.Width - 1, legs[1].Cells[^1][0]);
         Assert.Equal(0, legs[2].Cells[0][0]);
-        foreach (var leg in legs)
-            Assert.InRange(leg.Seconds[^1] - leg.Seconds[0], TravelRules.MinimumJourney.TotalSeconds - 1, TravelRules.MaximumJourney.TotalSeconds + 1);
+        foreach (var leg in legs) Assert.True(leg.Seconds[^1] > leg.Seconds[0]);
+        Assert.InRange(legs[^1].Seconds[^1], 1, TravelRules.LongestMarch.TotalSeconds + 0.01);
 
         // Half-way, it is in the middle region; at the end, at the dungeon three regions east.
         var party = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
@@ -716,7 +717,7 @@ public class PartyServiceTests : IDisposable
         }
         else
         {
-            Assert.True(seconds >= TravelRules.MinimumJourney.TotalSeconds * 2, $"{seconds}s");
+            Assert.True(seconds > GuidedPathRules.MarchSeconds.TotalSeconds, $"{seconds}s");
         }
     }
 
@@ -888,6 +889,103 @@ public class PartyServiceTests : IDisposable
         var (_, home) = await Service.ListAsync(instance, TestIds.Player);
         Assert.Equal("r0", home!.Parties[0].RegionId);
         Assert.Equal(keep, home.Parties[0].SiteId);
+    }
+
+    [Fact]
+    public async Task TheMarchHome_TakesAMinuteAtMost_AndTheMarchOutThreeAtMost()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1, 2, 3, 4, 5, 6, 7, 8);
+        var first = await FirstAsync(instance);
+        var keep = first.SiteId!;
+
+        var (outcome, sent) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.DungeonIn(regions[^1])));
+        Assert.True(outcome.Succeeded, outcome.Message);
+        var journey = sent!.Parties[0].Journey!;
+        Assert.Equal(TravelRules.LongestMarch.TotalSeconds, (journey.ArrivesAt - journey.DepartedAt).TotalSeconds, 1);
+
+        await BackdateJourneyAsync(first.Id);
+        await Service.ListAsync(instance, TestIds.Player);
+        var (homeward, home) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(keep));
+        Assert.True(homeward.Succeeded, homeward.Message);
+        journey = home!.Parties[0].Journey!;
+        Assert.Equal(TravelRules.LongestMarchHome.TotalSeconds, (journey.ArrivesAt - journey.DepartedAt).TotalSeconds, 1);
+    }
+
+    [Fact]
+    public async Task FleeingALongMarchOutOfHome_IsHomeWithinAMinute()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1, 2, 3, 4, 5, 6, 7, 8);
+        var first = await FirstAsync(instance);
+        _dice = new FixedDice(0.0);
+        await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.DungeonIn(regions[^1])));
+        var party = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+        var total = party.ArrivesAt!.Value - party.DepartedAt!.Value;
+        party.AmbushAt = AmbushRules.LatestStrike;
+        party.DepartedAt = DateTime.UtcNow - total * 0.8;
+        party.ArrivesAt = party.DepartedAt + total;
+        await _db.SaveChangesAsync();
+        await Service.ListAsync(instance, TestIds.Player);
+
+        var (fled, response) = await Service.FleeAmbushAsync(instance, TestIds.Player, first.Id, Order);
+
+        Assert.True(fled.Succeeded, fled.Message);
+        var back = response!.Parties[0].Journey!;
+        Assert.Equal("r0", SiteSpec.RegionIdOf(back.ToSiteId));
+        Assert.InRange((back.ArrivesAt - back.DepartedAt).TotalSeconds, 5, TravelRules.LongestMarchHome.TotalSeconds + 0.1);
+    }
+
+    [Fact]
+    public void TheMarch_IsAQuarterOfTheRoad_UpToItsCaps_AndLeavesTheRoadAlone()
+    {
+        static RoutePlan Road(double seconds) => new(new List<RouteLeg>
+        {
+            new() { RegionId = "a", Cells = { new[] { 0, 0 }, new[] { 1, 0 } }, Seconds = { 0, seconds } },
+        });
+        double Out(double s) => TravelRules.Marched(Road(s), home: false).Duration.TotalSeconds;
+        double Home(double s) => TravelRules.Marched(Road(s), home: true).Duration.TotalSeconds;
+
+        Assert.Equal(60, Out(240), 2);
+        Assert.Equal(180, Out(720), 2);
+        Assert.Equal(180, Out(3000), 2);
+        Assert.Equal(30, Home(120), 2);
+        Assert.Equal(60, Home(3000), 2);
+        Assert.Equal(Out(240) * 1.5, Out(360), 2);   // a storm or a caravan's pace shows until the cap
+
+        var road = Road(600);
+        TravelRules.Marched(road, home: false);
+        Assert.Equal(600, road.Duration.TotalSeconds);   // what the ambush odds are read from
+        Assert.Null(TravelRules.Marched(null!, home: false));
+
+        var capital = TestWorld.OwnedBy(TestIds.Player, "r0");
+        Assert.False(TravelRules.IsHome(capital, TestIds.Player));   // held land is not home
+        capital.IsCapital = true;
+        Assert.True(TravelRules.IsHome(capital, TestIds.Player));
+        Assert.False(TravelRules.IsHome(capital, "someone-else"));
+        Assert.False(TravelRules.IsHome(capital, null!));
+    }
+
+    /// <summary>The odds are read from the road: a roll only the road's own time allows still strikes the quicker march.</summary>
+    [Fact]
+    public async Task MarchingFaster_IsNoSafer()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1);
+        var first = await FirstAsync(instance);
+        var dungeon = TestWorld.DungeonIn(regions[1]);
+        var byHex = regions.ToDictionary(r => r.Hex);
+        var road = TravelRules.PlanRoute(h => byHex.GetValueOrDefault(h)!, regions[0],
+            RegionGenerator.Generate(regions[0]).FindSite(first.SiteId!)!.Cell, regions[1], RegionGenerator.Generate(regions[1]).FindSite(dungeon)!.Cell);
+        double Odds(RoutePlan plan) => AmbushRules.ChanceForRoute(plan.Legs.Select(l =>
+        {
+            var land = regions.Single(r => r.RegionId == l.RegionId);
+            return (land.Tier, land.IsOwnedByPlayer(TestIds.Player), TimeSpan.FromSeconds(l.Seconds[^1] - l.Seconds[0]));
+        }));
+        double byRoad = Odds(road), byMarch = Odds(TravelRules.Marched(road, home: false));
+        Assert.True(byRoad > byMarch, $"road {byRoad} march {byMarch}");
+
+        _dice = new FixedDice((byRoad + byMarch) / 2);
+        await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(dungeon));
+
+        Assert.NotNull((await _db.PlayerParties.SingleAsync(p => p.Id == first.Id)).AmbushAt);
     }
 
     [Fact]
