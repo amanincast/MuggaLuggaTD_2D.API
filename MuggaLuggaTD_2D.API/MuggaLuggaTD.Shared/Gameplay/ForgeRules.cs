@@ -138,6 +138,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
+        /// <summary>
+        /// The least a piece fed to <paramref name="item"/>'s ascent may be: its own rarity, and one tier below its own
+        /// (Mike 2026-12-12; one rarity below and any tier before, so a junk Magic made a Rare a Legendary).
+        /// </summary>
+        public static (ItemRarityTypes Rarity, int Tier) FeedFloor(IItemData item) =>
+            (item.Rarity, Math.Max(1, (int)item.PowerTier - 1));
+
         /// <summary>Why a piece can't be ascended, or null if it can. <paramref name="second"/> is the piece it eats (null to ask of the piece alone).</summary>
         public static string CantAscend(IItemData item, IItemData second)
         {
@@ -148,8 +155,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (second == null) return null;
             if (second.Id == item.Id) return "Choose a second piece.";
             if (second.ItemType != item.ItemType) return $"The second piece must also be {SlotName(item.ItemType)}.";
-            if ((int)second.Rarity < (int)item.Rarity - 1)
-                return $"The second piece must be at least {(ItemRarityTypes)Math.Max(0, (int)item.Rarity - 1)}.";
+            var floor = FeedFloor(item);
+            if (second.Rarity < floor.Rarity) return $"The second piece must be at least {floor.Rarity}.";
+            if ((int)second.PowerTier < floor.Tier) return $"The second piece must be at least tier {floor.Tier}.";
             return null;
         }
 
