@@ -565,10 +565,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>A rift fight pays a run at its level and tier, times this (§4.4).</summary>
         public const double RewardMultiplier = 1.25;
 
-        public static long Boosted(long amount) => amount <= 0 ? 0 : (long)Math.Round(amount * RewardMultiplier);
+        /// <summary>What a plain rift fight pays: <see cref="RiftEmpowerRules.Paid"/> at level 0.</summary>
+        public static long Boosted(long amount) => RiftEmpowerRules.Paid(amount, 0);
 
         /// <summary>A player who won at a rift site may fight there again after this (R3).</summary>
-        public static readonly TimeSpan SiteLockout = TimeSpan.FromMinutes(20);
+        public static readonly TimeSpan SiteLockout = TimeSpan.FromMinutes(10);
 
         public static DateTime LockedUntil(DateTime? lastWonUtc) =>
             lastWonUtc.HasValue ? lastWonUtc.Value + SiteLockout : DateTime.MinValue;
@@ -577,17 +578,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The Breach one win at a Great Rift's site wears away: Breach 40, Hollow 60, Heart 100 (the
         /// spec's 1 : 1.5 : 2.5). A fixed figure rather than the run's experience ÷ 10, so a rift
         /// sized for its realm's players (<see cref="BreachMax"/>) takes the same work at any level.
-        /// A Lesser Rift has no Breach to speak of: one win seals it.
+        /// A Lesser Rift has no Breach to speak of: one win seals it. An empowered fight takes more
+        /// (<see cref="RiftEmpowerRules.BreachFactor"/>).
         /// </summary>
-        public static int BreachPerWin(RiftKind kind, int index)
+        public static int BreachPerWin(RiftKind kind, int index, int empower = 0)
         {
             if (kind == RiftKind.Lesser) return int.MaxValue;
-            switch (index)
-            {
-                case 0: return 40;
-                case 1: return 60;
-                default: return 100;
-            }
+            int plain = index == 0 ? 40 : index == 1 ? 60 : 100;
+            return (int)Math.Round(plain * RiftEmpowerRules.BreachFactor(empower));
         }
 
         // Combat numbers for the mutators (client-side rules; here so the Codex and the tests agree).
