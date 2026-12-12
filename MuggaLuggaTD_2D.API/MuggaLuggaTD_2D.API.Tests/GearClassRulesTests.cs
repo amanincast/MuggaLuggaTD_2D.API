@@ -50,6 +50,19 @@ public class GearClassRulesTests
     }
 
     [Fact]
+    public void TheServersDropPoolCarriesTheClasses()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MuggaLuggaTD_2D.API", "GameContent", "ItemData.json")))
+            dir = dir.Parent;
+        var content = new Services.GameContentProvider(
+            new ShippedFactionDataTests.ContentRoot { ContentRootPath = Path.Combine(dir!.FullName, "MuggaLuggaTD_2D.API") },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<Services.GameContentProvider>.Instance);
+        Assert.Equal(new[] { "Mage" }, content.DroppableItems.Single(t => t.ItemName == "Robe" && t.ItemType == ItemTypes.BodyArmor).Classes);
+        Assert.Equal(new[] { "Cleric", "Mage" }, content.DroppableItems.Single(t => t.ItemName == "Staff").Classes);
+    }
+
+    [Fact]
     public void JewelleryCapesAndOffhandsAreEveryones() =>
         Assert.All(Content().Where(t => t.ItemType is ItemTypes.Ring or ItemTypes.Amulet or ItemTypes.Bracelet or ItemTypes.Cape or ItemTypes.Offhand),
             t => Assert.True(t.Classes == null || t.Classes.Count == 0));
