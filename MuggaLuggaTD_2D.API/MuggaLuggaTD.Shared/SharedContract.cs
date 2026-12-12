@@ -429,6 +429,8 @@ namespace MuggaLuggaTD.Shared
         //   at 40, 80, 120... may drop Tremor Step boots.
         // 2.14.0 - A stratum boss always drops its influence on its first defeat this season (Mike, 2026-12-10); a replay
         //   still drops one 25% of the time.
-        public const string Version = "2.14.0";
+        // 2.15.0 - Gear balance (Mike 2026-12-12): a piece with no pool never rolls the gem-only lines (RolledTypes; old ones
+        //   re-rolled by the API's migration).
+        public const string Version = "2.15.0";
     }
 }

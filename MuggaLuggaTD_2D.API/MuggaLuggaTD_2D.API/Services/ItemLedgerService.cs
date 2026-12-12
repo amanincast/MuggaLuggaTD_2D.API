@@ -181,11 +181,14 @@ public partial class ItemLedgerService
             }
 
             var truth = JsonNode.Parse(grant.ItemJson) as JsonObject ?? new JsonObject();
+            // The grant in the same form as the item: a migration writes its JSON spaced and with its keys in another
+            // order, and against that text every save read as a correction for ever.
+            string granted = Canonical(truth);
             var wearer = item[EquippedField]?.DeepClone();
             if (wearer != null) truth[EquippedField] = wearer;
 
             // Compared in one form: the client writes Newtonsoft (5.0), the ledger System.Text.Json (5).
-            if (Canonical(item) == grant.ItemJson)
+            if (Canonical(item) == granted)
             {
                 kept++;
                 continue;

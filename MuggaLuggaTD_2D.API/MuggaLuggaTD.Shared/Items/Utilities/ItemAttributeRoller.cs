@@ -116,6 +116,19 @@ namespace Items.Utilities
         #region Explicit Attribute Rolling
 
         /// <summary>
+        /// What a piece with no pool of its own (rings, bracelets, amulets, capes) rolls from: a list, so a new line never joins
+        /// the drops by itself. They rolled from every value of the enum, so the gems' lines, added in 2.8.0, came on
+        /// drops at up to 300% damage and 150% cooldown (tester, 2026-12-12).
+        /// </summary>
+        public static readonly ItemExplicitTypes[] RolledTypes =
+        {
+            ItemExplicitTypes.Health, ItemExplicitTypes.IncreasedDefensePercent,
+            ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent,
+            ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDefenseFlat,
+            ItemExplicitTypes.AffinityDamagePercent, ItemExplicitTypes.AffinityDefensePercent,
+        };
+
+        /// <summary>
         /// Rolls explicit attributes for an item.
         /// </summary>
         /// <param name="tier">The item's power tier.</param>
@@ -134,7 +147,7 @@ namespace Items.Utilities
             // Get available types
             ItemExplicitTypes[] availableTypes = explicitPool != null && explicitPool.Count > 0
                 ? explicitPool.ToArray()
-                : (ItemExplicitTypes[])Enum.GetValues(typeof(ItemExplicitTypes));
+                : RolledTypes;
 
             // Roll main explicit attributes
             int mainAttributeCount = GetTotalExplicitCount(tier, rarity);
@@ -255,7 +268,7 @@ namespace Items.Utilities
         {
             ItemExplicitTypes[] availableTypes = explicitPool != null && explicitPool.Count > 0
                 ? explicitPool.ToArray()
-                : (ItemExplicitTypes[])Enum.GetValues(typeof(ItemExplicitTypes));
+                : RolledTypes;
             return RollSingleExplicitAttribute(tier, rarity, availableTypes, new HashSet<ItemExplicitTypes>(usedTypes), null, false);
         }
 
