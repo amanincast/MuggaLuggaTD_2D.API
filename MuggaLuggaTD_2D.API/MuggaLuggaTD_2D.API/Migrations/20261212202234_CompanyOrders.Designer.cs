@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MuggaLuggaTD_2D.API.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261212200023_CompanyOrders")]
+    [Migration("20261212202234_CompanyOrders")]
     partial class CompanyOrders
     {
         /// <inheritdoc />
@@ -1879,6 +1879,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AttemptKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<DateTime?>("ClaimedAt")
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
@@ -1901,6 +1905,12 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<int>("LocationType")
                         .HasColumnType("integer");
+
+                    b.Property<int?>("RiftEmpower")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RiftEmpowerPaidJson")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("StartedAt")
                         .HasColumnType("timestamp with time zone");
