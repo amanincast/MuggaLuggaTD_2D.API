@@ -26,6 +26,7 @@ namespace MuggaLuggaTD_2D.API.Migrations
 CREATE OR REPLACE FUNCTION ml_is_leaked(line jsonb) RETURNS boolean LANGUAGE sql IMMUTABLE AS $f$
   SELECT COALESCE(line ->> 'Type', line ->> 'type', '') IN ('4', '5', 'DamagePercent', 'CooldownPercent')
      AND COALESCE(line ->> 'Gem', line ->> 'gem', '') = ''
+     AND jsonb_typeof(COALESCE(line -> 'Value', line -> 'value')) = 'number'
 $f$;
 
 -- One item, in either casing (the ledger, saves, the Bazaar and reports write 'Type'; a run's drops write 'type').
@@ -86,12 +87,14 @@ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(""GameDa
 UPDATE ""PveRuns"" SET ""DropsJson"" = (
     SELECT jsonb_agg(CASE WHEN jsonb_typeof(d -> 'item') = 'object' THEN jsonb_set(d, '{item}', ml_reroll_leaked(d -> 'item')) ELSE d END ORDER BY o)
     FROM jsonb_array_elements(""DropsJson""::jsonb) WITH ORDINALITY AS x(d, o))::text
-WHERE ""ClaimedAt"" IS NULL AND ""DropsJson"" LIKE '[{%';
+WHERE CASE WHEN ""ClaimedAt"" IS NULL AND ""DropsJson"" LIKE '[{%'
+      THEN EXISTS (SELECT 1 FROM jsonb_array_elements(""DropsJson""::jsonb) d WHERE ml_has_leaked(d -> 'item')) ELSE false END;
 
 -- Auto reports: the client takes their pieces from here.
 UPDATE ""AutoFightReports"" SET ""ItemsJson"" = (
     SELECT jsonb_agg(ml_reroll_leaked(i) ORDER BY o) FROM jsonb_array_elements(""ItemsJson""::jsonb) WITH ORDINALITY AS x(i, o))::text
-WHERE ""ItemsJson"" LIKE '[{%';
+WHERE CASE WHEN ""ItemsJson"" LIKE '[{%'
+      THEN EXISTS (SELECT 1 FROM jsonb_array_elements(""ItemsJson""::jsonb) i WHERE ml_has_leaked(i)) ELSE false END;
 
 DROP FUNCTION ml_has_leaked(jsonb);
 DROP FUNCTION ml_reroll_leaked(jsonb);
