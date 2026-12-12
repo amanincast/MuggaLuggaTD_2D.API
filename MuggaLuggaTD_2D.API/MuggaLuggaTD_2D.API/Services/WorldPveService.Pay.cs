@@ -28,7 +28,7 @@ public partial class WorldPveService
         if (rift != null)
         {
             var r = Price(rift.Level, rift.Tier, RiftRules.SiteType);
-            return new PvePayDto(RiftRules.Boosted(r.Experience), RiftRules.Boosted(r.Gold),
+            return new PvePayDto(RiftEmpowerRules.Paid(r.Experience, rift.Empower), RiftEmpowerRules.Paid(r.Gold, rift.Empower),
                 RunRewardCalculator.PlannedEnemies(rift.Tier, tuning, RiftRules.SiteType));
         }
         if (bounty != null)
