@@ -48,6 +48,9 @@ public partial class WorldPveService
         var started = DateTime.UtcNow;
         var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, started);
 
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
+
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,

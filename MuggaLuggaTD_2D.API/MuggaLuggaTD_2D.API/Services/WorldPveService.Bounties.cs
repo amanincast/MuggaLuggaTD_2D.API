@@ -60,6 +60,9 @@ public partial class WorldPveService
         if (why != null)
             return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty, null);
 
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
+
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,

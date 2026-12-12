@@ -156,6 +156,10 @@ public class AutoFightServiceTests : IDisposable
     public async Task ACompanyInAutoModeWaitsForAnOrder()
     {
         var (instance, company, _, _) = await SeedAsync();
+        // It had reached something it was sent for by hand: on its own, that is forgotten.
+        var row = await _db.PlayerParties.SingleAsync(p => p.Id == company.Id);
+        (row.PurposeSiteId, row.PurposeAt) = ("bounty:5", _now);
+        await _db.SaveChangesAsync();
         var on = await Auto.SetModeAsync(instance, TestIds.Player, company.Id, new AutoModeRequest(true, Contract));
         Assert.True(on.Succeeded);
 
@@ -165,6 +169,8 @@ public class AutoFightServiceTests : IDisposable
         var after = await ReloadAsync(company.Id);
         Assert.True(after.AutoMode);
         Assert.Equal(AutoStatus.Ready, after.AutoStatus);
+        Assert.Null(after.PurposeSiteId);
+        Assert.Null(after.PurposeAt);
         Assert.Empty(await ReportsAsync(instance));
     }
 

@@ -48,6 +48,8 @@ public enum PartyError
     NotAbroad,
     /// <summary>HALT asked of a company that is not on the road.</summary>
     NotMarching,
+    /// <summary>A march's purpose is not a fight at its destination (<c>PartyService.Purposes</c>).</summary>
+    BadPurpose,
 }
 
 public record PartyOutcome(PartyError Error, string? Message = null)
@@ -69,7 +71,7 @@ public record PartyOutcome(PartyError Error, string? Message = null)
 /// commitment does do is keep a character out of a fight and out of any company's roster until it
 /// ends.</para>
 /// </summary>
-public class PartyService
+public partial class PartyService
 {
     /// <summary>
     /// One first company per player per realm. Forming it is lazy (the first read of anyone's companies), and
@@ -341,6 +343,9 @@ public class PartyService
         if (string.Equals(request.SiteId, party.SiteId, StringComparison.Ordinal))
             return (new PartyOutcome(PartyError.AlreadyThere, $"{party.Name} is already there."), null);
 
+        var purpose = await WhyNotPurposeAsync(gameInstanceId, userId, request.Purpose, request.SiteId);
+        if (purpose != null) return (new PartyOutcome(PartyError.BadPurpose, purpose), null);
+
         var now = DateTime.UtcNow;
         // The Guided Path's march out is quick and safe (testers 2026-12-06): the path waits on it.
         bool marchOut = false;
@@ -357,11 +362,12 @@ public class PartyService
         // is not told until it strikes.
         party.AmbushAt = marchOut ? null : AmbushRules.Roll(chance, Dice);
         party.SecondAmbushAt = null;
+        if (!string.IsNullOrEmpty(request.Purpose)) SetPurpose(party, request.Purpose, now);
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("PARTY-TRAVEL",
             $"user={userId} party={party.Id} {party.FromSiteId}->{party.ToSiteId} regions={route!.Legs.Count} secs={route.Duration.TotalSeconds:F0}{(marchOut ? " march-out" : "")} " +
-            $"ambush-chance={chance:F2} ambush={(party.AmbushAt.HasValue ? party.AmbushAt.Value.ToString("F2") : "none")}");
+            $"ambush-chance={chance:F2} ambush={(party.AmbushAt.HasValue ? party.AmbushAt.Value.ToString("F2") : "none")} for={party.PurposeSiteId ?? "-"}");
         if (_firstSteps != null) await _firstSteps.RecordAsync(gameInstanceId, userId, FirstStepsRules.March);
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
     }
@@ -421,6 +427,7 @@ public class PartyService
         party.RegionId = null;
         party.SiteId = null;
         ClearJourney(party);
+        ClearPurpose(party);
         party.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
@@ -452,6 +459,7 @@ public class PartyService
             return (new PartyOutcome(PartyError.NoRoute, "You have no capital to come home to."), null);
         party.State = CompanyState.Idle;
         party.WorldId = null;
+        ClearPurpose(party);
         party.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
@@ -547,6 +555,8 @@ public class PartyService
             return (new PartyOutcome(PartyError.RunTooFast,
                 $"{party.Name} cannot have walked there yet ({Math.Ceiling((floor - since).TotalSeconds):F0}s more)."), null);
 
+        // Walked off from what it was sent for: somewhere else in the region is another errand.
+        ClearPurpose(party);
         party.SiteId = to.SiteId;
         party.UpdatedAt = now;
         await _context.SaveChangesAsync();
@@ -671,6 +681,7 @@ public class PartyService
         var route = TravelRules.Marched(road, mayBeHome && TravelRules.IsHome(region, userId));
         if (most.HasValue) route = TravelRules.Hurried(route, most.Value);
 
+        ClearPurpose(party);
         party.State = CompanyState.Travelling;
         party.FromSiteId = party.SiteId;
         party.RegionId = home.RegionId;   // where it is now; settled forward leg by leg as it walks
@@ -1066,6 +1077,7 @@ public class PartyService
             return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to stop here."), null);
 
         string? was = party.ToSiteId;
+        ClearPurpose(party);
         party.State = CompanyState.Idle;
         party.SiteId = site.SiteId;
         party.RegionId = SiteSpec.RegionIdOf(site.SiteId);
@@ -1275,6 +1287,7 @@ public class PartyService
         double walk = lastLeg != null && lastLeg.Seconds.Count > 0 ? lastLeg.Seconds[^1] : 0;
 
         var origin = party.FromSiteId;
+        ClearPurpose(party);
         party.State = CompanyState.Returning;
         party.FromSiteId = party.ToSiteId;   // turned back from the road to here
         party.ToSiteId = origin;
@@ -1654,7 +1667,8 @@ public class PartyService
         return new PartiesResponse(
             parties.Select(p => new PartyDto(p.Id, p.Name, p.Banner, MarchingArmy.ReadIds(p.CharacterIdsJson),
                 p.SortOrder, p.State, p.RegionId, p.SiteId, JourneyOf(p), AmbushOf(p, world, invasions), AutoOf(p),
-                p.CaravanQuestId is Guid q && p.CaravanWagons > 0 ? new CaravanDto(q, p.CaravanWagons) : null, p.WorldId)).ToList(),
+                p.CaravanQuestId is Guid q && p.CaravanWagons > 0 ? new CaravanDto(q, p.CaravanWagons) : null, p.WorldId,
+                p.PurposeSiteId, p.PurposeAt is DateTime sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null)).ToList(),
             CompanyRules.MaxCompanies(standing.Cap),
             CompanyRules.MaxSize,
             standing.Cap,
