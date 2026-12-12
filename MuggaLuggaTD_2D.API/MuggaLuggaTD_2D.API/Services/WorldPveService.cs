@@ -177,6 +177,9 @@ public partial class WorldPveService
         var started = DateTime.UtcNow;
         var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started);
 
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
+
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
@@ -726,6 +729,9 @@ public partial class WorldPveService
 
         // Starting again keeps the open attempt's drops, its boosted piece with them (ReplaceOpenRunsAsync).
         var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, now);
+
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
 
         var run = new PveRun
         {

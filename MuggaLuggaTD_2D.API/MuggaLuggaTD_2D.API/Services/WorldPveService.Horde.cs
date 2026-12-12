@@ -54,6 +54,9 @@ public partial class WorldPveService
         // The open attempt is replaced; its plan is not carried: giving a horde fight up is free, so it would stop nothing.
         await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
+
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
@@ -304,6 +307,9 @@ public partial class WorldPveService
 
         // As a horde fight: replaced, its plan not carried (giving a warband up is free).
         await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
+
+        // It has gone in: what it was sent for is done.
+        PartyService.ClearPurpose(company);
 
         var run = new PveRun
         {

@@ -413,6 +413,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<PlayerParty>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId });
+            // A real database default: companies there before the column are read as having no pledges.
+            entity.Property(e => e.PledgedIdsJson).HasDefaultValue("[]");
         });
 
         // Configure PlayerOtherWorld (one row per player per world per realm: opened once, kept through seasons)

@@ -1734,6 +1734,19 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<string>("PledgedIdsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("[]");
+
+                    b.Property<DateTime?>("PurposeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PurposeSiteId")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
                     b.Property<string>("RegionId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

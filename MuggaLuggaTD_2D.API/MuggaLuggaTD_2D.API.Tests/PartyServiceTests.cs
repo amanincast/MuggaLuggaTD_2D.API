@@ -633,6 +633,129 @@ public class PartyServiceTests : IDisposable
         Assert.Equal(target, after.Parties[0].SiteId);
     }
 
+    // -----------------------------------------------------------------
+    // What a march is for (company command, part B)
+    // -----------------------------------------------------------------
+
+    private async Task<Rift> RiftInAsync(Guid instance, string regionId)
+    {
+        var now = DateTime.UtcNow;
+        var rift = new Rift
+        {
+            GameInstanceId = instance, SeasonNumber = 1, Kind = RiftKind.Great, EventNumber = 1, RegionId = regionId, Stage = RiftStage.Open,
+            OmenAt = now.AddMinutes(-30), OpensAt = now.AddMinutes(-10), ClosesAt = now.AddHours(1), BreachMax = 9, Breach = 9,
+        };
+        _db.Rifts.Add(rift);
+        await _db.SaveChangesAsync();
+        return rift;
+    }
+
+    private static PartyTravelRequest For(string siteId, string purpose) => new(siteId, Contract, purpose);
+
+    [Fact]
+    public async Task WhatAMarchIsFor_IsKeptOnArrival_UntilTheCompanyIsSentElsewhere()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1);
+        var first = await FirstAsync(instance);
+        var rift = await RiftInAsync(instance, "r1");
+        string site = RiftRules.SiteId(rift.Id.ToString(), 0);
+
+        var (sent, marching) = await Service.TravelAsync(instance, TestIds.Player, first.Id, For(TestWorld.DungeonIn(regions[1]), site));
+        Assert.True(sent.Succeeded, sent.Message);
+        Assert.Equal(site, marching!.Parties[0].PurposeSiteId);
+        var at = marching.Parties[0].PurposeAt;
+        Assert.NotNull(at);
+
+        await BackdateJourneyAsync(first.Id);
+        var (_, landed) = await Service.ListAsync(instance, TestIds.Player);
+        Assert.Equal(CompanyState.Idle, landed!.Parties[0].State);
+        Assert.Equal(site, landed.Parties[0].PurposeSiteId);
+        Assert.Equal(at, landed.Parties[0].PurposeAt);
+
+        var (_, on) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.KeepIn(regions[1])));
+        Assert.Null(on!.Parties[0].PurposeSiteId);
+        Assert.Null(on.Parties[0].PurposeAt);
+    }
+
+    [Fact]
+    public async Task AMarch_IsForSomethingAtItsEnd_OrItIsRefusedAndNobodyMoves()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1, 2);
+        var first = await FirstAsync(instance);
+        var elsewhere = await RiftInAsync(instance, "r2");
+        var theirs = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Rival, RegionId = "r1" };
+        var mine = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Player, RegionId = "r1" };
+        _db.TreasureMaps.AddRange(theirs, mine);
+        await _db.SaveChangesAsync();
+        string to = TestWorld.DungeonIn(regions[1]);
+
+        foreach (string wrong in new[]
+                 {
+                     RiftRules.SiteId(elsewhere.Id.ToString(), 0), RiftRules.SiteId(Guid.NewGuid().ToString(), 0), "rift:nonsense:0",
+                     TreasureMapRules.SiteId(theirs.Id), "bounty:-1", "bounty:+5", "bounty:x", HordeRules.SiteId(to),
+                     TestWorld.DungeonIn(regions[2]), "anything", new string('x', 500),
+                 })
+        {
+            var (refused, _) = await Service.TravelAsync(instance, TestIds.Player, first.Id, For(to, wrong));
+            Assert.Equal(PartyError.BadPurpose, refused.Error);
+        }
+        Assert.Equal(CompanyState.Idle, (await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).State);
+
+        foreach (string right in new[] { to, TreasureMapRules.SiteId(mine.Id), BountyRules.SiteId(5) })
+        {
+            var (sent, response) = await Service.TravelAsync(instance, TestIds.Player, first.Id, For(to, right));
+            Assert.True(sent.Succeeded, sent.Message);
+            Assert.Equal(right, response!.Parties[0].PurposeSiteId);
+
+            // HALT forgets it, and the next order sets its own.
+            var row = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+            row.AmbushAt = null;
+            await _db.SaveChangesAsync();
+            var (halted, after) = await Service.HaltAsync(instance, TestIds.Player, first.Id, Order);
+            Assert.True(halted.Succeeded, halted.Message);
+            Assert.Null(after!.Parties[0].PurposeSiteId);
+        }
+    }
+
+    [Fact]
+    public async Task FleeingAnAmbush_ForgetsWhatTheMarchWasFor()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1);
+        var first = await FirstAsync(instance);
+        string to = TestWorld.DungeonIn(regions[1]);
+        await Service.TravelAsync(instance, TestIds.Player, first.Id, For(to, to));
+        var party = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+        var total = party.ArrivesAt!.Value - party.DepartedAt!.Value;
+        party.AmbushAt = 0.5;
+        party.DepartedAt = DateTime.UtcNow - total * 0.6;
+        party.ArrivesAt = party.DepartedAt + total;
+        await _db.SaveChangesAsync();
+
+        var (_, halted) = await Service.ListAsync(instance, TestIds.Player);
+        Assert.Equal(CompanyState.Ambushed, halted!.Parties[0].State);
+        Assert.Equal(to, halted.Parties[0].PurposeSiteId);
+
+        var (_, fled) = await Service.FleeAmbushAsync(instance, TestIds.Player, first.Id, Order);
+        Assert.Null(fled!.Parties[0].PurposeSiteId);
+    }
+
+    [Fact]
+    public async Task GoingIn_ForgetsWhatTheMarchWasFor_AndARefusalDoesNot()
+    {
+        var (instance, _) = await SeedWithDungeonAsync();
+        var first = await FirstAsync(instance);
+        await Service.TravelAsync(instance, TestIds.Player, first.Id, For(DungeonId, DungeonId));
+        await BackdateJourneyAsync(first.Id);
+
+        var (refused, _) = await Pve.BeginAsync(instance, TestIds.Player, new PveBeginRequest(DungeonId, "0.0.1", PartyId: first.Id));
+        Assert.False(refused.Succeeded);
+        Assert.Equal(DungeonId, (await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).PurposeSiteId);
+
+        var (begun, _) = await Pve.BeginAsync(instance, TestIds.Player, new PveBeginRequest(DungeonId, Contract, PartyId: first.Id));
+        Assert.True(begun.Succeeded, begun.Message);
+        Assert.Null((await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).PurposeSiteId);
+    }
+
     [Fact]
     public async Task AHaltedCompany_StopsAtTheNearestSiteOfTheRegionItReached_AtRest()
     {

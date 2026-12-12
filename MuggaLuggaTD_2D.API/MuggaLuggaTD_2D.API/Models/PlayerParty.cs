@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.Services;
 
 namespace MuggaLuggaTD_2D.API.Models;
 
@@ -154,6 +155,23 @@ public class PlayerParty
 
     /// <summary>How far its day has been settled. Nothing ticks: a read replays it from here to now.</summary>
     public DateTime? AutoSettledAt { get; set; }
+
+    // ---- What it was sent for (company command, part B) ----
+
+    /// <summary>
+    /// The fight its march is for: a site's id, or a rift's, champion's or cache's own (<c>PartyService.Purposes</c>).
+    /// Null when it was sent nowhere in particular. It allows nothing: it is how the client says "it has reached the
+    /// rift" once the company is there. Kept on arrival and through an ambush won; cleared by any other order.
+    /// </summary>
+    [MaxLength(PartyService.MaxPurposeLength)]
+    public string? PurposeSiteId { get; set; }
+
+    /// <summary>When it was given that purpose, so each order's arrival is told once.</summary>
+    public DateTime? PurposeAt { get; set; }
+
+    /// <summary>Heroes at the Hall who join it when it next rests in the capital region, as a JSON array (part C).</summary>
+    [Required]
+    public string PledgedIdsJson { get; set; } = "[]";
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
