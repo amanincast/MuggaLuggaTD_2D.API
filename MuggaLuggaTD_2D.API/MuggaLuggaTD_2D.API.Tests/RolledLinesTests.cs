@@ -19,6 +19,12 @@ public class RolledLinesTests
     }
 
     [Fact]
+    public void ACommonHealthLine_IsAtMostTwenty()
+    {
+        Assert.Equal(20f, ItemAttributeRoller.MaxExplicitValue(ItemExplicitTypes.Health, ItemPowerTier.Tier1, ItemRarityTypes.Common, false), 3);
+    }
+
+    [Fact]
     public void EveryLine_IsEitherRolledOrOnlyAGems()
     {
         // A new line fails here until someone says which it is.
