@@ -87,7 +87,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     // An open-field enemy is one of many: it drops at its share of the usual odds.
                     if (gear && ItemDropCalculator.ShouldDropItem(enemyLevel, random) && (share >= 1.0 || random.NextDouble() < share))
                     {
-                        var item = RunRewardCalculator.RollItem(itemTemplates[random.Next(itemTemplates.Count)], enemyLevel, rarityStepsDown, random);
+                        var item = RunRewardCalculator.RollItem(GearClassRules.Pick(itemTemplates, random), enemyLevel, rarityStepsDown, random);
                         if (item != null) drops.Add(new RunDrop { Kill = kill, Item = item, Quantity = 1 });
                     }
                     if (stuff && random.NextDouble() < MaterialRewardCalculator.DropChanceFor(enemyLevel) * share)

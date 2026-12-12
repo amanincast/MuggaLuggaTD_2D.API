@@ -442,6 +442,8 @@ namespace MuggaLuggaTD.Shared
         //   odds still go by the road (PlanRoute), and so does auto mode's walk.
         // 2.19.0 - Empowered Great Rift fights (Mike 2026-12-12): RiftEmpowerRules, levels 0-10 paid in Dark crystals for tougher
         //   enemies, +25% Breach and +10% pay a level; RunDrop.Empower. A rift's site rests 10 minutes (was 20).
-        public const string Version = "2.19.0";
+        // 2.20.0 - Class gear (Mike 2026-12-12): weapons and armour belong to classes (ItemTemplate.Classes, GearClassRules), and
+        //   every drop and chest picks evenly across them. Enemies' extra health eases past level 20 (x2.75 at 30, was x3.5).
+        public const string Version = "2.20.0";
     }
 }
