@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Abilities.Models;
@@ -140,8 +141,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     awakening.Signature, awakening.Affinity, savedAbility.AbilityLinkName);
 
                 var resolved = isSignature
-                    ? AbilityResolver.Resolve(savedAbility, abilityTemplates, awakening.Affinity, awakening)
-                    : AbilityResolver.Resolve(savedAbility, abilityTemplates);
+                    ? AbilityResolver.Resolve(savedAbility, abilityTemplates, character.Level, awakening.Affinity, awakening)
+                    : AbilityResolver.Resolve(savedAbility, abilityTemplates, character.Level);
 
                 if (resolved == null) continue;
 
@@ -156,19 +157,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     }
                 }
 
-                // A heal is negative damage, so it is priced on the same scale (Mike, 2026-09-24): a
-                // Cleric whose signature splits its weight between hurting and mending is worth what a
-                // Mage is whose signature only hurts. Priced per cast, like damage - an area blast is
-                // not multiplied by how many it might catch, so neither is a heal by how many it mends.
-                if (resolved.HealTargets != AbilitySupportTargeting.None)
-                {
-                    var healing = resolved.Healing?.GetCurrentValue();
-                    if (healing.HasValue && healing.Value > 0)
-                        power += healing.Value * POWER_PER_DAMAGE;
-                }
+                power += HealingPower(resolved);
             }
 
             return power;
+        }
+
+        /// <summary>
+        /// What an ability's heal is worth. A heal is negative damage, so it is priced on the same scale (Mike, 2026-09-24): a
+        /// Cleric whose signature splits its weight between hurting and mending is worth what a Mage is whose signature only
+        /// hurts. Priced per cast, like damage: an area blast is not multiplied by how many it might catch, so neither is a
+        /// heal by how many it mends. The client's readout asks this too. What gear adds to a heal is not in it: gear has
+        /// its own power.
+        /// </summary>
+        public static float HealingPower(GameAbility ability)
+        {
+            if (ability == null || ability.HealTargets == AbilitySupportTargeting.None) return 0f;
+            return Math.Max(0, ability.Healing?.GetCurrentValue() ?? 0) * POWER_PER_DAMAGE;
         }
 
         /// <summary>
