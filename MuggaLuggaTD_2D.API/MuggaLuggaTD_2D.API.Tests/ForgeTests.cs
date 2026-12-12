@@ -185,10 +185,53 @@ public class ForgeTests : IDisposable
     {
         Assert.NotNull(ForgeRules.CantAscend(Blade("a", ItemRarityTypes.Legendary), null));
         var rare = Blade("a", ItemRarityTypes.Rare);
-        Assert.Null(ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Magic)));
-        Assert.NotNull(ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Uncommon)));
+        Assert.Null(ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Rare)));
+        Assert.Null(ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Legendary)));
+        Assert.Contains("at least Rare", ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Magic)));
         Assert.NotNull(ForgeRules.CantAscend(rare, Blade("b", ItemRarityTypes.Rare, type: ItemTypes.Gloves)));
         Assert.NotNull(ForgeRules.CantAscend(rare, rare));
+    }
+
+    [Theory]
+    [InlineData(6, 7, true)]
+    [InlineData(6, 6, true)]
+    [InlineData(6, 5, true)]
+    [InlineData(6, 4, false)]
+    [InlineData(1, 1, true)]
+    public void TheFeed_IsAtMostOneTierBelow(int tier, int feedTier, bool fits)
+    {
+        var piece = Blade("a", ItemRarityTypes.Rare, tier);
+        var feed = Blade("b", ItemRarityTypes.Rare, feedTier);
+        Assert.Equal(fits, ForgeRules.CanFeed(piece, feed));
+        if (!fits) Assert.Contains("at least tier 5", ForgeRules.CantAscend(piece, feed));
+    }
+
+    [Fact]
+    public async Task AFeedOfTheSameRarity_OneTierBelow_IsEaten()
+    {
+        await RealmAsync(12, Blade("blade", ItemRarityTypes.Rare, 6), Blade("fodder", ItemRarityTypes.Rare, 5));
+        await Give("Legendary Shard", 1);
+        await Gold.GrantAsync(_realm, Me, 100000, "test");
+
+        var outcome = await Forge.AscendAsync(_realm, Me, "blade", "fodder");
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(ItemRarityTypes.Legendary, outcome.Response!.Item!.Rarity);
+        Assert.Null(await Ledger.FindAsync(_realm, Me, "fodder"));
+    }
+
+    /// <summary>A tester's report: a Magic made a Rare a Legendary at once. Nor does an old, low piece.</summary>
+    [Theory]
+    [InlineData(ItemRarityTypes.Magic, 6)]
+    [InlineData(ItemRarityTypes.Rare, 4)]
+    public async Task AFeedBelowTheFloor_IsRefused_AndNothingIsSpent(ItemRarityTypes rarity, int tier)
+    {
+        await RealmAsync(12, Blade("blade", ItemRarityTypes.Rare, 6), Blade("fodder", rarity, tier));
+        await Give("Legendary Shard", 1);
+        await Gold.GrantAsync(_realm, Me, 100000, "test");
+
+        Assert.Equal(ForgeError.Refused, (await Forge.AscendAsync(_realm, Me, "blade", "fodder")).Error);
+        Assert.Equal(1, await Held("Legendary Shard"));
+        Assert.NotNull(await Ledger.FindAsync(_realm, Me, "fodder"));
     }
 
     [Fact]

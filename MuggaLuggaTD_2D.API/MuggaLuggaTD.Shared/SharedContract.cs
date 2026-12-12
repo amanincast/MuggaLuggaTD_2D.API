@@ -435,6 +435,8 @@ namespace MuggaLuggaTD.Shared
         // 2.16.0 - Healing grows (design cleric-healing, Mike 2026-12-12): HealingRules, +6% of base a level on every heal, so
         //   Clerics are worth more power; gear's % damage also feeds the heal, client side only. AbilityResolver.Resolve
         //   takes the character's level.
-        public const string Version = "2.16.0";
+        // 2.17.0 - Ascend's feed (Mike 2026-12-12): the piece it eats is at least the raised piece's own rarity and at most one
+        //   tier below it (ForgeRules.FeedFloor); it was one rarity below, any tier.
+        public const string Version = "2.17.0";
     }
 }
