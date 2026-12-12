@@ -37,6 +37,7 @@ public class GearClassRulesTests
     [InlineData(ItemTypes.LegArmor, 2)]
     [InlineData(ItemTypes.Boots, 2)]
     [InlineData(ItemTypes.Gloves, 2)]
+    [InlineData(ItemTypes.Offhand, 2)]
     [InlineData(ItemTypes.Weapon, 3)]
     public void TheContentGivesEveryClassSomethingForTheSlot_AndNamesOnlyRealClasses(ItemTypes slot, int least)
     {
@@ -46,7 +47,7 @@ public class GearClassRulesTests
         foreach (var heroClass in Classes)
             Assert.True(pieces.Count(t => GearClassRules.CanWear(t.Classes, heroClass)) >= least, $"{heroClass} has too few for {slot}");
         // Armour is one class's alone (Mike: no lighter armour either).
-        if (slot != ItemTypes.Weapon) Assert.All(pieces, t => Assert.Single(t.Classes));
+        if (slot != ItemTypes.Weapon && slot != ItemTypes.Offhand) Assert.All(pieces, t => Assert.Single(t.Classes));
     }
 
     [Fact]
@@ -63,8 +64,8 @@ public class GearClassRulesTests
     }
 
     [Fact]
-    public void JewelleryCapesAndOffhandsAreEveryones() =>
-        Assert.All(Content().Where(t => t.ItemType is ItemTypes.Ring or ItemTypes.Amulet or ItemTypes.Bracelet or ItemTypes.Cape or ItemTypes.Offhand),
+    public void JewelleryAndCapesAreEveryones() =>
+        Assert.All(Content().Where(t => t.ItemType is ItemTypes.Ring or ItemTypes.Amulet or ItemTypes.Bracelet or ItemTypes.Cape),
             t => Assert.True(t.Classes == null || t.Classes.Count == 0));
 
     [Fact]
@@ -84,6 +85,16 @@ public class GearClassRulesTests
 
         foreach (var slot in templates.GroupBy(t => t.ItemType))
             Assert.Equal(slot.Count() / (double)templates.Count, picks.Count(t => t.ItemType == slot.Key) / (double)picks.Count, 2);
+    }
+
+    [Fact]
+    public void OffhandsSuitTheirClass()
+    {
+        var offhands = Content().Where(t => t.ItemType == ItemTypes.Offhand).ToList();
+        ItemTemplate Of(string name) => offhands.Single(t => t.ItemName == name);
+        foreach (var shield in new[] { "Buckler", "Kite Shield" }) Assert.Equal(new[] { "Warrior", "Cleric" }, Of(shield).Classes);
+        Assert.Equal(new[] { ItemImplicitTypes.ProjectilePierceCount, ItemImplicitTypes.IncreasedRange }, Of("Quiver").ImplicitPool);
+        Assert.Equal(new[] { ItemImplicitTypes.ChainingCount, ItemImplicitTypes.CooldownReduction }, Of("Grimoire").ImplicitPool);
     }
 
     [Fact]
