@@ -743,6 +743,181 @@ public class PartyServiceTests : IDisposable
         Assert.Null(fled!.Parties[0].PurposeSiteId);
     }
 
+    // ---- JOIN WHICH COMPANY? (company command, part C) ----
+
+    private async Task HireAsync(Guid instance, params string[] ids)
+    {
+        foreach (var id in ids)
+            _db.HiredCharacters.Add(new HiredCharacter { GameInstanceId = instance, UserId = TestIds.Player, CharacterId = id, Name = "Tamsin " + id });
+        await _db.SaveChangesAsync();
+    }
+
+    private Task<(PartyOutcome Outcome, PartiesResponse? Response)> JoinAsync(Guid instance, Guid party, string hero) =>
+        Service.JoinAsync(instance, TestIds.Player, party, new PartyJoinRequest(hero, Contract));
+
+    /// <summary>The first company resting in r1, and someone just hired (not in the save yet).</summary>
+    private async Task<(Guid Instance, List<WorldRegionData> Regions, PartyDto First)> AwayAsync()
+    {
+        var (instance, regions) = await SeedRowAsync(0, 1, 2);
+        var first = await FirstAsync(instance);
+        await HireAsync(instance, "tam", "bo");
+        _dice = new FixedDice(0.999);
+        var (sent, _) = await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.DungeonIn(regions[1])));
+        Assert.True(sent.Succeeded, sent.Message);
+        await BackdateJourneyAsync(first.Id);
+        var (_, there) = await Service.ListAsync(instance, TestIds.Player);
+        Assert.Equal("r1", there!.Parties[0].RegionId);
+        return (instance, regions, first);
+    }
+
+    [Fact]
+    public async Task AFreshHire_JoinsACompanyAtHomeAtOnce()
+    {
+        var (instance, _) = await SeedRowAsync(0, 1);
+        var first = await FirstAsync(instance);
+        await HireAsync(instance, "tam");
+        var before = (await _db.PlayerParties.AsNoTracking().SingleAsync()).UpdatedAt;
+
+        for (int press = 0; press < 2; press++)
+        {
+            var (joined, response) = await JoinAsync(instance, first.Id, "tam");
+            Assert.True(joined.Succeeded, joined.Message);
+            Assert.Equal(new[] { "hero-1", "tam" }, response!.Parties[0].CharacterIds);
+            Assert.Empty(response.Parties[0].PledgedIds!);
+        }
+        Assert.Equal(before, (await _db.PlayerParties.AsNoTracking().SingleAsync()).UpdatedAt);
+    }
+
+    [Fact]
+    public async Task ACompanyAway_IsCalledHome_AndTheHeroJoinsWhenItLands()
+    {
+        var (instance, _, first) = await AwayAsync();
+
+        var (joined, response) = await JoinAsync(instance, first.Id, "tam");
+        Assert.True(joined.Succeeded, joined.Message);
+        var company = response!.Parties[0];
+        Assert.Equal(CompanyState.Travelling, company.State);
+        Assert.Equal("r0", SiteSpec.RegionIdOf(company.Journey!.ToSiteId!));
+        Assert.Equal(new[] { "tam" }, company.PledgedIds);
+        Assert.Equal(new[] { "hero-1" }, company.CharacterIds);
+
+        // On its way already: another only waits for it.
+        var (second, both) = await JoinAsync(instance, first.Id, "bo");
+        Assert.True(second.Succeeded, second.Message);
+        Assert.Equal(new[] { "tam", "bo" }, both!.Parties[0].PledgedIds);
+        var (dropped, one) = await Service.UnpledgeAsync(instance, TestIds.Player, first.Id, "bo");
+        Assert.True(dropped.Succeeded);
+        Assert.Equal(new[] { "tam" }, one!.Parties[0].PledgedIds);
+
+        await BackdateJourneyAsync(first.Id);
+        var (_, home) = await Service.ListAsync(instance, TestIds.Player);
+        Assert.Equal(new[] { "hero-1", "tam" }, home!.Parties[0].CharacterIds);
+        Assert.Empty(home.Parties[0].PledgedIds!);
+    }
+
+    [Fact]
+    public async Task HaltedOnTheWay_ItIsStillWaitedFor()
+    {
+        var (instance, _, first) = await AwayAsync();
+        await JoinAsync(instance, first.Id, "tam");
+        var (halted, after) = await Service.HaltAsync(instance, TestIds.Player, first.Id, Order);
+        Assert.True(halted.Succeeded, halted.Message);
+        Assert.Equal("r1", after!.Parties[0].RegionId);
+        Assert.Equal(new[] { "tam" }, after.Parties[0].PledgedIds);
+    }
+
+    [Fact]
+    public async Task APledge_GoesToTheLastCompanyAsked_AndIsDroppedWhenTheHeroIsPlacedOrStationed()
+    {
+        var (instance, regions, first) = await AwayAsync();
+        await JoinAsync(instance, first.Id, "tam");
+        await JoinAsync(instance, first.Id, "bo");
+
+        // Formed into a company of their own by hand: the first waits for them no more.
+        var (formed, two) = await Service.CreateAsync(instance, TestIds.Player, Form("tam"));
+        Assert.True(formed.Succeeded, formed.Message);
+        Assert.Equal(new[] { "bo" }, two!.Parties[0].PledgedIds);
+
+        // Asked of the one at home, they join it and leave the other's list.
+        var (moved, last) = await JoinAsync(instance, two.Parties[1].Id, "bo");
+        Assert.True(moved.Succeeded, moved.Message);
+        Assert.Empty(last!.Parties[0].PledgedIds!);
+        Assert.Equal(new[] { "tam", "bo" }, last.Parties[1].CharacterIds);
+
+        await HireAsync(instance, "wren");
+        Assert.True((await JoinAsync(instance, first.Id, "wren")).Outcome.Succeeded);
+        await PartyService.ReleaseAsync(_db, instance, TestIds.Player, new[] { "wren" });
+        Assert.Equal("[]", (await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).PledgedIdsJson);
+    }
+
+    [Fact]
+    public async Task AHeroCommittedSince_DoesNotJoinAsItLands()
+    {
+        var (instance, regions, first) = await AwayAsync();
+        await JoinAsync(instance, first.Id, "tam");
+        _db.HiredCharacters.Remove(await _db.HiredCharacters.SingleAsync(h => h.CharacterId == "tam"));   // dismissed
+        await _db.SaveChangesAsync();
+        await BackdateJourneyAsync(first.Id);
+
+        var (_, home) = await Service.ListAsync(instance, TestIds.Player);
+        Assert.Equal(new[] { "hero-1" }, home!.Parties[0].CharacterIds);
+        Assert.Empty(home.Parties[0].PledgedIds!);
+    }
+
+    [Fact]
+    public async Task ACompanyThatCannotCome_IsRefused_AndNobodyWaits()
+    {
+        var (instance, regions, first) = await AwayAsync();
+        async Task RefusedAsync(PartyError error, Action<PlayerParty> set, string hero = "tam")
+        {
+            var row = await _db.PlayerParties.SingleAsync(p => p.Id == first.Id);
+            var was = _db.Entry(row).CurrentValues.Clone();
+            set(row);
+            await _db.SaveChangesAsync();
+            var (refused, _) = await JoinAsync(instance, first.Id, hero);
+            Assert.Equal(error, refused.Error);
+            Assert.DoesNotContain("tam", (await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).PledgedIdsJson);
+            _db.Entry(row).CurrentValues.SetValues(was);
+            await _db.SaveChangesAsync();
+        }
+
+        await RefusedAsync(PartyError.Busy, p => p.AutoMode = true);
+        await RefusedAsync(PartyError.Busy, p =>
+        {
+            (p.State, p.ToSiteId, p.CaravanQuestId, p.CaravanWagons) = (CompanyState.Travelling, TestWorld.KeepIn(regions[0]), Guid.NewGuid(), 3);
+            (p.DepartedAt, p.ArrivesAt) = (DateTime.UtcNow, DateTime.UtcNow.AddHours(1));
+        });
+        await RefusedAsync(PartyError.Busy, p => p.State = CompanyState.Ambushed);
+        await RefusedAsync(PartyError.Busy, p => { p.State = CompanyState.Abroad; p.WorldId = "earth"; p.RegionId = p.SiteId = null; });
+        await RefusedAsync(PartyError.TooManyMembers, p => p.PledgedIdsJson = "[\"a\",\"b\",\"c\"]");
+        await RefusedAsync(PartyError.Empty, p => p.CharacterIdsJson = "[]");
+        await RefusedAsync(PartyError.NotYourCharacter, _ => { }, "a-stranger");
+
+        // Marching somewhere else.
+        await Service.TravelAsync(instance, TestIds.Player, first.Id, Travel(TestWorld.DungeonIn(regions[2])));
+        Assert.Equal(PartyError.Busy, (await JoinAsync(instance, first.Id, "tam")).Outcome.Error);
+
+        var (wrong, _) = await Service.JoinAsync(instance, TestIds.Player, first.Id, new PartyJoinRequest("tam", "0.0.1"));
+        Assert.Equal(PartyError.ContractMismatch, wrong.Error);
+        var (theirs, _) = await Service.JoinAsync(instance, TestIds.Rival, first.Id, new PartyJoinRequest("tam", Contract));
+        Assert.Equal(PartyError.PartyNotFound, theirs.Error);
+    }
+
+    [Fact]
+    public async Task TheHordeHoldingTheRoadsOut_NoMarchHome_SoNoPledge()
+    {
+        var (instance, regions, first) = await AwayAsync();
+        var row = await _db.WorldViewGameData.SingleAsync();
+        regions[1].Horde = HordeRules.NewHorde(regions[1].Tier);
+        row.GameData = TestWorld.Blob(regions.ToArray()).ToJsonString();
+        await _db.SaveChangesAsync();
+        Assert.True(HordeRules.HoldsRoadsOut(regions[1]));
+
+        var (refused, _) = await JoinAsync(instance, first.Id, "tam");
+        Assert.Equal(PartyError.NoRoute, refused.Error);
+        Assert.Equal("[]", (await _db.PlayerParties.AsNoTracking().SingleAsync()).PledgedIdsJson);
+    }
+
     [Fact]
     public async Task GoingIn_ForgetsWhatTheMarchWasFor_AndARefusalDoesNot()
     {
