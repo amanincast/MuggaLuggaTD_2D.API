@@ -106,16 +106,16 @@ public partial class WorldPveService
     {
         if (runId == Guid.Empty) return null;
         var run = await _context.PveRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId);
-        return run == null ? null : DropsOf(run);
+        return run == null ? null : RunDropPlan.AtEmpower(DropsOf(run), run.RiftEmpower ?? 0);
     }
 
     /// <summary>
     /// What a won claim grants of its run's plan: the drops on the kills made, the client's count held to
     /// <paramref name="planned"/>. Null when the run has no plan, and the caller rolls at the claim as before.
     /// </summary>
-    private (List<ItemSaveData> Items, List<MaterialGrant> Materials, int Kills)? PlannedGrant(PveRun run, int? reportedKills, int planned)
+    private (List<ItemSaveData> Items, List<MaterialGrant> Materials, int Kills)? PlannedGrant(PveRun run, int? reportedKills, int planned, int empower = 0)
     {
-        var plan = DropsOf(run);
+        var plan = RunDropPlan.AtEmpower(DropsOf(run), empower);
         if (plan == null) return null;
         int kills = RunDropPlan.ClampKills(reportedKills ?? 0, planned);
         var reached = RunDropPlan.Reached(plan, kills);
@@ -127,9 +127,9 @@ public partial class WorldPveService
     /// <paramref name="rewards"/> was priced with no templates when there is a plan, so it holds no gear of its own.
     /// </summary>
     private (List<ItemSaveData> Items, List<MaterialGrant> Materials) DropsForClaim(
-        PveRun run, int? reportedKills, int planned, int level, int tier, LocationType site)
+        PveRun run, int? reportedKills, int planned, int level, int tier, LocationType site, int empower = 0)
     {
-        var granted = PlannedGrant(run, reportedKills, planned);
+        var granted = PlannedGrant(run, reportedKills, planned, empower);
         if (granted != null)
         {
             _logger.LogInformation("Run {RunId}: {Kills}/{Planned} kill(s) reached {Items} item(s) and {Materials} material(s) of its plan.",

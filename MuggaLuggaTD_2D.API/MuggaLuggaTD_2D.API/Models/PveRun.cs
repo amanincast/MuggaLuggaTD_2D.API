@@ -63,6 +63,19 @@ public class PveRun
     /// </summary>
     public int? FightLevel { get; set; }
 
+    /// <summary>A Great Rift fight's empower level (RiftEmpowerRules, 2.19.0); null for a plain fight.</summary>
+    public int? RiftEmpower { get; set; }
+
+    /// <summary>The Dark crystals paid for it, as a JSON array of material grants: handed back if the rift closed mid-fight.</summary>
+    public string? RiftEmpowerPaidJson { get; set; }
+
+    /// <summary>
+    /// The client's key for this attempt at a rift. A begin whose answer was lost is sent again with the same key and gets
+    /// this run back, rather than paying its crystals twice.
+    /// </summary>
+    [MaxLength(64)]
+    public string? AttemptKey { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }

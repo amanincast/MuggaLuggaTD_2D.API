@@ -86,6 +86,26 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return drops;
         }
 
+        /// <summary>
+        /// What empowering a Great Rift fight adds to its drops, for every level at once: a Rift Shard at every second level,
+        /// and one more rift drop that falls from a level rolled 1 to 10, so each level is a tenth of a chance at it. Each
+        /// names the level it needs (<see cref="RunDrop.Empower"/>); <see cref="RunDropPlan.AtEmpower"/> keeps a fight's own.
+        /// </summary>
+        public static List<RunDrop> RollEmpowered(int level, int planned, IReadOnlyList<ItemTemplate> templates, Random random)
+        {
+            var drops = new List<RunDrop>();
+            if (random == null || planned <= 0) return drops;
+            int At(double share) => Math.Max(1, Math.Min(planned, (int)Math.Round(planned * share)));
+
+            for (int n = RiftEmpowerRules.LevelsPerShard; n <= RiftEmpowerRules.MaxLevel; n += RiftEmpowerRules.LevelsPerShard)
+                drops.Add(new RunDrop { Kill = At(0.1 + 0.8 * n / (RiftEmpowerRules.MaxLevel + 1)), Material = ShardName, Quantity = 1, Empower = n });
+
+            var item = RiftItem(level, templates, random);
+            if (item != null)
+                drops.Add(new RunDrop { Kill = At(0.75), Item = item, Quantity = 1, Empower = 1 + random.Next(RiftEmpowerRules.MaxLevel) });
+            return drops;
+        }
+
         /// <summary>One rift drop: a piece rolled at <paramref name="level"/>, one rarity up (<see cref="RiftRarity"/>).</summary>
         public static ItemSaveData RiftItem(int level, IReadOnlyList<ItemTemplate> templates, Random random)
         {

@@ -21,7 +21,11 @@ public record PveBeginRequest(
     /// The company going in (1.33.0). It must be standing at the site - you fight where you stand - and
     /// its members are the fighters; <see cref="CharacterIds"/> is then ignored.
     /// </summary>
-    Guid? PartyId = null
+    Guid? PartyId = null,
+    /// <summary>A Great Rift fight's empower level (2.19.0, <c>RiftEmpowerRules</c>), paid in Dark crystals; 0 for a plain fight.</summary>
+    int Empower = 0,
+    /// <summary>The client's key for a rift attempt: sent again after a lost answer, it opens nothing new and charges nothing.</summary>
+    [MaxLength(64)] string? AttemptKey = null
 );
 
 public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
@@ -172,7 +176,9 @@ public record RiftEncounterDto(
     int Level,
     int Tier,
     MuggaLuggaTD.Shared.World.BiomeType DonorBiome,
-    List<MuggaLuggaTD.Shared.Gameplay.RiftMutator> Mutators);
+    List<MuggaLuggaTD.Shared.Gameplay.RiftMutator> Mutators,
+    /// <summary>The level it was empowered to (2.19.0), which the client's enemies fight at; 0 for a plain fight.</summary>
+    int Empower = 0);
 
 /// <summary>What a win at a rift site did to the rift: the Breach it wore away, and whether that sealed it.</summary>
 public record RiftWinDto(
@@ -183,7 +189,10 @@ public record RiftWinDto(
     int Breach,
     int BreachMax,
     MuggaLuggaTD.Shared.Gameplay.RiftStage Stage,
-    bool SealedByMe);
+    bool SealedByMe,
+    int Empower = 0,
+    /// <summary>Whether the rift had closed first, so the win took nothing and the Dark crystals came back.</summary>
+    bool CrystalsReturned = false);
 
 /// <summary>
 /// Claims the conquest for a completed run. Carries no outcome — the server derives that from the

@@ -17,7 +17,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// Rifts, phase 3: fighting one (Invasions spec §4, §5.3, R3). A rift site is entered by a company at
 /// rest in the rift's region, while the rift is open; a Lesser Rift by its region's owner alone. A win
 /// pays a run ×1.25 and wears the Breach down; one win seals a Lesser Rift. Each site locks its winner
-/// out for 20 minutes.
+/// out for 10 minutes (<see cref="RiftRules.SiteLockout"/>; 20 before 2.19.0).
 /// </summary>
 public class RiftFightTests : IDisposable
 {
@@ -274,7 +274,7 @@ public class RiftFightTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task AWin_PaysARunAndAQuarter_WearsTheBreach_AndLocksThatSiteFor20Minutes()
+    public async Task AWin_PaysARunAndAQuarter_WearsTheBreach_AndLocksThatSiteForTenMinutes()
     {
         await RealmAsync();
         var rift = await RiftAsync(RiftKind.Great, "r2");
@@ -294,7 +294,7 @@ public class RiftFightTests : IDisposable
         Assert.Equal(RiftStage.Open, won.Rift.Stage);
         var mine = await _db.RiftContributions.AsNoTracking().SingleAsync(c => c.RiftId == rift.Id);
         Assert.Equal((TestIds.Player, 100, 1), (mine.UserId, mine.Breach, mine.Wins));
-        Assert.True(won.LockedUntil > DateTime.UtcNow.AddMinutes(19));
+        Assert.True(won.LockedUntil > DateTime.UtcNow.AddMinutes(9));
 
         // The same site is locked to them; the rift's other sites are not, and nor is it to anyone else.
         var (again, _, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", heart));
@@ -305,10 +305,10 @@ public class RiftFightTests : IDisposable
         var (rival, _, _) = await Pve.BeginRiftAsync(_realm, TestIds.Rival, await CompanyAtAsync("r2:2", heart, TestIds.Rival));
         Assert.True(rival.Succeeded, rival.Message);
 
-        // The region view's lockout list carries it, at 20 minutes.
+        // The region view's lockout list carries it, at 10 minutes.
         var clears = await Pve.ClearsAsync(_realm, TestIds.Player);
         var locked = Assert.Single(clears.Clears, c => c.SiteId == heart);
-        Assert.InRange((locked.LockedUntil - DateTime.UtcNow).TotalMinutes, 19, 20.1);
+        Assert.InRange((locked.LockedUntil - DateTime.UtcNow).TotalMinutes, 9, 10.1);
     }
 
     [Fact]
