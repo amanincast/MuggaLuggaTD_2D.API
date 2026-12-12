@@ -263,7 +263,7 @@ public partial class PartyService
 
         // A company on the road keeps who it set out with; its name and colours may still change.
         if (request.CharacterIds != null && party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Take it out of auto mode to change who marches with it."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. STOP it to change who marches with it."), null);
         if (request.CharacterIds != null && party.State != CompanyState.Idle)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is away. Change who marches with it when it is at rest."), null);
 
@@ -297,7 +297,7 @@ public partial class PartyService
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
         if (parties.Count <= 1) return (new PartyOutcome(PartyError.LastCompany, "You always lead at least one company."), null);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Take it out of auto mode first."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. STOP it first."), null);
         if (party.State != CompanyState.Idle)
             return (new PartyOutcome(PartyError.Busy, "A company can only be disbanded when it is at rest."), null);
 
@@ -326,7 +326,7 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode and goes where it chooses. Take it out of auto mode to lead it."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own and goes where it chooses. STOP it to lead it."), null);
         if (party.State != CompanyState.Idle)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is already on the move."), null);
 
@@ -585,7 +585,7 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null, null);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Take it out of auto mode to walk with it."), null, null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. STOP it to walk with it."), null, null);
         if (party.State != CompanyState.Idle || string.IsNullOrEmpty(party.SiteId) || string.IsNullOrEmpty(party.RegionId))
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on the road. Walk with it when it arrives."), null, null);
         if (MarchingArmy.ReadIds(party.CharacterIdsJson).Count == 0)
@@ -611,7 +611,7 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Caravans are escorted by hand."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. Caravans are escorted by hand: STOP it first."), null);
         if (party.State != CompanyState.Idle)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is already on the move."), null);
 
@@ -1068,7 +1068,7 @@ public partial class PartyService
         var now = DateTime.UtcNow;
         SettleArrival(party, now);
         if (party.AutoMode)
-            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is in auto mode. Call it back to take the reins."), null);
+            return (new PartyOutcome(PartyError.Busy, $"{party.Name} is on its own. STOP it first."), null);
         if (party.State == CompanyState.Ambushed)
             return (new PartyOutcome(PartyError.Busy, $"{party.Name} is halted by an ambush: fight or flee."), null);
         if (party.State is not (CompanyState.Travelling or CompanyState.Returning) || party.DepartedAt == null)
