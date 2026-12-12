@@ -437,6 +437,9 @@ namespace MuggaLuggaTD.Shared
         //   takes the character's level.
         // 2.17.0 - Ascend's feed (Mike 2026-12-12): the piece it eats is at least the raised piece's own rarity and at most one
         //   tier below it (ForgeRules.FeedFloor); it was one rarity below, any tier.
-        public const string Version = "2.17.0";
+        // 2.18.0 - The travel pace (company-ux, Mike 2026-12-12): a company its player sends marches 4x faster, at most 3
+        //   minutes, 1 minute home (TravelRules.Marched / IsHome), escorts too (CaravanRules.LongestEscort is gone). Ambush
+        //   odds still go by the road (PlanRoute), and so does auto mode's walk.
+        public const string Version = "2.18.0";
     }
 }

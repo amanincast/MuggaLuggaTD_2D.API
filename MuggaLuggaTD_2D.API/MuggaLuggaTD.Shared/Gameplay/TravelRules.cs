@@ -13,10 +13,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// left and when it arrives; where the company is at any moment is worked out from the clock
     /// (<see cref="Progress"/>). Nothing ticks.</para>
     ///
-    /// <para><b>One to five minutes</b> (Mike, 2026-09-27): travel is flavour and adventure, never a
-    /// wait for content. A short hop is lifted to the floor so a journey is always a journey, and a
-    /// long crossing is capped at the ceiling. Between the two, time follows the ground: a road is
-    /// quickest, open land slower, woods slowest.</para>
+    /// <para><b>The road and the march are two things.</b> The <b>road</b> (<see cref="Plan(RegionRoadNetwork, GridCell, GridCell)"/>,
+    /// <see cref="PlanRoute(Func{HexCoord, WorldRegionData}, WorldRegionData, GridCell, WorldRegionData, GridCell)"/>) is how far it
+    /// is: one to five minutes a region by the ground (a road quickest, open land slower, woods slowest). Workers, companies in
+    /// auto mode and the odds of an ambush go by it. The <b>march</b> (<see cref="Marched"/>) is how long a company its player
+    /// sends takes over that road: a quarter of it, never more than three minutes, and one minute home (Mike, 2026-12-12:
+    /// the old pace was too slow for anyone actively playing).</para>
     ///
     /// <para>Shared so the region view walks the company along the very route the server timed.</para>
     /// </summary>
@@ -27,9 +29,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const double LandSecondsPerCell = 11;
         public const double ForestSecondsPerCell = 18;
 
-        /// <summary>No journey is shorter or longer than this.</summary>
+        /// <summary>One region's road is never counted shorter or longer than this. Not how long a march takes: see <see cref="Marched"/>.</summary>
         public static readonly TimeSpan MinimumJourney = TimeSpan.FromMinutes(1);
         public static readonly TimeSpan MaximumJourney = TimeSpan.FromMinutes(5);
+
+        /// <summary>How many times faster than the road's own time a company its player sends marches.</summary>
+        public const double PaceFactor = 4;
+
+        /// <summary>The longest any march takes, however far.</summary>
+        public static readonly TimeSpan LongestMarch = TimeSpan.FromMinutes(3);
+
+        /// <summary>The longest a march home takes: into the player's own capital region (<see cref="IsHome"/>).</summary>
+        public static readonly TimeSpan LongestMarchHome = TimeSpan.FromMinutes(1);
 
         /// <summary>
         /// The quickest walk between two cells of a region, or null if none (water or rock between).
@@ -56,9 +67,26 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 RegionId = leg.RegionId,
                 Cells = leg.Cells.Select(c => (int[])c.Clone()).ToList(),
-                Seconds = leg.Seconds.Select(t => t * scale).ToList(),
+                Seconds = leg.Seconds.Select(t => Math.Round(t * scale, 2)).ToList(),
             }).ToList());
         }
+
+        /// <summary>
+        /// <paramref name="road"/> as a company its player sends marches it: <see cref="PaceFactor"/> times faster, at most
+        /// <see cref="LongestMarch"/>, or <see cref="LongestMarchHome"/> when it is <paramref name="home"/> it goes. Every
+        /// stamp is scaled alike, so a storm or a caravan's slower pace shows until a cap is reached. Ambush odds are worked
+        /// out from the road, not from this: marching faster makes it no safer.
+        /// </summary>
+        public static RoutePlan Marched(RoutePlan road, bool home)
+        {
+            if (road == null) return null;
+            double most = (home ? LongestMarchHome : LongestMarch).TotalSeconds;
+            return Hurried(road, TimeSpan.FromSeconds(Math.Min(road.Duration.TotalSeconds / PaceFactor, most)));
+        }
+
+        /// <summary>Whether <paramref name="region"/> is <paramref name="userId"/>'s own capital, so a march there is a march home.</summary>
+        public static bool IsHome(WorldRegionData region, string userId) =>
+            region != null && region.IsCapital && region.IsOwnedByPlayer(userId);
 
         /// <summary>
         /// A journey from a cell of one region to a cell of another - or of the same one - across the
@@ -257,7 +285,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Where a company HALTed on the road stops (testers; Mike, 2026-12-06: "let them stop where they made it"):
         /// the site nearest <paramref name="at"/> in the region it has reached. Never the one it was bound for,
-        /// <paramref name="boundFor"/>, unless that is the only one, so a halt is no short cut. Null if the region has none.
+        /// <paramref name="boundFor"/>, unless that is the only one. A long march is quicker per region than a short one (the
+        /// caps of <see cref="Marched"/>), so halting one can reach a place on its way a little sooner. Null if the region has none.
         /// </summary>
         public static SiteSpec HaltSite(RegionLayout layout, GridCell at, string boundFor)
         {
