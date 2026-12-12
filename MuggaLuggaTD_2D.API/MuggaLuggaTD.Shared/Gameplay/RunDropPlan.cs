@@ -23,6 +23,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public string Material { get; set; }
 
         public int Quantity { get; set; }
+
+        /// <summary>
+        /// The empower level a Great Rift fight must be at for this to fall (<see cref="RiftEmpowerRules"/>); 0 for every
+        /// other drop. The stored plan holds them all, so starting again at another level never re-rolls one.
+        /// </summary>
+        public int Empower { get; set; }
     }
 
     /// <summary>
@@ -98,6 +104,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The drops a run reached: every one on a kill up to <paramref name="kills"/>.</summary>
         public static List<RunDrop> Reached(IEnumerable<RunDrop> plan, int kills) =>
             plan?.Where(d => d != null && d.Kill >= 1 && d.Kill <= kills).ToList() ?? new List<RunDrop>();
+
+        /// <summary>The drops a fight at this empower level has: every one that asks for no more.</summary>
+        public static List<RunDrop> AtEmpower(IEnumerable<RunDrop> plan, int empower) =>
+            plan?.Where(d => d != null && d.Empower <= empower).ToList();
 
         /// <summary>The gear among <paramref name="drops"/>.</summary>
         public static List<ItemSaveData> Items(IEnumerable<RunDrop> drops) =>

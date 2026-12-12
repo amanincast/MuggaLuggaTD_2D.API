@@ -71,7 +71,7 @@ public class PveController : ControllerBase
         }
 
         _sessionLog.Log("PVE-BEGIN", $"user={userId} site={request.SiteId} run={runId}" +
-            (rift == null ? "" : $" rift tier={rift.Tier} donor={rift.DonorBiome} mutators={string.Join("+", rift.Mutators)}") +
+            (rift == null ? "" : $" rift tier={rift.Tier} donor={rift.DonorBiome} mutators={string.Join("+", rift.Mutators)} empower={rift.Empower}") +
             (bounty == null ? "" : $" bounty={bounty.Name} region={bounty.RegionId} tier={bounty.Tier} mutators={string.Join("+", bounty.Mutators)}") +
             (cache == null ? "" : $" cache={cache.MapId} region={cache.RegionId} tier={cache.Tier} level={cache.Level}") +
             (horde == null ? "" : $" horde={horde.SiteId} level={horde.Level} lair={horde.IsLair}") +

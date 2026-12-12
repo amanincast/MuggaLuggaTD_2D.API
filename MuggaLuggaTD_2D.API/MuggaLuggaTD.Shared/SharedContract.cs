@@ -440,6 +440,8 @@ namespace MuggaLuggaTD.Shared
         // 2.18.0 - The travel pace (company-ux, Mike 2026-12-12): a company its player sends marches 4x faster, at most 3
         //   minutes, 1 minute home (TravelRules.Marched / IsHome), escorts too (CaravanRules.LongestEscort is gone). Ambush
         //   odds still go by the road (PlanRoute), and so does auto mode's walk.
-        public const string Version = "2.18.0";
+        // 2.19.0 - Empowered Great Rift fights (Mike 2026-12-12): RiftEmpowerRules, levels 0-10 paid in Dark crystals for tougher
+        //   enemies, +25% Breach and +10% pay a level; RunDrop.Empower. A rift's site rests 10 minutes (was 20).
+        public const string Version = "2.19.0";
     }
 }
