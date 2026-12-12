@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared;
@@ -15,8 +16,9 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// anything else, and join when it next rests in the capital region.
 ///
 /// <para>A pledge is settled from how things stand at a read, not from having seen the company land, so it holds through
-/// an ambush, a HALT or another march. It is dropped when the hero is put to anything else first, and when the company
-/// is disbanded or goes beyond the map.</para>
+/// an ambush, a HALT or another march. It is dropped when the hero is put to another company or a garrison, when their place in
+/// the company is given away, and when it is disbanded or goes beyond the map; one marched on a raid or siege as it comes
+/// home is left behind too.</para>
 /// </summary>
 public partial class PartyService
 {
@@ -64,8 +66,9 @@ public partial class PartyService
             return (new PartyOutcome(PartyError.TooManyMembers,
                 $"{party.Name} is full{(waiting > 0 ? ", with those waiting to join it" : "")}."), null);
 
-        string? capital = CapitalOf(world, userId);
-        if (capital == null) return (new PartyOutcome(PartyError.NoRoute, "You have no capital to gather at."), null);
+        var seat = CapitalOf(world, userId);
+        if (seat == null) return (new PartyOutcome(PartyError.NoRoute, "You have no capital to gather at."), null);
+        string capital = seat.RegionId;
         if (party.State == CompanyState.Idle && party.RegionId == capital)
         {
             members.Add(hero);
@@ -80,9 +83,8 @@ public partial class PartyService
         {
             if (members.Count == 0)
                 return (new PartyOutcome(PartyError.Empty, $"{party.Name} has nobody in it to lead it home."), null);
-            var keep = KeepOf(world, userId);
             // An ordinary march, with a march's own refusals and its ambush rolled. Refused, nobody is pledged.
-            var (outcome, _) = await TravelAsync(gameInstanceId, userId, partyId, new PartyTravelRequest(keep ?? "", request.SharedContractVersion));
+            var (outcome, _) = await TravelAsync(gameInstanceId, userId, partyId, new PartyTravelRequest(KeepOf(seat) ?? "", request.SharedContractVersion));
             if (!outcome.Succeeded) return (outcome, null);
         }
         else if (party.State is not (CompanyState.Travelling or CompanyState.Returning) || SiteSpec.RegionIdOf(party.ToSiteId ?? "") != capital)
@@ -104,8 +106,8 @@ public partial class PartyService
         {
             var world = await LoadWorldAsync(gameInstanceId);
             if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
-            var parties = await EnsureFirstAsync(gameInstanceId, userId, world);
-            var party = parties.FirstOrDefault(p => p.Id == partyId);
+            // Read before anything is settled: taken back as the company lands, they stay at the Hall.
+            var party = (await ReadPartiesAsync(gameInstanceId, userId)).FirstOrDefault(p => p.Id == partyId);
             if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), (PartiesResponse?)null);
 
             if (ForgetPledges(new[] { party }, new[] { characterId }))
@@ -113,6 +115,7 @@ public partial class PartyService
                 await _context.SaveChangesAsync();
                 _sessionLog.Log("PARTY-UNPLEDGE", $"user={userId} party={party.Id} hero={characterId}");
             }
+            await EnsureFirstAsync(gameInstanceId, userId, world);
             return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
         });
 
@@ -124,7 +127,7 @@ public partial class PartyService
     private async Task<List<PlayerParty>> SettlePledgesAsync(Guid gameInstanceId, string userId, JsonNode world, List<PlayerParty> parties)
     {
         if (!parties.Any(HasPledges)) return parties;
-        string? capital = CapitalOf(world, userId);
+        string? capital = CapitalOf(world, userId)?.RegionId;
         bool Home(PlayerParty p) => HasPledges(p) && p.State == CompanyState.Idle && !p.AutoMode && p.WorldId == null
                                     && p.CaravanQuestId == null && capital != null && p.RegionId == capital;
         if (!parties.Any(Home)) return parties;
@@ -177,19 +180,41 @@ public partial class PartyService
     /// <summary>
     /// Runs one change to who is in this player's companies at a time. Each is read, judged and written whole, so two at
     /// once (a hero joining as a company lands, and MEMBERS saved from another window) could each undo the other, or put
-    /// one hero in two. An advisory lock held by the transaction, as <c>WorldPveService.OneBeginAtATimeAsync</c>;
-    /// the in-memory store (tests) runs it as it is.
+    /// one hero in two. The lock that counts is an advisory one, held by the transaction until it commits, as
+    /// <c>WorldPveService.OneBeginAtATimeAsync</c>.
+    ///
+    /// <para>A gate in this process comes first, so a player's requests queue before they open a transaction: waiting
+    /// inside one, a burst of them held the database's connections from everybody else. A change made inside another
+    /// (settling, as a hero joins) is already through it; so is one inside a caller's own transaction, which holds its
+    /// connection whatever it waits for.</para>
     /// </summary>
-    private static Task<T> OneMusterAtATimeAsync<T>(ApplicationDbContext context, Guid gameInstanceId, string userId, Func<Task<T>> change) =>
-        Concurrency.TransactionAsync(context, async () =>
+    private static async Task<T> OneMusterAtATimeAsync<T>(ApplicationDbContext context, Guid gameInstanceId, string userId, Func<Task<T>> change)
+    {
+        string player = $"party-muster:{gameInstanceId}:{userId}";
+        var gate = Mustering.Value == player || context.Database.CurrentTransaction != null ? null
+            : MusterGates.GetOrAdd(player, _ => new SemaphoreSlim(1, 1));
+        if (gate != null) await gate.WaitAsync();
+        try
         {
-            if (context.Database.IsRelational())
+            Mustering.Value = player;   // seen by what this calls, and gone again once it returns
+            return await Concurrency.TransactionAsync(context, async () =>
             {
-                long key = unchecked((long)Naming.Hash($"party-muster:{gameInstanceId}:{userId}"));
-                await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})");
-            }
-            return await change();
-        });
+                if (context.Database.IsRelational())
+                {
+                    long key = unchecked((long)Naming.Hash(player));
+                    await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})");
+                }
+                return await change();
+            });
+        }
+        finally
+        {
+            gate?.Release();
+        }
+    }
+
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> MusterGates = new();
+    private static readonly AsyncLocal<string?> Mustering = new();
 
     /// <summary>
     /// This player's heroes and what each is called: the save's, and those hired since it was last written, who are theirs
@@ -206,13 +231,10 @@ public partial class PartyService
         return names;
     }
 
-    private static string? CapitalOf(JsonNode world, string userId) =>
-        WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId))?.RegionId;
+    private static WorldRegionData? CapitalOf(JsonNode world, string userId) =>
+        WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
 
-    /// <summary>The keep of this player's capital, where a company called home rests.</summary>
-    private static string? KeepOf(JsonNode world, string userId)
-    {
-        var capital = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
-        return capital == null ? null : RegionGenerator.Generate(capital).Sites.FirstOrDefault(s => s.Type == LocationType.Castle)?.SiteId;
-    }
+    /// <summary>A capital's keep, where its player's companies rest at home.</summary>
+    private static string? KeepOf(WorldRegionData capital) =>
+        RegionGenerator.Generate(capital).Sites.FirstOrDefault(s => s.Type == LocationType.Castle)?.SiteId;
 }

@@ -50,6 +50,13 @@ public class GarrisonController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
+        // Leaving a company and being stationed are one change: between the two, a hero could join a company again and be
+        // in both. The lock on the player's companies (PartyService.ReleaseAsync) lasts until this commits.
+        return await Concurrency.TransactionAsync(_context, () => SetCoreAsync(gameInstanceId, userId, request));
+    }
+
+    private async Task<ActionResult<GarrisonResponse>> SetCoreAsync(Guid gameInstanceId, string userId, GarrisonRequest request)
+    {
         var (outcome, response, world) = await _garrisons.SetAsync(gameInstanceId, userId, request);
 
         if (!outcome.Succeeded)

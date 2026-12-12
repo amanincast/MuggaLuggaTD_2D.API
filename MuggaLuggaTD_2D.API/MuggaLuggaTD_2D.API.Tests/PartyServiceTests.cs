@@ -816,6 +816,43 @@ public class PartyServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TakenBackAsItLands_TheyStayAtTheHall()
+    {
+        var (instance, _, first) = await AwayAsync();
+        await JoinAsync(instance, first.Id, "tam");
+        await BackdateJourneyAsync(first.Id);
+
+        var (dropped, home) = await Service.UnpledgeAsync(instance, TestIds.Player, first.Id, "tam");
+        Assert.True(dropped.Succeeded, dropped.Message);
+        Assert.Equal(CompanyState.Idle, home!.Parties[0].State);
+        Assert.Equal(new[] { "hero-1" }, home.Parties[0].CharacterIds);
+    }
+
+    [Fact]
+    public async Task APlaceGivenAwayByHand_IsGoneForTheLastToAsk()
+    {
+        var (instance, _, first) = await AwayAsync();
+        await JoinAsync(instance, first.Id, "tam");
+        await JoinAsync(instance, first.Id, "bo");
+        await Service.HaltAsync(instance, TestIds.Player, first.Id, Order);
+        // Halted beside another company, two of whose heroes are then taken into it by hand.
+        await HireAsync(instance, "x", "y", "z");
+        var halted = await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id);
+        _db.PlayerParties.Add(new PlayerParty
+        {
+            GameInstanceId = instance, UserId = TestIds.Player, Name = "Beside", Banner = "#aa3322", SortOrder = 1,
+            CharacterIdsJson = "[\"x\",\"y\",\"z\"]", RegionId = halted.RegionId, SiteId = halted.SiteId,
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        var (placed, after) = await Service.UpdateAsync(instance, TestIds.Player, first.Id,
+            new PartyUpdateRequest(null, null, new List<string> { "hero-1", "x", "y" }, Contract));
+        Assert.True(placed.Succeeded, placed.Message);
+        Assert.Equal(new[] { "tam" }, after!.Parties.Single(p => p.Id == first.Id).PledgedIds);
+    }
+
+    [Fact]
     public async Task HaltedOnTheWay_ItIsStillWaitedFor()
     {
         var (instance, _, first) = await AwayAsync();
