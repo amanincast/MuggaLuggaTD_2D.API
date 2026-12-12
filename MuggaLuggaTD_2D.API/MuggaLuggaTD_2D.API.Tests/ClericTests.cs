@@ -124,12 +124,12 @@ public class ClericTests
         var signatures = new[] { MendSignature() };
         var templates = new[] { MendTemplate() };
 
-        var stageTwo = AbilityResolver.Resolve(new AbilitySaveData { AbilityLinkName = Mend }, templates,
+        var stageTwo = AbilityResolver.Resolve(new AbilitySaveData { AbilityLinkName = Mend }, templates, 10,
             AffinityTypes.Light, AwakeningContext.For(signatures, "cleric_mend", AffinityTypes.Light, CharacterRarity.Common, 10));
-        Assert.Equal(45, stageTwo.Healing.GetCurrentValue()); // 35 x 1.3, truncated like every whole-number property
+        Assert.Equal(70, stageTwo.Healing.GetCurrentValue()); // 35 grows to 54 by level 10, and stage II adds 30% of that
         Assert.Equal(1, stageTwo.HealTargetCount.GetCurrentValue());
 
-        var stageThree = AbilityResolver.Resolve(new AbilitySaveData { AbilityLinkName = Mend }, templates,
+        var stageThree = AbilityResolver.Resolve(new AbilitySaveData { AbilityLinkName = Mend }, templates, 20,
             AffinityTypes.Light, AwakeningContext.For(signatures, "cleric_mend", AffinityTypes.Light, CharacterRarity.Rare, 20));
         Assert.Equal(2, stageThree.HealTargetCount.GetCurrentValue());
     }
@@ -140,9 +140,9 @@ public class ClericTests
         var below = PartyPowerCalculator.CalculateCharacterPower(Cleric(9), null, new[] { MendTemplate() }, new[] { MendSignature() });
         var awakened = PartyPowerCalculator.CalculateCharacterPower(Cleric(10), null, new[] { MendTemplate() }, new[] { MendSignature() });
 
-        // Level is 100 of it; stage II adds 30% to both halves of the 60 - healing 35 -> 45, and the
-        // damage its retuned share.
-        Assert.Equal(PartyPowerCalculator.POWER_PER_LEVEL + (7 + 11) * PartyPowerCalculator.POWER_PER_DAMAGE, awakened - below);
+        // Level is 100 of it. Healing: 35 grown to 52 at level 9 (x1.48), and 54 + 30% = 70 at level 10. Damage: 25, then 25 + 8,
+        // which only awakening moves.
+        Assert.Equal(PartyPowerCalculator.POWER_PER_LEVEL + ((70 - 52) + 8) * PartyPowerCalculator.POWER_PER_DAMAGE, awakened - below);
     }
 
     // -----------------------------------------------------------------

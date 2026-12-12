@@ -432,6 +432,9 @@ namespace MuggaLuggaTD.Shared
         // 2.15.0 - Gear balance (Mike 2026-12-12): a piece with no pool never rolls the gem-only lines (RolledTypes; old ones
         //   re-rolled by the API's migration); health lines roll half as much (HealthBaseMax 20, old ones halved); enemies
         //   fight with more health from level 6 (EnemyStatScaling.Toughness), and pay the same.
-        public const string Version = "2.15.0";
+        // 2.16.0 - Healing grows (design cleric-healing, Mike 2026-12-12): HealingRules, +6% of base a level on every heal, so
+        //   Clerics are worth more power; gear's % damage also feeds the heal, client side only. AbilityResolver.Resolve
+        //   takes the character's level.
+        public const string Version = "2.16.0";
     }
 }

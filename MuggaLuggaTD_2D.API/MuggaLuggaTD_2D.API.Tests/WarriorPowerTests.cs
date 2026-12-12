@@ -110,7 +110,7 @@ public class WarriorPowerTests
         var save = new AbilitySaveData { AbilityLinkName = whirl.BaseAbilityLinkName };
         foreach (var affinity in SignatureRules.AffinitiesFor(whirl))
         {
-            var spin = AbilityResolver.Resolve(save, abilities, affinity);
+            var spin = AbilityResolver.Resolve(save, abilities, 1, affinity);
             Assert.NotNull(spin);
             Assert.Equal(AbilityShapes.Aura, spin!.Shape);
             Assert.Equal(5, spin.AuraTicks.GetCurrentValue());
@@ -119,7 +119,7 @@ public class WarriorPowerTests
         }
 
         var apex = AwakeningContext.For(signatures, "warrior_whirl", AffinityTypes.Fire, CharacterRarity.Legendary, 30);
-        var awakened = AbilityResolver.Resolve(save, abilities, AffinityTypes.Fire, apex);
+        var awakened = AbilityResolver.Resolve(save, abilities, 30, AffinityTypes.Fire, apex);
         Assert.Equal(7, awakened!.AuraTicks.GetCurrentValue());
     }
 

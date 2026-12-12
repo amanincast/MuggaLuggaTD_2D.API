@@ -36,8 +36,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// together decide how far the signature has woken up. It lands on the ability's
         /// <see cref="GameAbility.DerivedUpgrades"/> rather than its applied ones, so it is never
         /// saved and never validated as a pick.</para>
+        ///
+        /// <para><paramref name="level"/> is the character's, and is required: healing grows with it
+        /// (<see cref="HealingRules"/>), the basics' included, and those have no awakening context to read it from.</para>
         /// </summary>
-        public static GameAbility Resolve(AbilitySaveData saveData, IReadOnlyCollection<GameAbility> templates,
+        public static GameAbility Resolve(AbilitySaveData saveData, IReadOnlyCollection<GameAbility> templates, long level,
             Enums.AffinityTypes? retuneTo = null, AwakeningContext awakening = null)
         {
             if (saveData == null || templates == null)
@@ -49,6 +52,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             var ability = CloneTemplate(template);
             ability.Level = saveData.Level;
+            HealingRules.Grow(ability, level);
 
             if (retuneTo.HasValue)
                 SignatureRules.Retune(ability, retuneTo.Value);
