@@ -835,13 +835,12 @@ public partial class WorldPveService
     /// Hands back the Dark crystals a run was empowered with, when its rift is gone from the realm and the win can't be paid
     /// at all. Only after the run is taken (<c>TakeRunAsync</c>), so one run never pays back twice.
     /// </summary>
-    private async Task<bool> ReturnEmpowerAsync(Guid gameInstanceId, string userId, PveRun run)
+    private async Task ReturnEmpowerAsync(Guid gameInstanceId, string userId, PveRun run)
     {
-        if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return false;
+        if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return;
         var paid = JsonSerializer.Deserialize<List<MaterialGrant>>(run.RiftEmpowerPaidJson, DropJson);
-        if (paid == null || paid.Count == 0) return false;
+        if (paid == null || paid.Count == 0) return;
         await _wallet.GrantAsync(gameInstanceId, userId, paid, $"rift-empower-return run={run.Id}");
-        return true;
     }
 
     /// <summary>

@@ -22,7 +22,8 @@ namespace MuggaLuggaTD_2D.API.Migrations
     /// <para>Data only, wherever an item is stored: the ledger (the truth a save is written back to), the Bazaar's copies, stored
     /// saves, open runs' planned drops and auto reports. <b>Run once</b>: a second run would halve evasion again. Not
     /// reversible, so Down does nothing: take a backup.</para>
-    /// <para>Stop the old API before this runs: it would roll the old lines, and write a piece back without its IsHalf.</para>
+    /// <para>In this order: stop the old API (it would roll the old lines, and write a piece back without its IsHalf), back up,
+    /// run this, then start the new API. Started first, the new one would drop pieces this then converts again.</para>
     /// </summary>
     [DbContext(typeof(ApplicationDbContext))]
     [Migration("20261213060000_ArmourIdentity")]
@@ -88,7 +89,8 @@ CREATE OR REPLACE FUNCTION ml_armour_identity(item jsonb) RETURNS jsonb LANGUAGE
     SELECT l.*, CASE l.t WHEN 1 THEN 5.0 WHEN 2 THEN 20.0 WHEN 3 THEN 3.0 END AS old_base,
            l.loose AND l.own AND (
              (w.weight = 'plate' AND l.t IN (2, 3)) OR (w.weight = 'leather' AND l.t = 1) OR (w.weight = 'cloth' AND l.t IN (1, 2, 3))) AS leaves,
-           COALESCE(l.loose AND l.own AND w.weight = 'mail' AND l.t IN (1, 2, 3), false) AS halves
+           COALESCE(l.loose AND l.own AND w.weight = 'mail' AND l.t IN (1, 2, 3)
+             AND COALESCE(l.e ->> 'IsHalf', l.e ->> 'isHalf', 'false') <> 'true', false) AS halves
     FROM lines l CROSS JOIN w),
   turns AS (SELECT o, row_number() OVER (ORDER BY o) AS place FROM marked WHERE leaves),
   -- What each weight's pool rolls now, its own defense first.
