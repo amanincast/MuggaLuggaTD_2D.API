@@ -15,7 +15,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
 /// Empowered Great Rift fights (Mike, 2026-12-12): Dark crystals spent going in buy tougher enemies, more Breach and more
-/// pay. Paid on every entry and lost with the fight; handed back only when the rift closed before the win.
+/// pay. Paid on every entry and lost with the fight; handed back only when the rift is gone from the realm.
 /// </summary>
 public class RiftEmpowerTests : IDisposable
 {
@@ -105,9 +105,9 @@ public class RiftEmpowerTests : IDisposable
 
     [Theory]
     [InlineData(0, 0, 1.0, 1.0, 100, 1.0)]
-    [InlineData(1, 1, 1.2, 1.07, 125, 1.1)]
-    [InlineData(5, 15, 2.0, 1.35, 225, 1.5)]
-    [InlineData(10, 55, 3.0, 1.7, 350, 2.0)]
+    [InlineData(1, 1, 1.2, 1.12, 125, 1.1)]
+    [InlineData(5, 15, 2.0, 1.6, 225, 1.5)]
+    [InlineData(10, 55, 3.0, 2.2, 350, 2.0)]
     public void TheDial_IsTheOneMikeChose(int level, int cost, double health, double damage, int heartBreach, double pay)
     {
         Assert.Equal(cost, RiftEmpowerRules.Cost(level));
@@ -269,7 +269,7 @@ public class RiftEmpowerTests : IDisposable
         Assert.NotEqual(first, third);
         Assert.Equal((8, 0, 0), await HeldAsync());
 
-        // Even if the rift closed before they asked again: the paid run is theirs to finish (and to be paid back for).
+        // Even if the rift closed before they asked again: the paid run is theirs to finish.
         (await _db.Rifts.SingleAsync()).Stage = RiftStage.Erupted;
         await _db.SaveChangesAsync();
         var (late, same, _) = await BeginAsync(rift, 0, 3, "try-2");
@@ -321,7 +321,7 @@ public class RiftEmpowerTests : IDisposable
         var (outcome, won) = await ClaimAsync(run, kills: 1);
 
         Assert.True(outcome.Succeeded, outcome.Message);
-        Assert.Equal((350, 650, 10, false), (won!.Rift!.BreachTaken, won.Rift.Breach, won.Rift.Empower, won.Rift.CrystalsReturned));
+        Assert.Equal((350, 650, 10), (won!.Rift!.BreachTaken, won.Rift.Breach, won.Rift.Empower));
         Assert.Equal(350, (await _db.RiftContributions.AsNoTracking().SingleAsync()).Breach);
         var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 2), RiftRules.SiteTier(RiftKind.Great, 4, 2),
             _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
@@ -357,36 +357,46 @@ public class RiftEmpowerTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ARiftThatClosedFirst_HandsTheCrystalsBack_Once(bool gone)
+    [InlineData(RiftStage.Erupted)]
+    [InlineData(RiftStage.Sealed)]
+    public async Task ARiftThatClosedMidFight_StillPaysTheEmpoweredWin_AndTakesNoBreach(RiftStage closed)
+    {
+        var rift = await RealmWithRiftAsync();
+        await GiveAsync(1, 1, 1);
+        var (_, run, _) = await BeginAsync(rift, 0, 5);
+        await TestDrops.PlanAsync(_db, run,
+            new RunDrop { Kill = 1, Material = RiftLoot.ShardName, Quantity = 1, Empower = 2 },
+            new RunDrop { Kill = 1, Item = TestDrops.Gear(1, "extra").Item, Quantity = 1, Empower = 3 });
+        (await _db.Rifts.SingleAsync()).Stage = closed;
+        await _db.SaveChangesAsync();
+
+        var (outcome, won) = await ClaimAsync(run, kills: 1);
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal((0, 5, false), (won!.Rift!.BreachTaken, won.Rift.Empower, won.Rift.SealedByMe));
+        var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 0), RiftRules.SiteTier(RiftKind.Great, 4, 0),
+            _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
+        Assert.Equal((RiftEmpowerRules.Paid(plain.Experience, 5), RiftEmpowerRules.Paid(plain.Gold, 5)), (won.Experience, won.Gold));
+        Assert.Single(won.Items);
+        Assert.Contains(won.Materials!, m => m.MaterialName == RiftLoot.ShardName);
+        // The crystals bought it: they stay spent, the rift keeps its Breach, and nobody earns a share of its chest.
+        Assert.Equal((1, 1, 0), await HeldAsync());
+        Assert.Equal((1000, closed), await _db.Rifts.AsNoTracking().Select(r => new ValueTuple<int, RiftStage>(r.Breach, r.Stage)).SingleAsync());
+        Assert.Empty(await _db.RiftContributions.AsNoTracking().ToListAsync());
+        Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);
+    }
+
+    [Fact]
+    public async Task ARiftThatIsGone_HandsTheCrystalsBack_Once()
     {
         var rift = await RealmWithRiftAsync();
         await GiveAsync(1, 1, 1);
         var (_, run, _) = await BeginAsync(rift, 0, 5);
         Assert.Equal((1, 1, 0), await HeldAsync());
-        // Only what empowering added: none of it is theirs if the crystals come back.
-        await TestDrops.PlanAsync(_db, run,
-            new RunDrop { Kill = 1, Material = RiftLoot.ShardName, Quantity = 1, Empower = 2 },
-            new RunDrop { Kill = 1, Item = TestDrops.Gear(1, "extra").Item, Quantity = 1, Empower = 3 });
-
-        var stored = await _db.Rifts.SingleAsync();
-        if (gone) _db.Rifts.Remove(stored);
-        else stored.Stage = RiftStage.Erupted;
+        _db.Rifts.Remove(await _db.Rifts.SingleAsync());
         await _db.SaveChangesAsync();
 
-        var (outcome, won) = await ClaimAsync(run, kills: 1);
-        if (gone) Assert.False(outcome.Succeeded);
-        else
-        {
-            Assert.Equal((0, true), (won!.Rift!.BreachTaken, won.Rift.CrystalsReturned));
-            // Paid as a plain win: crystals back and the empowered pay too would be free loot at the last minute.
-            var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 0), RiftRules.SiteTier(RiftKind.Great, 4, 0),
-                _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
-            Assert.Equal((RiftRules.Boosted(plain.Experience), RiftRules.Boosted(plain.Gold)), (won.Experience, won.Gold));
-            Assert.Empty(won.Items);
-            Assert.DoesNotContain(won.Materials ?? new(), m => m.MaterialName == RiftLoot.ShardName);
-        }
+        Assert.False((await ClaimAsync(run, kills: 1)).Outcome.Succeeded);
         Assert.Equal((1, 1, 1), await HeldAsync());
 
         Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);

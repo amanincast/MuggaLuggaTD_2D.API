@@ -25,10 +25,11 @@ public class RolledLinesTests
     }
 
     [Fact]
-    public void EveryLine_IsEitherRolledOrOnlyAGems()
+    public void EveryLine_IsRolledAnywhere_OnlyAGems_OrOnlyAPools()
     {
         // A new line fails here until someone says which it is.
         var gemOnly = new[] { ItemExplicitTypes.DamagePercent, ItemExplicitTypes.CooldownPercent };
-        Assert.Equal(Enum.GetValues<ItemExplicitTypes>().OrderBy(t => t), ItemAttributeRoller.RolledTypes.Concat(gemOnly).OrderBy(t => t));
+        var poolOnly = new[] { ItemExplicitTypes.AuraShield };   // cloth's
+        Assert.Equal(Enum.GetValues<ItemExplicitTypes>().OrderBy(t => t), ItemAttributeRoller.RolledTypes.Concat(gemOnly).Concat(poolOnly).OrderBy(t => t));
     }
 }

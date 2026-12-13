@@ -190,9 +190,7 @@ public record RiftWinDto(
     int BreachMax,
     MuggaLuggaTD.Shared.Gameplay.RiftStage Stage,
     bool SealedByMe,
-    int Empower = 0,
-    /// <summary>Whether the rift had closed first, so the win took nothing and the Dark crystals came back.</summary>
-    bool CrystalsReturned = false);
+    int Empower = 0);
 
 /// <summary>
 /// Claims the conquest for a completed run. Carries no outcome — the server derives that from the

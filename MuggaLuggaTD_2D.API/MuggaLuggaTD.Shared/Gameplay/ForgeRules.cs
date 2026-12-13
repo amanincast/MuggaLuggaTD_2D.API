@@ -55,7 +55,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static float MaxValueOf(ItemExplicitAttribute attribute, ItemPowerTier tier, ItemRarityTypes rarity) =>
             attribute.IsRiftTouched
                 ? RiftTouchMax(attribute.Type, tier, rarity)
-                : ItemAttributeRoller.MaxExplicitValue(attribute.Type, tier, rarity, attribute.IsInfluenceBonus);
+                : ItemAttributeRoller.MaxExplicitValue(attribute.Type, tier, rarity, attribute.IsInfluenceBonus)
+                  * (attribute.IsHalf ? ItemAttributeRoller.HalfLine : 1f);
 
         /// <summary>Equipment the Forge works on: anything worn, not a material, potion or scroll.</summary>
         public static bool IsForgeable(IItemData item) =>

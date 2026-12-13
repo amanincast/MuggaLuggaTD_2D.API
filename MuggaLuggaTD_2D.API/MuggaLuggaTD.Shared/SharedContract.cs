@@ -446,6 +446,10 @@ namespace MuggaLuggaTD.Shared
         //   every drop and chest picks evenly across them. Enemies' extra health eases past level 20 (x2.75 at 30, was x3.5).
         // 2.21.0 - No site is out of reach (far-marches, Mike 2026-12-12): where water or rock rings a site, a company fords or
         //   climbs the fewest cells it must instead of finding no road (TravelRules.Plan). Every other route is unchanged.
-        public const string Version = "2.21.0";
+        // 2.22.0 - Armour identity (Mike 2026-12-12): each weight rolls its own defense (plate Defense, mail both at half:
+        //   ItemExplicitAttribute.IsHalf, leather evasion, cloth ItemExplicitTypes.AuraShield). Flat evasion rolls half as much
+        //   (EvasionFlatBaseMax 10); owned gear is converted by the API's migration. Empowered rift enemies hit 12% harder a
+        //   level (was 7%), and a rift that closes mid-fight still pays the empowered win in full.
+        public const string Version = "2.22.0";
     }
 }
