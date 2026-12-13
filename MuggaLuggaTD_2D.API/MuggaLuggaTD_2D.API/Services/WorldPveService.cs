@@ -832,17 +832,15 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Hands back the Dark crystals a run was empowered with: its rift closed before the win, which is then paid as a plain
-    /// one, so they bought nothing. Only
-    /// after the run is taken (<c>TakeRunAsync</c>), so one run never pays back twice.
+    /// Hands back the Dark crystals a run was empowered with, when its rift is gone from the realm and the win can't be paid
+    /// at all. Only after the run is taken (<c>TakeRunAsync</c>), so one run never pays back twice.
     /// </summary>
-    private async Task<bool> ReturnEmpowerAsync(Guid gameInstanceId, string userId, PveRun run)
+    private async Task ReturnEmpowerAsync(Guid gameInstanceId, string userId, PveRun run)
     {
-        if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return false;
+        if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return;
         var paid = JsonSerializer.Deserialize<List<MaterialGrant>>(run.RiftEmpowerPaidJson, DropJson);
-        if (paid == null || paid.Count == 0) return false;
+        if (paid == null || paid.Count == 0) return;
         await _wallet.GrantAsync(gameInstanceId, userId, paid, $"rift-empower-return run={run.Id}");
-        return true;
     }
 
     /// <summary>
@@ -912,11 +910,9 @@ public partial class WorldPveService
         clear.LastClearedAt = now;
         await _context.SaveChangesAsync();
 
-        // The Breach first: a rift that closed before this win gives the crystals back, and then the win is a plain one's, or
-        // entering at the last minute would have bought the empowered pay for nothing.
+        // A rift that closed before this win loses no Breach to it and is not sealed by it, but the fight was entered, and its
+        // crystals paid, while the rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win).
         int taken = _rifts == null ? 0 : await _rifts.RecordWinAsync(rift.Id, userId, RiftRules.BreachPerWin(rift.Kind, index, empower));
-        bool returned = taken == 0 && await ReturnEmpowerAsync(gameInstanceId, userId, run);
-        if (returned) empower = 0;
 
         // Gear and materials are the run's plan up to the kills made (ClickUp 32, phase 2); the pricing rolls no gear.
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
@@ -954,7 +950,7 @@ public partial class WorldPveService
 
         var win = new RiftWinDto(rift.Id, rift.Kind, index, taken, after.Breach, after.BreachMax, after.Stage,
             after.Stage == RiftStage.Sealed && string.Equals(after.SealedByUserId, userId, StringComparison.Ordinal),
-            empower, returned);
+            empower);
         return (new PveOutcome(PveError.None), new PveClaimResponse(
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(now), WorldRewardsBackAt: null,

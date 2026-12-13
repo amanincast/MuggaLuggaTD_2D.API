@@ -19,7 +19,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>What each level adds, as a share of the plain fight's.</summary>
         public const double HealthPerLevel = 0.20;
-        public const double DamagePerLevel = 0.07;
+        /// <summary>Was 0.07: a party of level 23 cleared a level 25 Heart at empower 10 with ease (Mike, 2026-12-12).</summary>
+        public const double DamagePerLevel = 0.12;
         public const double BreachPerLevel = 0.25;
         public const double PayPerLevel = 0.10;
 

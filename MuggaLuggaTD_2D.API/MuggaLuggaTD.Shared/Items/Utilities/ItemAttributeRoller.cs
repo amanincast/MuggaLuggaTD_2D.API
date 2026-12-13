@@ -128,6 +128,22 @@ namespace Items.Utilities
             ItemExplicitTypes.AffinityDamagePercent, ItemExplicitTypes.AffinityDefensePercent,
         };
 
+        /// <summary>What a half line rolls, as a share of a full one.</summary>
+        public const float HalfLine = 0.5f;
+
+        /// <summary>The lines that keep blows off the body whatever their element: Defense and evasion.</summary>
+        private static bool IsBodyDefense(ItemExplicitTypes type) =>
+            type == ItemExplicitTypes.IncreasedDefensePercent || type == ItemExplicitTypes.EvasionFlat || type == ItemExplicitTypes.EvasionPercent;
+
+        /// <summary>
+        /// Whether a piece's own pool gives both Defense and evasion: mail, the only armour that does, so it rolls each at half
+        /// (Mike, 2026-12-12: plate has Defense, leather evasion, cloth an aura shield). A piece with no pool (a ring, a cape)
+        /// is not mixed: ask with its own pool, never with <see cref="RolledTypes"/>.
+        /// </summary>
+        public static bool IsMixedPool(List<ItemExplicitTypes> explicitPool) =>
+            explicitPool != null && explicitPool.Contains(ItemExplicitTypes.IncreasedDefensePercent) &&
+            (explicitPool.Contains(ItemExplicitTypes.EvasionFlat) || explicitPool.Contains(ItemExplicitTypes.EvasionPercent));
+
         /// <summary>
         /// Rolls explicit attributes for an item.
         /// </summary>
@@ -151,11 +167,12 @@ namespace Items.Utilities
 
             // Roll main explicit attributes
             int mainAttributeCount = GetTotalExplicitCount(tier, rarity);
+            bool mixed = IsMixedPool(explicitPool);
             var usedTypes = new HashSet<ItemExplicitTypes>();
 
             for (int i = 0; i < mainAttributeCount; i++)
             {
-                var attribute = RollSingleExplicitAttribute(tier, rarity, availableTypes, usedTypes, null, false);
+                var attribute = RollSingleExplicitAttribute(tier, rarity, availableTypes, usedTypes, null, false, mixed);
                 if (attribute != null)
                 {
                     result.Add(attribute);
@@ -191,7 +208,8 @@ namespace Items.Utilities
             ItemExplicitTypes[] availableTypes,
             HashSet<ItemExplicitTypes> usedTypes,
             AffinityTypes? forcedAffinity,
-            bool isInfluenceBonus)
+            bool isInfluenceBonus,
+            bool mixedPool)
         {
             // Filter out already used non-affinity types (affinity types can repeat with different affinities)
             var unusedTypes = availableTypes.Where(t => !usedTypes.Contains(t) || IsAffinityBased(t)).ToArray();
@@ -207,14 +225,16 @@ namespace Items.Utilities
                 affinity = forcedAffinity ?? GetRandomAffinity();
             }
 
-            float value = CalculateExplicitValue(selectedType, tier, rarity);
+            bool half = mixedPool && IsBodyDefense(selectedType);
+            float value = CalculateExplicitValue(selectedType, tier, rarity) * (half ? HalfLine : 1f);
 
             return new ItemExplicitAttribute
             {
                 Type = selectedType,
                 AffinityType = affinity,
                 Value = value,
-                IsInfluenceBonus = isInfluenceBonus
+                IsInfluenceBonus = isInfluenceBonus,
+                IsHalf = half
             };
         }
 
@@ -269,7 +289,7 @@ namespace Items.Utilities
             ItemExplicitTypes[] availableTypes = explicitPool != null && explicitPool.Count > 0
                 ? explicitPool.ToArray()
                 : RolledTypes;
-            return RollSingleExplicitAttribute(tier, rarity, availableTypes, new HashSet<ItemExplicitTypes>(usedTypes), null, false);
+            return RollSingleExplicitAttribute(tier, rarity, availableTypes, new HashSet<ItemExplicitTypes>(usedTypes), null, false, IsMixedPool(explicitPool));
         }
 
         /// <summary>One influence bonus attribute of <paramref name="affinity"/>, as a drop rolls one per star. The
@@ -332,6 +352,18 @@ namespace Items.Utilities
         /// </summary>
         public const float HealthBaseMax = 20f;
 
+        /// <summary>
+        /// The most a Common flat evasion attribute rolls at tier 1. Was 20: one Legendary line gave over 450, so everyone stood
+        /// at the dodge cap (Mike, 2026-12-12). The API's ArmourIdentity migration halved the lines rolled before.
+        /// </summary>
+        public const float EvasionFlatBaseMax = 10f;
+
+        /// <summary>
+        /// The most a Common aura shield attribute rolls at tier 1 (cloth only): a usual cloth set shields a mage for about a
+        /// third of their health.
+        /// </summary>
+        public const float AuraShieldBaseMax = 15f;
+
         private static float GetBaseMaxValue(ItemExplicitTypes type)
         {
             switch (type)
@@ -341,7 +373,9 @@ namespace Items.Utilities
                 case ItemExplicitTypes.IncreasedDefensePercent:
                     return 5f;
                 case ItemExplicitTypes.EvasionFlat:
-                    return 20f;
+                    return EvasionFlatBaseMax;
+                case ItemExplicitTypes.AuraShield:
+                    return AuraShieldBaseMax;
                 case ItemExplicitTypes.EvasionPercent:
                     return 3f;
                 case ItemExplicitTypes.AffinityDamageFlat:

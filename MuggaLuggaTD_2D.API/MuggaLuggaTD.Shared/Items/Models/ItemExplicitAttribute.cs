@@ -39,6 +39,12 @@ namespace Items.Models
         public bool IsRiftTouched { get; set; }
 
         /// <summary>
+        /// True for a line that rolled at half size: Defense or evasion on mail, which gives both (armour identity, shared
+        /// 2.22.0, <see cref="Items.Utilities.ItemAttributeRoller.IsMixedPool"/>). Kept on the line so the Forge scales it by its own range.
+        /// </summary>
+        public bool IsHalf { get; set; }
+
+        /// <summary>
         /// The gem set in the piece's socket (design earth-kingdom §7, <see cref="MuggaLuggaTD.Shared.Gameplay.GemRules"/>), on the
         /// one line it gives; null on every other line. Outside the main count like a rift-touch; a reforge keeps it, and
         /// tempering or ascending leaves its value alone.

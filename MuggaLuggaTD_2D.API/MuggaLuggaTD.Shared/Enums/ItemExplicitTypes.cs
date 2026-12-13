@@ -19,6 +19,10 @@ namespace Enums
         /// <summary>Cooldown reduction % of every ability (Jade).</summary>
         CooldownPercent = 5,
 
+        // Only cloth armour rolls this (its ExplicitPool), never a piece with no pool
+        /// <summary>A shield that takes damage before health and refills by itself (the mage's cloth, 2.22.0).</summary>
+        AuraShield = 6,
+
         // Affinity-based attributes (require AffinityType)
         AffinityDamageFlat = 10,
         AffinityDefenseFlat = 11,
