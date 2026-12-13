@@ -444,6 +444,8 @@ namespace MuggaLuggaTD.Shared
         //   enemies, +25% Breach and +10% pay a level; RunDrop.Empower. A rift's site rests 10 minutes (was 20).
         // 2.20.0 - Class gear (Mike 2026-12-12): weapons and armour belong to classes (ItemTemplate.Classes, GearClassRules), and
         //   every drop and chest picks evenly across them. Enemies' extra health eases past level 20 (x2.75 at 30, was x3.5).
-        public const string Version = "2.20.0";
+        // 2.21.0 - No site is out of reach (far-marches, Mike 2026-12-12): where water or rock rings a site, a company fords or
+        //   climbs the fewest cells it must instead of finding no road (TravelRules.Plan). Every other route is unchanged.
+        public const string Version = "2.21.0";
     }
 }

@@ -234,14 +234,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             var layout = roads.Layout;
             // The site cells themselves are always enterable: a site may stand at the edge of woods.
+            bool rough = false;
             float StepCost(int x, int y)
             {
                 var cell = new GridCell(x, y);
                 if (cell == to || cell == from) return (float)RoadSecondsPerCell;
-                return (float)SecondsFor(layout, roads, cell);
+                double open = SecondsFor(layout, roads, cell);
+                return (float)(open <= 0 && rough ? RoughSecondsPerCell : open);
             }
 
             var path = roads.Search(from, cell => cell == to, StepCost);
+            if (path == null)
+            {
+                // A few sites are ringed by water or rock. No company is refused one, or left standing in one: it fords or
+                // climbs the little it must (Mike, 2026-12-12: a march is never stopped by the land on the way).
+                rough = true;
+                path = roads.Search(from, cell => cell == to, StepCost);
+            }
             if (path == null || path.Count < 2) return null;
 
             // Cumulative seconds at each cell, by the same costs the search used.
@@ -301,6 +310,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
             return best ?? layout.Sites.FirstOrDefault(s => s != null);
         }
+
+        /// <summary>
+        /// Seconds to ford or climb a cell that can't otherwise be crossed, only where there is no open way at all. Dear enough
+        /// that as few of them as can be are crossed.
+        /// </summary>
+        private const double RoughSecondsPerCell = 120;
 
         /// <summary>Seconds to cross <paramref name="cell"/>, or 0 if it cannot be crossed.</summary>
         public static double SecondsFor(RegionLayout layout, RegionRoadNetwork roads, GridCell cell)
