@@ -1096,6 +1096,35 @@ public class PartyServiceTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
+    /// <summary>A site in a pocket of water or rock is marched to and from all the same (far-marches, 2026-12-12).</summary>
+    [Fact]
+    public void ASiteRingedByWaterOrRock_IsStillReached_AndLeft()
+    {
+        int ringed = 0;
+        foreach (var region in WorldMapGenerator.Generate(7919, new List<WorldMapGenerator.PlayerSeat>()))
+        {
+            var roads = RegionRoadNetwork.For(region, _ => true);
+            var keep = roads.Layout.Sites.First(s => s.Type == LocationType.Castle);
+            foreach (var site in roads.Layout.Sites.Where(s => s.Cell != keep.Cell))
+            {
+                var open = roads.Search(keep.Cell, c => c == site.Cell,
+                    (x, y) => new GridCell(x, y) == site.Cell ? 1f : (float)TravelRules.SecondsFor(roads.Layout, roads, new GridCell(x, y)));
+                var road = TravelRules.Plan(roads, keep.Cell, site.Cell);
+                Assert.NotNull(road);
+                if (open != null)
+                {
+                    // Never a short cut: with an open way, nothing is forded.
+                    Assert.All(road!.Cells.Skip(1).SkipLast(1), c => Assert.True(TravelRules.SecondsFor(roads.Layout, roads, c) > 0));
+                    continue;
+                }
+                ringed++;
+                Assert.NotNull(TravelRules.Plan(roads, site.Cell, keep.Cell));
+                Assert.InRange(road!.CumulativeSeconds[^1], 1, TravelRules.MaximumJourney.TotalSeconds + 0.01);
+            }
+        }
+        Assert.True(ringed > 0, "no ringed site in this world to check");
+    }
+
     [Fact]
     public async Task ARivalsCompany_IsSeenOnlyInTheLandTheViewerCanSee()
     {
