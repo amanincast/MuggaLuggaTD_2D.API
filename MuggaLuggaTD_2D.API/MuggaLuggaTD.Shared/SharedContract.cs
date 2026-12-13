@@ -450,6 +450,8 @@ namespace MuggaLuggaTD.Shared
         //   ItemExplicitAttribute.IsHalf, leather evasion, cloth ItemExplicitTypes.AuraShield). Flat evasion rolls half as much
         //   (EvasionFlatBaseMax 10); owned gear is converted by the API's migration. Empowered rift enemies hit 12% harder a
         //   level (was 7%), and a rift that closes mid-fight still pays the empowered win in full.
-        public const string Version = "2.22.0";
+        // 2.23.0 - Wrong-class gear comes off (Mike 2026-12-12): worn pieces a hero's class can't use are put back in the stash by
+        //   the API's take-off-wrong-gear command, with a letter (LetterKind.GearTakenOff).
+        public const string Version = "2.23.0";
     }
 }

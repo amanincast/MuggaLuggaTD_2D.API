@@ -401,7 +401,12 @@ stays the realm's news. Mike 2026-10-08: the Hall only, no auto-open, no cross-r
   season reset.
 - **The ⚑ is worked out on read**, never stored (`FlagsAsync`): a siege letter is flagged while a live
   siege (player or faction) on that region has this player as defender; heroes while someone is held in that
-  region; an ambush while the company stands halted; a quest until handed in; a season until its chest is opened.
+  region; an ambush while the company stands halted; a quest until handed in; a season until its chest is opened;
+  GearTakenOff until read.
+- **GearTakenOff** is written by the one-off command `take-off-wrong-gear [--dry-run]` (`WrongClassGear`, 2.23.0): worn
+  pieces a hero's class can't use go back to the stash in every save. Run it with the API stopped and the minimum client
+  version raised, or a game still open writes its old save back. A second run finds nothing. Garrisons keep the power
+  they were priced at until they are set again, as with any change of gear.
 - **Pushed to the player** with `Clients.User(userId)` ("LetterAdded"), which the default user id
   provider maps from the NameIdentifier claim.
 - Routes: `GET letters?before=&take=`, `GET letters/summary`, `POST letters/read {ids | all}`. Reads
