@@ -215,6 +215,10 @@ if (args.Contains("migrate"))
 if (args.Contains(InviteCodeService.Command))
     return await InviteCodeService.RunFromCommandLineAsync(app.Services, args);
 
+// `take-off-wrong-gear [--dry-run]`: one-off at a release, with the API stopped. See WrongClassGear.
+if (args.Contains(WrongClassGear.Command))
+    return await WrongClassGear.RunFromCommandLineAsync(app.Services, args);
+
 // `rate-limits [--days n]`: prints the refusals tallied, for reviewing the limits (Hardening 8).
 if (args.Contains(RateLimits.Command))
     return await RateLimits.RunFromCommandLineAsync(app.Services, args);

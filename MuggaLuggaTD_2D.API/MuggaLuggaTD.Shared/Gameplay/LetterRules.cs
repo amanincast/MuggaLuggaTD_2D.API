@@ -123,6 +123,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// log. Region: where she waits. Subject: the quest. Detail: the world's key ("earth"). ⚑ until handed in.
         /// </summary>
         EnvoyCalls,
+
+        /// <summary>
+        /// Worn gear the heroes' classes can't use was taken off and put in the stash (Mike 2026-12-12). Detail:
+        /// "{pieces}:{heroes}". ⚑ until read. Sent once a realm.
+        /// </summary>
+        GearTakenOff,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -156,7 +162,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.CompanyAmbushed || kind == LetterKind.QuestReady || kind == LetterKind.SeasonEnded ||
             kind == LetterKind.RiftOmen || kind == LetterKind.RegionInvaded || kind == LetterKind.RiftSealed ||
             kind == LetterKind.CaravanAmbushed || kind == LetterKind.CaravanDelivered ||
-            kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls;
+            kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls ||
+            kind == LetterKind.GearTakenOff;
 
         public static LetterCategory CategoryOf(LetterKind kind)
         {
@@ -185,6 +192,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.RegionCleansed:
                 case LetterKind.WildRegrown:
                 case LetterKind.TalentsReset:
+                case LetterKind.GearTakenOff:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

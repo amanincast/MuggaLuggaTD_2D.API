@@ -321,6 +321,9 @@ public class LetterService
         var candidates = letters.Where(l => Enum.TryParse<LetterKind>(l.Kind, out var k) && LetterRules.CanFlag(k)).ToList();
         if (candidates.Count == 0) return flagged;
 
+        // Gear taken off needs the player until they have read that it was.
+        foreach (var letter in candidates.Where(l => l.Kind == nameof(LetterKind.GearTakenOff) && l.ReadAt == null)) flagged.Add(letter.Id);
+
         var sieged = candidates.Where(l => l.Kind == nameof(LetterKind.SiegeDeclaredOnYou)).ToList();
         if (sieged.Count > 0)
         {
