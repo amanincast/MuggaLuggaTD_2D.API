@@ -1554,7 +1554,7 @@ public class PartyServiceTests : IDisposable
         Assert.NotNull(company.Journey!.HaltedAt);
         Assert.NotNull(company.Ambush);
         Assert.Equal(AmbushRules.SkirmishTier, company.Ambush!.Tier);
-        Assert.True(company.Ambush.Waves > 0);
+        Assert.Equal(3, company.Ambush.Waves);   // Mike 2026-12-13: a quick skirmish
     }
 
     [Fact]
@@ -1873,7 +1873,7 @@ public class PartyServiceTests : IDisposable
         var stored = await TestDrops.StoredAsync(_db, opened!.RunId);
         Assert.NotNull(opened.Drops);
         Assert.Equal(stored!.Select(d => (d.Kill, d.Item?.Id, d.Material)), opened.Drops!.Select(d => (d.Kill, d.Item?.Id, d.Material)));
-        int planned = RunRewardCalculator.PlannedEnemies(AmbushRules.SkirmishTier, _content.RunTuning, LocationType.Portal);
+        int planned = RunDropPlan.OpenFieldEnemies(_content.RunTuning, AmbushRules.SkirmishTier, company.Ambush!.Waves);
         Assert.All(opened.Drops!, d => Assert.InRange(d.Kill, 1, planned));
 
         await TestDrops.PlanAsync(_db, opened.RunId, TestDrops.Gear(1, "first"), TestDrops.Gear(planned + 1, "past"));

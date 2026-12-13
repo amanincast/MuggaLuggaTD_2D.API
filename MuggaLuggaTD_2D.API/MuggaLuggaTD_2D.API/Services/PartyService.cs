@@ -1010,22 +1010,22 @@ public partial class PartyService
     private static bool IsCaravan(PlayerParty party) => party.CaravanQuestId != null && party.CaravanWagons > 0;
 
     /// <summary>
-    /// What a road fight drops (ClickUp 32, phase 2), numbered as the fight the client stages: an ambush is a tier-1 open
-    /// field, a caravan fight <see cref="CaravanRules.Waves"/> waves at its tier. Either keeps half (the skirmish's share),
+    /// What a road fight drops (ClickUp 32, phase 2), numbered as the fight the client stages: an ambush is <see cref="SkirmishWaves"/>
+    /// waves of a tier-1 open field, a caravan fight <see cref="CaravanRules.Waves"/> waves at its tier. Either keeps half (the skirmish's share),
     /// cut here so that what falls is what is kept.
     /// </summary>
     internal List<RunDrop> PlanAmbushDrops(AmbushDto ambush, bool caravan)
     {
         var plan = RunDropPlan.Roll(Math.Max(1, ambush.Level), caravan ? CaravanRules.Tier : AmbushRules.SkirmishTier,
             _content.RunTuning, _content.DroppableItems, _content.Materials, Dice, LocationType.Portal,
-            waves: caravan ? CaravanRules.Waves : null);
+            waves: caravan ? CaravanRules.Waves : SkirmishWaves);
         return RunDropPlan.Kept(plan, AmbushRules.RewardShare, Dice);
     }
 
     /// <summary>The enemies a road fight's plan numbers: what its claim's kills are held to.</summary>
     internal int AmbushEnemies(bool caravan) => caravan
         ? RunDropPlan.OpenFieldEnemies(_content.RunTuning, CaravanRules.Tier, CaravanRules.Waves)
-        : RunRewardCalculator.PlannedEnemies(AmbushRules.SkirmishTier, _content.RunTuning, LocationType.Portal);
+        : RunDropPlan.OpenFieldEnemies(_content.RunTuning, AmbushRules.SkirmishTier, SkirmishWaves);
 
     /// <summary>Turns a halted company back the way it came (Mike: fight or flee).</summary>
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> FleeAmbushAsync(
@@ -1368,8 +1368,11 @@ public partial class PartyService
         return along ?? (string.IsNullOrEmpty(p.ToSiteId) ? null : WorldRegionBlob.ResolveSite(world, p.ToSiteId)?.Region.RegionId);
     }
 
-    /// <summary>The waves a tier-1 site is fought with (SurvivalData's WavesRequiredTier1).</summary>
-    private const int SkirmishWaves = 3;
+    /// <summary>
+    /// The waves an ambush is fought with (Mike 2026-12-13): the window names them and the client fights as many as it is
+    /// told (<see cref="AmbushDto.Waves"/>). Fewer than a tier-1 open field's own, which it used to be fought with.
+    /// </summary>
+    internal const int SkirmishWaves = 3;
 
     private static PartyOutcome Mismatch => new(PartyError.ContractMismatch, "Your game is running different rules from the server.");
 
