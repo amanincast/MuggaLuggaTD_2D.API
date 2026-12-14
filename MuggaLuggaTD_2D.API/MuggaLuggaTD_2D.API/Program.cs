@@ -242,6 +242,13 @@ forwarded.KnownNetworks.Clear();
 forwarded.KnownProxies.Clear();
 app.UseForwardedHeaders(forwarded);
 
+// THROWAWAY (next-direction #11): the co-op prototype's relay, before the https redirect.
+if (app.Environment.IsDevelopment())
+{
+    app.UseWebSockets();
+    app.MapCoopRelay();
+}
+
 app.UseHttpsRedirection();
 
 app.UseMiddleware<ClientVersionGate>();
