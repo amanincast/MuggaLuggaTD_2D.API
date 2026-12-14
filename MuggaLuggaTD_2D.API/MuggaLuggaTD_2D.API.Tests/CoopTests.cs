@@ -269,8 +269,8 @@ public class CoopTests
         Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Stranger))).Status);
         Assert.Equal(404, (await rig.Ask(c => c.RunAsync(Guid.NewGuid(), room.Id, Host))).Status);
         Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Guest, new CoopBeginRequest(room.Revision))), "The host");
-        Assert.Null(await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Stranger))));
-        Assert.Equal(room.Id, (await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Guest))))!.Id);
+        Assert.Null(await rig.Ask(c => c.MineAsync(rig.Realm, Stranger)));
+        Assert.Equal(room.Id, (await rig.Ask(c => c.MineAsync(rig.Realm, Guest)))!.Id);
     }
 
     [Fact]
@@ -402,7 +402,7 @@ public class CoopTests
         await Assert.ThrowsAsync<DbUpdateException>(() => rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
         Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
         Assert.Empty(await rig.RunsAsync());
-        Assert.Equal("gathering", (await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Host))))!.State);
+        Assert.Equal("gathering", (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.State);
     }
 
     // -----------------------------------------------------------------
@@ -507,6 +507,30 @@ public class CoopTests
             Assert.Equal(paid ? 0 : 1, refunded);
             rig.Rooms = new CoopRooms();
         }
+    }
+
+    [PostgresFact]
+    public async Task ALegWonTogether_OpensTheNext_AndReadySendsTheHeroesAsTheyAreNow()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (room, host, guest) = await rig.FightAsync();
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.True((await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded);
+        Assert.Equal(0, (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.Guest.Deepest);
+        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+        var seen = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
+        Assert.Equal((1, 1), (seen.Host.Deepest, seen.Guest.Deepest));
+
+        await using (var db = rig.Db())
+        {
+            var row = await db.PlayerGameData.SingleAsync(p => p.GameInstanceId == rig.Realm && p.UserId == Guest);
+            row.GameData = System.Text.RegularExpressions.Regex.Replace(row.GameData, "(?i)(\"level\":\\s*)20", "${1}21");
+            await db.SaveChangesAsync();
+        }
+        var next = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(2, rig.Companies[Host], Rig.HeroesOf(Host)))));
+        Assert.Equal((2, 20L), (next.Depth, next.Guest.Heroes[0].Level));
+        Assert.Equal(21, (await rig.ReadyBothAsync(next)).Guest.Heroes[0].Level);
     }
 
     [PostgresFact]

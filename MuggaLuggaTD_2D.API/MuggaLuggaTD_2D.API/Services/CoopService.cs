@@ -96,8 +96,14 @@ public class CoopService
         return list.OrderByDescending(f => f.Online).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public CoopRoomDto? Mine(Guid realm, string userId) =>
-        _rooms.Of(userId) is { } room && room.Realm == realm ? ToDto(room) : null;
+    /// <summary>The caller's room. While it gathers, how far each has reached is read again: a leg won together moves it at the claim.</summary>
+    public async Task<CoopRoomDto?> MineAsync(Guid realm, string userId)
+    {
+        if (_rooms.Of(userId) is not { } room || room.Realm != realm) return null;
+        if (room.State == CoopRoomState.Gathering)
+            foreach (var seat in room.Seats) seat.Deepest = await DelveService.DeepestOfAsync(_context, realm, seat.UserId);
+        return ToDto(room);
+    }
 
     public async Task<CoopAnswer<CoopRoomDto>> InviteAsync(Guid realm, string userId, CoopInviteRequest request)
     {
@@ -178,6 +184,8 @@ public class CoopService
 
             try { await CheckAsync(room, seat); }
             catch (Refused refused) { return CoopAnswer<CoopRoomDto>.No(refused.Message); }
+            // The same two, as the save they just sent has them: a leg won together has raised their levels.
+            if (await FillAsync(realm, seat, room.Depth, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
 
             seat.ReadyAt = Now;
             room.ExpiresAt = Now + GatheringIdle;

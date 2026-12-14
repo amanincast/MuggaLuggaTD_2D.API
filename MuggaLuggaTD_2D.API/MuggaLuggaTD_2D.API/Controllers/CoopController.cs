@@ -24,7 +24,7 @@ public class CoopController : ControllerBase
 
     /// <summary>The room the caller is in or invited to, or 204: for a push that was missed.</summary>
     [HttpGet("rooms/mine")]
-    public IActionResult Mine(Guid gameInstanceId) => _coop.Mine(gameInstanceId, UserId) is { } room ? Ok(room) : NoContent();
+    public async Task<IActionResult> Mine(Guid gameInstanceId) => await _coop.MineAsync(gameInstanceId, UserId) is { } room ? Ok(room) : NoContent();
 
     [HttpPost("rooms")]
     public async Task<IActionResult> Invite(Guid gameInstanceId, [FromBody] CoopInviteRequest request) =>
