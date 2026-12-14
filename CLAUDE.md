@@ -607,7 +607,7 @@ exists.**
 It grants nothing, settles nothing, and nothing in the game may read it back.
 
 - Only the player's own run in that realm, open or settled. A repeat, or a run that is gone, answers OK and records nothing.
-  Numbers are clamped; the boss must be in content (`IGameContentProvider.FoeKeys`: enemies too, since a champion may be one).
+  At most 300 a player a day (a run costs nothing to open, and the table is never pruned). Numbers are clamped; the boss must be in content (`IGameContentProvider.FoeKeys`: enemies too, since a champion may be one).
 - `FightKind`, `Empower` and the season come from the run, not the report. `GameVersion` is the `X-Client-Version` header
   (`1.0` is the Editor: leave it out when reading).
 - **No foreign key to the run**, and it is not in the season reset or `RealmDepartureService`: the next try deletes the old run,

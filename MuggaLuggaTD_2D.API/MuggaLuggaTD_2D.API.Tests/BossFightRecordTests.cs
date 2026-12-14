@@ -34,7 +34,8 @@ public class BossFightRecordTests : IDisposable
             _db.Users.Add(new ApplicationUser { Id = TestIds.Player, UserName = TestIds.Player });
             _db.Users.Add(new ApplicationUser { Id = TestIds.Rival, UserName = TestIds.Rival });
         }
-        var run = new PveRun { GameInstanceId = _realm, UserId = user, LocationId = siteId, ClaimedAt = claimedAt, RiftEmpower = empower };
+        var run = new PveRun { GameInstanceId = _realm, UserId = user, LocationId = siteId, ClaimedAt = claimedAt, RiftEmpower = empower,
+            StartedAt = DateTime.UtcNow.AddHours(-2) };
         _db.PveRuns.Add(run);
         await _db.SaveChangesAsync();
         return run;
@@ -116,7 +117,7 @@ public class BossFightRecordTests : IDisposable
         Assert.Equal((4, 1, (double)MaxSeconds, 3, 0), (kept.Tier, kept.Level, kept.Seconds, kept.PhaseReached, kept.HeroesDowned));
         Assert.Equal((MaxSignatures, 0, 0), (kept.SignaturesMet, kept.SignaturesMissed, kept.FormatVersion));
         Assert.Null(kept.BossKind);
-        Assert.Equal(32, kept.GameVersion!.Length);
+        Assert.Null(kept.GameVersion);
         Assert.Equal(MaxParty, kept.PartyLevels.Split(',').Length);
         Assert.True(kept.PartyLevels.Length <= 64);
     }
@@ -128,7 +129,44 @@ public class BossFightRecordTests : IDisposable
     [InlineData("bounty:17", "bounty")]
     [InlineData("cache:00000000000000000000000000000000", "cache")]
     [InlineData("world:earth:5", "delve")]
-    public void TheFightsKind_ComesFromItsRun(string siteId, string kind) => Assert.Equal(kind, FightKindOf(siteId));
+    [InlineData("hordepack:r1:0", null)]
+    [InlineData("ambush:abc", null)]
+    public void TheFightsKind_ComesFromItsRun(string siteId, string? kind) => Assert.Equal(kind, FightKindOf(siteId));
+
+    [Fact]
+    public async Task ARunWithNoBoss_RecordsNothing()
+    {
+        var run = await RunAsync("ambush:abc");
+        Assert.Equal(Result.Invalid, await Records.RecordAsync(_realm, TestIds.Player, Report(run.Id), null));
+        Assert.Empty(_db.BossFightRecords);
+    }
+
+    [Fact]
+    public async Task AFight_IsNoLongerThanItsRun()
+    {
+        var run = await RunAsync();
+        run.StartedAt = DateTime.UtcNow.AddSeconds(-40);
+        await _db.SaveChangesAsync();
+        await Records.RecordAsync(_realm, TestIds.Player, Report(run.Id), null);
+        Assert.InRange((await _db.BossFightRecords.SingleAsync()).Seconds, 39, 45);
+    }
+
+    [Fact]
+    public async Task ADaysRecords_AreCapped_ForThatPlayerOnly()
+    {
+        var mine = await RunAsync();
+        var theirs = await RunAsync(user: TestIds.Rival);
+        for (int i = 0; i < MostADay; i++)
+            _db.BossFightRecords.Add(new BossFightRecord { RunId = Guid.NewGuid(), UserId = TestIds.Player, BossKey = Boss, FightKind = "site", Outcome = "won" });
+        await _db.SaveChangesAsync();
+
+        Assert.Equal(Result.TooMany, await Records.RecordAsync(_realm, TestIds.Player, Report(mine.Id), null));
+        Assert.Equal(Result.Recorded, await Records.RecordAsync(_realm, TestIds.Rival, Report(theirs.Id), null));
+
+        foreach (var old in _db.BossFightRecords.Where(b => b.UserId == TestIds.Player)) old.RecordedAt = DateTime.UtcNow.AddDays(-2);
+        await _db.SaveChangesAsync();
+        Assert.Equal(Result.Recorded, await Records.RecordAsync(_realm, TestIds.Player, Report(mine.Id), null));
+    }
 
     [Fact]
     public async Task TheRecord_OutlivesItsRun()

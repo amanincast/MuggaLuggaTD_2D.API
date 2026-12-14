@@ -282,6 +282,7 @@ public class PveController : ControllerBase
     /// A repeat, or a run that is gone or not this player's, answers OK like any other: there is nothing for the client to do.
     /// </summary>
     [HttpPost("boss")]
+    [RequestSizeLimit(4096)]
     public async Task<IActionResult> Boss(Guid gameInstanceId, [FromBody] BossFightReportRequest request)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
