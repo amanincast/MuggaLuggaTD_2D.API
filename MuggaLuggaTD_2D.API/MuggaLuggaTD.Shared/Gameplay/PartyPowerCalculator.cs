@@ -213,22 +213,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (character.Equipment == null || inventory == null || inventory.Count == 0)
                 return 0f;
 
-            var equippedIds = new[]
-            {
-                character.Equipment.HeadSlotItemId,
-                character.Equipment.ChestSlotItemId,
-                character.Equipment.LegsSlotItemId,
-                character.Equipment.FeetSlotItemId,
-                character.Equipment.HandsSlotItemId,
-                character.Equipment.NeckSlotItemId,
-                character.Equipment.Ring1SlotItemId,
-                character.Equipment.Ring2SlotItemId,
-                character.Equipment.WeaponSlotItemId,
-                character.Equipment.OffHandSlotItemId,
-                character.Equipment.Wrist1SlotItemId,
-                character.Equipment.Wrist2SlotItemId,
-                character.Equipment.CapeSlotItemId
-            }.Where(id => !string.IsNullOrEmpty(id)).ToList();
+            var equippedIds = character.Equipment.WornItemIds();
 
             if (equippedIds.Count == 0)
                 return 0f;

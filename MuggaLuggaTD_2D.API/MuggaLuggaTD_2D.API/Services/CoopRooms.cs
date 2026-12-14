@@ -26,8 +26,12 @@ public sealed class CoopLine
     public CancellationToken Cut => _cut.Token;
     public void CutNow() => _cut.Cancel();
 
-    /// <summary>Nothing more will be sent; what waits still goes out before the connection closes.</summary>
-    public void Finish() => _waiting.Writer.TryComplete();
+    /// <summary>Nothing more will be sent; what waits still goes out, if the player reads it soon, before the connection closes.</summary>
+    public void Finish()
+    {
+        _waiting.Writer.TryComplete();
+        _cut.CancelAfter(TimeSpan.FromSeconds(5));
+    }
 
     public void Send(byte[] message)
     {
@@ -120,6 +124,7 @@ public sealed class CoopRooms
     private readonly object _adding = new();
 
     public ICollection<CoopRoom> All => _rooms.Values;
+    public bool Full => _rooms.Count >= MostRooms;
 
     public CoopRoom? Find(Guid realm, Guid roomId, string userId) =>
         _rooms.TryGetValue(roomId, out var room) && room.Realm == realm && room.SeatOf(userId) is { Out: false } ? room : null;
@@ -131,7 +136,7 @@ public sealed class CoopRooms
     public bool TryAdd(CoopRoom room)
     {
         lock (_adding)
-            return _rooms.Count < MostRooms && room.Seats.All(s => Of(s.UserId) == null) && _rooms.TryAdd(room.Id, room);
+            return !Full && room.Seats.All(s => Of(s.UserId) == null) && _rooms.TryAdd(room.Id, room);
     }
 
     public void Close(CoopRoom room)

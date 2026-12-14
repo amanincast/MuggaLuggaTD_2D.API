@@ -66,9 +66,8 @@ public class PveController : ControllerBase
         // so the closing happens here too rather than only when the map is opened.
         await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
 
-        // A leg begun alone ends the player's fight with a friend first, as leaving it does: the friend must be told and
-        // settled, which the begin's own clearing of open runs would not do.
-        if (_coop != null && DelveRules.IsSiteId(request.SiteId)) await _coop.LeaveAnyFightAsync(gameInstanceId, userId);
+        // Not under a fight with a friend: that one is left first, so the friend is told and settled.
+        if (_coop?.IsFighting(userId) == true) return ToError(new PveOutcome(PveError.CoopFight, CoopService.InAFight));
 
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.

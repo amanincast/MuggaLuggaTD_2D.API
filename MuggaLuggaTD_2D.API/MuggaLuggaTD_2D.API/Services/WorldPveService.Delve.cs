@@ -172,6 +172,9 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType),
             encounter.Level, encounter.Tier, DelveRules.SiteType);
         rewards.Items = dropped;
+        // A boss's first-win Glimmer was planned when the leg opened. Won co-op runs wait for their claim side by side, so a
+        // second one opened before the first was claimed planned it again: only the claim that reaches the depth pays it.
+        if (run.CoopFightId != null && !isNew) materials = materials.Where(m => m.MaterialName != GlimmerRules.Name).ToList();
 
         // A stratum boss leaves a piece carrying its influence (earth-kingdom #13): rolled at the claim, since only a won
         // leg is claimed and the boss falls last. Its first defeat this season (a new deepest at a stratum boss) always

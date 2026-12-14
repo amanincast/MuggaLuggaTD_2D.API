@@ -10,6 +10,7 @@ namespace MuggaLuggaTD_2D.API.Controllers;
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/coop")]
 [Authorize]
+[RequestSizeLimit(4096)]
 public class CoopController : ControllerBase
 {
     private readonly CoopService _coop;
