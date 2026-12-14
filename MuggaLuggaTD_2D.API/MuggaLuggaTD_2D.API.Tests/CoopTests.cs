@@ -117,12 +117,13 @@ public class CoopTests
 
         public CoopService Service(ApplicationDbContext db)
         {
-            var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
-            var seasons = new SeasonScoreService(db, gold, new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), Hub,
-                new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance);
-            return new CoopService(db, Rooms, Pve(db), Wallet(db), seasons, _content, Hub, Presence, new FakeSessionLog(),
+            return new CoopService(db, Rooms, Pve(db), Wallet(db), Seasons(db), _content, Hub, Presence, new FakeSessionLog(),
                 NullLogger<CoopService>.Instance, Settings, Clock);
         }
+
+        public SeasonScoreService Seasons(ApplicationDbContext db) =>
+            new(db, new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance),
+                new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), Hub, new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance);
 
         public async Task<T> Ask<T>(Func<CoopService, Task<T>> ask)
         {
@@ -531,6 +532,24 @@ public class CoopTests
         var next = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(2, rig.Companies[Host], Rig.HeroesOf(Host)))));
         Assert.Equal((2, 20L), (next.Depth, next.Guest.Heroes[0].Level));
         Assert.Equal(21, (await rig.ReadyBothAsync(next)).Guest.Heroes[0].Level);
+    }
+
+    [PostgresFact]
+    public async Task TwoPlayersAwardedInTheSameMoment_BothKeepTheirPoints()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        async Task Award(string id)
+        {
+            await using var db = rig.Db();
+            await rig.Seasons(db).AwardAsync(rig.Realm, id, SeasonDeed.DelveBossDefeated, 40);
+        }
+        await using (var db = rig.Db()) await rig.Seasons(db).SettleAllAsync(rig.Realm);
+        for (int i = 0; i < 20; i++) await Task.WhenAll(Award(Host), Award(Guest));
+
+        await using var after = rig.Db();
+        foreach (var score in await after.SeasonScores.Where(s => s.UserId == Host || s.UserId == Guest).ToListAsync())
+            Assert.InRange(score.SettledPoints, 800, 900);
     }
 
     [PostgresFact]

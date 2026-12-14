@@ -149,6 +149,28 @@ public class SeasonScoreService
     {
         if (points <= 0 || string.IsNullOrEmpty(userId)) return;
 
+        // One award at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in
+        // the same second) could write the other's points away. Inside a transaction the caller may already hold rows the
+        // turn's holder wants, so there it goes ahead as before.
+        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        {
+            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
+            return;
+        }
+        var turn = AwardTurns.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
+        await turn.WaitAsync();
+        try
+        {
+            await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
+            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
+        }
+        finally { turn.Release(); }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> AwardTurns = new();
+
+    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points, JsonNode? world)
+    {
         await SettleAllAsync(gameInstanceId, world);
 
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
