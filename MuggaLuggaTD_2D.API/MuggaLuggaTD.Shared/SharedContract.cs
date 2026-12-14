@@ -452,6 +452,8 @@ namespace MuggaLuggaTD.Shared
         //   level (was 7%), and a rift that closes mid-fight still pays the empowered win in full.
         // 2.23.0 - Wrong-class gear comes off (Mike 2026-12-12): worn pieces a hero's class can't use are put back in the stash by
         //   the API's take-off-wrong-gear command, with a letter (LetterKind.GearTakenOff).
-        public const string Version = "2.23.0";
+        // 2.24.0 - Co-op (Mike 2026-12-14): CoopRules, two players on a leg of the delve with two heroes each, every player paid
+        //   for their own run at half the experience (a company of four's pace). A leg alone is unchanged.
+        public const string Version = "2.24.0";
     }
 }

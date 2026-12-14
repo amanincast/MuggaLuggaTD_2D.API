@@ -132,6 +132,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             // two claims racing for one run the second is refused (WorldPveService.TakeRunAsync). No schema change.
             entity.Property(e => e.ClaimedAt).IsConcurrencyToken();
 
+            // A co-op fight has one run for each of its players (design co-op §6).
+            entity.HasIndex(e => new { e.CoopFightId, e.UserId }).IsUnique().HasFilter("\"CoopFightId\" IS NOT NULL");
+
             entity.HasOne(e => e.GameInstance)
                 .WithMany()
                 .HasForeignKey(e => e.GameInstanceId)

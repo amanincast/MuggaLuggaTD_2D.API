@@ -23,44 +23,87 @@ public partial class WorldPveService
         if (!DelveRules.TryParseSiteId(request.SiteId, out int depth))
             return (new PveOutcome(PveError.LocationNotFound, "There is no such leg."), Guid.Empty, null);
 
+        var (refused, leg) = await CheckDelveAsync(gameInstanceId, userId, depth, request.PartyId);
+        if (leg == null) return (refused, Guid.Empty, null);
+
+        // The leg's Glimmer (earth-kingdom #4), burned after every other check (the siege-declare order).
+        var tooLittle = await BurnGlimmerAsync(gameInstanceId, userId, depth);
+        if (tooLittle != null) return (tooLittle, Guid.Empty, null);
+
+        var (run, encounter) = await OpenDelveAsync(gameInstanceId, userId, leg);
+        return (new PveOutcome(PveError.None), run.Id, encounter);
+    }
+
+    /// <summary>A leg a player may begin: everything checked but the Glimmer, and nothing spent.</summary>
+    /// <param name="Deepest">The player's deepest checkpoint before it.</param>
+    public sealed record DelveLeg(int Depth, int Deepest, PlayerParty Company, List<string> Fighters);
+
+    /// <summary>
+    /// Whether the player may begin leg <paramref name="depth"/> with this company, or with <paramref name="heroes"/> of it
+    /// (co-op: only the two named go in). Reads only: the Glimmer is asked for last, by whoever burns it.
+    /// </summary>
+    public async Task<(PveOutcome Outcome, DelveLeg? Leg)> CheckDelveAsync(Guid gameInstanceId, string userId, int depth,
+        Guid? partyId, IReadOnlyCollection<string>? heroes = null)
+    {
         bool unlocked = await DelveService.IsUnlockedAsync(_context, gameInstanceId, userId);
         int deepest = await DelveService.DeepestOfAsync(_context, gameInstanceId, userId);
 
         PlayerParty? company = null;
-        if (request.PartyId != null)
+        if (partyId != null)
         {
             company = await _context.PlayerParties.FirstOrDefaultAsync(p =>
-                p.Id == request.PartyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
+                p.Id == partyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
         }
         string? why = DelveRules.WhyNotBegin(depth, deepest, unlocked, company?.Name, company?.WorldId,
             company?.State ?? CompanyState.Idle);
         if (why != null)
         {
             var error = !unlocked || depth - 1 > deepest ? PveError.NotPveTarget : PveError.NoCompanyThere;
-            return (new PveOutcome(error, why), Guid.Empty, null);
+            return (new PveOutcome(error, why), null);
         }
 
         var fighters = MarchingArmy.ReadIds(company!.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters,
             abroadMayFight: true);
         if (cannot != null)
-            return (new PveOutcome(PveError.FightersUnavailable, cannot), Guid.Empty, null);
+            return (new PveOutcome(PveError.FightersUnavailable, cannot), null);
+        return (new PveOutcome(PveError.None), new DelveLeg(depth, deepest, company, fighters));
+    }
 
-        // The leg's Glimmer (earth-kingdom #4), burned after every other check (the siege-declare order).
+    /// <summary>Burns the leg's Glimmer; what to say when the player has too little, or null.</summary>
+    public async Task<PveOutcome?> BurnGlimmerAsync(Guid gameInstanceId, string userId, int depth)
+    {
         var burned = await _wallet.SpendAsync(gameInstanceId, userId,
             new List<MaterialGrant> { new MaterialGrant { MaterialName = GlimmerRules.Name, Quantity = GlimmerRules.Cost(depth) } },
             $"delve-leg depth={depth}");
-        if (!burned.Succeeded)
-        {
-            long held = (await _wallet.ReadAsync(gameInstanceId, userId))
-                .FirstOrDefault(m => m.MaterialName == GlimmerRules.Name)?.Quantity ?? 0;
-            return (new PveOutcome(PveError.NotEnoughMaterials, GlimmerRules.WhyShort(depth, held)), Guid.Empty, null);
-        }
+        return burned.Succeeded ? null
+            : new PveOutcome(PveError.NotEnoughMaterials, GlimmerRules.WhyShort(depth, await GlimmerOfAsync(gameInstanceId, userId)));
+    }
 
-        // One leg open at a time: a new one closes whichever was left (a crash, a closed game).
+    /// <summary>The Glimmer a player holds.</summary>
+    public async Task<long> GlimmerOfAsync(Guid gameInstanceId, string userId) =>
+        (await _wallet.ReadAsync(gameInstanceId, userId)).FirstOrDefault(m => m.MaterialName == GlimmerRules.Name)?.Quantity ?? 0;
+
+    /// <summary>
+    /// Opens a leg already checked and burned for: its drops are rolled and it is saved. With <paramref name="coopFight"/> it is
+    /// one player's run of a fight of two.
+    /// </summary>
+    public async Task<(PveRun Run, DelveEncounterDto Encounter)> OpenDelveAsync(Guid gameInstanceId, string userId, DelveLeg leg,
+        Guid? coopFight = null)
+    {
+        var (depth, deepest, company, fighters) = leg;
+
+        // One leg open at a time: a new one closes whichever was left (a crash, a closed game). Not one of a fight of two: that
+        // is settled with its other player (CoopService), and a won one still waits for its claim.
         var open = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && r.CoopFightId == null
                         && r.LocationId.StartsWith(OtherWorldRules.Prefix))
             .ToListAsync();
         if (open.Count > 0) _context.PveRuns.RemoveRange(open);
@@ -70,10 +113,12 @@ public partial class WorldPveService
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = DelveRules.SiteId(depth),
             LocationType = (int)DelveRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = DateTime.UtcNow
+            StartedAt = DateTime.UtcNow,
+            CoopFightId = coopFight,
+            GlimmerPaid = coopFight == null ? null : GlimmerRules.Cost(depth)
         };
         var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType);
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
@@ -89,9 +134,10 @@ public partial class WorldPveService
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Delve leg {Depth} opened by {User} with {Company} (run {RunId}, level {Level}, tier {Tier}, {Mutators}).",
-            depth, userId, company.Name, run.Id, encounter.Level, encounter.Tier, string.Join("+", encounter.Mutators));
-        return (new PveOutcome(PveError.None), run.Id, encounter);
+        _logger.LogInformation("Delve leg {Depth} opened by {User} with {Company} (run {RunId}, level {Level}, tier {Tier}, {Mutators}{Coop}).",
+            depth, userId, company.Name, run.Id, encounter.Level, encounter.Tier, string.Join("+", encounter.Mutators),
+            coopFight == null ? "" : $", co-op fight {coopFight}");
+        return (run, encounter);
     }
 
     /// <summary>What waits on leg <paramref name="depth"/> in this realm this season.</summary>
@@ -111,6 +157,9 @@ public partial class WorldPveService
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         DelveRules.TryParseSiteId(run.LocationId, out int depth);
+        // A fight of two is paid only once its end is stored as won (design co-op §4): the host reports it, not the claimer.
+        if (run.CoopFightId != null && run.CoopOutcome != CoopOutcome.Won)
+            return (new PveOutcome(PveError.CoopFight, "That fight was not won."), null);
         var encounter = await DelveEncounterAsync(gameInstanceId, depth);
         await TakeRunAsync(run, DateTime.UtcNow);
 
@@ -118,6 +167,7 @@ public partial class WorldPveService
 
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
             null, Random.Shared, site: DelveRules.SiteType);
+        if (run.CoopFightId != null) rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType),
             encounter.Level, encounter.Tier, DelveRules.SiteType);

@@ -1,0 +1,630 @@
+using System.Net.WebSockets;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Enums;
+using Items.Models;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using MuggaLuggaTD.Shared;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services;
+using MuggaLuggaTD_2D.API.Tests.TestSupport;
+using StateManagement.Models;
+
+namespace MuggaLuggaTD_2D.API.Tests;
+
+/// <summary>
+/// Two friends on one leg (design co-op §4, Unity repo): both charged or neither, each paid for their own run and only once it
+/// is stored as won, and every way a fight can end. What moves Glimmer runs on a real Postgres, since the promise is a
+/// transaction's; the in-memory store has none.
+/// </summary>
+public class CoopTests
+{
+    private const string Host = "user-host", Guest = "user-guest", Stranger = "user-stranger";
+
+    /// <summary>The server as one realm's two friends meet it. Every call is its own request, with a context of its own.</summary>
+    private sealed class Rig
+    {
+        public readonly Func<ApplicationDbContext> Db;
+        public readonly FakeHubContext Hub = new();
+        public readonly FakeClock Clock = new();
+        public readonly RealmPresence Presence = new();
+        public CoopRooms Rooms = new();
+        public CoopSettings Settings = new(Enabled: true, Pays: true);
+        public Guid Realm;
+        public readonly Dictionary<string, Guid> Companies = new();
+        private readonly FakeGameContent _content = new()
+        {
+            DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } }
+        };
+
+        private Rig(Func<ApplicationDbContext> db) => Db = db;
+
+        public static async Task<Rig> CreateAsync(Func<ApplicationDbContext>? db = null)
+        {
+            string store = $"coop-{Guid.NewGuid()}";
+            var rig = new Rig(db ?? (() => TestDb.Create(store)));
+            await using (var seed = rig.Db())
+            {
+                rig.Realm = (await seed.AddInstanceAsync()).Id;
+                var capitals = new[] { Host, Guest, Stranger }.Select((id, i) =>
+                {
+                    var capital = TestWorld.OwnedBy(id, $"r{i}");
+                    capital.IsCapital = true;
+                    return capital;
+                }).ToArray();
+                await seed.AddWorldAsync(rig.Realm, TestWorld.Blob(capitals));
+                foreach (var id in new[] { Host, Guest, Stranger }) seed.Users.Add(new ApplicationUser { Id = id, UserName = id, DisplayName = NameOf(id) });
+                seed.Friendships.Add(new Friendship { RequesterId = Guest, AddresseeId = Host, Status = FriendshipStatus.Accepted });
+                await seed.SaveChangesAsync();
+            }
+            foreach (var id in new[] { Host, Guest, Stranger }) await rig.SeatAsync(id);
+            return rig;
+        }
+
+        public static string NameOf(string id) => id[5..6].ToUpperInvariant() + id[6..];
+        public static List<string> HeroesOf(string id) => new() { $"{id}-1", $"{id}-2" };
+
+        private async Task SeatAsync(string id)
+        {
+            await using var db = Db();
+            var first = TestSave.Character($"{id}-1", 20);
+            first.SpriteLibraryAssetLocation = "Sprites/../../secret";
+            first.PrefabAssetLocation = "Prefabs/Characters/Archer";
+            first.Equipment = new EquipmentSaveData { WeaponSlotItemId = $"{id}-sword" };
+            var save = TestSave.Roster(first, TestSave.Character($"{id}-2", 20), TestSave.Character($"{id}-3", 20));
+            save.ActiveCharacterIds = new List<string> { $"{id}-1", $"{id}-2", $"{id}-3" };
+            save.InventoryItems = new List<ItemSaveData> { new() { Id = $"{id}-sword", ItemName = "Sword" }, new() { Id = $"{id}-spare", ItemName = "Spare" } };
+            await db.AddPlayerSaveAsync(Realm, id, TestSave.ToJson(save));
+            await new OtherWorldService(db, new FakeSessionLog()).UnlockAsync(Realm, id, OtherWorld.Earth, "test");
+            var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
+            var tavern = new TavernService(db, _content, Wallet(db), gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
+            var parties = new PartyService(db, tavern, _content, Wallet(db), gold, new FakeSessionLog(), NullLogger<PartyService>.Instance,
+                new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance));
+            var company = (await parties.ListAsync(Realm, id)).Item2!.Parties.First().Id;
+            var party = await db.PlayerParties.SingleAsync(p => p.Id == company);
+            party.WorldId = OtherWorldRules.Key(OtherWorld.Earth);
+            party.State = CompanyState.Abroad;
+            party.SiteId = null;
+            await db.SaveChangesAsync();
+            Companies[id] = company;
+            await GlimmerAsync(id, 5);
+            Presence.Joined($"c-{id}", Realm, id);
+        }
+
+        private static MaterialWalletService Wallet(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
+
+        private WorldPveService Pve(ApplicationDbContext db)
+        {
+            var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
+            var tavern = new TavernService(db, _content, Wallet(db), gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
+            return new(db, _content, Wallet(db), gold, tavern, NullLogger<WorldPveService>.Instance,
+                new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance));
+        }
+
+        public CoopService Service(ApplicationDbContext db)
+        {
+            var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
+            var seasons = new SeasonScoreService(db, gold, new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), Hub,
+                new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance);
+            return new CoopService(db, Rooms, Pve(db), Wallet(db), seasons, _content, Hub, Presence, new FakeSessionLog(),
+                NullLogger<CoopService>.Instance, Settings, Clock);
+        }
+
+        public async Task<T> Ask<T>(Func<CoopService, Task<T>> ask)
+        {
+            await using var db = Db();
+            return await ask(Service(db));
+        }
+
+        public async Task Do(Func<CoopService, Task> act)
+        {
+            await using var db = Db();
+            await act(Service(db));
+        }
+
+        public async Task GlimmerAsync(string id, int quantity)
+        {
+            await using var db = Db();
+            await Wallet(db).GrantAsync(Realm, id, new List<MaterialGrant> { new() { MaterialName = GlimmerRules.Name, Quantity = quantity } }, "test");
+        }
+
+        public async Task SpendAsync(string id, int quantity)
+        {
+            await using var db = Db();
+            Assert.True((await Wallet(db).SpendAsync(Realm, id, new List<MaterialGrant> { new() { MaterialName = GlimmerRules.Name, Quantity = quantity } }, "test")).Succeeded);
+        }
+
+        public async Task<int> GlimmerOf(string id)
+        {
+            await using var db = Db();
+            return (await Wallet(db).ReadAsync(Realm, id)).Where(m => m.MaterialName == GlimmerRules.Name).Sum(m => m.Quantity);
+        }
+
+        public async Task<int> BloodiedOf(string id)
+        {
+            await using var db = Db();
+            return await db.BloodiedCharacters.CountAsync(b => b.UserId == id);
+        }
+
+        public async Task<List<PveRun>> RunsAsync()
+        {
+            await using var db = Db();
+            return await db.PveRuns.AsNoTracking().ToListAsync();
+        }
+
+        public async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimAsync(string id, Guid? run)
+        {
+            await using var db = Db();
+            var (outcome, response, _) = await Pve(db).ClaimAsync(Realm, id, NameOf(id), new PveClaimRequest(run!.Value, SharedContract.Version, KillCount: 99));
+            return (outcome, response);
+        }
+
+        public async Task<PveOutcome> BeginAloneAsync(string id)
+        {
+            await using var db = Db();
+            await Service(db).LeaveAnyFightAsync(Realm, id);
+            return (await Pve(db).BeginDelveAsync(Realm, id, new PveBeginRequest(DelveRules.SiteId(1), SharedContract.Version, PartyId: Companies[id]))).Outcome;
+        }
+
+        public CoopInviteRequest Invite(string friend = Guest, int depth = 1) => new(friend, depth, Companies[Host], HeroesOf(Host));
+
+        public async Task<CoopRoomDto> GatherAsync()
+        {
+            var room = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite())));
+            return Good(await Ask(c => c.AcceptAsync(Realm, room.Id, Guest, new CoopAcceptRequest(Companies[Guest], HeroesOf(Guest)))));
+        }
+
+        public CoopReadyRequest Ready(CoopRoomDto room, string id) =>
+            new(room.Revision, room.Depth, room.Glimmer, Companies[id], HeroesOf(id), SharedContract.Version, _content.Version, CoopRules.Protocol);
+
+        public async Task<CoopRoomDto> ReadyBothAsync(CoopRoomDto room)
+        {
+            foreach (var id in new[] { Host, Guest }) room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id))));
+            return room;
+        }
+
+        /// <summary>A fight that is on, with both players' own sides of it, and long enough ago to be claimed.</summary>
+        public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAsync()
+        {
+            var room = await ReadyBothAsync(await GatherAsync());
+            Good(await Ask(c => c.BeginAsync(Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+            var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
+            await using var db = Db();
+            foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+            return sides;
+        }
+
+        public Task<CoopAnswer<CoopRoomDto>> ResultAsync(Guid room, Guid fight, bool won) =>
+            Ask(c => c.ResultAsync(Realm, room, Host, new CoopResultRequest(fight, won, 30)));
+
+        public Task DropAsync(string id)
+        {
+            var room = Rooms.All.Single();
+            return Do(c => c.DroppedAsync(room, room.SeatOf(id)!, room.FightId!.Value));
+        }
+
+        public string? LastOutcomeFor(string id) =>
+            Hub.Sent.LastOrDefault(s => s.Group == id && s.Method == "CoopEnded").Args?[0] is CoopEndedNotification ended ? ended.Outcome : null;
+    }
+
+    private static T Good<T>(CoopAnswer<T> answer) where T : class
+    {
+        Assert.True(answer.Ok, answer.Message);
+        return answer.Value!;
+    }
+
+    private static void Refused<T>(CoopAnswer<T> answer, string saying) where T : class
+    {
+        Assert.False(answer.Ok);
+        Assert.Contains(saying, answer.Message);
+    }
+
+    // -----------------------------------------------------------------
+    // Gathering
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task OnlyAnOnlineFriend_WhoHasNotBlockedYou_CanBeInvited()
+    {
+        var rig = await Rig.CreateAsync();
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(Stranger))), "Only friends");
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(Host))), "Only friends");
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(depth: 2))), "depth");
+
+        rig.Presence.Left($"c-{Guest}");
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "not in this realm");
+        rig.Presence.Joined("again", rig.Realm, Guest);
+
+        Assert.Equal(new[] { Guest }, (await rig.Ask(c => c.FriendsAsync(rig.Realm, Host))).Select(f => f.UserId));
+        await using (var db = rig.Db())
+        {
+            db.UserBlocks.Add(new UserBlock { BlockerId = Guest, BlockedUserId = Host });
+            await db.SaveChangesAsync();
+        }
+        Assert.Empty(await rig.Ask(c => c.FriendsAsync(rig.Realm, Host)));
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "Only friends");
+    }
+
+    [Fact]
+    public async Task ARoom_IsNobodyElses()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.GatherAsync();
+        Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Stranger))).Status);
+        Assert.Equal(404, (await rig.Ask(c => c.RunAsync(Guid.NewGuid(), room.Id, Host))).Status);
+        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Guest, new CoopBeginRequest(room.Revision))), "The host");
+        Assert.Null(await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Stranger))));
+        Assert.Equal(room.Id, (await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Guest))))!.Id);
+    }
+
+    [Fact]
+    public async Task Ready_IsForExactlyTheseTerms_AndFallsWithAnyChange_OrAfterAMinute()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.GatherAsync();
+        var right = rig.Ready(room, Guest);
+        foreach (var wrong in new[]
+                 {
+                     right with { Revision = room.Revision - 1 }, right with { Depth = 2 }, right with { Glimmer = 0 },
+                     right with { CompanyId = Guid.NewGuid() }, right with { HeroIds = new List<string> { $"{Guest}-1", $"{Guest}-3" } },
+                     right with { HeroIds = null! },
+                 })
+            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "plan has changed");
+        foreach (var old in new[] { right with { Protocol = 0 }, right with { ContentVersion = "old" }, right with { SharedContractVersion = "1.0.0" } })
+            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, old)), "same version");
+
+        room = await rig.ReadyBothAsync(room);
+        Assert.True(room.Host.Ready && room.Guest.Ready);
+        var changed = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room.Id, Guest,
+            new CoopTermsRequest(7, rig.Companies[Guest], new List<string> { $"{Guest}-1", $"{Guest}-3" }))));
+        Assert.False(changed.Host.Ready || changed.Guest.Ready);
+        Assert.Equal(1, changed.Depth);   // not the guest's to choose
+        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(changed.Revision))), "ready");
+
+        changed = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room.Id, Guest, new CoopTermsRequest(1, rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+        await rig.ReadyBothAsync(changed);
+        rig.Clock.Advance(TimeSpan.FromSeconds(CoopRules.ReadySeconds + 1));
+        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(changed.Revision))), "ready");
+    }
+
+    [Fact]
+    public async Task Rooms_PastTheirTime_Close()
+    {
+        var rig = await Rig.CreateAsync();
+        Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())));
+        await rig.Do(c => c.SweepAsync());
+        Assert.Single(rig.Rooms.All);
+        rig.Clock.Advance(TimeSpan.FromSeconds(CoopRules.InviteSeconds + 1));
+        await rig.Do(c => c.SweepAsync());
+        Assert.Empty(rig.Rooms.All);
+        Assert.Contains(rig.Hub.Sent, s => s.Group == Host && s.Method == "CoopRoomChanged" && ((CoopRoomDto)s.Args[0]!).State == "closed");
+        await rig.GatherAsync();   // both are free again
+    }
+
+    [Fact]
+    public async Task WithPayOff_NothingIsBurned_AndNoRunIsOpened()
+    {
+        var rig = await Rig.CreateAsync();
+        rig.Settings = rig.Settings with { Pays = false };
+        var (room, host, guest) = await rig.FightAsync();
+        Assert.Null(host.RunId);
+        Assert.Null(guest.Pay);
+        Assert.Empty(await rig.RunsAsync());
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+    }
+
+    [Fact]
+    public async Task WithCoopClosed_NobodyIsInvited()
+    {
+        var rig = await Rig.CreateAsync();
+        rig.Settings = new CoopSettings(false, false);
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "closed for now");
+    }
+
+    [Theory]
+    [InlineData("Sprites/Hero (2)/Archer_1", "Sprites/Hero (2)/Archer_1")]
+    [InlineData("../x", "")]
+    [InlineData("http://x", "")]
+    [InlineData("a\\b", "")]
+    [InlineData(null, "")]
+    public void OnlyAPlainArtPath_ReachesTheOtherPc(string? sent, string kept) => Assert.Equal(kept, CoopService.PlainPath(sent));
+
+    // -----------------------------------------------------------------
+    // Begin
+    // -----------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task Begin_ChargesBothOnce_AndEachSeesOnlyTheirOwnRun()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        var begin = new CoopBeginRequest(room.Revision);
+        var both = await Task.WhenAll(rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, begin)), rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, begin)));
+        Assert.All(both, b => Assert.Equal("fighting", Good(b).State));
+
+        Assert.Equal((4, 4), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        var runs = await rig.RunsAsync();
+        Assert.Equal(new[] { Guest, Host }, runs.Select(r => r.UserId).Order());
+        Assert.Single(runs.Select(r => r.CoopFightId).Distinct());
+        Assert.All(runs, r => Assert.Equal(Rig.HeroesOf(r.UserId), MarchingArmy.ReadIds(r.FighterIdsJson)));
+
+        var host = Good(await rig.Ask(c => c.RunAsync(rig.Realm, room.Id, Host)));
+        var guest = Good(await rig.Ask(c => c.RunAsync(rig.Realm, room.Id, Guest)));
+        Assert.Equal(("host", "guest"), (host.Role, guest.Role));
+        Assert.Equal(runs.Single(r => r.UserId == Guest).Id, guest.RunId);
+        Assert.NotEqual(host.Ticket, guest.Ticket);
+        Assert.NotEmpty(guest.Drops!);
+        Assert.Equal(Rig.HeroesOf(Guest), host.Partner.Select(p => p.Hero.Id));
+        Assert.Equal($"{Guest}-sword", host.Partner[0].Items.Single().Id);   // what is worn, not the bags
+        Assert.Equal(("Prefabs/Characters/Archer", ""), (host.Partner[0].Hero.PrefabAssetLocation, host.Partner[0].Hero.SpriteLibraryAssetLocation));
+    }
+
+    [PostgresFact]
+    public async Task Begin_WithOnePlayerShort_TakesNothingFromTheOther()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        await rig.SpendAsync(Host, 5);   // after READY; "user-guest" sorts first, so the guest would be charged first
+        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision))), "Host:");
+        Assert.Equal((0, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Empty(await rig.RunsAsync());
+    }
+
+    [PostgresFact]
+    public async Task Begin_FailingOnTheSecondRun_UndoesTheFirst()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        await using (var db = rig.Db())
+            await db.Database.ExecuteSqlRawAsync(
+                "CREATE FUNCTION no_host() RETURNS trigger AS $$ BEGIN IF NEW.\"UserId\" = 'user-host' THEN RAISE EXCEPTION 'no'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql; " +
+                "CREATE TRIGGER no_host BEFORE INSERT ON \"PveRuns\" FOR EACH ROW EXECUTE FUNCTION no_host();");
+        await Assert.ThrowsAsync<DbUpdateException>(() => rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+        Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Empty(await rig.RunsAsync());
+        Assert.Equal("gathering", (await rig.Ask(c => Task.FromResult(c.Mine(rig.Realm, Host))))!.State);
+    }
+
+    // -----------------------------------------------------------------
+    // The end (the table in design co-op §4)
+    // -----------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task Won_PaysEachTheirOwnRun_OnceItIsStored_AtTheSharedRate()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (room, host, guest) = await rig.FightAsync();
+        Assert.Equal(PveError.CoopFight, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
+
+        var after = Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.Equal(("gathering", false), (after.State, after.Host.Ready));
+        Assert.Equal(("won", "won"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+
+        var hostPaid = await rig.ClaimAsync(Host, host.RunId);
+        Assert.True(hostPaid.Outcome.Succeeded, hostPaid.Outcome.Message);
+        Assert.Equal(host.Pay!.Experience, hostPaid.Response!.Experience);
+
+        // The host and the server may both be gone by the time the guest claims.
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+        rig.Rooms = new CoopRooms();
+        await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
+        var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
+        Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
+        Assert.Equal(1, guestPaid.Response!.Delve!.Deepest);
+        Assert.Equal(PveError.RunAlreadyClaimed, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
+    }
+
+    [PostgresFact]
+    public async Task EveryOtherEnding_FollowsTheTable()
+    {
+        // name, how it ends, what each has of 5 Glimmer after, who is Bloodied, what each is told
+        var endings = new (string Name, Func<Rig, Guid, Guid, Task> End, int HostHas, int GuestHas, bool HostHurt, bool GuestHurt, string? HostTold, string? GuestTold)[]
+        {
+            ("lost", (r, room, fight) => r.ResultAsync(room, fight, false), 4, 4, false, false, "lost", "lost"),
+            ("host quits", (r, room, _) => r.Ask(c => c.LeaveAsync(r.Realm, room, Host)), 4, 5, true, false, "youLeft", "hostGone"),
+            ("host drops", (r, _, _) => r.DropAsync(Host), 5, 5, false, false, "dropped", "hostGone"),
+            ("server restarts", (r, _, _) => { r.Rooms = new CoopRooms(); return r.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)); }, 5, 5, false, false, null, null),
+            ("nobody arrives", (r, _, _) => { r.Clock.Advance(CoopService.ArriveWithin + TimeSpan.FromSeconds(1)); return r.Do(c => c.SweepAsync()); }, 5, 5, false, false, "dropped", "hostGone"),
+        };
+        foreach (var e in endings)
+        {
+            await using var scratch = await ScratchPostgres.CreateAsync();
+            var rig = await Rig.CreateAsync(scratch.Context);
+            var (room, host, guest) = await rig.FightAsync();
+            await e.End(rig, room, host.FightId);
+            Assert.Equal((e.Name, e.HostHas, e.GuestHas), (e.Name, await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+            Assert.Equal((e.Name, e.HostHurt, e.GuestHurt), (e.Name, await rig.BloodiedOf(Host) > 0, await rig.BloodiedOf(Guest) > 0));
+            Assert.Equal((e.Name, e.HostTold, e.GuestTold), (e.Name, rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+            foreach (var (id, run) in new[] { (Host, host.RunId), (Guest, guest.RunId) })
+                Assert.Equal(PveError.RunAlreadyClaimed, (await rig.ClaimAsync(id, run)).Outcome.Error);
+            // Nothing is left to hand back twice.
+            await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
+            Assert.Equal((e.HostHas, e.GuestHas), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        }
+    }
+
+    [PostgresFact]
+    public async Task WhenTheGuestGoes_TheHostFightsOn_AndIsPaid()
+    {
+        foreach (bool quits in new[] { true, false })
+        {
+            await using var scratch = await ScratchPostgres.CreateAsync();
+            var rig = await Rig.CreateAsync(scratch.Context);
+            var (room, host, guest) = await rig.FightAsync();
+            if (quits) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
+            else await rig.DropAsync(Guest);
+            Assert.Equal(quits ? 4 : 5, await rig.GlimmerOf(Guest));
+            Assert.Equal(quits, await rig.BloodiedOf(Guest) > 0);
+            Assert.Equal((quits ? "youLeft" : "dropped", "partnerLeft"), (rig.LastOutcomeFor(Guest), rig.LastOutcomeFor(Host)));
+            Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest))).Status);
+
+            Good(await rig.ResultAsync(room, host.FightId, true));
+            Assert.True((await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded);
+            Assert.Equal(PveError.RunAlreadyClaimed, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
+            Assert.Empty(rig.Rooms.All);
+        }
+    }
+
+    [PostgresFact]
+    public async Task AResultAndADroppedLine_AtOnce_NeverPayAndRefundTheSameRun()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        foreach (var id in new[] { Host, Guest }) await rig.GlimmerAsync(id, 10);
+        for (int n = 0; n < 6; n++)
+        {
+            int before = await rig.GlimmerOf(Guest);
+            var (room, host, guest) = await rig.FightAsync();
+            var open = rig.Rooms.All.Single();
+            var seat = open.Guest;
+            // The sweep after a restart takes no room's lock, only the fight's: the worst case.
+            await Task.WhenAll(rig.ResultAsync(room, host.FightId, true),
+                rig.Do(c => c.DroppedAsync(open, seat, host.FightId)),
+                rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)));
+            bool paid = (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded;
+            int refunded = await rig.GlimmerOf(Guest) - (before - 1);
+            Assert.Equal(paid ? 0 : 1, refunded);
+            rig.Rooms = new CoopRooms();
+        }
+    }
+
+    [PostgresFact]
+    public async Task ALegBegunAlone_LeavesTheFight_AndKeepsAWonRunWaiting()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (_, _, _) = await rig.FightAsync();
+        // The heroes who quit are Bloodied, not barred: the leg alone still opens.
+        Assert.True((await rig.BeginAloneAsync(Host)).Succeeded);
+        Assert.Equal(("youLeft", "hostGone"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+        Assert.Equal(5, await rig.GlimmerOf(Guest));
+
+        var (room, host, guest) = await rig.FightAsync();
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.True((await rig.BeginAloneAsync(Guest)).Succeeded);
+        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+    }
+
+    // -----------------------------------------------------------------
+    // The relay
+    // -----------------------------------------------------------------
+
+    /// <summary>Who a test client says it is, as the login would.</summary>
+    private sealed class TestLogin(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logs, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logs, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            string user = Request.Headers["X-User"].ToString();
+            if (user == "") return Task.FromResult(AuthenticateResult.NoResult());
+            var who = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, user) }, "test"));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(who, "test")));
+        }
+    }
+
+    private static async Task<(WebApplication App, Uri Url)> RelayAsync(Rig rig)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestLogin>("test", _ => { });
+        builder.Services.AddAuthorization();
+        builder.Services.AddSingleton(rig.Rooms);
+        builder.Services.AddSingleton<TimeProvider>(rig.Clock);
+        builder.Services.AddScoped(_ => rig.Db());
+        builder.Services.AddScoped(s => rig.Service(s.GetRequiredService<ApplicationDbContext>()));
+        var app = builder.Build();
+        app.UseWebSockets();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapCoopRelay();
+        await app.StartAsync();
+        string at = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        return (app, new Uri(at.Replace("http", "ws") + CoopRelay.Path));
+    }
+
+    private static async Task<ClientWebSocket> ConnectAsync(Uri url, string user, string ticket)
+    {
+        var socket = new ClientWebSocket();
+        if (user != "") socket.Options.SetRequestHeader("X-User", user);
+        socket.Options.SetRequestHeader(CoopRelay.TicketHeader, ticket);
+        await socket.ConnectAsync(url, Within());
+        return socket;
+    }
+
+    private static CancellationToken Within(int seconds = 10) => new CancellationTokenSource(TimeSpan.FromSeconds(seconds)).Token;
+    private static Task SayAsync(WebSocket socket, params byte[] bytes) => socket.SendAsync(bytes, WebSocketMessageType.Binary, true, Within());
+
+    private static async Task<byte[]> HearAsync(WebSocket socket)
+    {
+        var buffer = new byte[64];
+        var got = await socket.ReceiveAsync(buffer, Within());
+        return got.MessageType == WebSocketMessageType.Close ? Array.Empty<byte>() : buffer[..got.Count];
+    }
+
+    [Fact]
+    public async Task TheRelay_LetsInOnlyTheTicketsHolder_Once_AndCarriesBothWays()
+    {
+        var rig = await Rig.CreateAsync();
+        var (room, host, guest) = await rig.FightAsync();
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(url, "", host.Ticket));
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(url, Host, guest.Ticket));
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(url, Stranger, host.Ticket));
+        using var h = await ConnectAsync(url, Host, host.Ticket);
+        using var g = await ConnectAsync(url, Guest, guest.Ticket);
+        await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(url, Host, host.Ticket));
+
+        await SayAsync(h, 1, 2, 3);
+        Assert.Equal(new byte[] { 1, 2, 3 }, await HearAsync(g));
+        await SayAsync(g, CoopRelay.Won);   // the server's own byte: not passed on
+        await SayAsync(g, 1, 9);
+        Assert.Equal(new byte[] { 1, 9 }, await HearAsync(h));
+
+        // Told over the relay that it is won, and only after both runs say so.
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.Equal(new[] { CoopRelay.Won }, await HearAsync(g));
+        Assert.All(await rig.RunsAsync(), r => Assert.Equal(CoopOutcome.Won, r.CoopOutcome));
+        // Closing after the end costs nobody anything.
+        await h.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Within());
+        await Task.Delay(200);
+        Assert.Single(rig.Rooms.All);
+    }
+
+    [Fact]
+    public async Task AHostWhoseConnectionGoes_EndsIt_AndTheGuestHearsSo()
+    {
+        var rig = await Rig.CreateAsync();
+        var (_, host, guest) = await rig.FightAsync();
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+        var h = await ConnectAsync(url, Host, host.Ticket);
+        using var g = await ConnectAsync(url, Guest, guest.Ticket);
+        h.Abort();
+        Assert.Equal(new[] { CoopRelay.PartnerGone }, await HearAsync(g));
+        Assert.Empty(await HearAsync(g));   // and the line is closed after the news, not before it
+        Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+    }
+}

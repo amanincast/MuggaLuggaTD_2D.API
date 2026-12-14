@@ -24,7 +24,9 @@ public enum PveError
     NoCompanyThere,
     SiteLocked,
     /// <summary>Too little of a material the fight burns (a delve leg's Glimmer).</summary>
-    NotEnoughMaterials
+    NotEnoughMaterials,
+    /// <summary>A run of a co-op fight that has not been won, or is the pair's to end.</summary>
+    CoopFight
 }
 
 public record PveOutcome(PveError Error, string? Message = null)
@@ -248,6 +250,9 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.RunNotFound, "No such run for this player."), null);
         if (run.ClaimedAt != null)
             return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
+        // Leaving a fight of two settles the other player too (CoopService).
+        if (run.CoopFightId != null)
+            return (new PveOutcome(PveError.CoopFight, "That fight has two players: leave it instead."), null);
 
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
@@ -754,8 +759,8 @@ public partial class WorldPveService
 
         // Empowering is paid after every other check and before anything else is written: a refusal still commits, and the
         // spend saves whatever the context holds, so an open run must not be waiting to be removed (as the delve's Glimmer).
-        var (paid, short_) = await SpendOnEmpowerAsync(gameInstanceId, userId, request);
-        if (short_ != null) return (short_, Guid.Empty, null);
+        var (paid, tooLittle) = await SpendOnEmpowerAsync(gameInstanceId, userId, request);
+        if (tooLittle != null) return (tooLittle, Guid.Empty, null);
 
         // Starting again keeps the open attempt's drops, its boosted piece with them (ReplaceOpenRunsAsync).
         var carried = await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, now);
