@@ -370,6 +370,97 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("BloodiedCharacters");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BossFightRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BossKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("BossKind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("Empower")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FightKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("FormatVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GameVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("HeroesDowned")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("PartyLevels")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("PhaseReached")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("SignaturesMet")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SignaturesMissed")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "RecordedAt");
+
+                    b.HasIndex("BossKey", "Tier", "GameVersion", "Outcome");
+
+                    b.ToTable("BossFightRecords");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Bounty", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3091,6 +3182,24 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasForeignKey("GameInstanceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BossFightRecord", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
                         .WithMany()

@@ -22,6 +22,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
     public DbSet<PveRun> PveRuns => Set<PveRun>();
+    public DbSet<BossFightRecord> BossFightRecords => Set<BossFightRecord>();
     public DbSet<RegionRaid> RegionRaids => Set<RegionRaid>();
     public DbSet<SeasonScore> SeasonScores => Set<SeasonScore>();
     public DbSet<SeasonResult> SeasonResults => Set<SeasonResult>();
@@ -140,6 +141,25 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany()
                 .HasForeignKey(e => e.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Configure BossFightRecord entity (how a boss fight ended; our tuning history)
+        builder.Entity<BossFightRecord>(entity =>
+        {
+            // One a run. No foreign key to it: runs are deleted, and the record must stay.
+            entity.HasIndex(e => e.RunId).IsUnique();
+            entity.HasIndex(e => new { e.BossKey, e.Tier, e.GameVersion, e.Outcome });
+            entity.HasIndex(e => new { e.UserId, e.RecordedAt });
+
+            entity.HasOne(e => e.User)
+                .WithMany()
+                .HasForeignKey(e => e.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.GameInstance)
+                .WithMany()
+                .HasForeignKey(e => e.GameInstanceId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
 
         // Configure RegionRaid entity (one player's raid on one rival region)

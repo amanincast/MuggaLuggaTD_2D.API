@@ -29,6 +29,7 @@ public class PveController : ControllerBase
     private readonly ISessionLog _sessionLog;
     private readonly BountyService _bounties;
     private readonly LetterService? _letters;
+    private readonly BossFightRecordService _bossFights;
 
     public PveController(
         ApplicationDbContext context,
@@ -37,8 +38,10 @@ public class PveController : ControllerBase
         SeasonScoreService seasons,
         ISessionLog sessionLog,
         BountyService bounties,
+        BossFightRecordService bossFights,
         LetterService? letters = null)
     {
+        _bossFights = bossFights;
         _bounties = bounties;
         _letters = letters;
         _context = context;
@@ -272,6 +275,24 @@ public class PveController : ControllerBase
 
         _sessionLog.Log("PVE-ABANDON", $"user={userId} run={request.RunId} bloodied={response!.Bloodied.Count}");
         return Ok(response);
+    }
+
+    /// <summary>
+    /// How a boss fight ended, for our tuning (<see cref="BossFightRecordService"/>). It grants nothing and settles nothing.
+    /// A repeat, or a run that is gone or not this player's, answers OK like any other: there is nothing for the client to do.
+    /// </summary>
+    [HttpPost("boss")]
+    public async Task<IActionResult> Boss(Guid gameInstanceId, [FromBody] BossFightReportRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+
+        var result = await _bossFights.RecordAsync(gameInstanceId, userId, request, Request.Headers[ClientVersionGate.Header]);
+        if (result == BossFightRecordService.Result.Invalid) return BadRequest(new { message = "Not a boss fight." });
+
+        if (result == BossFightRecordService.Result.Recorded)
+            _sessionLog.Log("PVE-BOSS", $"user={userId} run={request.RunId} boss={request.BossKey} {request.Outcome} tier={request.Tier} seconds={request.Seconds:F0}");
+        return Ok(new { recorded = result == BossFightRecordService.Result.Recorded });
     }
 
     private ActionResult ToError(PveOutcome outcome) => outcome.Error switch

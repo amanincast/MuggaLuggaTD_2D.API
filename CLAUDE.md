@@ -601,6 +601,20 @@ exists.**
 - A run with no `DropsJson` (opened before 1.94.0) is rolled at the claim as before. Rifts, bounties, caches,
   ambushes, sieges, caravans and the Trial still roll at the claim (phase 2), through the same plan.
 
+## Boss fight records (`BossFightRecordService`, Unity `docs/design/boss-identity.md` §7)
+
+`POST pve/boss` keeps how each boss fight ended (`BossFightRecord`, one a run): **our tuning history, in the client's word**.
+It grants nothing, settles nothing, and nothing in the game may read it back.
+
+- Only the player's own run in that realm, open or settled. A repeat, or a run that is gone, answers OK and records nothing.
+  Numbers are clamped; the boss must be in content (`IGameContentProvider.FoeKeys`: enemies too, since a champion may be one).
+- `FightKind`, `Empower` and the season come from the run, not the report. `GameVersion` is the `X-Client-Version` header
+  (`1.0` is the Editor: leave it out when reading).
+- **No foreign key to the run**, and it is not in the season reset or `RealmDepartureService`: the next try deletes the old run,
+  and losing the losses would make every boss look easy.
+- The first thing to read, wipes per boss:
+  `SELECT "BossKey", "Tier", "GameVersion", "Outcome", count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY "Seconds") FROM "BossFightRecords" WHERE "GameVersion" <> '1.0' GROUP BY 1,2,3,4 ORDER BY 1,2,3,4;`
+
 ## The Crossroads Bazaar (`BazaarService`, `BazaarController`, design 12d)
 
 A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-10-01.

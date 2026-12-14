@@ -83,6 +83,7 @@ builder.Services.AddSingleton<IGameContentProvider, GameContentProvider>();
 builder.Services.AddScoped<WorldRaidService>();
 builder.Services.AddScoped<WorldGarrisonService>();
 builder.Services.AddScoped<WorldPveService>();
+builder.Services.AddScoped<BossFightRecordService>();
 
 // The server owns world generation now: a region is validated by regenerating it from its seed,
 // which only works if the server is the one that decided the seed.
