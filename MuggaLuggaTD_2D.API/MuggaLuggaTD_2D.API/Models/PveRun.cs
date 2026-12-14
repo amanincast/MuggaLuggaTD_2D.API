@@ -11,7 +11,7 @@ public enum CoopOutcome
     Lost = 2,
     /// <summary>This player quit.</summary>
     YouLeft = 3,
-    /// <summary>This player's connection went: their Glimmer came back.</summary>
+    /// <summary>This player's connection went: their Glimmer is spent (Mike, 2026-12-14), unless they never reached the fight.</summary>
     YouDropped = 4,
     /// <summary>The host, whose PC ran the fight, quit or dropped: the Glimmer came back.</summary>
     HostGone = 5,

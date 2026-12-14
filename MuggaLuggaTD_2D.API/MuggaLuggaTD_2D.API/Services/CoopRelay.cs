@@ -23,7 +23,8 @@ public static class CoopRelay
 
     public static void MapCoopRelay(this IEndpointRouteBuilder app) => app.MapGet(Path, RunAsync).RequireAuthorization();
 
-    private static async Task RunAsync(HttpContext http, CoopRooms rooms, IServiceScopeFactory scopes, TimeProvider clock, ILogger<CoopService> logger)
+    private static async Task RunAsync(HttpContext http, CoopRooms rooms, IServiceScopeFactory scopes, TimeProvider clock,
+        IHostApplicationLifetime server, ILogger<CoopService> logger)
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = StatusCodes.Status400BadRequest; return; }
         string userId = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
@@ -48,7 +49,8 @@ public static class CoopRelay
         finally
         {
             lock (seat) if (seat.Line == line) seat.Line = null;
-            try
+            // A server going down cuts every line itself: nobody dropped. The next one settles the fight, and both are paid back.
+            if (!server.ApplicationStopping.IsCancellationRequested) try
             {
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<CoopService>().DroppedAsync(room, seat, fight);

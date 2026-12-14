@@ -217,6 +217,7 @@ public class CoopTests
         public Task DropAsync(string id)
         {
             var room = Rooms.All.Single();
+            room.SeatOf(id)!.EverConnected = true;
             return Do(c => c.DroppedAsync(room, room.SeatOf(id)!, room.FightId!.Value));
         }
 
@@ -444,7 +445,7 @@ public class CoopTests
         {
             ("lost", (r, room, fight) => r.ResultAsync(room, fight, false), 4, 4, false, false, "lost", "lost"),
             ("host quits", (r, room, _) => r.Ask(c => c.LeaveAsync(r.Realm, room, Host)), 4, 5, true, false, "youLeft", "hostGone"),
-            ("host drops", (r, _, _) => r.DropAsync(Host), 5, 5, false, false, "dropped", "hostGone"),
+            ("host drops", (r, _, _) => r.DropAsync(Host), 4, 5, false, false, "dropped", "hostGone"),
             ("server restarts", (r, _, _) => { r.Rooms = new CoopRooms(); return r.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)); }, 5, 5, false, false, null, null),
             ("nobody arrives", (r, _, _) => { r.Clock.Advance(CoopService.ArriveWithin + TimeSpan.FromSeconds(1)); return r.Do(c => c.SweepAsync()); }, 5, 5, false, false, "dropped", "hostGone"),
         };
@@ -475,7 +476,7 @@ public class CoopTests
             var (room, host, guest) = await rig.FightAsync();
             if (quits) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
             else await rig.DropAsync(Guest);
-            Assert.Equal(quits ? 4 : 5, await rig.GlimmerOf(Guest));
+            Assert.Equal(4, await rig.GlimmerOf(Guest));
             Assert.Equal(quits, await rig.BloodiedOf(Guest) > 0);
             Assert.Equal((quits ? "youLeft" : "dropped", "partnerLeft"), (rig.LastOutcomeFor(Guest), rig.LastOutcomeFor(Host)));
             Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest))).Status);
@@ -729,6 +730,25 @@ public class CoopTests
         h.Abort();
         Assert.Equal(new[] { CoopRelay.PartnerGone }, await HearAsync(g));
         Assert.Empty(await HearAsync(g));   // and the line is closed after the news, not before it
+        Assert.Equal((4, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+    }
+
+    [Fact]
+    public async Task AServerGoingDown_IsNobodysDrop()
+    {
+        var rig = await Rig.CreateAsync();
+        var (_, host, guest) = await rig.FightAsync();
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+        using var h = await ConnectAsync(url, Host, host.Ticket);
+        using var g = await ConnectAsync(url, Guest, guest.Ticket);
+        app.Lifetime.StopApplication();
+        h.Abort();
+        g.Abort();
+        await Task.Delay(500);
+        Assert.Equal((4, 4), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));   // not settled yet
+        rig.Rooms = new CoopRooms();
+        await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
         Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
 }

@@ -402,8 +402,10 @@ public class CoopService
         var fight = room.FightId!.Value;
         bool host = seat == room.Host;
         var other = room.Other(seat);
+        // No refund for whoever's own connection went, or pulling the plug would be the free way out of a losing fight (Mike,
+        // 2026-12-14). One who never reached the fight has seen none of it, and gets theirs back.
         var (returned, _) = await SettleAsync(fight, run =>
-            run.UserId == seat.UserId ? (quit ? new Ending(CoopOutcome.YouLeft, Bloody: true) : new Ending(CoopOutcome.YouDropped, Refund: true))
+            run.UserId == seat.UserId ? (quit ? new Ending(CoopOutcome.YouLeft, Bloody: true) : new Ending(CoopOutcome.YouDropped, Refund: !seat.EverConnected))
             : host ? new Ending(CoopOutcome.HostGone, Refund: true)
             : null);
         seat.Out = true;
