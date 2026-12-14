@@ -45,6 +45,9 @@ public class FakeGameContent : IGameContentProvider
             [MuggaLuggaTD.Shared.World.BiomeType.Forest] = new[] { "Wolf", "Troll" }
         };
 
+    /// <summary>Empty by default: only the boss records ask.</summary>
+    public IReadOnlySet<string> FoeKeys { get; set; } = new HashSet<string>();
+
     /// <summary>Both factions, raiding and nothing else, at aggression 1. Tests override as they need.</summary>
     public IReadOnlyList<FactionTemperament> Factions { get; set; } = new[]
     {

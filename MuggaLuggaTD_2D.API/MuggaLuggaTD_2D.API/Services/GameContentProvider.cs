@@ -71,6 +71,12 @@ public interface IGameContentProvider
     IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples { get; }
 
     /// <summary>
+    /// Everything content can put on the field against the party, by link name: the bosses, and the enemies too, since a
+    /// wanted champion whose people have no boss is one of their ordinary folk.
+    /// </summary>
+    IReadOnlySet<string> FoeKeys { get; }
+
+    /// <summary>
     /// Legal ability upgrades keyed by ability link name, from AbilityUpgradeData. Player saves are
     /// validated against these so an upgrade outside the pool can't be persisted.
     /// </summary>
@@ -175,6 +181,8 @@ public class GameContentProvider : IGameContentProvider
     public IReadOnlyList<RecruitSheet> RecruitSheets => _snapshot.RecruitSheets;
 
     public IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples => _snapshot.EnemyPeoples;
+
+    public IReadOnlySet<string> FoeKeys => _snapshot.FoeKeys;
 
     /// <summary>
     /// Reads AbilityUpgradeData into the per-ability legal upgrade pools used to validate saves.
@@ -443,11 +451,21 @@ public class GameContentProvider : IGameContentProvider
         }
     }
 
+    private static IReadOnlySet<string> ParseFoeKeys(string rawCharacterData)
+    {
+        var document = JsonConvert.DeserializeObject<CharacterContentDocument>(rawCharacterData);
+        return (document?.Bosses ?? new List<EnemyEntry>()).Concat(document?.Enemies ?? new List<EnemyEntry>())
+            .Where(e => !string.IsNullOrEmpty(e?.LinkName))
+            .Select(e => e.LinkName)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>Only the slice of CharacterData the server needs. The client owns the rest.</summary>
     private sealed class CharacterContentDocument
     {
         public List<AllyEntry> Allies { get; set; } = new();
         public List<EnemyEntry> Enemies { get; set; } = new();
+        public List<EnemyEntry> Bosses { get; set; } = new();
     }
 
     private sealed class EnemyEntry
@@ -522,7 +540,7 @@ public class GameContentProvider : IGameContentProvider
         return new Snapshot(version, documents, ParseAbilityTemplates(rawAbilityData),
             ParseRunTuning(rawSurvivalData), ParseDroppableItems(rawItemData),
             ParseUpgradePools(rawUpgradeData), ParseMaterials(rawMaterialData),
-            ParseSignatures(rawSignatureData), ParseRecruitSheets(rawCharacterData), ParseEnemyPeoples(rawCharacterData));
+            ParseSignatures(rawSignatureData), ParseRecruitSheets(rawCharacterData), ParseEnemyPeoples(rawCharacterData), ParseFoeKeys(rawCharacterData));
     }
 
     private sealed record Snapshot(
@@ -535,5 +553,6 @@ public class GameContentProvider : IGameContentProvider
         IReadOnlyList<MaterialTemplate> Materials,
         IReadOnlyList<SignatureDefinition> Signatures,
         IReadOnlyList<RecruitSheet> RecruitSheets,
-        IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples);
+        IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples,
+        IReadOnlySet<string> FoeKeys);
 }

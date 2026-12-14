@@ -34,6 +34,19 @@ public class ShippedFactionDataTests
         return Path.Combine(dir!.FullName, "MuggaLuggaTD_2D.API");
     }
 
+    /// <summary>A boss the list misses would have its fights refused and never recorded (boss-identity §7).</summary>
+    [Fact]
+    public void TheFoeList_HoldsEveryRoster()
+    {
+        var content = new GameContentProvider(new ContentRoot { ContentRootPath = ApiProject() },
+            NullLogger<GameContentProvider>.Instance);
+        Assert.Contains("Enemy_Rift_Riftmaw1", content.FoeKeys);
+        Assert.Contains("Enemy_Deep_Foreman", content.FoeKeys);
+        Assert.Contains("Enemy_Forest_Troll_Boss_1", content.FoeKeys);
+        Assert.True(content.FoeKeys.Count > 100, "ordinary enemies too: a champion may be one");
+        Assert.All(content.FoeKeys, k => Assert.True(k.Length <= 64, k));
+    }
+
     [Fact]
     public void EveryFactionHasATemperament_ThatLeansSomewhere()
     {

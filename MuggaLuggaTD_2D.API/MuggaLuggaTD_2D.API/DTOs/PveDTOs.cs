@@ -218,6 +218,28 @@ public record PveAbandonRequest(
 /// <summary>Who came out Bloodied, and until when.</summary>
 public record PveAbandonResponse(List<BloodiedDto> Bloodied);
 
+/// <summary>
+/// How a boss fight ended (<see cref="Models.BossFightRecord"/>), sent once as it ends: for our tuning only, it grants
+/// nothing. What the server knows itself (the kind of fight, its empower level, the season) is not asked.
+/// </summary>
+public record BossFightReportRequest(
+    [Required] Guid RunId,
+    [Required, MaxLength(64)] string BossKey,
+    /// <summary>"won", "lost" or "gaveup".</summary>
+    [Required, MaxLength(16)] string Outcome,
+    int Tier,
+    int Level,
+    double Seconds,
+    int PhaseReached,
+    int HeroesDowned,
+    List<int>? PartyLevels = null,
+    /// <summary>Which kind of that boss, once bosses have kinds.</summary>
+    string? BossKind = null,
+    int SignaturesMet = 0,
+    int SignaturesMissed = 0,
+    int FormatVersion = 1
+);
+
 public record PveClaimResponse(
     string SiteId,
     /// <summary>"CaptureForPlayer" or "RemoveLocation", as decided by the server.</summary>
