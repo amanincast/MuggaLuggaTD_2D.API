@@ -14,13 +14,7 @@ public static class OpenWorldCommand
 
     public static async Task<int> RunFromCommandLineAsync(IServiceProvider services, string[] args)
     {
-        string Arg(string name)
-        {
-            int i = Array.IndexOf(args, name);
-            return i >= 0 && i + 1 < args.Length ? args[i + 1].Trim().ToLowerInvariant() : "";
-        }
-
-        string world = Arg("--world"), realm = Arg("--realm"), player = Arg("--player");
+        string world = Arg(args, "--world"), realm = Arg(args, "--realm"), player = Arg(args, "--player");
         var info = OtherWorldRules.All.FirstOrDefault(w => w.Key == world);
         if (info == null || realm == "" || player == "")
         {
@@ -30,17 +24,7 @@ public static class OpenWorldCommand
 
         using var scope = services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var found = await context.PlayerGameData.AsNoTracking()
-            .Where(p => p.GameInstance.Name.ToLower() == realm
-                        && (p.User.DisplayName!.ToLower() == player || p.User.UserName!.ToLower() == player))
-            .Select(p => new { p.GameInstanceId, Realm = p.GameInstance.Name, p.UserId, Name = p.User.DisplayName ?? p.User.UserName })
-            .ToListAsync();
-        foreach (var f in found) Console.WriteLine($"{f.Name} ({f.UserId}) in {f.Realm} ({f.GameInstanceId})");
-        if (found.Count != 1)
-        {
-            Console.Error.WriteLine(found.Count == 0 ? "No such player in that realm." : "More than one match: nothing was changed.");
-            return 1;
-        }
+        if (await FindOneAsync(context, realm, player) is not var (instance, userId)) return 1;
         if (!args.Contains("--yes"))
         {
             Console.WriteLine($"Would open {info.Key} to this player. Add --yes to do it.");
@@ -48,8 +32,28 @@ public static class OpenWorldCommand
         }
 
         bool opened = await scope.ServiceProvider.GetRequiredService<OtherWorldService>()
-            .UnlockAsync(found[0].GameInstanceId, found[0].UserId, info.World, "command");
+            .UnlockAsync(instance, userId, info.World, "command");
         Console.WriteLine(opened ? $"Opened {info.Key}." : $"{info.Key} was open already.");
         return 0;
+    }
+
+    internal static string Arg(string[] args, string name)
+    {
+        int i = Array.IndexOf(args, name);
+        return i >= 0 && i + 1 < args.Length ? args[i + 1].Trim().ToLowerInvariant() : "";
+    }
+
+    /// <summary>The one player of that name in that realm, said aloud; null (and why) when there is none, or more than one.</summary>
+    internal static async Task<(Guid Realm, string UserId)?> FindOneAsync(ApplicationDbContext context, string realm, string player)
+    {
+        var found = await context.PlayerGameData.AsNoTracking()
+            .Where(p => p.GameInstance.Name.ToLower() == realm
+                        && (p.User.DisplayName!.ToLower() == player || p.User.UserName!.ToLower() == player))
+            .Select(p => new { p.GameInstanceId, Realm = p.GameInstance.Name, p.UserId, Name = p.User.DisplayName ?? p.User.UserName })
+            .ToListAsync();
+        foreach (var f in found) Console.WriteLine($"{f.Name} ({f.UserId}) in {f.Realm} ({f.GameInstanceId})");
+        if (found.Count == 1) return (found[0].GameInstanceId, found[0].UserId);
+        Console.Error.WriteLine(found.Count == 0 ? "No such player in that realm." : "More than one match: nothing was changed.");
+        return null;
     }
 }

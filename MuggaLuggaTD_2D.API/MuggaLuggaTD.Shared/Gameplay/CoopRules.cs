@@ -19,9 +19,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Heroes in the fight.</summary>
         public const int HeroesInFight = HeroesEach * 2;
 
-        /// <summary>The deepest leg two can take, until the later bosses have been drawn for two.</summary>
-        public const int MaxDepth = 10;
-
         /// <summary>How long a READY stands.</summary>
         public const int ReadySeconds = 60;
 
@@ -45,11 +42,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return null;
         }
 
-        /// <summary>Why a pair cannot take this leg at all, or null. Each player is asked the delve's own question too.</summary>
-        public static string WhyNotDepth(int depth)
-        {
-            if (depth < 1) return "There is no such leg.";
-            return depth > MaxDepth ? $"Two can go down to depth {MaxDepth} for now." : null;
-        }
+        /// <summary>Why a pair cannot take this leg at all, or null. Each player is asked the delve's own question too, which holds them
+        /// to the leg after their own deepest; co-op has no floor of its own.</summary>
+        public static string WhyNotDepth(int depth) => depth < 1 ? "There is no such leg." : null;
     }
 }

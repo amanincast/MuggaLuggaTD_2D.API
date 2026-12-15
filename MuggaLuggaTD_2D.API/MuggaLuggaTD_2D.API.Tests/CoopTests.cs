@@ -276,6 +276,44 @@ public class CoopTests
     }
 
     [Fact]
+    public async Task TwoMayGoAsDeepAsTheShallowerOfThem_HoweverDeepThatIs()
+    {
+        var rig = await Rig.CreateAsync();
+        await using (var db = rig.Db())
+        {
+            db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = rig.Realm, UserId = Host, Deepest = 40, DeepestAt = DateTime.UtcNow });
+            db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = rig.Realm, UserId = Guest, Deepest = 23, DeepestAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(depth: 25))), "");
+
+        var (_, host, guest) = await rig.FightAsync(24);
+        Assert.Equal((24, 24), (host.Delve.Depth, guest.Delve.Depth));
+        Assert.Equal((5 - 3, 5 - 3), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+    }
+
+    [Fact]
+    public async Task TheGlimmerCommand_GivesNothingUntilToldTo_AndOnlyToOnePlayer()
+    {
+        var rig = await Rig.CreateAsync();
+        string realm;
+        await using (var db = rig.Db()) realm = (await db.GameInstances.SingleAsync(i => i.Id == rig.Realm)).Name;
+        var services = new ServiceCollection().AddScoped(_ => rig.Db()).AddSingleton<ISessionLog>(new FakeSessionLog())
+            .AddLogging().AddScoped<MaterialWalletService>().BuildServiceProvider();
+        Task<int> Run(params string[] more) => GiveGlimmerCommand.RunFromCommandLineAsync(services,
+            new[] { GiveGlimmerCommand.Command, "--realm", realm, "--player", Rig.NameOf(Host) }.Concat(more).ToArray());
+
+        Assert.Equal(0, await Run("--amount", "200"));
+        Assert.Equal(5, await rig.GlimmerOf(Host));
+        Assert.Equal(0, await Run("--amount", "200", "--yes"));
+        Assert.Equal((205, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        foreach (var wrong in new[] { "0", "-5", "501", "lots" }) Assert.Equal(1, await Run("--amount", wrong, "--yes"));
+        Assert.Equal(1, await GiveGlimmerCommand.RunFromCommandLineAsync(services,
+            new[] { GiveGlimmerCommand.Command, "--realm", realm, "--player", "nobody", "--amount", "9", "--yes" }));
+        Assert.Equal(205, await rig.GlimmerOf(Host));
+    }
+
+    [Fact]
     public async Task Ready_IsForExactlyTheseTerms_AndFallsWithAnyChange_OrAfterAMinute()
     {
         var rig = await Rig.CreateAsync();

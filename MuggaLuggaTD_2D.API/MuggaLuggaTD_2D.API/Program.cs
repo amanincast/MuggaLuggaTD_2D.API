@@ -230,6 +230,10 @@ if (args.Contains(WrongClassGear.Command))
 if (args.Contains(OpenWorldCommand.Command))
     return await OpenWorldCommand.RunFromCommandLineAsync(app.Services, args);
 
+// `give-glimmer --realm <name> --player <name> --amount <n> [--yes]`: see GiveGlimmerCommand.
+if (args.Contains(GiveGlimmerCommand.Command))
+    return await GiveGlimmerCommand.RunFromCommandLineAsync(app.Services, args);
+
 // `rate-limits [--days n]`: prints the refusals tallied, for reviewing the limits (Hardening 8).
 if (args.Contains(RateLimits.Command))
     return await RateLimits.RunFromCommandLineAsync(app.Services, args);
