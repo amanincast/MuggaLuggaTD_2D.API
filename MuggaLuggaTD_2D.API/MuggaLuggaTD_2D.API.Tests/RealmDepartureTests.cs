@@ -161,6 +161,7 @@ public class RealmDepartureTests : IDisposable
         {
             _db.PlayerGold.Add(new PlayerGold { GameInstanceId = realm.Id, UserId = user, SettledGold = 500 });
             _db.Letters.Add(new Letter { GameInstanceId = realm.Id, UserId = user });
+            _db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm.Id, UserId = user, Deepest = 12 });
             _db.MarketplaceListings.Add(new MarketplaceListing { GameInstanceId = realm.Id, SellerId = user });
             _db.MarketOrders.Add(new MarketOrder { GameInstanceId = realm.Id, BuyerId = user, HeldGold = 100 });
         }
@@ -174,6 +175,8 @@ public class RealmDepartureTests : IDisposable
         Assert.False(await Membership().IsMemberAsync(realm.Id, TestIds.Player));
         Assert.False(await _db.PlayerGold.AnyAsync(g => g.UserId == TestIds.Player));
         Assert.False(await _db.Letters.AnyAsync(l => l.UserId == TestIds.Player));
+        // Or they would come back as a new player at their old depth.
+        Assert.False(await _db.PlayerDelves.AnyAsync(d => d.UserId == TestIds.Player));
         // Forfeit, not refunded: the listing and the order just go.
         Assert.False(await _db.MarketplaceListings.AnyAsync(l => l.SellerId == TestIds.Player));
         Assert.False(await _db.MarketOrders.AnyAsync(o => o.BuyerId == TestIds.Player));
@@ -184,6 +187,7 @@ public class RealmDepartureTests : IDisposable
         // The rival's rows are all still there.
         Assert.True(await Membership().IsMemberAsync(realm.Id, TestIds.Rival));
         Assert.Equal(500, (await _db.PlayerGold.SingleAsync(g => g.UserId == TestIds.Rival)).SettledGold);
+        Assert.Equal(12, (await _db.PlayerDelves.SingleAsync(d => d.UserId == TestIds.Rival)).Deepest);
         Assert.True(await _db.MarketplaceListings.AnyAsync(l => l.SellerId == TestIds.Rival));
         Assert.True(await _db.MarketOrders.AnyAsync(o => o.BuyerId == TestIds.Rival));
     }
