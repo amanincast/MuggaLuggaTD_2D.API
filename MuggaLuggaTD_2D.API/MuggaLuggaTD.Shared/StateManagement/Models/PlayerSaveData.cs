@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Enums;
 using Items.Models;
 
@@ -179,6 +180,13 @@ namespace StateManagement.Models
         public string Wrist1SlotItemId { get; set; }
         public string Wrist2SlotItemId { get; set; }
         public string CapeSlotItemId { get; set; }
+
+        /// <summary>The ids of everything worn, empty slots left out. A method, so a save never writes it.</summary>
+        public List<string> WornItemIds() => new[]
+        {
+            HeadSlotItemId, ChestSlotItemId, LegsSlotItemId, FeetSlotItemId, HandsSlotItemId, NeckSlotItemId, Ring1SlotItemId,
+            Ring2SlotItemId, WeaponSlotItemId, OffHandSlotItemId, Wrist1SlotItemId, Wrist2SlotItemId, CapeSlotItemId
+        }.Where(id => !string.IsNullOrEmpty(id)).ToList();
     }
 
     /// <summary>

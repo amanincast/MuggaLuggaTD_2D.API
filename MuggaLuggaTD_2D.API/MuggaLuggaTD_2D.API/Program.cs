@@ -130,6 +130,12 @@ builder.Services.AddScoped<LeaderboardService>();
 builder.Services.AddScoped<TrialService>();
 builder.Services.AddSingleton(new RealmPresence(RealmPresence.DefaultSnapshotPath));
 
+// Co-op: two friends on one leg of the delve (design co-op). The rooms live in memory; the runs are the record.
+builder.Services.AddSingleton(CoopSettings.From(builder.Configuration));
+builder.Services.AddSingleton<CoopRooms>();
+builder.Services.AddScoped<CoopService>();
+builder.Services.AddHostedService<CoopSweeper>();
+
 // Hardening 8: per-player token buckets, with every refusal tallied for review (RateLimits).
 builder.Services.AddSingleton<RateLimitTally>();
 builder.Services.AddRateLimiter(options =>
@@ -220,6 +226,14 @@ if (args.Contains(InviteCodeService.Command))
 if (args.Contains(WrongClassGear.Command))
     return await WrongClassGear.RunFromCommandLineAsync(app.Services, args);
 
+// `open-world --world earth --realm <name> --player <name> [--yes]`: see OpenWorldCommand.
+if (args.Contains(OpenWorldCommand.Command))
+    return await OpenWorldCommand.RunFromCommandLineAsync(app.Services, args);
+
+// `give-glimmer --realm <name> --player <name> --amount <n> [--yes]`: see GiveGlimmerCommand.
+if (args.Contains(GiveGlimmerCommand.Command))
+    return await GiveGlimmerCommand.RunFromCommandLineAsync(app.Services, args);
+
 // `rate-limits [--days n]`: prints the refusals tallied, for reviewing the limits (Hardening 8).
 if (args.Contains(RateLimits.Command))
     return await RateLimits.RunFromCommandLineAsync(app.Services, args);
@@ -246,6 +260,7 @@ app.UseForwardedHeaders(forwarded);
 app.UseHttpsRedirection();
 
 app.UseMiddleware<ClientVersionGate>();
+app.UseWebSockets();
 
 app.UseAuthentication();
 // After authentication, so a player is limited by who they are rather than by their address.
@@ -254,6 +269,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<GameHub>("/hubs/game");
+app.MapCoopRelay();
 app.MapGet("/healthz", () => Results.Text("healthy")).AllowAnonymous();
 
 // A fresh server holds nobody: blank the presence file the last process left (RealmPresence).

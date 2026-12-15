@@ -1,0 +1,177 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Channels;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.DTOs;
+
+namespace MuggaLuggaTD_2D.API.Services;
+
+public enum CoopRoomState { Invited, Gathering, Fighting, Closed }
+
+/// <summary>What waits to go to one connected player, and the way to end their connection.</summary>
+public sealed class CoopLine
+{
+    /// <summary>Past this much waiting, the player is not reading: their connection is cut.</summary>
+    private const int MostWaitingBytes = 1024 * 1024, MostWaiting = 900;
+
+    /// <summary>Past this many waiting, a position update is skipped: a newer one is coming. Nothing else ever is.</summary>
+    private const int StaleAfter = 60;
+    private const byte Loose = 0;
+
+    private readonly Channel<byte[]> _waiting = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly CancellationTokenSource _cut = new();
+    private int _bytes, _count;
+
+    public CancellationToken Cut => _cut.Token;
+    public void CutNow() => _cut.Cancel();
+
+    /// <summary>Nothing more will be sent; what waits still goes out, if the player reads it soon, before the connection closes.</summary>
+    public void Finish()
+    {
+        _waiting.Writer.TryComplete();
+        _cut.CancelAfter(TimeSpan.FromSeconds(5));
+    }
+
+    public void Send(byte[] message)
+    {
+        if (message.Length > 0 && message[0] == Loose && Volatile.Read(ref _count) > StaleAfter) return;
+        if (Interlocked.Add(ref _bytes, message.Length) > MostWaitingBytes || Interlocked.Increment(ref _count) > MostWaiting) { CutNow(); return; }
+        _waiting.Writer.TryWrite(message);
+    }
+
+    public async IAsyncEnumerable<byte[]> ReadAsync()
+    {
+        await foreach (var message in _waiting.Reader.ReadAllAsync(_cut.Token))
+        {
+            Interlocked.Add(ref _bytes, -message.Length);
+            Interlocked.Decrement(ref _count);
+            yield return message;
+        }
+    }
+}
+
+/// <summary>One of a room's two players.</summary>
+public sealed class CoopSeat(string userId, string name)
+{
+    public string UserId { get; } = userId;
+    public string Name { get; } = name;
+    public int Deepest { get; set; }
+    public Guid? CompanyId { get; set; }
+    public string? CompanyName { get; set; }
+    public List<CoopHeroDto> Heroes { get; set; } = new();
+    public DateTime? ReadyAt { get; set; }
+
+    // ---- in a fight ----
+    public Guid? RunId { get; set; }
+    public string? Ticket { get; set; }
+    public DateTime TicketUntil { get; set; }
+
+    /// <summary>Out of the fight: they quit or dropped, and their run is settled.</summary>
+    public bool Out { get; set; }
+
+    /// <summary>They reached the relay in this fight. Once only: a connection that goes ends co-op for them.</summary>
+    public bool EverConnected { get; set; }
+
+    /// <summary>Their connection to the relay, null while they have none.</summary>
+    public CoopLine? Line { get; set; }
+}
+
+/// <summary>Two players and the leg between them. Everything that changes it holds <see cref="Gate"/>.</summary>
+public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
+{
+    public Guid Id { get; } = Guid.NewGuid();
+    public Guid Realm { get; } = realm;
+    public CoopSeat Host { get; } = host;
+    public CoopSeat Guest { get; } = guest;
+    public CoopSeat[] Seats => new[] { Host, Guest };
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    public CoopRoomState State { get; set; } = CoopRoomState.Invited;
+    public int Depth { get; set; }
+    public int Glimmer { get; set; }
+
+    /// <summary>Raised with every change of terms: a READY is for one revision.</summary>
+    public int Revision { get; set; } = 1;
+    public DateTime ExpiresAt { get; set; }
+
+    public Guid? FightId { get; set; }
+    public int BegunRevision { get; set; }
+    public DateTime BegunAt { get; set; }
+
+    /// <summary>The fight before: a result sent twice gets the first answer.</summary>
+    public Guid? LastFightId { get; set; }
+
+    public CoopSeat? SeatOf(string userId) => Host.UserId == userId ? Host : Guest.UserId == userId ? Guest : null;
+    public CoopSeat Other(CoopSeat seat) => seat == Host ? Guest : Host;
+
+    public static bool IsReady(CoopSeat seat, DateTime now) =>
+        seat.ReadyAt is DateTime at && now - at <= TimeSpan.FromSeconds(CoopRules.ReadySeconds);
+
+    public void ClearReady() => Host.ReadyAt = Guest.ReadyAt = null;
+}
+
+/// <summary>
+/// The co-op rooms open now, in memory (design co-op §4, Unity repo): a restart forgets them, and whatever fight was on is
+/// settled from its runs (<see cref="CoopSweeper"/>). A player is in one room at a time.
+/// </summary>
+public sealed class CoopRooms
+{
+    public const int MostRooms = 50;
+    private static readonly TimeSpan TicketLife = TimeSpan.FromSeconds(30);
+
+    private readonly ConcurrentDictionary<Guid, CoopRoom> _rooms = new();
+    private readonly object _adding = new();
+
+    public ICollection<CoopRoom> All => _rooms.Values;
+    public bool Full => _rooms.Count >= MostRooms;
+
+    public CoopRoom? Find(Guid realm, Guid roomId, string userId) =>
+        _rooms.TryGetValue(roomId, out var room) && room.Realm == realm && room.SeatOf(userId) is { Out: false } ? room : null;
+
+    /// <summary>The room a player is in or invited to, in any realm. Not one whose fight they are out of.</summary>
+    public CoopRoom? Of(string userId) => _rooms.Values.FirstOrDefault(r => r.SeatOf(userId) is { Out: false });
+
+    /// <summary>False when either player has a room already, or there are too many.</summary>
+    public bool TryAdd(CoopRoom room)
+    {
+        lock (_adding)
+            return !Full && room.Seats.All(s => Of(s.UserId) == null) && _rooms.TryAdd(room.Id, room);
+    }
+
+    public void Close(CoopRoom room)
+    {
+        room.State = CoopRoomState.Closed;
+        _rooms.TryRemove(room.Id, out _);
+        foreach (var seat in room.Seats) seat.Line?.Finish();
+    }
+
+    /// <summary>A new way in for this player; the old one is void.</summary>
+    public static string IssueTicket(CoopSeat seat, DateTime now)
+    {
+        lock (seat)
+        {
+            seat.TicketUntil = now + TicketLife;
+            return seat.Ticket = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        }
+    }
+
+    /// <summary>Spends a ticket: the room, seat, fight and line it opens, or null when it is wrong, late or used.</summary>
+    public (CoopRoom Room, CoopSeat Seat, Guid Fight, CoopLine Line)? TakeTicket(string userId, string? ticket, DateTime now)
+    {
+        var room = Of(userId);
+        var seat = room?.SeatOf(userId);
+        if (room == null || seat == null || string.IsNullOrEmpty(ticket)) return null;
+        lock (seat)
+        {
+            if (room.State != CoopRoomState.Fighting || room.FightId is not { } fight || seat.Ticket == null || now > seat.TicketUntil
+                || seat.EverConnected
+                || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(seat.Ticket), Encoding.UTF8.GetBytes(ticket)))
+                return null;
+            seat.Ticket = null;
+            seat.Line = new CoopLine();
+            seat.EverConnected = true;
+            return (room, seat, fight, seat.Line);
+        }
+    }
+}

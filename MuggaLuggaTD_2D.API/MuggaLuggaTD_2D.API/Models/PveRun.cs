@@ -3,6 +3,22 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MuggaLuggaTD_2D.API.Models;
 
+/// <summary>How a co-op fight ended for one of its two players. Stored by number: add at the end only.</summary>
+public enum CoopOutcome
+{
+    /// <summary>Won: the only ending a claim is paid for.</summary>
+    Won = 1,
+    Lost = 2,
+    /// <summary>This player quit.</summary>
+    YouLeft = 3,
+    /// <summary>This player's connection went: their Glimmer is spent (Mike, 2026-12-14), unless they never reached the fight.</summary>
+    YouDropped = 4,
+    /// <summary>The host, whose PC ran the fight, quit or dropped: the Glimmer came back.</summary>
+    HostGone = 5,
+    /// <summary>The server stopped under it: the Glimmer came back.</summary>
+    ServerRestart = 6,
+}
+
 /// <summary>
 /// A player's attempt at a PvE location, opened when they enter combat and closed when they claim
 /// the conquest.
@@ -75,6 +91,20 @@ public class PveRun
     /// </summary>
     [MaxLength(64)]
     public string? AttemptKey { get; set; }
+
+    /// <summary>
+    /// The fight two players took together (design co-op §4): the same id on both their runs, null on a run taken alone.
+    /// Each player's run is their own, paid by their own claim.
+    /// </summary>
+    public Guid? CoopFightId { get; set; }
+
+    /// <summary>The Glimmer this run burned in a co-op fight: exactly what is handed back if the other player is why it ended.</summary>
+    public int? GlimmerPaid { get; set; }
+
+    /// <summary>How the co-op fight ended for this player; null while it is on, and on a run taken alone.</summary>
+    public CoopOutcome? CoopOutcome { get; set; }
+
+    public DateTime? CoopEndedAt { get; set; }
 
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }

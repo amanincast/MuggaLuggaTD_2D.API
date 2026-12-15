@@ -1975,6 +1975,15 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("CoopEndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CoopFightId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("CoopOutcome")
+                        .HasColumnType("integer");
+
                     b.Property<string>("DropsJson")
                         .HasColumnType("text");
 
@@ -1986,6 +1995,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("GlimmerPaid")
+                        .HasColumnType("integer");
 
                     b.Property<string>("LocationId")
                         .IsRequired()
@@ -2010,6 +2022,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("CoopFightId", "UserId")
+                        .IsUnique()
+                        .HasFilter("\"CoopFightId\" IS NOT NULL");
 
                     b.HasIndex("GameInstanceId", "UserId", "ClaimedAt");
 

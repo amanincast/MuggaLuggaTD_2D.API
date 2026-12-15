@@ -30,6 +30,7 @@ public class PveController : ControllerBase
     private readonly BountyService _bounties;
     private readonly LetterService? _letters;
     private readonly BossFightRecordService _bossFights;
+    private readonly CoopService? _coop;
 
     public PveController(
         ApplicationDbContext context,
@@ -39,8 +40,10 @@ public class PveController : ControllerBase
         ISessionLog sessionLog,
         BountyService bounties,
         BossFightRecordService bossFights,
-        LetterService? letters = null)
+        LetterService? letters = null,
+        CoopService? coop = null)
     {
+        _coop = coop;
         _bossFights = bossFights;
         _bounties = bounties;
         _letters = letters;
@@ -62,6 +65,9 @@ public class PveController : ControllerBase
         // A run opened after the bell would be claimed into a season that no longer exists,
         // so the closing happens here too rather than only when the map is opened.
         await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+
+        // Not under a fight with a friend: that one is left first, so the friend is told and settled.
+        if (_coop?.IsFighting(userId) == true) return ToError(new PveOutcome(PveError.CoopFight, CoopService.InAFight));
 
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.
@@ -301,7 +307,7 @@ public class PveController : ControllerBase
         PveError.WorldNotFound or PveError.LocationNotFound or PveError.RunNotFound
             => NotFound(new { message = outcome.Message }),
         PveError.ContractMismatch or PveError.RunAlreadyClaimed or PveError.FightersUnavailable or PveError.NoCompanyThere
-            or PveError.SiteLocked or PveError.NotEnoughMaterials
+            or PveError.SiteLocked or PveError.NotEnoughMaterials or PveError.CoopFight
             => Conflict(new { message = outcome.Message }),
         _ => BadRequest(new { message = outcome.Message })
     };

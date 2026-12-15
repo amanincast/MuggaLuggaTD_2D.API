@@ -48,7 +48,8 @@ public class BossFightRecordService
         if (!Outcomes.Contains(report.Outcome) || !_content.FoeKeys.Contains(report.BossKey)) return Result.Invalid;
 
         var run = await _context.PveRuns.AsNoTracking()
-            .Where(r => r.Id == report.RunId && r.GameInstanceId == gameInstanceId && r.UserId == userId)
+            .Where(r => r.Id == report.RunId && r.GameInstanceId == gameInstanceId && r.UserId == userId
+                        && r.CoopFightId == null)   // four heroes of two players: not the fight the records tune
             .Select(r => new { r.LocationId, r.RiftEmpower, r.StartedAt, r.GameInstance.SeasonNumber })
             .FirstOrDefaultAsync();
         if (run == null) return Result.NoSuchRun;
