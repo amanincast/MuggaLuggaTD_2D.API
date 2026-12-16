@@ -33,7 +33,7 @@ namespace MuggaLuggaTD.Shared.World
 
         /// <summary>
         /// Which rules it is played by (<see cref="WorldRuleSets"/>); what is inside it depends on it. Set when the world is
-        /// made and never changed. Ask <see cref="WorldRuleSets.IsBases"/>.
+        /// made and never changed in it; a new season's world takes the server's setting. Ask <see cref="WorldRuleSets.IsBases"/>.
         /// </summary>
         public int RuleSet = WorldRuleSets.Today;
 

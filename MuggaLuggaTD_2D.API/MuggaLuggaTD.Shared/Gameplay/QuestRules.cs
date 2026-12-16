@@ -234,7 +234,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 if (IsRivals(region, userId) || IsWildAndOverrun(region)) continue;
                 var layout = RegionGenerator.Generate(region);
                 levels.Add(AutoFightRules.MobLevel(layout.Sites));
-                foreach (var site in layout.Sites.Where(s => s.Type == LocationType.NeutralHome && HordeRules.IsStanding(region, s)))
+                foreach (var site in HordeRules.StandingSites(region, layout).Where(s => s.Type == LocationType.NeutralHome))
                 {
                     var scorer = DeterministicRandom.ForSubject(seed, Naming.Hash(site.SiteId));
                     givers.Add((scorer.NextUInt64(), region, layout, site));
@@ -359,7 +359,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (region == null) return null;
             var layout = RegionGenerator.Generate(region);
-            var village = layout.Sites.Where(s => s.Type == LocationType.NeutralHome && HordeRules.IsStanding(region, s)).OrderBy(s => s.SiteId, StringComparer.Ordinal).FirstOrDefault();
+            var village = HordeRules.StandingVillage(region, layout);
             var trades = layout.Sites.Where(s => s.Type == LocationType.ResourceNode)
                 .Select(s => ResourceNodeRules.GoodOf(ResourceNodeRules.TradeOf(s.SiteId, region.Biome)))
                 .Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
@@ -398,7 +398,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                          .OrderBy(r => r.RegionId, StringComparer.Ordinal))
             {
                 var layout = RegionGenerator.Generate(region);
-                var village = layout.Sites.Where(s => s.Type == LocationType.NeutralHome && HordeRules.IsStanding(region, s)).OrderBy(s => s.SiteId, StringComparer.Ordinal).FirstOrDefault();
+                var village = HordeRules.StandingVillage(region, layout);
                 if (village == null) continue;
                 var trades = TradesOf(region, layout);
                 if (trades.Count == 0 || EscortDestinations(region, world, userId).Count == 0) continue;
@@ -446,8 +446,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 int hexes = HexCoord.Distance(from.Hex, region.Hex);
                 if (hexes < EscortNearest || hexes > EscortFarthest || IsRivals(region, userId) || IsWildAndOverrun(region)) continue;
-                var village = RegionGenerator.Generate(region).Sites
-                    .Where(s => s.Type == LocationType.NeutralHome && HordeRules.IsStanding(region, s)).OrderBy(s => s.SiteId, StringComparer.Ordinal).FirstOrDefault();
+                var village = HordeRules.StandingVillage(region, RegionGenerator.Generate(region));
                 if (village != null) found.Add((village, hexes));
             }
             return found;

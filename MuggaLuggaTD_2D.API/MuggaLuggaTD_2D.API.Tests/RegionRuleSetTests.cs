@@ -134,6 +134,23 @@ public class RegionRuleSetTests
 
         region.Horde.ReclaimedAtUtcTicks = 1;
         Assert.True(HordeRules.IsStanding(region, village));
+        Assert.Equal(layout.Sites, HordeRules.StandingSites(region, layout));
+
+        region.Horde = HordeRules.NewHorde(1);   // the horde comes back to neglected land, and the village goes again
+        Assert.Equal(!bases, HordeRules.IsStanding(region, village));
+    }
+
+    [Fact]
+    public void A_company_never_halts_at_a_village_that_is_not_there()
+    {
+        var region = TestWorld.Region("r3", ownership: LocationOwnership.Player, ownerUserId: "u1");
+        region.RuleSet = WorldRuleSets.Bases;
+        var layout = RegionGenerator.Generate(region);
+        var village = layout.Sites.First(s => s.Type == LocationType.NeutralHome);
+
+        Assert.Equal(village, TravelRules.HaltSite(layout, village.Cell, "", region));
+        region.Horde = HordeRules.NewHorde(1);
+        Assert.NotEqual(village, TravelRules.HaltSite(layout, village.Cell, "", region));
     }
 
     [Fact]

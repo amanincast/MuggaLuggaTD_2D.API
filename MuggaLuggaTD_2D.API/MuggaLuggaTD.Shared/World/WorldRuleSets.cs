@@ -1,9 +1,9 @@
 namespace MuggaLuggaTD.Shared.World
 {
     /// <summary>
-    /// Which rules a region is played by (bases, docs/design/bases.md §8). It is stamped on every region in the world blob,
-    /// since the server reads regions one at a time and most callers generate from one. Absent means <see cref="Today"/>:
-    /// every world made before bases.
+    /// Which rules a region is played by (bases, docs/design/bases.md §8). Every region carries it, since the server reads
+    /// regions one at a time and most callers generate from one. The blob writes it for <see cref="Bases"/> only: absent means
+    /// <see cref="Today"/>, as in every world made before bases.
     /// </summary>
     public static class WorldRuleSets
     {

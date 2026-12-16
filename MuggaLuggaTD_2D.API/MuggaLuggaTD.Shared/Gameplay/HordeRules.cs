@@ -89,7 +89,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// always stands.
         /// </summary>
         public static bool IsStanding(WorldRegionData region, SiteSpec site) =>
-            site != null && !(WorldRuleSets.IsBases(region) && site.Type == LocationType.NeutralHome && IsOverrun(region));
+            site != null && !(IsOverrun(region) && LeavesWithTheLand(region.RuleSet, site));
+
+        /// <summary>The sites a player may be sent to, shown or given work at now (<see cref="IsStanding"/>), in the layout's order.</summary>
+        public static List<SiteSpec> StandingSites(WorldRegionData region, RegionLayout layout) =>
+            layout?.Sites?.Where(s => IsStanding(region, s)).ToList() ?? new List<SiteSpec>();
+
+        /// <summary>The region's village that stands, the first by id, or null.</summary>
+        public static SiteSpec StandingVillage(WorldRegionData region, RegionLayout layout) =>
+            StandingSites(region, layout).Where(s => s.Type == LocationType.NeutralHome).OrderBy(s => s.SiteId, StringComparer.Ordinal).FirstOrDefault();
+
+        /// <summary>A bases region's village: gone while a horde holds the land, so never the horde's to hold.</summary>
+        private static bool LeavesWithTheLand(int ruleSet, SiteSpec site) =>
+            ruleSet == WorldRuleSets.Bases && site.Type == LocationType.NeutralHome;
 
         /// <summary>True while the horde holds this site: the region is overrun and the site not yet freed.</summary>
         public static bool IsHeld(WorldRegionData region, SiteSpec site) =>
@@ -119,8 +131,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (layout?.Sites == null) return new List<SiteSpec>();
             var keep = layout.Sites.FirstOrDefault(s => s.Type == LocationType.Castle);
             return layout.Sites.Where(CanBeHeld)
-                // A bases region's village isn't there to be held: it comes back with the land (IsStanding).
-                .Where(s => layout.RuleSet != WorldRuleSets.Bases || s.Type != LocationType.NeutralHome)
+                .Where(s => !LeavesWithTheLand(layout.RuleSet, s))
                 .OrderBy(s => keep == null ? 0 : Distance(s.Cell, keep.Cell))
                 .ThenBy(s => s.SiteId, StringComparer.Ordinal)
                 .ToList();
