@@ -352,6 +352,90 @@ public class FirstStepsTests : IDisposable
         Assert.Equal(GuidedPathRules.ChapterTwoGrain, Held(Emberhold, ResourceNodeRules.Grain)); // chapter II's too, once
     }
 
+    // ---------------------------------------------------------------
+    // Two reads at once: one store, two contexts, the second holding the row as it was
+    // ---------------------------------------------------------------
+
+    private FirstStepsService StepsOn(ApplicationDbContext db) => new(db, _content,
+        new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance), _log,
+        new MaterialWalletService(db, _log, NullLogger<MaterialWalletService>.Instance),
+        new GoldService(db, _log, NullLogger<GoldService>.Instance));
+
+    /// <summary>A realm whose player has recorded <paramref name="steps"/> and holds a reclaimed seat.</summary>
+    private async Task<string> StoreAsync(IEnumerable<string> steps)
+    {
+        string store = $"path-race-{Guid.NewGuid()}";
+        await using var db = TestDb.Create(store);
+        db.GameInstances.Add(new GameInstance { Id = Emberhold, Name = "Emberhold", OwnerId = Player });
+        var seat = TestWorld.OwnedBy(Player, "r1", tier: 1);
+        seat.IsCapital = true;
+        await db.AddWorldAsync(Emberhold, TestWorld.Blob(seat));
+        db.FirstStepsProgress.Add(new FirstStepsProgress { GameInstanceId = Emberhold, UserId = Player, Done = string.Join(',', steps) });
+        await db.SaveChangesAsync();
+        return store;
+    }
+
+    [Fact]
+    public async Task TwoReadsAtOnce_PayAChapterOnce()
+    {
+        // Chapter II but for its hire, which a read finds in the realm and writes down.
+        string store = await StoreAsync(GuidedPathRules.StepsOf(1).Concat(GuidedPathRules.StepsOf(2)).Where(s => s != GuidedPathRules.Hire));
+        await using var first = TestDb.Create(store);
+        await using var second = TestDb.Create(store);
+        await second.FirstStepsProgress.SingleAsync();
+        for (int i = 0; i <= CompanyRules.MaxSize; i++)
+            first.HiredCharacters.Add(new HiredCharacter { GameInstanceId = Emberhold, UserId = Player, CharacterId = "h" + i });
+        await first.SaveChangesAsync();
+
+        await StepsOn(first).PathAsync(Emberhold, Player);
+        var late = await StepsOn(second).PathAsync(Emberhold, Player);
+
+        Assert.Contains(GuidedPathRules.Hire, late.Done);
+        await using var check = TestDb.Create(store);
+        Assert.Equal(GuidedPathRules.ChapterTwoGrain, (await check.PlayerMaterials.SingleAsync(m => m.MaterialName == ResourceNodeRules.Grain)).Quantity);
+    }
+
+    [Fact]
+    public async Task AReadThatLostItsSave_LeavesTheRewardToTheNextRead()
+    {
+        string store = await StoreAsync(GuidedPathRules.StepsOf(1).Concat(GuidedPathRules.StepsOf(2)).Where(s => s != GuidedPathRules.Hire));
+        await using var first = TestDb.Create(store);
+        await using var second = TestDb.Create(store);
+        await second.FirstStepsProgress.SingleAsync();
+        for (int i = 0; i <= CompanyRules.MaxSize; i++)
+            first.HiredCharacters.Add(new HiredCharacter { GameInstanceId = Emberhold, UserId = Player, CharacterId = "h" + i });
+        await first.SaveChangesAsync();
+        // The other write is not a read of the path, so it pays nothing itself.
+        await StepsOn(first).RecordAsync(Emberhold, Player, GuidedPathRules.WalkOut);
+
+        await StepsOn(second).PathAsync(Emberhold, Player);
+        await using (var between = TestDb.Create(store)) Assert.Empty(await between.PlayerMaterials.ToListAsync());
+
+        await StepsOn(second).PathAsync(Emberhold, Player);
+        await using var check = TestDb.Create(store);
+        Assert.Equal(GuidedPathRules.ChapterTwoGrain, (await check.PlayerMaterials.SingleAsync(m => m.MaterialName == ResourceNodeRules.Grain)).Quantity);
+    }
+
+    [Fact]
+    public async Task TwoTakesAtOnce_GiveTheGiftOnce()
+    {
+        // Up to the Forge step but for auto mode, which a read finds in the realm and writes down.
+        string store = await StoreAsync(PathSteps.TakeWhile(s => s != GuidedPathRules.Auto));
+        await using var first = TestDb.Create(store);
+        await using var second = TestDb.Create(store);
+        await second.FirstStepsProgress.SingleAsync();
+        first.PlayerParties.Add(new PlayerParty { GameInstanceId = Emberhold, UserId = Player, Name = "Vanguard", AutoMode = true });
+        await first.SaveChangesAsync();
+
+        Assert.Equal(FirstStepsError.None, (await StepsOn(first).TakeGiftAsync(Emberhold, Player)).Error);
+        var late = await StepsOn(second).TakeGiftAsync(Emberhold, Player);
+
+        Assert.Equal(FirstStepsError.AlreadyOpened, late.Error);
+        Assert.Empty(late.Items);
+        await using var check = TestDb.Create(store);
+        Assert.Equal(2, await check.ItemGrants.CountAsync());
+    }
+
     [Fact]
     public async Task ARaider_IsAVeteran()
     {

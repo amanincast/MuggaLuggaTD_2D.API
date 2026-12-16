@@ -68,6 +68,7 @@ public class FirstStepsService
         var facts = await FactsAsync(gameInstanceId, userId, progress);
         var done = GuidedPathRules.Done(progress?.DoneSteps, facts);
         string? target = facts.Target?.RegionId;
+        bool current = progress != null;
 
         try
         {
@@ -84,18 +85,22 @@ public class FirstStepsService
                 if (target != null) progress.TargetRegionId = target;
                 progress.UpdatedAt = DateTime.UtcNow;
                 await _context.SaveChangesAsync();
+                current = true;
                 if (fresh.Count > 0)
                     _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} seen={string.Join(",", fresh)}");
             }
         }
         catch (Exception ex)
         {
+            current = false;
             foreach (var entry in _context.ChangeTracker.Entries<FirstStepsProgress>().ToList())
                 entry.State = EntityState.Detached;
             _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} not written: {ex.Message}");
         }
 
-        if (progress != null) await GrantChapterRewardsAsync(gameInstanceId, userId, progress, done);
+        // Only from a row this read holds as the database does. A lost save leaves it detached: writing a reward's key on it
+        // saves nothing and raises no conflict, so it would be paid beside the read that won. The next read pays it.
+        if (current && progress != null) await GrantChapterRewardsAsync(gameInstanceId, userId, progress, done);
 
         bool veteran = await _context.RegionRaids.AnyAsync(r => r.GameInstanceId == gameInstanceId && r.UserId == userId)
                        || await _context.Sieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.AttackerUserId == userId);
@@ -267,6 +272,8 @@ public class FirstStepsService
         var progress = await _context.FirstStepsProgress
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (progress == null) return (FirstStepsError.NotFinished, new List<ItemSaveData>(), null);
+        // Asked again of the row itself: the path above may have been read before another request took the gift.
+        if (progress.DoneSteps.Contains(GuidedPathRules.GiftKey)) return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
         try
         {
             progress.Done = string.Join(',', progress.DoneSteps.Append(GuidedPathRules.GiftKey).Distinct());

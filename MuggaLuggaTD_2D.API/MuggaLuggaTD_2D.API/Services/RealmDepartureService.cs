@@ -149,6 +149,8 @@ public class RealmDepartureService
         _context.PveRuns.RemoveRange(_context.PveRuns.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerParties.RemoveRange(_context.PlayerParties.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerOtherWorlds.RemoveRange(_context.PlayerOtherWorlds.Where(r => r.GameInstanceId == id && r.UserId == userId));
+        // Or they would come back as a new player at their old depth.
+        _context.PlayerDelves.RemoveRange(_context.PlayerDelves.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.AutoFightReports.RemoveRange(_context.AutoFightReports.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.BloodiedCharacters.RemoveRange(_context.BloodiedCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerSiteClears.RemoveRange(_context.PlayerSiteClears.Where(r => r.GameInstanceId == id && r.UserId == userId));
