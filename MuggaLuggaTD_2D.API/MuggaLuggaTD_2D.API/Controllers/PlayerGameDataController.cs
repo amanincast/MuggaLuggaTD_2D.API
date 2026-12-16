@@ -87,7 +87,8 @@ public class PlayerGameDataController : ControllerBase
         // A member who has joined but not yet saved has no save: answering 404 is what starts them.
         if (playerData == null || playerData.GameData == RealmMembershipService.NoSaveYet)
         {
-            return NotFound(new { message = "Player data not found" });
+            // The season with it: a new player's first save names it too.
+            return NotFound(new { message = "Player data not found", season = gameInstance.SeasonNumber });
         }
 
         var gameData = JsonSerializer.Deserialize<object>(playerData.GameData) ?? new { };
@@ -97,7 +98,8 @@ public class PlayerGameDataController : ControllerBase
             playerData.UserId,
             gameData,
             playerData.CreatedAt,
-            playerData.UpdatedAt));
+            playerData.UpdatedAt,
+            gameInstance.SeasonNumber));
     }
 
     [HttpPost("me")]
@@ -126,6 +128,11 @@ public class PlayerGameDataController : ControllerBase
             _sessionLog.Log("SAVE-DENY", $"user={userId} instance={gameInstanceId} not a member");
             return Forbid();
         }
+
+        // The season closed between this request's check at the door (SeasonBellFilter) and the read above: what it
+        // carries was played before the bell.
+        if (existingData != null && SeasonBellFilter.Named(Request) is int named && named < existingData.Season)
+            return SeasonBellFilter.Turned(existingData.Season);
 
         // Merge rather than replace: the roster save and fog discovery each send only their own
         // fields, and replacing the blob let either one erase the other (see PlayerDataMerger).
@@ -226,7 +233,8 @@ public class PlayerGameDataController : ControllerBase
                 existingData.UserId,
                 (object?)saveNode ?? request.GameData,
                 existingData.CreatedAt,
-                existingData.UpdatedAt));
+                existingData.UpdatedAt,
+                gameInstance.SeasonNumber));
         }
 
         var playerData = new PlayerGameData
@@ -250,7 +258,8 @@ public class PlayerGameDataController : ControllerBase
                 playerData.UserId,
                 (object?)saveNode ?? request.GameData,
                 playerData.CreatedAt,
-                playerData.UpdatedAt));
+                playerData.UpdatedAt,
+                gameInstance.SeasonNumber));
     }
 
     [HttpDelete("me")]

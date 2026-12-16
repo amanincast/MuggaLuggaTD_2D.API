@@ -93,6 +93,7 @@ public class WorldProvisioningService
     {
         var world = await GenerateWorldAsync(gameInstanceId);
         var json = world.ToJsonString();
+        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
 
         var row = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
@@ -113,6 +114,8 @@ public class WorldProvisioningService
             row.GameData = json;
             row.UpdatedAt = DateTime.UtcNow;
         }
+        // Anyone still holding last season's map can no longer write it (Data/Seasons.cs).
+        row.Season = season;
 
         await _context.SaveChangesAsync();
         _logger.LogInformation("Regenerated the world for instance {Instance} for a new season.", gameInstanceId);

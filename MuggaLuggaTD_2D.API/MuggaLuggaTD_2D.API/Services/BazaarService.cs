@@ -112,7 +112,7 @@ public record BazaarOrdered(BazaarOutcome Outcome, MarketOrder? Order = null, in
 public class BazaarService
 {
     /// <summary>One trade at a time; the Forge takes it too, so a piece can't be forged and listed at once.</summary>
-    internal static readonly SemaphoreSlim TradeLock = new(1, 1);
+    public static readonly SemaphoreSlim TradeLock = new(1, 1);
 
     /// <summary>A listing that came back, or an order that closed, stays on MY LISTINGS this long so the player sees why.</summary>
     public static readonly TimeSpan ShownAfterClosing = TimeSpan.FromHours(24);
@@ -785,55 +785,59 @@ public class BazaarService
     /// gold they held: the purse survives a reset, and a sale that happened, or gold set aside, is not
     /// the same thing as goods left on a stall.
     /// </summary>
+    /// <remarks>The caller holds <see cref="TradeLock"/>: a season's close takes it before its transaction begins.</remarks>
+    internal static async Task ExpireRealmLockedAsync(ApplicationDbContext context, GoldService gold, ISessionLog log, Guid realmId)
+    {
+        var listings = await context.MarketplaceListings
+            .Where(l => l.GameInstanceId == realmId &&
+                (l.Status == ListingStatus.Active || l.EarnedGold > l.CollectedGold))
+            .ToListAsync();
+        var orders = await context.MarketOrders
+            .Where(o => o.GameInstanceId == realmId && o.Status == MarketOrderStatus.Open)
+            .ToListAsync();
+        if (listings.Count == 0 && orders.Count == 0) return;
+
+        var escrowed = listings.Where(l => l.Kind == ListingKind.Equipment && l.Status == ListingStatus.Active)
+            .Select(l => (Guid?)l.Id).ToList();
+        if (escrowed.Count > 0)
+            context.ItemGrants.RemoveRange(context.ItemGrants.Where(g => escrowed.Contains(g.ListingId)));
+
+        var owed = listings.Where(l => l.GoldOwed > 0).GroupBy(l => l.SellerId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.GoldOwed));
+        foreach (var order in orders.Where(o => o.HeldGold > 0))
+            owed[order.BuyerId] = owed.GetValueOrDefault(order.BuyerId) + order.HeldGold;
+
+        var now = DateTime.UtcNow;
+        int destroyed = 0;
+        foreach (var listing in listings)
+        {
+            if (listing.Status == ListingStatus.Active)
+            {
+                destroyed += listing.QuantityLeft;
+                listing.Status = ListingStatus.Expired;
+            }
+            listing.CollectedGold = listing.EarnedGold;
+            listing.UpdatedAt = now;
+        }
+        foreach (var order in orders)
+        {
+            order.Status = MarketOrderStatus.Expired;
+            order.HeldGold = 0;
+            order.UpdatedAt = now;
+        }
+        await context.SaveChangesAsync();
+
+        foreach (var (player, amount) in owed)
+            await gold.CreditAsync(realmId, player, amount, "bazaar-reset-payout");
+
+        log.Log("BAZAAR-RESET", $"realm={realmId} listings={listings.Count} orders={orders.Count} unitsDestroyed={destroyed} paidOut={owed.Values.Sum()}");
+    }
+
+    /// <summary>As above, for a caller that does not hold the lock.</summary>
     public static async Task ExpireRealmAsync(ApplicationDbContext context, GoldService gold, ISessionLog log, Guid realmId)
     {
         await TradeLock.WaitAsync();
-        try
-        {
-            var listings = await context.MarketplaceListings
-                .Where(l => l.GameInstanceId == realmId &&
-                    (l.Status == ListingStatus.Active || l.EarnedGold > l.CollectedGold))
-                .ToListAsync();
-            var orders = await context.MarketOrders
-                .Where(o => o.GameInstanceId == realmId && o.Status == MarketOrderStatus.Open)
-                .ToListAsync();
-            if (listings.Count == 0 && orders.Count == 0) return;
-
-            var escrowed = listings.Where(l => l.Kind == ListingKind.Equipment && l.Status == ListingStatus.Active)
-                .Select(l => (Guid?)l.Id).ToList();
-            if (escrowed.Count > 0)
-                context.ItemGrants.RemoveRange(context.ItemGrants.Where(g => escrowed.Contains(g.ListingId)));
-
-            var owed = listings.Where(l => l.GoldOwed > 0).GroupBy(l => l.SellerId)
-                .ToDictionary(g => g.Key, g => g.Sum(l => l.GoldOwed));
-            foreach (var order in orders.Where(o => o.HeldGold > 0))
-                owed[order.BuyerId] = owed.GetValueOrDefault(order.BuyerId) + order.HeldGold;
-
-            var now = DateTime.UtcNow;
-            int destroyed = 0;
-            foreach (var listing in listings)
-            {
-                if (listing.Status == ListingStatus.Active)
-                {
-                    destroyed += listing.QuantityLeft;
-                    listing.Status = ListingStatus.Expired;
-                }
-                listing.CollectedGold = listing.EarnedGold;
-                listing.UpdatedAt = now;
-            }
-            foreach (var order in orders)
-            {
-                order.Status = MarketOrderStatus.Expired;
-                order.HeldGold = 0;
-                order.UpdatedAt = now;
-            }
-            await context.SaveChangesAsync();
-
-            foreach (var (player, amount) in owed)
-                await gold.CreditAsync(realmId, player, amount, "bazaar-reset-payout");
-
-            log.Log("BAZAAR-RESET", $"realm={realmId} listings={listings.Count} orders={orders.Count} unitsDestroyed={destroyed} paidOut={owed.Values.Sum()}");
-        }
+        try { await ExpireRealmLockedAsync(context, gold, log, realmId); }
         finally { TradeLock.Release(); }
     }
 

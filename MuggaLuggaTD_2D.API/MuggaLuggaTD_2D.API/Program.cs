@@ -73,7 +73,8 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-builder.Services.AddControllers();
+// Closes a finished season before it is written to, and answers a game still in the last one (season-reset.md §5).
+builder.Services.AddControllers(options => options.Filters.Add<SeasonBellFilter>());
 builder.Services.AddSignalR();
 
 // Authoritative game content, read from GameContent/ once at startup.

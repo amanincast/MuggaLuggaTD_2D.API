@@ -285,6 +285,10 @@ public sealed class ScratchPostgres : IAsyncDisposable
     public ApplicationDbContext Context() =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_connection).Options);
 
+    /// <summary>A context something can be made to happen to, a save that fails say.</summary>
+    public ApplicationDbContext Context(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor interceptor) =>
+        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_connection).AddInterceptors(interceptor).Options);
+
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();

@@ -146,6 +146,21 @@ public sealed class CoopRooms
         foreach (var seat in room.Seats) seat.Line?.Finish();
     }
 
+    /// <summary>
+    /// A realm's season ended: its rooms hold last season's heroes, and any fight's runs are gone. Returns the rooms closed,
+    /// as they stood. Takes no room's gate, since a close can be reached from inside one (<c>CoopService.BeginAsync</c>).
+    /// </summary>
+    public List<(CoopRoom Room, Guid? Fight)> CloseRealm(Guid realm)
+    {
+        var closed = new List<(CoopRoom, Guid?)>();
+        foreach (var room in _rooms.Values.Where(r => r.Realm == realm).ToList())
+        {
+            closed.Add((room, room.State == CoopRoomState.Fighting ? room.FightId : null));
+            Close(room);
+        }
+        return closed;
+    }
+
     /// <summary>A new way in for this player; the old one is void.</summary>
     public static string IssueTicket(CoopSeat seat, DateTime now)
     {

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Data;
@@ -74,14 +75,51 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         RaiseRevisions();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        RefuseAnotherSeasonsMap();
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        catch (DbUpdateConcurrencyException lost) when (Seasoned(lost) is { } row)
+        {
+            if (row.GetDatabaseValues() is { } stored && HasTurned(row, stored)) throw Turned(row, lost);
+            throw;
+        }
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         RaiseRevisions();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        RefuseAnotherSeasonsMap();
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException lost) when (Seasoned(lost) is { } row)
+        {
+            // A row that is gone (a player left the realm) is an ordinary lost race.
+            if (await row.GetDatabaseValuesAsync(cancellationToken) is { } stored && HasTurned(row, stored)) throw Turned(row, lost);
+            throw;
+        }
     }
+
+    // ---- A season's close between a request's read and its write (Data/Seasons.cs) ----
+
+    private void RefuseAnotherSeasonsMap()
+    {
+        foreach (var entry in ChangeTracker.Entries<WorldViewGameData>())
+            if (Seasons.IsAnotherSeasonsMap(entry))
+                throw new SeasonTurnedException(entry.Entity.GameInstanceId);
+    }
+
+    private static EntityEntry? Seasoned(DbUpdateConcurrencyException lost) =>
+        lost.Entries.FirstOrDefault(e => e.Entity is ISeasoned);
+
+    private static bool HasTurned(EntityEntry row, PropertyValues stored) =>
+        stored.GetValue<int>(nameof(ISeasoned.Season)) != row.OriginalValues.GetValue<int>(nameof(ISeasoned.Season));
+
+    private static SeasonTurnedException Turned(EntityEntry row, Exception lost) =>
+        new(((ISeasoned)row.Entity).GameInstanceId, lost);
 
     private void RaiseRevisions()
     {

@@ -1619,6 +1619,32 @@ public partial class PartyService
         return parties;
     }
 
+    /// <summary>
+    /// A season's close: every company comes home, wherever it was. Its road, its ambush, its caravan and the world it was in
+    /// belong to the map that just ended. Standing nowhere, it is stood at the new capital by the next read
+    /// (<see cref="PlaceStraysAsync"/>). Name, banner and members stay.
+    /// </summary>
+    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
+    {
+        foreach (var party in await context.PlayerParties.Where(p => p.GameInstanceId == realmId).ToListAsync())
+        {
+            party.State = CompanyState.Idle;
+            party.RegionId = party.SiteId = party.WorldId = null;
+            party.FromSiteId = party.ToSiteId = party.RouteJson = null;
+            party.DepartedAt = party.ArrivesAt = null;
+            party.AmbushAt = party.SecondAmbushAt = null;
+            party.HaltedAt = party.AmbushRunStartedAt = null;
+            party.AmbushRunId = null;
+            party.CaravanQuestId = null;
+            party.CaravanWagons = 0;
+            party.CaravanPerfect = false;
+            party.PurposeSiteId = null;
+            party.PurposeAt = null;
+            party.PledgedIdsJson = "[]";
+            party.UpdatedAt = DateTime.UtcNow;
+        }
+    }
+
     /// <summary>The first company: the save's active party, less anyone committed elsewhere, at the capital's keep.</summary>
     private async Task<PlayerParty> FormFirstAsync(Guid gameInstanceId, string userId, JsonNode world)
     {
