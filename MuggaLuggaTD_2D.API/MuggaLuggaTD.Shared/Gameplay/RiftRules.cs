@@ -574,6 +574,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>What a plain rift fight pays: <see cref="RiftEmpowerRules.Paid"/> at level 0.</summary>
         public static long Boosted(long amount) => RiftEmpowerRules.Paid(amount, 0);
 
+        /// <summary>
+        /// How much of its waves' planned time a rift fight must at least have lasted for a win to count
+        /// (<see cref="MinimumFightSeconds"/>). The plan is not the true floor: a pack arrives together, so a wave can be in
+        /// sooner than its deal. With every kill instant, no boss and no loading, the fastest of 20,000 simulated fights a
+        /// biome took 39 s at tier II, 58 at III and 78 at IV (2026-12-16), against 28, 37 and 47 asked for. Bigger packs
+        /// in content bring the floor down: measure again before adding any. <i>(tune)</i>
+        /// </summary>
+        public const double MinimumFightShare = 1.0 / 3;
+
+        /// <summary>
+        /// The fewest seconds a rift fight at this tier (<see cref="SiteTier"/>) can have taken: the server refuses a faster
+        /// win, so a script can't seal a Great Rift in half a minute (next-direction #56). It stops no script that waits.
+        /// Worked out from the waves, so it follows them when they are tuned.
+        /// </summary>
+        public static double MinimumFightSeconds(RunTuning tuning, int siteTier) =>
+            tuning == null ? 0
+                : WavePlan.Waves(tuning, siteTier) * (tuning.WaveArenaDealSeconds + tuning.WaveArenaBreatherSeconds) * MinimumFightShare;
+
         /// <summary>A player who won at a rift site may fight there again after this (R3).</summary>
         public static readonly TimeSpan SiteLockout = TimeSpan.FromMinutes(10);
 

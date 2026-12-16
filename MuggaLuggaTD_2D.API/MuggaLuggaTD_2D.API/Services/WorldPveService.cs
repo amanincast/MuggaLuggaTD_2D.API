@@ -9,6 +9,16 @@ using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
+/// <summary>
+/// How rift fights are checked, from the "Rifts" section of the settings. Strict unless a setting says otherwise:
+/// Development turns the minimum off, as Combat Debug's tools win a fight in seconds.
+/// </summary>
+public sealed record RiftSettings(bool EnforceMinimumFight = true)
+{
+    public static RiftSettings From(IConfiguration configuration) =>
+        new(configuration.GetValue("Rifts:EnforceMinimumFight", true));
+}
+
 public enum PveError
 {
     None = 0,
@@ -89,6 +99,8 @@ public partial class WorldPveService
     /// <summary>Treasure maps and their caches (Active Content D). Optional so tests can leave it out.</summary>
     private readonly TreasureMapService? _maps;
 
+    private readonly RiftSettings _riftSettings;
+
     public WorldPveService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -102,8 +114,10 @@ public partial class WorldPveService
         QuestService? quests = null,
         RiftService? rifts = null,
         BountyService? bounties = null,
-        TreasureMapService? maps = null)
+        TreasureMapService? maps = null,
+        RiftSettings? riftSettings = null)
     {
+        _riftSettings = riftSettings ?? new RiftSettings();
         _maps = maps;
         _bounties = bounties;
         _rifts = rifts;
@@ -919,6 +933,21 @@ public partial class WorldPveService
         int empower = run.RiftEmpower ?? 0;
         var encounter = EncounterOf(rift, index, region) with { Empower = empower };
         var now = DateTime.UtcNow;
+
+        // One Heart win seals a Great Rift for the realm, so the ten seconds every run must last are not enough here
+        // (next-direction #56). Refused before the run is taken: nothing is written, paid or handed back.
+        double fought = (now - run.StartedAt).TotalSeconds;
+        double least = RiftRules.MinimumFightSeconds(_content.RunTuning, encounter.Tier);
+        if (fought < least)
+        {
+            _logger.LogWarning(
+                "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a tier {Tier} rift takes: {Verdict}.",
+                run.LocationId, userId, run.Id, fought, least, encounter.Tier, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
+            if (_riftSettings.EnforceMinimumFight)
+                return (new PveOutcome(PveError.RunTooFast,
+                    "That rift fight was over sooner than its waves can arrive, so the win could not be counted. The rift is as it was, and you may fight it again."), null);
+        }
+
         await TakeRunAsync(run, now);
 
         var clear = await ClearOfAsync(gameInstanceId, userId, run.LocationId);
