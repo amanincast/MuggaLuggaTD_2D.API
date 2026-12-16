@@ -1,6 +1,7 @@
 using Enums;
 using Items.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
@@ -45,9 +46,11 @@ public class RiftFightTests : IDisposable
         return new RiftService(_db, _content, Items, _log, NullLogger<RiftService>.Instance, _hub, new RealmPresence(), warLog, letters);
     }
 
-    private WorldPveService Pve => new(_db, _content, Wallet, Gold,
+    private WorldPveService Pve => PveWith();
+
+    private WorldPveService PveWith(RiftSettings? settings = null) => new(_db, _content, Wallet, Gold,
         new TavernService(_db, _content, Wallet, Gold, _log, NullLogger<TavernService>.Instance),
-        NullLogger<WorldPveService>.Instance, Items, rifts: Rifts());
+        NullLogger<WorldPveService>.Instance, Items, rifts: Rifts(), riftSettings: settings);
 
     /// <summary>The player holds r1 (tier 2, Forest); r2 is wild; the rival holds r3.</summary>
     private async Task RealmAsync()
@@ -399,6 +402,87 @@ public class RiftFightTests : IDisposable
 
         await Rifts().AdvanceAsync(_realm);
         Assert.Equal(TestIds.Rival, (await _db.Rifts.AsNoTracking().SingleAsync(r => r.Id == rift.Id)).TargetUserId);
+    }
+
+    // -----------------------------------------------------------------
+    // The least a fight can take (next-direction #56)
+    // -----------------------------------------------------------------
+
+    [Theory]
+    [InlineData(1, 5 * 14 / 3.0)]
+    [InlineData(2, 6 * 14 / 3.0)]
+    [InlineData(3, 8 * 14 / 3.0)]
+    [InlineData(4, 10 * 14 / 3.0)]
+    public void TheLeastARiftFightTakes_IsAThirdOfItsWavesTime(int siteTier, double seconds) =>
+        Assert.Equal(seconds, RiftRules.MinimumFightSeconds(new RunTuning(), siteTier), 6);
+
+    /// <summary>Begins at a place, and claims the win as if the fight had lasted the least it can and <paramref name="spare"/> more.</summary>
+    private async Task<(PveOutcome Outcome, PveClaimResponse? Response, Guid RunId)> ClaimAfterAsync(
+        RiftKind kind, int index, int siteTier, double spare, RiftSettings? settings = null)
+    {
+        await RealmAsync();
+        var rift = kind == RiftKind.Great ? await GreatRiftAsync() : await RiftAsync(kind, "r1");
+        var request = await CompanyAtAsync(kind == RiftKind.Great ? "r2:0" : "r1:0", RiftRules.SiteId(rift.Id.ToString(), index));
+        var (began, runId, encounter) = await Pve.BeginRiftAsync(_realm, TestIds.Player, request);
+        Assert.True(began.Succeeded, began.Message);
+        Assert.Equal(siteTier, encounter!.Tier);
+
+        (await _db.PveRuns.SingleAsync(r => r.Id == runId)).StartedAt =
+            DateTime.UtcNow.AddSeconds(-RiftRules.MinimumFightSeconds(_content.RunTuning, siteTier) - spare);
+        await _db.SaveChangesAsync();
+        var (outcome, response, _) = await PveWith(settings).ClaimAsync(_realm, TestIds.Player, "p", new PveClaimRequest(runId, SharedContract.Version));
+        return (outcome, response, runId);
+    }
+
+    [Theory]
+    [InlineData(RiftKind.Great, 0, 4)]
+    [InlineData(RiftKind.Great, 1, 4)]
+    [InlineData(RiftKind.Great, 2, 4)]
+    [InlineData(RiftKind.Lesser, 0, 3)]
+    public async Task AWinFasterThanItsWaves_IsRefused_PaysNothing_AndSealsNothing(RiftKind kind, int index, int siteTier)
+    {
+        var (outcome, response, runId) = await ClaimAfterAsync(kind, index, siteTier, spare: -2);
+
+        Assert.Equal(PveError.RunTooFast, outcome.Error);
+        Assert.Null(response);
+        Assert.Null((await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == runId)).ClaimedAt);
+        Assert.Null((await _db.Rifts.AsNoTracking().SingleAsync()).SealedAt);
+        Assert.Empty(await _db.PlayerMaterials.AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(RiftKind.Great, 0, 4)]
+    [InlineData(RiftKind.Great, 1, 4)]
+    [InlineData(RiftKind.Great, 2, 4)]
+    [InlineData(RiftKind.Lesser, 0, 3)]
+    public async Task AWinJustSlowEnough_Counts(RiftKind kind, int index, int siteTier)
+    {
+        var (outcome, response, _) = await ClaimAfterAsync(kind, index, siteTier, spare: 0.5);
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(kind == RiftKind.Lesser || index == RiftRules.HeartIndex, response!.Rift!.SealedByMe);
+    }
+
+    [Fact]
+    public async Task WhereTheMinimumIsOff_ADebugWinCounts_ButStillNotInsideTenSeconds()
+    {
+        var off = new RiftSettings(EnforceMinimumFight: false);
+        var (outcome, _, runId) = await ClaimAfterAsync(RiftKind.Great, 2, 4, spare: -30, off);
+        Assert.True(outcome.Succeeded, outcome.Message);
+
+        var run = await _db.PveRuns.SingleAsync(r => r.Id == runId);
+        (run.ClaimedAt, run.StartedAt) = (null, DateTime.UtcNow.AddSeconds(-5));
+        await _db.SaveChangesAsync();
+        var (again, _, _) = await PveWith(off).ClaimAsync(_realm, TestIds.Player, "p", new PveClaimRequest(runId, SharedContract.Version));
+        Assert.Equal(PveError.RunTooFast, again.Error);
+    }
+
+    [Fact]
+    public void TheMinimumIsOn_UnlessASettingTurnsItOff()
+    {
+        Assert.True(RiftSettings.From(new ConfigurationBuilder().Build()).EnforceMinimumFight);
+        Assert.False(RiftSettings.From(new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Rifts:EnforceMinimumFight"] = "false" }).Build()).EnforceMinimumFight);
     }
 
     [Fact]
