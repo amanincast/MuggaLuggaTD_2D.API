@@ -76,9 +76,13 @@ public class PlaytestSeeder
         string? user = ArgAfter(args, "--user");
         string realm = ArgAfter(args, "--name") ?? DefaultRealmName;
 
-        if (string.IsNullOrWhiteSpace(user))
+        // A bases realm (docs/design/bases.md §8): the only way to make one until they are finished.
+        string? rules = ArgAfter(args, "--rules");
+        bool rulesKnown = args.Contains("--rules") ? rules is "1" or "2" : true;
+
+        if (string.IsNullOrWhiteSpace(user) || !rulesKnown)
         {
-            Console.Error.WriteLine($"usage: dotnet run -- {Command} --user <username or email> [--name <realm>]");
+            Console.Error.WriteLine($"usage: dotnet run -- {Command} --user <username or email> [--name <realm>] [--rules 1|2]");
             return 2;
         }
 
@@ -87,7 +91,7 @@ public class PlaytestSeeder
 
         try
         {
-            var result = await seeder.SeedAsync(user, realm);
+            var result = await seeder.SeedAsync(user, realm, rules == null ? null : int.Parse(rules));
             Console.WriteLine(result.Describe());
             return 0;
         }
@@ -98,7 +102,7 @@ public class PlaytestSeeder
         }
     }
 
-    public async Task<SeedResult> SeedAsync(string userNameOrEmail, string realmName)
+    public async Task<SeedResult> SeedAsync(string userNameOrEmail, string realmName, int? ruleSet = null)
     {
         var normalized = userNameOrEmail.ToUpperInvariant();
         var user = await _context.Users.FirstOrDefaultAsync(u =>
@@ -127,7 +131,7 @@ public class PlaytestSeeder
         _context.GameInstances.Add(instance);
         await _context.SaveChangesAsync();
 
-        await _provisioning.EnsureWorldAsync(instance.Id);
+        await _provisioning.EnsureWorldAsync(instance.Id, ruleSet);
         await _provisioning.EnsureSeatAsync(instance.Id, user.Id, user.UserName);
 
         var save = new UserSaveData { Username = user.UserName, LastSaveTime = now };

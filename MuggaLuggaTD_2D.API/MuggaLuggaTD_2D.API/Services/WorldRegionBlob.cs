@@ -33,6 +33,13 @@ public static class WorldRegionBlob
     /// </summary>
     public const int CurrentFormatVersion = 4;
 
+    /// <summary>
+    /// A world played by <see cref="WorldRuleSets.Bases"/>. A number of its own so a client from before bases refuses the
+    /// world instead of drawing the wrong sites. <see cref="CurrentFormatVersion"/> stays the oldest one accepted, so no live
+    /// realm is ever remade for it.
+    /// </summary>
+    public const int BasesFormatVersion = 5;
+
     public static int GetFormatVersion(JsonNode? world)
     {
         var version = world?["FormatVersion"];
@@ -84,6 +91,7 @@ public static class WorldRegionBlob
             Seed = region["Seed"]?.GetValue<int>() ?? 0,
             Biome = (BiomeType)(region["Biome"]?.GetValue<int>() ?? 0),
             Tier = region["Tier"]?.GetValue<int>() ?? 1,
+            RuleSet = WorldRuleSets.Read(region["RuleSet"]?.GetValue<int>() ?? WorldRuleSets.Today),
             Hex = new HexCoord(
                 region["Hex"]?["Q"]?.GetValue<int>() ?? 0,
                 region["Hex"]?["R"]?.GetValue<int>() ?? 0),
@@ -828,7 +836,7 @@ public static class WorldRegionBlob
 
         var world = new JsonObject
         {
-            ["FormatVersion"] = CurrentFormatVersion,
+            ["FormatVersion"] = regions.Any(WorldRuleSets.IsBases) ? BasesFormatVersion : CurrentFormatVersion,
             ["WorldSeed"] = worldSeed,
             ["Regions"] = array
         };
@@ -860,6 +868,7 @@ public static class WorldRegionBlob
             ["ClaimedAtUtcTicks"] = region.ClaimedAtUtcTicks,
             ["SiteOverrides"] = new JsonObject()
         };
+        if (WorldRuleSets.IsBases(region)) node["RuleSet"] = region.RuleSet;
         if (region.Horde != null) node["Horde"] = WriteHorde(region.Horde);
         if (region.StewardNeeded) node["StewardNeeded"] = true;
         if (!string.IsNullOrEmpty(region.StewardId)) SetSteward(node, region.StewardId, region.StewardClass, region.StewardLevel);

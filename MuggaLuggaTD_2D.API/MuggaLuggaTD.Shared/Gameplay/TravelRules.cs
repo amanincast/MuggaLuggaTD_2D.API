@@ -297,18 +297,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <paramref name="boundFor"/>, unless that is the only one. A long march is quicker per region than a short one (the
         /// caps of <see cref="Marched"/>), so halting one can reach a place on its way a little sooner. Null if the region has none.
         /// </summary>
-        public static SiteSpec HaltSite(RegionLayout layout, GridCell at, string boundFor)
+        /// <param name="region">The region, so a village that is not there yet is never the place (<see cref="HordeRules.IsStanding"/>).</param>
+        public static SiteSpec HaltSite(RegionLayout layout, GridCell at, string boundFor, WorldRegionData region = null)
         {
             if (layout?.Sites == null) return null;
             SiteSpec best = null;
             long bestDistance = long.MaxValue;
             foreach (var site in layout.Sites)
             {
-                if (site == null || string.Equals(site.SiteId, boundFor, StringComparison.Ordinal)) continue;
+                if (!HordeRules.IsStanding(region, site) || string.Equals(site.SiteId, boundFor, StringComparison.Ordinal)) continue;
                 long dx = site.Cell.X - at.X, dy = site.Cell.Y - at.Y, d = dx * dx + dy * dy;
                 if (d < bestDistance) { best = site; bestDistance = d; }
             }
-            return best ?? layout.Sites.FirstOrDefault(s => s != null);
+            return best ?? layout.Sites.FirstOrDefault(s => HordeRules.IsStanding(region, s));
         }
 
         /// <summary>

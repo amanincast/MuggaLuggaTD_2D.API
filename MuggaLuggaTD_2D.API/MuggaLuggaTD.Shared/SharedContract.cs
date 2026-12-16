@@ -459,6 +459,8 @@ namespace MuggaLuggaTD.Shared
         //   realm and it stays open its four hours. A Heart win gives its own chest (Rare, Legendary from empower 5) and
         //   points. Breach, shares and the factions' chip are gone; an eruption is always at full strength.
         //   Before its release it also gained RiftRules.MinimumFightSeconds (#56): the server refuses a rift win faster than that.
-        public const string Version = "2.25.0";
+        // 2.26.0 - A region's rule set (bases B1): WorldRegionData.RuleSet and RegionGenerator's second set, one village and no
+        //   resource sites. No world has it outside Development, and every layout of set 1 is unchanged.
+        public const string Version = "2.26.0";
     }
 }
