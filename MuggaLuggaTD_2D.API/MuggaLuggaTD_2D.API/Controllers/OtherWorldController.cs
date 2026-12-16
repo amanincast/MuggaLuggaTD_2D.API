@@ -77,7 +77,7 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
+        if (!OtherWorldRules.TryParseOffered(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         await _worlds.UnlockAsync(gameInstanceId, userId, which, "debug");
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
@@ -89,7 +89,7 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
+        if (!OtherWorldRules.TryParseOffered(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         await _worlds.SealAsync(gameInstanceId, userId, which);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));

@@ -205,6 +205,22 @@ public class DelveTests : IDisposable
         Assert.NotNull(run.DropsJson);
     }
 
+    /// <summary>No fight can be begun on the Riftborn's roads before their server exists (riftborn-world step 3b).</summary>
+    [Theory]
+    [InlineData("world:riftborn:r1-3:0")]
+    [InlineData("world:riftborn:r1-3:1")]
+    [InlineData("world:riftborn:sovereign")]
+    public async Task APlaceInTheRiftbornsWorld_CannotBeFought(string siteId)
+    {
+        var (instance, company) = await SeedAsync();
+        var request = new PveBeginRequest(siteId, SharedContract.Version, PartyId: company);
+
+        Assert.False(DelveRules.IsSiteId(siteId));
+        Assert.False((await Pve.BeginDelveAsync(instance, TestIds.Player, request)).Outcome.Succeeded);
+        Assert.Equal(PveError.LocationNotFound, (await Pve.BeginAsync(instance, TestIds.Player, request)).Outcome.Error);
+        Assert.Empty(_db.PveRuns);
+    }
+
     [Fact]
     public async Task ALeg_BurnsItsGlimmer_AndWithoutEnoughItIsRefused()
     {

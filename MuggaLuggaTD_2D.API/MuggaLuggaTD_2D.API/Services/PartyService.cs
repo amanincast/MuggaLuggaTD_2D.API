@@ -392,7 +392,7 @@ public partial class PartyService
     {
         if (request.SharedContractVersion != SharedContract.Version)
             return (Mismatch, null);
-        if (!OtherWorldRules.TryParseKey(request.World, out var target))
+        if (!OtherWorldRules.TryParseOffered(request.World, out var target))
             return (new PartyOutcome(PartyError.SiteNotFound, "There is no such world."), null);
         var info = OtherWorldRules.Info(target);
 
