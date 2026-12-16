@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
@@ -40,6 +41,32 @@ public class WorldProvisioningServiceTests : IDisposable
         var world = JsonNode.Parse(row.GameData);
         Assert.Equal(WorldRegionBlob.CurrentFormatVersion, WorldRegionBlob.GetFormatVersion(world));
         Assert.Equal(WorldMapGenerator.DefaultRegionCount, WorldRegionBlob.ReadAllRegions(world).Count);
+    }
+
+    [Theory]
+    [InlineData(null, null, WorldRuleSets.Today)]
+    [InlineData("2", null, WorldRuleSets.Bases)]
+    [InlineData("7", null, WorldRuleSets.Today)]
+    [InlineData(null, WorldRuleSets.Bases, WorldRuleSets.Bases)]
+    public async Task ANewWorldIsPlayedByTheRulesItIsGiven(string? setting, int? asked, int expected)
+    {
+        var instance = await _db.AddInstanceAsync();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [WorldProvisioningService.RuleSetSetting] = setting }).Build();
+        var service = new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance, configuration);
+
+        var row = await service.EnsureWorldAsync(instance.Id, asked);
+
+        Assert.All(WorldRegionBlob.ReadAllRegions(JsonNode.Parse(row.GameData)), r => Assert.Equal(expected, r.RuleSet));
+    }
+
+    [Fact]
+    public async Task AWorldKeepsItsRulesWhenTheServerChangesItsSetting()
+    {
+        var instance = await _db.AddInstanceAsync();
+        var before = (await Service.EnsureWorldAsync(instance.Id)).GameData;
+
+        Assert.Equal(before, (await Service.EnsureWorldAsync(instance.Id, WorldRuleSets.Bases)).GameData);
     }
 
     [Fact]

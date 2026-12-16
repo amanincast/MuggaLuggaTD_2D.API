@@ -31,6 +31,12 @@ namespace MuggaLuggaTD.Shared.World
         /// <summary>Tier drives how rich and how dangerous the interior is.</summary>
         public int Tier = 1;
 
+        /// <summary>
+        /// Which rules it is played by (<see cref="WorldRuleSets"/>); what is inside it depends on it. Set when the world is
+        /// made and never changed. Ask <see cref="WorldRuleSets.IsBases"/>.
+        /// </summary>
+        public int RuleSet = WorldRuleSets.Today;
+
         public LocationOwnership Ownership = LocationOwnership.Neutral;
 
         /// <summary>The API user id of the owning player. Empty for NPC factions and unclaimed land.</summary>
