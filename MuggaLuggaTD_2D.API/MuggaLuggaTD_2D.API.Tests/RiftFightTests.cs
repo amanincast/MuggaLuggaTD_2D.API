@@ -16,7 +16,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// <summary>
 /// Rifts, phase 3: fighting one (Invasions spec §4, §5.3, R3). A rift site is entered by a company at
 /// rest in the rift's region, while the rift is open; a Lesser Rift by its region's owner alone. A win
-/// pays a run ×1.25 and wears the Breach down; one win seals a Lesser Rift. Each site locks its winner
+/// pays a run ×1.25; one win seals a Lesser Rift, and a Great Rift's places are won in order, its Heart sealing it. Each site locks its winner
 /// out for 10 minutes (<see cref="RiftRules.SiteLockout"/>; 20 before 2.19.0).
 /// </summary>
 public class RiftFightTests : IDisposable
@@ -66,7 +66,7 @@ public class RiftFightTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    private async Task<Rift> RiftAsync(RiftKind kind, string regionId, RiftStage stage = RiftStage.Open, int breach = 1000)
+    private async Task<Rift> RiftAsync(RiftKind kind, string regionId, RiftStage stage = RiftStage.Open)
     {
         var now = DateTime.UtcNow;
         var rift = new Rift
@@ -74,10 +74,18 @@ public class RiftFightTests : IDisposable
             GameInstanceId = _realm, SeasonNumber = 1, Kind = kind, EventNumber = 1, RegionId = regionId,
             TargetUserId = kind == RiftKind.Lesser ? TestIds.Player : null, Stage = stage,
             OmenAt = now.AddMinutes(-30), OpensAt = now.AddMinutes(-10), ClosesAt = now.AddHours(1),
-            BreachMax = kind == RiftKind.Lesser ? 1 : breach, Breach = kind == RiftKind.Lesser ? 1 : breach,
+            BreachMax = 1, Breach = 1,
         };
         _db.Rifts.Add(rift);
         await _db.SaveChangesAsync();
+        return rift;
+    }
+
+    /// <summary>A Great Rift in r2 whose places are all open to both players: they won its Breach and Hollow a while ago.</summary>
+    private async Task<Rift> GreatRiftAsync()
+    {
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        foreach (var user in new[] { TestIds.Player, TestIds.Rival }) await Rifts().DebugSetPlacesWonAsync(rift, user, 2);
         return rift;
     }
 
@@ -230,7 +238,7 @@ public class RiftFightTests : IDisposable
     public async Task ACompanyAnywhereInTheRegion_CanEnterAGreatRiftsSite_AndIsToldTheFight()
     {
         await RealmAsync();
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
 
         var (outcome, runId, encounter) = await Pve.BeginRiftAsync(_realm, TestIds.Player,
             await CompanyAtAsync("r2:4", RiftRules.SiteId(rift.Id.ToString(), 1)));
@@ -274,10 +282,10 @@ public class RiftFightTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task AWin_PaysARunAndAQuarter_WearsTheBreach_AndLocksThatSiteForTenMinutes()
+    public async Task AHeartWin_PaysARunAndAQuarter_SealsTheRift_AndLocksThatSiteForTenMinutes()
     {
         await RealmAsync();
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
         string heart = RiftRules.SiteId(rift.Id.ToString(), 2);
 
         var won = await WinAsync(heart, "r2:1");
@@ -289,11 +297,9 @@ public class RiftFightTests : IDisposable
         Assert.Equal(RiftRules.Boosted(plain.Gold), won.Gold);
 
         Assert.NotNull(won.Rift);
-        Assert.Equal(100, won.Rift!.BreachTaken);
-        Assert.Equal(900, won.Rift.Breach);
-        Assert.Equal(RiftStage.Open, won.Rift.Stage);
+        Assert.Equal((true, ItemRarityTypes.Rare, false, RiftStage.Open), (won.Rift!.SealedByMe, won.Rift.Chest, won.Rift.Late, won.Rift.Stage));
         var mine = await _db.RiftContributions.AsNoTracking().SingleAsync(c => c.RiftId == rift.Id);
-        Assert.Equal((TestIds.Player, 100, 1), (mine.UserId, mine.Breach, mine.Wins));
+        Assert.Equal((TestIds.Player, 1), (mine.UserId, mine.Wins));
         Assert.True(won.LockedUntil > DateTime.UtcNow.AddMinutes(9));
 
         // The same site is locked to them; the rift's other sites are not, and nor is it to anyone else.
@@ -309,6 +315,46 @@ public class RiftFightTests : IDisposable
         var clears = await Pve.ClearsAsync(_realm, TestIds.Player);
         var locked = Assert.Single(clears.Clears, c => c.SiteId == heart);
         Assert.InRange((locked.LockedUntil - DateTime.UtcNow).TotalMinutes, 9, 10.1);
+    }
+
+    [Fact]
+    public async Task AGreatRiftsPlaces_AreEnteredInOrder_AndAWinCountsAtTheNextRift()
+    {
+        await RealmAsync();
+        var rift = await RiftAsync(RiftKind.Great, "r2");
+        async Task<PveError?> Begin(Rift at, int index)
+        {
+            var (outcome, _, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player,
+                await CompanyAtAsync("r2:0", RiftRules.SiteId(at.Id.ToString(), index)));
+            return outcome.Succeeded ? null : outcome.Error;
+        }
+
+        Assert.Equal(PveError.NotPveTarget, await Begin(rift, 1));
+        Assert.Equal(PveError.NotPveTarget, await Begin(rift, 2));
+        var won = await WinAsync(RiftRules.SiteId(rift.Id.ToString(), 0), "r2:0");
+        Assert.Equal((false, null, false), (won.Rift!.SealedByMe, won.Rift.Chest, won.Rift.Late));
+        Assert.Null(await Begin(rift, 1));
+        Assert.Equal(PveError.NotPveTarget, await Begin(rift, 2));
+
+        // Out of time. At the next rift they go on from the Hollow.
+        (await _db.Rifts.SingleAsync(r => r.Id == rift.Id)).Stage = RiftStage.Erupted;
+        var next = await RiftAsync(RiftKind.Great, "r2");
+        next.EventNumber = 2;
+        await _db.SaveChangesAsync();
+        Assert.Null(await Begin(next, 1));
+        Assert.Equal(PveError.NotPveTarget, await Begin(next, 2));
+    }
+
+    [Fact]
+    public async Task NobodyGoesInto_AGreatRift_WhoseTimeIsUp_ThoughTheSweepHasNotClosedIt()
+    {
+        await RealmAsync();
+        var rift = await GreatRiftAsync();
+        rift.ClosesAt = DateTime.UtcNow.AddSeconds(-5);
+        await _db.SaveChangesAsync();
+
+        var (late, _, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:0", RiftRules.SiteId(rift.Id.ToString(), 2)));
+        Assert.Equal(PveError.NotPveTarget, late.Error);
     }
 
     [Fact]
@@ -350,11 +396,11 @@ public class RiftFightTests : IDisposable
     }
 
     [Fact]
-    public async Task ARiftThatClosedMidFight_StillPaysTheRun_ButTakesNoBreach()
+    public async Task ARiftThatEruptedMidFight_StillPaysTheRunAndTheHeartsChest_ButIsNotSealed()
     {
         await RealmAsync();
-        var rift = await RiftAsync(RiftKind.Great, "r2");
-        string site = RiftRules.SiteId(rift.Id.ToString(), 0);
+        var rift = await GreatRiftAsync();
+        string site = RiftRules.SiteId(rift.Id.ToString(), 2);
         var (began, runId, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:0", site));
         Assert.True(began.Succeeded, began.Message);
 
@@ -367,8 +413,9 @@ public class RiftFightTests : IDisposable
         var (claimed, response, _) = await Pve.ClaimAsync(_realm, TestIds.Player, "p", new PveClaimRequest(runId, SharedContract.Version));
         Assert.True(claimed.Succeeded, claimed.Message);
         Assert.True(response!.Experience > 0);
-        Assert.Equal(0, response.Rift!.BreachTaken);
-        Assert.Equal(RiftStage.Erupted, response.Rift.Stage);
+        Assert.Equal((false, ItemRarityTypes.Rare, true, RiftStage.Erupted),
+            (response.Rift!.SealedByMe, response.Rift.Chest, response.Rift.Late, response.Rift.Stage));
+        Assert.Null((await _db.Rifts.AsNoTracking().SingleAsync(r => r.Id == rift.Id)).SealedAt);
     }
 
     // -----------------------------------------------------------------
@@ -380,7 +427,7 @@ public class RiftFightTests : IDisposable
     {
         await RealmAsync();
         TestDrops.Droppable(_content);
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
         string heart = RiftRules.SiteId(rift.Id.ToString(), 2);
 
         var (began, runId, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", heart));
@@ -407,7 +454,7 @@ public class RiftFightTests : IDisposable
     {
         await RealmAsync();
         TestDrops.Droppable(_content);
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
         string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
 
         var (began, runId, encounter) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
@@ -434,7 +481,7 @@ public class RiftFightTests : IDisposable
     {
         await RealmAsync();
         TestDrops.Droppable(_content);
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
         string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
 
         var (began, first, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
@@ -457,7 +504,7 @@ public class RiftFightTests : IDisposable
     {
         await RealmAsync();
         TestDrops.Droppable(_content);
-        var rift = await RiftAsync(RiftKind.Great, "r2");
+        var rift = await GreatRiftAsync();
         string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
 
         // Settled (won or given up): the next attempt is a new fight with its own drops.

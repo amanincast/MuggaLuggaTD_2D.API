@@ -180,16 +180,15 @@ public record RiftEncounterDto(
     /// <summary>The level it was empowered to (2.19.0), which the client's enemies fight at; 0 for a plain fight.</summary>
     int Empower = 0);
 
-/// <summary>What a win at a rift site did to the rift: the Breach it wore away, and whether that sealed it.</summary>
+/// <summary>What a win at a rift site did (2.25.0): whether it sealed the rift, the chest it gave or raised, and whether the rift had closed before it.</summary>
 public record RiftWinDto(
     Guid RiftId,
     MuggaLuggaTD.Shared.Gameplay.RiftKind Kind,
     int SiteIndex,
-    int BreachTaken,
-    int Breach,
-    int BreachMax,
     MuggaLuggaTD.Shared.Gameplay.RiftStage Stage,
     bool SealedByMe,
+    Enums.ItemRarityTypes? Chest = null,
+    bool Late = false,
     int Empower = 0);
 
 /// <summary>

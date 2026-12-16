@@ -21,7 +21,7 @@ public record SeasonStandingEntry(
     int RegionsHeld,
     /// <summary>Seasons this player has won, anywhere: the crown beside their name. Factions have none.</summary>
     int Crowns = 0,
-    /// <summary>Great Rifts sealed this season with this player among the top three: the Rift Warden mark (Invasions row 6).</summary>
+    /// <summary>Great Rifts this player sealed this season: the Rift Warden mark (Invasions row 6).</summary>
     int Wardens = 0
 );
 

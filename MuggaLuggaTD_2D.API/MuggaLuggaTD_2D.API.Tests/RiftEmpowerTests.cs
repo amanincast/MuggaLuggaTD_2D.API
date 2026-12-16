@@ -14,8 +14,8 @@ using MuggaLuggaTD_2D.API.Tests.TestSupport;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// Empowered Great Rift fights (Mike, 2026-12-12): Dark crystals spent going in buy tougher enemies, more Breach and more
-/// pay. Paid on every entry and lost with the fight; handed back only when the rift is gone from the realm.
+/// Empowered Great Rift fights (Mike, 2026-12-12): Dark crystals spent going in buy tougher enemies, more pay and, from
+/// level 5, the Heart's better chest. Paid on every entry and lost with the fight; handed back only when the rift is gone from the realm.
 /// </summary>
 public class RiftEmpowerTests : IDisposable
 {
@@ -46,7 +46,7 @@ public class RiftEmpowerTests : IDisposable
         }
     }
 
-    private async Task<Rift> RealmWithRiftAsync(RiftKind kind = RiftKind.Great, int breach = 1000)
+    private async Task<Rift> RealmWithRiftAsync(RiftKind kind = RiftKind.Great)
     {
         _realm = (await _db.AddInstanceAsync()).Id;
         await _db.AddWorldAsync(_realm, TestWorld.Blob(
@@ -69,10 +69,20 @@ public class RiftEmpowerTests : IDisposable
             GameInstanceId = _realm, SeasonNumber = 1, Kind = kind, EventNumber = 1, RegionId = region, Stage = RiftStage.Open,
             TargetUserId = kind == RiftKind.Lesser ? TestIds.Player : null,
             OmenAt = now.AddMinutes(-30), OpensAt = now.AddMinutes(-10), ClosesAt = now.AddHours(1),
-            BreachMax = kind == RiftKind.Lesser ? 1 : breach, Breach = kind == RiftKind.Lesser ? 1 : breach,
+            BreachMax = 1, Breach = 1,
         };
         _db.Rifts.Add(rift);
         await _db.SaveChangesAsync();
+        // Its places are won in order: theirs are all open.
+        if (kind == RiftKind.Great)
+        {
+            for (int i = 0; i < RiftRules.HeartIndex; i++)
+                _db.PlayerSiteClears.Add(new PlayerSiteClear
+                {
+                    GameInstanceId = _realm, UserId = TestIds.Player, SiteId = RiftRules.SiteId(rift.Id.ToString(), i), LastClearedAt = now.AddHours(-2),
+                });
+            await _db.SaveChangesAsync();
+        }
         return rift;
     }
 
@@ -104,19 +114,17 @@ public class RiftEmpowerTests : IDisposable
     // -----------------------------------------------------------------
 
     [Theory]
-    [InlineData(0, 0, 1.0, 1.0, 100, 1.0)]
-    [InlineData(1, 1, 1.2, 1.12, 125, 1.1)]
-    [InlineData(5, 15, 2.0, 1.6, 225, 1.5)]
-    [InlineData(10, 55, 3.0, 2.2, 350, 2.0)]
-    public void TheDial_IsTheOneMikeChose(int level, int cost, double health, double damage, int heartBreach, double pay)
+    [InlineData(0, 0, 1.0, 1.0, 1.0)]
+    [InlineData(1, 1, 1.2, 1.12, 1.1)]
+    [InlineData(5, 15, 2.0, 1.6, 1.5)]
+    [InlineData(10, 55, 3.0, 2.2, 2.0)]
+    public void TheDial_IsTheOneMikeChose(int level, int cost, double health, double damage, double pay)
     {
         Assert.Equal(cost, RiftEmpowerRules.Cost(level));
         Assert.Equal(health, RiftEmpowerRules.HealthFactor(level), 6);
         Assert.Equal(damage, RiftEmpowerRules.DamageFactor(level), 6);
-        Assert.Equal(heartBreach, RiftRules.BreachPerWin(RiftKind.Great, RiftRules.HeartIndex, level));
         Assert.Equal(pay, RiftEmpowerRules.PayFactor(level), 6);
         Assert.Equal(level / 2, RiftEmpowerRules.Shards(level));
-        Assert.Equal(int.MaxValue, RiftRules.BreachPerWin(RiftKind.Lesser, 0, level));
         Assert.Equal(RiftRules.Boosted(1000), RiftEmpowerRules.Paid(1000, 0));
     }
 
@@ -309,7 +317,7 @@ public class RiftEmpowerTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task AWin_TakesMoreBreach_AllOfItTheirs_AndPaysMore()
+    public async Task AHeartWonAtTen_PaysMore_AndItsChestIsLegendary()
     {
         var rift = await RealmWithRiftAsync();
         await GiveAsync(0, 0, 4);
@@ -321,8 +329,8 @@ public class RiftEmpowerTests : IDisposable
         var (outcome, won) = await ClaimAsync(run, kills: 1);
 
         Assert.True(outcome.Succeeded, outcome.Message);
-        Assert.Equal((350, 650, 10), (won!.Rift!.BreachTaken, won.Rift.Breach, won.Rift.Empower));
-        Assert.Equal(350, (await _db.RiftContributions.AsNoTracking().SingleAsync()).Breach);
+        Assert.Equal((true, ItemRarityTypes.Legendary, 10), (won!.Rift!.SealedByMe, won.Rift.Chest, won.Rift.Empower));
+        Assert.Equal(ItemRarityTypes.Legendary, (await _db.RiftContributions.AsNoTracking().SingleAsync()).ChestRarity);
         var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 2), RiftRules.SiteTier(RiftKind.Great, 4, 2),
             _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
         Assert.Equal(RiftEmpowerRules.Paid(plain.Experience, 10), won.Experience);
@@ -333,33 +341,23 @@ public class RiftEmpowerTests : IDisposable
     }
 
     [Fact]
-    public async Task AWin_TakesNoMoreThanIsLeft()
-    {
-        var rift = await RealmWithRiftAsync(breach: 60);
-        await GiveAsync(55);
-        var (_, run, _) = await BeginAsync(rift, 2, 10);
-        var (_, won) = await ClaimAsync(run);
-        Assert.Equal((60, RiftStage.Sealed, true), (won!.Rift!.BreachTaken, won.Rift.Stage, won.Rift.SealedByMe));
-        Assert.Equal((0, 0, 0), await HeldAsync());
-    }
-
-    [Fact]
-    public async Task GivingUp_LosesTheCrystals_AndTakesNoBreach()
+    public async Task GivingUp_LosesTheCrystals_AndSealsNothing()
     {
         var rift = await RealmWithRiftAsync();
         await GiveAsync(10);
-        var (_, run, _) = await BeginAsync(rift, 0, 4);
+        var (_, run, _) = await BeginAsync(rift, 2, 4);
         var (gaveUp, _) = await Pve.AbandonAsync(_realm, TestIds.Player, new PveAbandonRequest(run, SharedContract.Version));
         Assert.True(gaveUp.Succeeded, gaveUp.Message);
         Assert.Equal((0, 0, 0), await HeldAsync());
-        Assert.Equal(1000, (await _db.Rifts.AsNoTracking().SingleAsync()).Breach);
+        Assert.Null((await _db.Rifts.AsNoTracking().SingleAsync()).SealedAt);
+        Assert.Empty(await _db.RiftContributions.AsNoTracking().ToListAsync());
         Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);
     }
 
     [Theory]
     [InlineData(RiftStage.Erupted)]
     [InlineData(RiftStage.Sealed)]
-    public async Task ARiftThatClosedMidFight_StillPaysTheEmpoweredWin_AndTakesNoBreach(RiftStage closed)
+    public async Task ARiftThatClosedMidFight_StillPaysTheEmpoweredWin(RiftStage closed)
     {
         var rift = await RealmWithRiftAsync();
         await GiveAsync(1, 1, 1);
@@ -373,16 +371,16 @@ public class RiftEmpowerTests : IDisposable
         var (outcome, won) = await ClaimAsync(run, kills: 1);
 
         Assert.True(outcome.Succeeded, outcome.Message);
-        Assert.Equal((0, 5, false), (won!.Rift!.BreachTaken, won.Rift.Empower, won.Rift.SealedByMe));
+        Assert.Equal((true, 5, false), (won!.Rift!.Late, won.Rift.Empower, won.Rift.SealedByMe));
         var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 0), RiftRules.SiteTier(RiftKind.Great, 4, 0),
             _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
         Assert.Equal((RiftEmpowerRules.Paid(plain.Experience, 5), RiftEmpowerRules.Paid(plain.Gold, 5)), (won.Experience, won.Gold));
         Assert.Single(won.Items);
         Assert.Contains(won.Materials!, m => m.MaterialName == RiftLoot.ShardName);
-        // The crystals bought it: they stay spent, the rift keeps its Breach, and nobody earns a share of its chest.
+        // The crystals bought it: they stay spent, the rift stays as it ended, and its Breach gives no chest.
         Assert.Equal((1, 1, 0), await HeldAsync());
-        Assert.Equal((1000, closed), await _db.Rifts.AsNoTracking().Select(r => new ValueTuple<int, RiftStage>(r.Breach, r.Stage)).SingleAsync());
-        Assert.Empty(await _db.RiftContributions.AsNoTracking().ToListAsync());
+        Assert.Equal(closed, (await _db.Rifts.AsNoTracking().SingleAsync()).Stage);
+        Assert.Null((await _db.RiftContributions.AsNoTracking().SingleAsync()).ChestRarity);
         Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);
     }
 

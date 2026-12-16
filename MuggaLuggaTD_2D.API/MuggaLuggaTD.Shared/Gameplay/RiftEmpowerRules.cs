@@ -7,8 +7,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
     /// Empowering a Great Rift fight (Mike, 2026-12-12): before going in, a player may spend Dark crystals to make the fight
-    /// harder and its win worth more. A dial from 0 to <see cref="MaxLevel"/>: each level adds the same to the enemies, the
-    /// Breach a win takes (which is the player's own contribution) and the pay, and costs more than the last.
+    /// harder and its win worth more. A dial from 0 to <see cref="MaxLevel"/>: each level adds the same to the enemies and the
+    /// pay, and costs more than the last. From <see cref="RiftRules.LegendaryFromEmpower"/> a Heart's chest is Legendary.
     ///
     /// <para>Paid on every entry, starting again included, and gone if the fight is lost: that is the risk. The enemies' own
     /// part is the client's to apply, as every combat number is. The high levels are meant to be brutal.</para>
@@ -21,7 +21,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const double HealthPerLevel = 0.20;
         /// <summary>Was 0.07: a party of level 23 cleared a level 25 Heart at empower 10 with ease (Mike, 2026-12-12).</summary>
         public const double DamagePerLevel = 0.12;
-        public const double BreachPerLevel = 0.25;
         public const double PayPerLevel = 0.10;
 
         /// <summary>One more Rift Shard at every this many levels.</summary>
@@ -42,7 +41,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static double HealthFactor(int level) => 1 + HealthPerLevel * Clamped(level);
         public static double DamageFactor(int level) => 1 + DamagePerLevel * Clamped(level);
-        public static double BreachFactor(int level) => 1 + BreachPerLevel * Clamped(level);
 
         /// <summary>What the win's experience, gold and materials are multiplied by (Rift Shards have their own rule).</summary>
         public static double PayFactor(int level) => 1 + PayPerLevel * Clamped(level);

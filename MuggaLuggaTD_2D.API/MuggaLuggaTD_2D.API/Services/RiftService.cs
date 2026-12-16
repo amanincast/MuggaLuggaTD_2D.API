@@ -11,20 +11,27 @@ using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
-public record RiftContributor(string Name, int Breach, bool Me);
-
+/// <summary>
+/// A rift as one player sees it. A Great Rift with <c>SealedAt</c> set is safe, and still open to fight while its stage is
+/// Open. <c>Places</c> is how many of its places this player may enter, the first ones (<see cref="RiftRules.PlacesOpen"/>).
+/// </summary>
 public record RiftView(
     Guid Id, RiftKind Kind, RiftStage Stage, string RegionId, string? TargetUserId, string? TargetName,
     DateTime OmenAt, DateTime OpensAt, DateTime ClosesAt, DateTime? InvadedAt,
-    int BreachMax, int Breach, DateTime? SealedAt, string? SealedByName,
-    int MyBreach, ItemRarityTypes? MyChest, bool MyChestOpened, List<RiftContributor> Top,
+    DateTime? SealedAt, string? SealedByName,
+    ItemRarityTypes? MyChest, bool MyChestOpened, int Places,
     RiftContractView? Contract = null, RiftEruption Eruption = RiftEruption.None);
 
 /// <summary>
 /// The rifts a realm's map shows: every live one, and the recently ended ones. <c>Scars</c> are the regions where a Great
-/// Rift was sealed this season: the hex keeps a faint mark until the season ends (§2.3, phase 7).
+/// Rift was sealed this season: the hex keeps a faint mark until the season ends (§2.3, phase 7). <c>ScarNames</c> says who
+/// sealed the latest one in each.
 /// </summary>
-public record RiftsResponse(List<RiftView> Live, List<RiftView> Recent, List<string>? Scars = null);
+public record RiftsResponse(List<RiftView> Live, List<RiftView> Recent, List<string>? Scars = null,
+    Dictionary<string, string>? ScarNames = null);
+
+/// <summary>What a won rift fight did (<see cref="RiftService.RecordWinAsync"/>): whether it sealed the rift, and the chest it gave or raised.</summary>
+public record RiftWinResult(bool Sealed = false, ItemRarityTypes? Chest = null);
 
 /// <summary>What the hub sends when a rift changes stage; the client asks for the rest.</summary>
 public record RiftUpdatedNotification(Guid RiftId, RiftKind Kind, RiftStage Stage, string RegionId);
@@ -35,9 +42,9 @@ public enum RiftChestError { None, NoSuchRift, NoChest, AlreadyOpened, NothingTo
 
 /// <summary>
 /// Rifts from other realms (Invasions spec, revision R1–R7; phase 1, "the rift's life"). Announces
-/// each rift when <see cref="RiftRules"/> says it is due, opens it, and when its time runs out erupts a
-/// Great Rift or invades a Lesser Rift's region. Wins wear a rift's Breach down
-/// (<see cref="RecordWinAsync"/>), and the win that empties it seals it and pays.
+/// each rift when <see cref="RiftRules"/> says it is due, opens it, and when its time runs out erupts an unsealed
+/// Great Rift or invades a Lesser Rift's region. Wins are <see cref="RecordWinAsync"/>'s: one seals a Lesser Rift, and the
+/// first at a Great Rift's Heart seals it for the realm. It stays open to fight until its time is up (long-road §4.4).
 ///
 /// <para>Advanced once a minute by the <see cref="SiegeScheduler"/>, and by every read of a realm's
 /// rifts first, so a restart never skips one. An erupting Great Rift hands its region to the Riftborn faction
@@ -45,7 +52,6 @@ public enum RiftChestError { None, NoSuchRift, NoChest, AlreadyOpened, NothingTo
 /// </summary>
 public partial class RiftService
 {
-    private const int TopShown = 10;
     private static readonly TimeSpan RecentFor = TimeSpan.FromHours(24);
 
     private readonly ApplicationDbContext _context;
@@ -133,11 +139,10 @@ public partial class RiftService
 
         changed += await FollowTheLandAsync(gameInstanceId, instance.SeasonNumber, regions);
 
-        int active = await ActivePlayersAsync(gameInstanceId, now);
-        if (active == 0) return changed;
+        if (await ActivePlayersAsync(gameInstanceId, now) == 0) return changed;
 
         foreach (var kind in new[] { RiftKind.Great, RiftKind.Lesser })
-            if (await AnnounceIfDueAsync(instance, kind, regions, active, now) != null) changed++;
+            if (await AnnounceIfDueAsync(instance, kind, regions, now) != null) changed++;
         return changed;
     }
 
@@ -206,7 +211,8 @@ public partial class RiftService
         {
             if (rift.Kind == RiftKind.Great)
             {
-                rift.Stage = RiftStage.Erupted;
+                // Sealed while it was open: the land is safe, and only now is the tear gone.
+                rift.Stage = rift.SealedAt != null ? RiftStage.Sealed : RiftStage.Erupted;
             }
             else
             {
@@ -234,7 +240,7 @@ public partial class RiftService
 
     /// <summary>
     /// What an erupted Great Rift does to its region (R8): wild land becomes the Riftborn's, held land gets a Riftborn
-    /// siege sized by the Breach left, and past the season's cap on land from eruptions the Riftborn surge instead.
+    /// siege, and past the season's cap on land from eruptions the Riftborn surge instead.
     /// Only the request that moved the rift to Erupted gets here, so it happens once.
     /// </summary>
     private async Task EruptAsync(Rift rift)
@@ -245,8 +251,7 @@ public partial class RiftService
             int landErupted = await _context.Rifts.AsNoTracking().CountAsync(r =>
                 r.GameInstanceId == rift.GameInstanceId && r.SeasonNumber == rift.SeasonNumber && r.Id != rift.Id &&
                 (r.Eruption == RiftEruption.Seized || r.Eruption == RiftEruption.Besieged));
-            rift.Eruption = await _factions.EruptAsync(rift.GameInstanceId, rift.RegionId, rift.Breach, rift.BreachMax,
-                landErupted, rift.ClosesAt);
+            rift.Eruption = await _factions.EruptAsync(rift.GameInstanceId, rift.RegionId, landErupted, rift.ClosesAt);
             await _context.SaveChangesAsync();
         }
         catch (Exception ex)
@@ -299,8 +304,7 @@ public partial class RiftService
     /// Announces the next rift of <paramref name="kind"/> if its omen is due: a Great Rift once the last
     /// is over, a Lesser Rift in an online player's region. Null if none was announced.
     /// </summary>
-    private async Task<Rift?> AnnounceIfDueAsync(GameInstance instance, RiftKind kind, IReadOnlyList<WorldRegionData> regions,
-        int activePlayers, DateTime now)
+    private async Task<Rift?> AnnounceIfDueAsync(GameInstance instance, RiftKind kind, IReadOnlyList<WorldRegionData> regions, DateTime now)
     {
         var mine = await _context.Rifts.AsNoTracking()
             .Where(r => r.GameInstanceId == instance.Id && r.SeasonNumber == instance.SeasonNumber && r.Kind == kind)
@@ -333,7 +337,9 @@ public partial class RiftService
         }
         if (region == null) return null;
 
-        int breach = kind == RiftKind.Great ? RiftRules.BreachMax(activePlayers) : 1;
+        // The season's first Great Rift waits for a hero strong enough to fight one (riftborn-world D8). Asked last: it reads saves.
+        if (kind == RiftKind.Great && mine.Count == 0 && !await HeroIsReadyAsync(instance)) return null;
+
         var rift = new Rift
         {
             GameInstanceId = instance.Id,
@@ -346,13 +352,49 @@ public partial class RiftService
             OmenAt = now,
             OpensAt = opens,
             ClosesAt = opens + RiftRules.OpenForOf(kind),
-            BreachMax = breach,
-            Breach = breach,
+            BreachMax = 1,
+            Breach = 1,
         };
         if (!await TryAddAsync(rift)) return null;
 
         await AnnounceOmenAsync(rift, regions);
         return rift;
+    }
+
+    /// <summary>
+    /// For a realm and season where nobody had a hero of <see cref="RiftRules.GreatHeroLevel"/>: the newest save read when
+    /// that was found. Rifts advance every minute and on every read, so only saves written since are read again.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid Realm, int Season), DateTime> NoHeroUpTo = new();
+
+    /// <summary>Whether any member of the realm has a hero of <see cref="RiftRules.GreatHeroLevel"/>. Who met the mark is logged.</summary>
+    private async Task<bool> HeroIsReadyAsync(GameInstance instance)
+    {
+        var key = (instance.Id, instance.SeasonNumber);
+        var saves = _context.PlayerGameData.AsNoTracking().Where(p => p.GameInstanceId == instance.Id);
+        if (NoHeroUpTo.TryGetValue(key, out var upTo))
+        {
+            // A minute's overlap, for a save stamped before that read and committed after it.
+            var since = upTo.AddMinutes(-1);
+            saves = saves.Where(p => p.UpdatedAt >= since);
+        }
+
+        var newest = upTo;
+        foreach (var row in await saves.Select(p => new { p.UserId, p.UpdatedAt }).ToListAsync())
+        {
+            var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, instance.Id, row.UserId);
+            long highest = save?.Characters?.Where(c => c != null).Select(c => c.Level).DefaultIfEmpty(0).Max() ?? 0;
+            if (RiftRules.GreatMayOpen(highest))
+            {
+                _sessionLog.Log("RIFT", $"realm={instance.Id} season={instance.SeasonNumber} Great Rifts may open: " +
+                    $"user={row.UserId} has a hero of level {highest}");
+                return true;
+            }
+            if (row.UpdatedAt > newest) newest = row.UpdatedAt;
+        }
+        // Only once every save was read and none qualified: a hero found above is found again if the rift could not be added.
+        if (newest > DateTime.MinValue) NoHeroUpTo[key] = newest;
+        return false;
     }
 
     /// <summary>Adds a new rift; false if another request announced the same one first (the unique number).</summary>
@@ -391,7 +433,7 @@ public partial class RiftService
         }
 
         _sessionLog.Log("RIFT", $"realm={rift.GameInstanceId} rift={rift.Id} kind={rift.Kind} #{rift.EventNumber} " +
-            $"region={rift.RegionId} omen opens={rift.OpensAt:O} breach={rift.BreachMax} target={rift.TargetUserId}");
+            $"region={rift.RegionId} omen opens={rift.OpensAt:O} target={rift.TargetUserId}");
         await BroadcastAsync(rift);
     }
 
@@ -421,101 +463,128 @@ public partial class RiftService
     }
 
     // -----------------------------------------------------------------
-    // Wearing it down, and sealing it
+    // Winning at it, and sealing it
     // -----------------------------------------------------------------
 
     /// <summary>
-    /// A win against the rift: takes up to <paramref name="breach"/> off it (all of a Lesser Rift's one
-    /// point), credits the player, and seals it if that emptied it. Returns what was taken, or 0 if the
-    /// rift could not be fought. Two wins at once are both counted, and only one of them seals it.
-    /// Who may fight it is the caller's to check.
+    /// A win at one of the rift's places. One win seals a Lesser Rift and gives its closer the chest. A Great Rift's
+    /// <b>Heart</b> gives its winner a chest of their own, once a rift, and the first one while it is open seals it for the
+    /// realm; a later win at a higher empower raises a chest still unopened. A Great Rift that closed mid-fight still gives
+    /// the chest, since the fight was begun in time, but is not sealed by it. Who may fight it is the caller's to check.
     /// </summary>
-    public async Task<int> RecordWinAsync(Guid riftId, string userId, int breach)
+    public async Task<RiftWinResult> RecordWinAsync(Guid riftId, string userId, int index, int empower = 0)
     {
-        int taken = 0;
-        bool sealedNow = false;
+        bool sealedNow = false, firstChest = false;
+        ItemRarityTypes? chest = null;
         Rift? rift = null;
 
         await Concurrency.RetryAsync(_context, async () =>
         {
+            // Both rows afresh on every try. A lost race reloads only the row that lost it, and this player's still carrying the
+            // last try's chest would read as "already had one": no points and no letter.
+            foreach (var tracked in _context.ChangeTracker.Entries<RiftContribution>()
+                         .Where(e => e.Entity.RiftId == riftId && e.Entity.UserId == userId).ToList())
+                tracked.State = EntityState.Detached;
             await Concurrency.RefreshAsync<Rift>(_context, r => r.Id == riftId);
             rift = await _context.Rifts.FirstOrDefaultAsync(r => r.Id == riftId);
-            taken = 0;
-            sealedNow = false;
-            if (rift == null || !RiftRules.CanSeal(rift.Stage) || rift.Breach <= 0) return;
+            (sealedNow, firstChest, chest) = (false, false, null);
+            if (rift == null) return;
 
-            var mine = _context.RiftContributions.Local.FirstOrDefault(c => c.RiftId == riftId && c.UserId == userId)
-                ?? await _context.RiftContributions.FirstOrDefaultAsync(c => c.RiftId == riftId && c.UserId == userId);
+            var now = Clock();
+            bool great = rift.Kind == RiftKind.Great;
+            // By the clock, not the stage alone: the stage moves on a sweep, up to a minute late.
+            bool open = RiftRules.CanFight(rift.Stage) && (!great || now < rift.ClosesAt);
+            if (!great && !open) return;
+
+            var mine = await _context.RiftContributions.FirstOrDefaultAsync(c => c.RiftId == riftId && c.UserId == userId);
             if (mine == null)
             {
                 mine = new RiftContribution { RiftId = riftId, UserId = userId };
                 _context.RiftContributions.Add(mine);
             }
-
-            var now = Clock();
-            taken = rift.Kind == RiftKind.Lesser ? rift.Breach : Math.Clamp(breach, 0, rift.Breach);
-            rift.Breach -= taken;
-            mine.Breach += taken;
             mine.Wins++;
             mine.LastWinAt = now;
 
-            if (rift.Breach == 0)
+            if (!great || index == RiftRules.HeartIndex)
             {
-                sealedNow = true;
-                rift.Stage = RiftStage.Sealed;
-                rift.SealedAt = now;
-                rift.SealedByUserId = userId;
+                var earned = great ? RiftRules.GreatChest(empower) : RiftRules.LesserChest;
+                firstChest = mine.ChestRarity == null;
+                if (firstChest || (mine.ChestOpenedAt == null && earned > mine.ChestRarity)) mine.ChestRarity = chest = earned;
+
+                if (open && rift.SealedAt == null)
+                {
+                    sealedNow = true;
+                    rift.SealedAt = now;
+                    rift.SealedByUserId = userId;
+                    // A Great Rift stays open to the rest of the realm until its time is up (long-road §4.4).
+                    if (!great) rift.Stage = RiftStage.Sealed;
+                }
             }
             await _context.SaveChangesAsync();
         });
+        if (rift == null) return new RiftWinResult();
 
-        if (sealedNow && rift != null)
-        {
-            if (rift.Kind == RiftKind.Lesser) await SettleContractAsync(rift, userId);
-            await PayAsync(rift);
-        }
-        else if (taken > 0 && rift != null) await BroadcastAsync(rift);   // the Breach bars move for everyone
-        return taken;
+        if (sealedNow && rift.Kind == RiftKind.Lesser) await SettleContractAsync(rift, userId);
+        await PayAsync(rift, userId, sealedNow, firstChest, chest);
+        return new RiftWinResult(sealedNow, chest);
     }
 
-    /// <summary>
-    /// A sealed rift's pay: each contributor's chest (rolled when opened), season points, a letter, and
-    /// the war log line. A Lesser Rift pays its sealer alone.
-    /// </summary>
-    private async Task PayAsync(Rift rift)
+    /// <summary>What a win brought beyond its run: season points, the letter with its chest, and the war log line if it sealed the rift.</summary>
+    private async Task PayAsync(Rift rift, string userId, bool sealedNow, bool firstChest, ItemRarityTypes? chest)
     {
-        var shares = await _context.RiftContributions.Where(c => c.RiftId == rift.Id).ToListAsync();
-        var ranked = shares.Where(s => s.Breach > 0).OrderByDescending(s => s.Breach).ToList();
+        bool great = rift.Kind == RiftKind.Great;
+        double points = great
+            ? (firstChest ? RiftRules.GreatHeartPoints : 0) + (sealedNow ? RiftRules.GreatSealPoints : 0)
+            : sealedNow ? RiftRules.LesserSealPoints : 0;
+        if (_scores != null && points > 0) await _scores.AwardAsync(rift.GameInstanceId, userId, SeasonDeed.RiftSealed, points);
 
-        foreach (var (share, index) in ranked.Select((s, i) => (s, i)))
+        if (_letters != null && chest != null)
         {
-            double part = rift.BreachMax <= 0 ? 0 : (double)share.Breach / rift.BreachMax;
-            share.ChestRarity = rift.Kind == RiftKind.Great ? RiftRules.GreatChestFor(part, index + 1) : RiftRules.LesserChest;
-        }
-        await Concurrency.RetryAsync(_context, () => _context.SaveChangesAsync());
-
-        foreach (var share in ranked)
-        {
-            double part = rift.BreachMax <= 0 ? 0 : (double)share.Breach / rift.BreachMax;
-            double points = rift.Kind == RiftKind.Great ? RiftRules.GreatSealPoints(part) : RiftRules.LesserSealPoints;
-            if (_scores != null) await _scores.AwardAsync(rift.GameInstanceId, share.UserId, SeasonDeed.RiftSealed, points);
-
-            if (_letters != null && share.ChestRarity != null)
-                await _letters.SendAsync(rift.GameInstanceId, share.UserId, LetterKind.RiftSealed, rift.SealedAt ?? Clock(),
-                    $"rift:{rift.Id}:sealed", rift.RegionId, rift.Id.ToString(),
-                    detail: $"{rift.Kind}:{share.ChestRarity}:{(int)Math.Round(part * 100)}");
+            string key = $"rift:{rift.Id}:sealed";
+            string detail = $"{rift.Kind}:{chest}:{(rift.SealedByUserId == userId ? "sealed" : "won")}";
+            if (firstChest)
+                await _letters.SendAsync(rift.GameInstanceId, userId, LetterKind.RiftSealed, Clock(), key, rift.RegionId, rift.Id.ToString(), detail: detail);
+            else
+                await _letters.AmendAsync(rift.GameInstanceId, userId, key, detail);
         }
 
-        if (_warLog != null)
-            await _warLog.RecordAsync(rift.GameInstanceId, WarLogKind.RiftSealed, rift.SealedByUserId,
-                rift.Kind == RiftKind.Lesser ? rift.TargetUserId : null, rift.RegionId, rift.Kind.ToString(), rift.SealedAt);
-
-        _sessionLog.Log("RIFT", $"realm={rift.GameInstanceId} rift={rift.Id} kind={rift.Kind} region={rift.RegionId} " +
-            $"sealed by={rift.SealedByUserId} paid={ranked.Count}");
+        if (sealedNow)
+        {
+            if (_warLog != null)
+                await _warLog.RecordAsync(rift.GameInstanceId, WarLogKind.RiftSealed, userId,
+                    great ? null : rift.TargetUserId, rift.RegionId, rift.Kind.ToString(), rift.SealedAt);
+            _sessionLog.Log("RIFT", $"realm={rift.GameInstanceId} rift={rift.Id} kind={rift.Kind} region={rift.RegionId} sealed by={userId}");
+        }
         await BroadcastAsync(rift);
     }
 
-    /// <summary>Opens this player's chest from a sealed rift: rolled now, at their roster's level, as a quest chest is.</summary>
+    /// <summary>
+    /// The places this player has won at the season's Great Rifts, fight by fight: 0 the Breach, 1 the Hollow, 2 the Heart.
+    /// Only land of <see cref="RiftRules.GreatLeastTier"/> or higher counts (a season begun before 2.25.0 has wins in tier II
+    /// land). Read from the player's site clears, which the season's end and leaving the realm delete. A Lesser Rift never counts.
+    /// </summary>
+    /// <param name="andRift">A rift whose own wins count too, whatever its land: going on at the rift one stands in.</param>
+    public static async Task<HashSet<int>> GreatPlacesWonAsync(ApplicationDbContext context, Guid gameInstanceId, int season,
+        string userId, IReadOnlyList<WorldRegionData> regions, Guid? andRift = null)
+    {
+        var rifts = await context.Rifts.AsNoTracking()
+            .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == season && r.Kind == RiftKind.Great)
+            .Select(r => new { r.Id, r.RegionId }).ToListAsync();
+        var hard = regions.Where(r => r.Tier >= RiftRules.GreatLeastTier).Select(r => r.RegionId).ToHashSet(StringComparer.Ordinal);
+        var counted = rifts.Where(r => hard.Contains(r.RegionId) || r.Id == andRift).Select(r => r.Id).ToHashSet();
+        var won = new HashSet<int>();
+        if (counted.Count == 0) return won;
+
+        var clears = await context.PlayerSiteClears.AsNoTracking()
+            .Where(c => c.GameInstanceId == gameInstanceId && c.UserId == userId && c.SiteId.StartsWith(RiftRules.SitePrefix))
+            .Select(c => c.SiteId).ToListAsync();
+        foreach (var site in clears)
+            if (RiftRules.TryParseSiteId(site, out var id, out int index) && Guid.TryParse(id, out var riftId) && counted.Contains(riftId))
+                won.Add(index);
+        return won;
+    }
+
+    /// <summary>Opens this player's chest from a rift, as soon as they have it: rolled now, at their roster's level, as a quest chest is.</summary>
     public async Task<(RiftChestError Error, RiftChestResponse? Chest)> OpenChestAsync(Guid gameInstanceId, string userId, Guid riftId)
     {
         var rift = await _context.Rifts.AsNoTracking().FirstOrDefaultAsync(r => r.Id == riftId && r.GameInstanceId == gameInstanceId);
@@ -563,17 +632,22 @@ public partial class RiftService
 
         var recentSince = now - RecentFor;
         var live = rifts.Where(r => RiftRules.IsLive(r.Stage)).OrderBy(r => r.OpensAt).ToList();
-        var recent = rifts.Where(r => !RiftRules.IsLive(r.Stage) && (r.SealedAt ?? r.ClosesAt) >= recentSince)
-            .OrderByDescending(r => r.SealedAt ?? r.ClosesAt).ToList();
+        var recent = rifts.Where(r => !RiftRules.IsLive(r.Stage) && EndedAt(r) >= recentSince)
+            .OrderByDescending(EndedAt).ToList();
 
         var ids = live.Concat(recent).Select(r => r.Id).ToList();
-        var shares = await _context.RiftContributions.AsNoTracking().Where(c => ids.Contains(c.RiftId)).ToListAsync();
+        var shares = await _context.RiftContributions.AsNoTracking()
+            .Where(c => c.UserId == userId && ids.Contains(c.RiftId)).ToListAsync();
         var contracts = await _context.RiftContracts.AsNoTracking()
             .Where(c => ids.Contains(c.RiftId) && (c.Status == RiftContractStatus.Posted || c.Status == RiftContractStatus.Taken))
             .ToListAsync();
 
-        var people = shares.Select(s => s.UserId)
-            .Concat(live.Concat(recent).SelectMany(r => new[] { r.TargetUserId, r.SealedByUserId }))
+        // Who sealed each scar: the latest, where two were sealed in one region.
+        var scars = rifts.Where(r => r.Kind == RiftKind.Great && r.SealedAt != null)
+            .GroupBy(r => r.RegionId).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.SealedAt).First().SealedByUserId);
+
+        var people = live.Concat(recent).SelectMany(r => new[] { r.TargetUserId, r.SealedByUserId })
+            .Concat(scars.Values)
             .Concat(contracts.SelectMany(c => new[] { c.OwnerUserId, c.HolderUserId }))
             .Where(id => id != null).Distinct().ToList();
         var names = await _context.Users.AsNoTracking()
@@ -581,15 +655,18 @@ public partial class RiftService
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName ?? u.UserName ?? "A herald");
         string? NameOf(string? id) => id == null ? null : names.TryGetValue(id, out var n) ? n : "A herald";
 
+        // Only one Great Rift is live at a time; an ended one's places are nobody's to enter.
+        var great = live.FirstOrDefault(r => r.Kind == RiftKind.Great);
+        int places = great == null ? 0 : RiftRules.PlacesOpen(RiftKind.Great,
+            await GreatPlacesWonAsync(_context, gameInstanceId, season, userId, await RegionsAsync(gameInstanceId), great.Id));
+
         RiftView View(Rift r)
         {
-            var theirs = shares.Where(s => s.RiftId == r.Id).OrderByDescending(s => s.Breach).ToList();
-            var me = theirs.FirstOrDefault(s => s.UserId == userId);
-            var top = theirs.Take(TopShown).Select(s => new RiftContributor(NameOf(s.UserId)!, s.Breach, s.UserId == userId)).ToList();
+            var me = shares.FirstOrDefault(s => s.RiftId == r.Id);
             return new RiftView(r.Id, r.Kind, r.Stage, r.RegionId, r.TargetUserId, NameOf(r.TargetUserId),
                 Utc(r.OmenAt), Utc(r.OpensAt), Utc(r.ClosesAt), Utc(r.InvadedAt),
-                r.BreachMax, r.Breach, Utc(r.SealedAt), NameOf(r.SealedByUserId),
-                me?.Breach ?? 0, me?.ChestRarity, me?.ChestOpenedAt != null, top, ContractOf(r), r.Eruption);
+                Utc(r.SealedAt), NameOf(r.SealedByUserId), me?.ChestRarity, me?.ChestOpenedAt != null,
+                r.Id == great?.Id ? places : RiftRules.SiteCount(r.Kind), ContractOf(r), r.Eruption);
         }
 
         RiftContractView? ContractOf(Rift r)
@@ -600,30 +677,42 @@ public partial class RiftService
                 Utc(c.PostedAt), Utc(c.HeldUntil), c.OwnerUserId == userId, c.HolderUserId == userId);
         }
 
-        var scars = rifts.Where(r => r.Kind == RiftKind.Great && r.Stage == RiftStage.Sealed)
-            .Select(r => r.RegionId).Distinct().ToList();
-        return new RiftsResponse(live.Select(View).ToList(), recent.Select(View).ToList(), scars);
+        return new RiftsResponse(live.Select(View).ToList(), recent.Select(View).ToList(), scars.Keys.ToList(),
+            scars.Where(s => s.Value != null).ToDictionary(s => s.Key, s => NameOf(s.Value)!));
     }
 
+    /// <summary>When a rift left the map: a Great Rift at the end of its time, sealed or not; a Lesser Rift when it was sealed.</summary>
+    private static DateTime EndedAt(Rift rift) => rift.Kind == RiftKind.Great ? rift.ClosesAt : rift.SealedAt ?? rift.ClosesAt;
+
+    private async Task<List<WorldRegionData>> RegionsAsync(Guid gameInstanceId)
+    {
+        var world = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        return world == null ? new List<WorldRegionData>() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(world.GameData)).ToList();
+    }
+
+    /// <summary>The Wardens of a Great Rift fought before 2.25.0: the top three by the Breach they wore away.</summary>
+    private const int OldWardenPlaces = 3;
+
     /// <summary>
-    /// How many Great Rifts each player was a Warden of this season (row 6): one of the top
-    /// <see cref="RiftRules.WardenPlaces"/> by Breach worn away on a rift that was sealed.
+    /// How many Great Rifts each player was a Warden of this season (row 6): the one who sealed it, while they are still in the
+    /// realm (leaving deletes their part in it). A rift with Breach worn before 2.25.0 keeps its top three too.
     /// </summary>
     public static async Task<Dictionary<string, int>> WardensAsync(ApplicationDbContext context, Guid gameInstanceId, int season)
     {
-        var sealedIds = await context.Rifts.AsNoTracking()
+        var sealedBy = await context.Rifts.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == season &&
-                        r.Kind == RiftKind.Great && r.Stage == RiftStage.Sealed)
-            .Select(r => r.Id).ToListAsync();
+                        r.Kind == RiftKind.Great && r.SealedAt != null)
+            .ToDictionaryAsync(r => r.Id, r => r.SealedByUserId);
+        var ids = sealedBy.Keys.ToList();
         var shares = await context.RiftContributions.AsNoTracking()
-            .Where(c => sealedIds.Contains(c.RiftId) && c.Breach > 0)
+            .Where(c => ids.Contains(c.RiftId))
             .Select(c => new { c.RiftId, c.UserId, c.Breach }).ToListAsync();
 
-        var wardens = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var rift in shares.GroupBy(s => s.RiftId))
-            foreach (var top in rift.OrderByDescending(s => s.Breach).Take(RiftRules.WardenPlaces))
-                wardens[top.UserId] = wardens.TryGetValue(top.UserId, out int n) ? n + 1 : 1;
-        return wardens;
+        return shares.GroupBy(s => s.RiftId)
+            .SelectMany(rift => rift.Where(s => s.UserId == sealedBy[rift.Key])
+                .Concat(rift.Where(s => s.Breach > 0).OrderByDescending(s => s.Breach).Take(OldWardenPlaces))
+                .Select(s => s.UserId).Distinct())
+            .GroupBy(user => user).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
     }
 
     private static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
@@ -671,7 +760,7 @@ public partial class RiftService
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == instance.SeasonNumber && r.Kind == kind)
             .ToListAsync();
         if (kind == RiftKind.Great && mine.Any(r => RiftRules.IsLive(r.Stage)))
-            return (null, "A Great Rift is already live. Seal it or erupt it first.");
+            return (null, "A Great Rift is already live. Run it out first.");
 
         WorldRegionData? region = regionId != null ? regions.FirstOrDefault(r => r.RegionId == regionId) : null;
         if (region == null)
@@ -682,7 +771,6 @@ public partial class RiftService
         }
         if (region == null) return (null, kind == RiftKind.Lesser ? "You hold no region." : "No region qualifies.");
 
-        int breach = kind == RiftKind.Great ? RiftRules.BreachMax(await ActivePlayersAsync(gameInstanceId, now)) : 1;
         var rift = new Rift
         {
             GameInstanceId = gameInstanceId,
@@ -695,8 +783,8 @@ public partial class RiftService
             OmenAt = now,
             OpensAt = now,
             ClosesAt = now + RiftRules.OpenForOf(kind),
-            BreachMax = breach,
-            Breach = breach,
+            BreachMax = 1,
+            Breach = 1,
         };
         if (!await TryAddAsync(rift)) return (null, "Another rift was announced at the same moment; try again.");
 
@@ -716,7 +804,7 @@ public partial class RiftService
         return live.FirstOrDefault(r => r.TargetUserId == userId) ?? live.FirstOrDefault();
     }
 
-    /// <summary>Runs the rift's clock out now: a Great Rift erupts, a Lesser Rift's region is invaded.</summary>
+    /// <summary>Runs the rift's clock out now: a Great Rift erupts, or closes if it was sealed; a Lesser Rift's region is invaded.</summary>
     public async Task DebugTimeOutAsync(Rift rift)
     {
         var now = Clock();
@@ -726,11 +814,24 @@ public partial class RiftService
         await MoveOnAsync(rift, now);
     }
 
-    /// <summary>Sets a live Great Rift's Breach to a fraction of its whole, as if others had fought it.</summary>
-    public async Task DebugSetBreachAsync(Rift rift, double fraction)
+    /// <summary>
+    /// Makes the first <paramref name="count"/> places of a live Great Rift this player's only Great wins this season, long
+    /// enough ago that none is resting.
+    /// </summary>
+    public async Task DebugSetPlacesWonAsync(Rift rift, string userId, int count)
     {
-        rift.Breach = Math.Max(1, (int)Math.Round(rift.BreachMax * Math.Clamp(fraction, 0, 1)));
+        var great = (await _context.Rifts.AsNoTracking()
+                .Where(r => r.GameInstanceId == rift.GameInstanceId && r.Kind == RiftKind.Great).Select(r => r.Id).ToListAsync())
+            .SelectMany(id => Enumerable.Range(0, RiftRules.SiteCount(RiftKind.Great)).Select(i => RiftRules.SiteId(id.ToString(), i))).ToList();
+        _context.PlayerSiteClears.RemoveRange(_context.PlayerSiteClears.Where(c =>
+            c.GameInstanceId == rift.GameInstanceId && c.UserId == userId && great.Contains(c.SiteId)));
         await _context.SaveChangesAsync();
-        await BroadcastAsync(rift);
+        for (int i = 0; i < Math.Min(count, RiftRules.SiteCount(RiftKind.Great)); i++)
+            _context.PlayerSiteClears.Add(new PlayerSiteClear
+            {
+                GameInstanceId = rift.GameInstanceId, UserId = userId, SiteId = RiftRules.SiteId(rift.Id.ToString(), i),
+                LastClearedAt = DateTime.UtcNow - RiftRules.SiteLockout,
+            });
+        await _context.SaveChangesAsync();
     }
 }

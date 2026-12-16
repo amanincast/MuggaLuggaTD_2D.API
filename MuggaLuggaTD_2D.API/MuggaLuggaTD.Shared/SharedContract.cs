@@ -454,6 +454,10 @@ namespace MuggaLuggaTD.Shared
         //   the API's take-off-wrong-gear command, with a letter (LetterKind.GearTakenOff).
         // 2.24.0 - Co-op (Mike 2026-12-14): CoopRules, two players on a leg of the delve with two heroes each, every player paid
         //   for their own run at half the experience (a company of four's pace). A leg alone is unchanged.
-        public const string Version = "2.24.0";
+        // 2.25.0 - Great Rifts in hard land, without a Breach (next-direction #16; Mike 2026-12-15): tier III land and up, the
+        //   season's first once a hero in the realm is level 15. Its places are won in order; one Heart win seals it for the
+        //   realm and it stays open its four hours. A Heart win gives its own chest (Rare, Legendary from empower 5) and
+        //   points. Breach, shares and the factions' chip are gone; an eruption is always at full strength.
+        public const string Version = "2.25.0";
     }
 }

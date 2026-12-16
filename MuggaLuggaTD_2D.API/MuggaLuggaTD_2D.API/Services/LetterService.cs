@@ -116,19 +116,28 @@ public class LetterService
     public async Task AttachPiecesAsync(Guid gameInstanceId, string userId, string dedupKey, IEnumerable<string>? itemIds)
     {
         string? joined = JoinIds(itemIds);
-        if (joined == null || string.IsNullOrEmpty(userId)) return;
+        if (joined != null) await EditAsync(gameInstanceId, userId, dedupKey, letter => letter.ItemIds = joined);
+    }
+
+    /// <summary>Changes what a letter already sent says (a rift chest raised since), and pushes it again.</summary>
+    public Task AmendAsync(Guid gameInstanceId, string userId, string dedupKey, string detail) =>
+        EditAsync(gameInstanceId, userId, dedupKey, letter => letter.Detail = detail);
+
+    private async Task EditAsync(Guid gameInstanceId, string userId, string dedupKey, Action<Letter> edit)
+    {
+        if (string.IsNullOrEmpty(userId)) return;
         try
         {
             var letter = await _context.Letters.FirstOrDefaultAsync(l =>
                 l.UserId == userId && l.GameInstanceId == gameInstanceId && l.DedupKey == dedupKey);
             if (letter == null) return;
-            letter.ItemIds = joined;
+            edit(letter);
             await _context.SaveChangesAsync();
             await PushAsync(letter);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Could not attach pieces to letter {Key} for {User}.", dedupKey, userId);
+            _logger.LogWarning(ex, "Could not change letter {Key} for {User}.", dedupKey, userId);
         }
     }
 

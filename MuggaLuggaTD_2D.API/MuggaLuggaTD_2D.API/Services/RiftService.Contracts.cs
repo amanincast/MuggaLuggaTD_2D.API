@@ -130,7 +130,7 @@ public partial class RiftService
         await AdvanceAsync(gameInstanceId);
         var rift = await _context.Rifts.AsNoTracking().FirstOrDefaultAsync(r => r.Id == riftId && r.GameInstanceId == gameInstanceId);
         if (rift == null) return new(RiftContractError.NoSuchRift, "No such rift.");
-        if (!RiftRules.CanSeal(rift.Stage)) return new(RiftContractError.CannotPost, "That rift is closed.");
+        if (!RiftRules.CanFight(rift.Stage)) return new(RiftContractError.CannotPost, "That rift is closed.");
 
         var now = Clock();
         RiftContract? taken = null;
