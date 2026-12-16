@@ -458,6 +458,8 @@ namespace MuggaLuggaTD.Shared
         //   season's first once a hero in the realm is level 15. Its places are won in order; one Heart win seals it for the
         //   realm and it stays open its four hours. A Heart win gives its own chest (Rare, Legendary from empower 5) and
         //   points. Breach, shares and the factions' chip are gone; an eruption is always at full strength.
-        public const string Version = "2.25.0";
+        // 2.26.0 - A region's rule set (bases B1): WorldRegionData.RuleSet and RegionGenerator's second set, one village and no
+        //   resource sites. No world has it outside Development, and every layout of set 1 is unchanged.
+        public const string Version = "2.26.0";
     }
 }

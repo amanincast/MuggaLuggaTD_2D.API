@@ -548,7 +548,7 @@ public partial class PartyService
         var layout = RegionGenerator.Generate(region);
         var to = layout.FindSite(request.SiteId);
         var from = layout.FindSite(party.SiteId);
-        if (to == null) return (new PartyOutcome(PartyError.SiteNotFound, "There is no such place in this region."), null);
+        if (!HordeRules.IsStanding(region, to)) return (new PartyOutcome(PartyError.SiteNotFound, "There is no such place in this region."), null);
         if (from == null) return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to set out from."), null);
 
         var hexes = regions.Select(r => r.Hex).ToHashSet();
@@ -668,7 +668,7 @@ public partial class PartyService
         if (region == null || home == null) return (new PartyOutcome(PartyError.SiteNotFound, "That region is not in this world."), null, 0);
 
         var to = RegionGenerator.Generate(region).FindSite(toSiteId);
-        if (to == null) return (new PartyOutcome(PartyError.SiteNotFound, "There is no such place in this region."), null, 0);
+        if (!HordeRules.IsStanding(region, to)) return (new PartyOutcome(PartyError.SiteNotFound, "There is no such place in this region."), null, 0);
         var from = RegionGenerator.Generate(home).FindSite(party.SiteId);
         if (from == null) return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to set out from."), null, 0);
         // Overrun land (Reclaiming row 1): the roads out are held until the region is taken back. Inside it, companies go where they like.
@@ -1081,7 +1081,7 @@ public partial class PartyService
         var regionId = along is { } a ? legs[a.Leg].RegionId : party.RegionId;
         var region = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == regionId);
         var site = region == null ? null
-            : TravelRules.HaltSite(RegionGenerator.Generate(region), along?.Cell ?? default, party.ToSiteId ?? "");
+            : TravelRules.HaltSite(RegionGenerator.Generate(region), along?.Cell ?? default, party.ToSiteId ?? "", region);
         if (site == null)
             return (new PartyOutcome(PartyError.NoRoute, $"{party.Name} has nowhere to stop here."), null);
 
