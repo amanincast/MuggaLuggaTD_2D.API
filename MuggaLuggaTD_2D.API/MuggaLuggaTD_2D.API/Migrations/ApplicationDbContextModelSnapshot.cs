@@ -1849,6 +1849,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<string>("RouteJson")
                         .HasColumnType("text");
 
+                    b.Property<int>("Season")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
                     b.Property<double?>("SecondAmbushAt")
                         .HasColumnType("double precision");
 

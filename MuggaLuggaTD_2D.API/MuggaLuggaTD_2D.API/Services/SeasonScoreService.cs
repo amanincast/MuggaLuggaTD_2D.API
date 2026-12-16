@@ -364,7 +364,7 @@ public class SeasonScoreService
     /// the same answer an on-time one would have.</para>
     ///
     /// <para><b>Call it first.</b> A close starts from a clean context, so whatever the caller had read or changed is let go.
-    /// Never call it holding a transaction or the Bazaar's trade lock.</para>
+    /// Never call it holding a transaction or within a trade.</para>
     /// </summary>
     public async Task<bool> EnsureSeasonCurrentAsync(Guid gameInstanceId)
     {
@@ -393,7 +393,7 @@ public class SeasonScoreService
     private async Task<bool> HasExpiredAsync(Guid gameInstanceId)
     {
         var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        return instance != null && instance.SeasonHasExpired(DateTime.UtcNow);
+        return instance is { DeletedAt: null } && instance.SeasonHasExpired(DateTime.UtcNow);
     }
 
     /// <summary>What a close did, for those to be told once it is committed.</summary>
@@ -403,13 +403,13 @@ public class SeasonScoreService
     /// The close in one transaction (season-reset.md §5.4): it happens whole, or the old season stands and the next request
     /// starts it again. One that loses a race starts over, up to <see cref="Concurrency.Tries"/> times.
     ///
-    /// <para>The trade lock is taken before the transaction, as the Bazaar takes it before a purse. Taken inside it, this
-    /// would hold every purse in the realm while waiting for a trade that waits for one of them, and the database could not
-    /// see that neither will move.</para>
+    /// <para>It is a trade, waited for before the transaction like any other. Waited for inside it, this would hold every
+    /// purse in the realm while waiting for a trade that waits for one of them, and the database could not see that neither
+    /// will move. It also means one realm closes at a time, so many overdue at once cannot use up the database.</para>
     /// </summary>
-    private async Task<Closed?> CloseWholeAsync(Guid gameInstanceId)
+    private Task<Closed?> CloseWholeAsync(Guid gameInstanceId) => BazaarService.OneTradeAtATimeAsync(async () =>
     {
-        await BazaarService.TradeLock.WaitAsync();
+        var since = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             for (int attempt = 1; ; attempt++)
@@ -427,6 +427,10 @@ public class SeasonScoreService
                             // which only point at the realm (a letter, a run) can still be written meanwhile.
                             await _context.Database.ExecuteSqlInterpolatedAsync(
                                 $"SELECT 1 FROM \"GameInstances\" WHERE \"Id\" = {gameInstanceId} FOR NO KEY UPDATE");
+                            // An order under way reaches its company before it is read, or finds the season turned after.
+                            // Written between the two, a march would keep whatever of it the reset saw no need to clear.
+                            await _context.Database.ExecuteSqlInterpolatedAsync(
+                                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
                         }
                         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
                         return instance == null || !instance.SeasonHasExpired(DateTime.UtcNow) ? null : await CloseSeasonAsync(instance);
@@ -444,8 +448,12 @@ public class SeasonScoreService
             _context.ChangeTracker.Clear();
             throw;
         }
-        finally { BazaarService.TradeLock.Release(); }
-    }
+        finally
+        {
+            // Every trade waited this long.
+            _logger.LogInformation("Closing the season of {Instance} took {Milliseconds} ms.", gameInstanceId, since.ElapsedMilliseconds);
+        }
+    });
 
     /// <summary>Tells everyone about a close that is committed. Nothing here can undo it, so nothing here fails the request.</summary>
     private async Task TellAsync(Closed closed)
@@ -587,7 +595,7 @@ public class SeasonScoreService
         // Every company comes out of auto mode (its orders named the old map's regions) and every wound heals.
         await AutoFightService.ResetRealmAsync(_context, instance.Id);
         // And home, from the road, an ambush or another world.
-        await PartyService.ResetRealmAsync(_context, instance.Id);
+        await PartyService.ResetRealmAsync(_context, instance.Id, instance.SeasonNumber);
         _context.Sieges.RemoveRange(_context.Sieges.Where(s => s.GameInstanceId == instance.Id));
 
         // A new map is a new world, so everyone walks its First Steps (and earns its chest) again.
@@ -613,7 +621,7 @@ public class SeasonScoreService
         await _context.SaveChangesAsync();
 
         // Its goods on the Bazaar go with the world (Mike, 2026-10-01); gold already earned is paid.
-        await BazaarService.ExpireRealmLockedAsync(_context, _gold, _sessionLog, instance.Id);
+        await BazaarService.ExpireRealmAsync(_context, _gold, _sessionLog, instance.Id);
         // So does a Rift contract: the gold the server held for it goes back (Invasions R7).
         await RiftService.ExpireContractsAsync(_context, _gold, _sessionLog, instance.Id);
 

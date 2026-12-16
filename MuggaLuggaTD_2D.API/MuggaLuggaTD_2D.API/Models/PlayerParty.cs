@@ -18,7 +18,7 @@ namespace MuggaLuggaTD_2D.API.Models;
 /// garrisoned, marched on a raid or siege, or captured — those win, and take the character out of the
 /// company (a garrison) or out of the fight (the others) — see <c>PartyService</c>.</para>
 /// </summary>
-public class PlayerParty
+public class PlayerParty : Data.ISeasoned
 {
     [Key]
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -172,6 +172,10 @@ public class PlayerParty
     /// <summary>Heroes at the Hall who join it when it next rests in the capital region, as a JSON array (part C).</summary>
     [Required]
     public string PledgedIdsJson { get; set; } = "[]";
+
+    /// <summary>The season of the map it stands on (<see cref="WorldViewGameData.Season"/>); a token, raised by every close.</summary>
+    [ConcurrencyCheck]
+    public int Season { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

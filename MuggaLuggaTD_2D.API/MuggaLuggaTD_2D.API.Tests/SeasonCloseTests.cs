@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
@@ -202,24 +204,88 @@ public class SeasonCloseTests
         Guid realm;
         await using (var seed = scratch.Context()) realm = await OverdueAsync(seed);
 
-        // As the Bazaar does it: the trade lock, then a transaction that holds a purse.
-        await BazaarService.TradeLock.WaitAsync();
-        Task<bool> close;
+        Task<bool>? close = null;
         await using var closing = scratch.Context();
-        try
+        await using var trade = scratch.Context();
+        await BazaarService.TradeAsync(trade, async () =>
         {
-            await using var trade = scratch.Context();
-            await using var trading = await trade.Database.BeginTransactionAsync();
             Assert.True((await Gold(trade).SpendAsync(realm, Player, 60, "a trade")).Succeeded);
             close = Seasons(closing).EnsureSeasonCurrentAsync(realm);
             await Task.Delay(300);
             Assert.False(close.IsCompleted);
-            await trading.CommitAsync();
-        }
-        finally { BazaarService.TradeLock.Release(); }
+            return 0;
+        });
 
-        Assert.True(await close.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.True(await close!.WaitAsync(TimeSpan.FromSeconds(20)));
         Assert.Equal(90, (long)(await scratch.Context().PlayerGold.SingleAsync(g => g.UserId == Player)).SettledGold);
+    }
+
+    [PostgresFact]
+    public async Task TradesWaitingTheirTurn_HoldNoConnection_SoWhoeverHasItCanFinish()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await OverdueAsync(seed);
+        const int connections = 2;
+
+        var waiting = new List<Task>();
+        await BazaarService.OneTradeAtATimeAsync(async () =>
+        {
+            for (int i = 0; i < connections * 2; i++)
+                waiting.Add(Task.Run(async () =>
+                {
+                    await using var db = scratch.Context(connections);
+                    var log = new FakeSessionLog();
+                    await new BazaarService(db, new FakeGameContent(), new ItemLedgerService(db, log, NullLogger<ItemLedgerService>.Instance),
+                        new MaterialWalletService(db, log, NullLogger<MaterialWalletService>.Instance), Gold(db), log).CollectAsync(realm, Player);
+                }));
+            await Task.Delay(500);
+
+            // The close needs one now. Were the turn waited for inside a transaction, there would be none left to have.
+            await using var mine = scratch.Context(connections);
+            return await Concurrency.TransactionAsync(mine, () => mine.GameInstances.CountAsync());
+        });
+        await Task.WhenAll(waiting).WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [PostgresFact]
+    public async Task AMarchOrderedAsTheBellRings_LeavesNoCompanyOnTheOldMap()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context())
+        {
+            realm = await OverdueAsync(seed);
+            seed.PlayerParties.Add(new PlayerParty { GameInstanceId = realm, UserId = Player, Name = "Resting" });
+            await seed.SaveChangesAsync();
+        }
+
+        // One order is written and not yet committed as the close begins; another has only been read.
+        await using var late = scratch.Context();
+        var read = await late.PlayerParties.SingleAsync(p => p.Name == "Resting");
+        await using var order = scratch.Context();
+        await using var ordering = await order.Database.BeginTransactionAsync();
+        var marching = await order.PlayerParties.SingleAsync(p => p.Name == "Resting");
+        marching.State = CompanyState.Travelling;
+        marching.ToSiteId = "r2:1";
+        marching.RouteJson = "{}";
+        await order.SaveChangesAsync();
+
+        await using var closing = scratch.Context();
+        var close = Seasons(closing).EnsureSeasonCurrentAsync(realm);
+        await WaitingForALockAsync(scratch, close);
+        await ordering.CommitAsync();
+        Assert.True(await close.WaitAsync(TimeSpan.FromSeconds(20)));
+
+        read.State = CompanyState.Travelling;
+        read.ToSiteId = "r2:1";
+        await Assert.ThrowsAsync<SeasonTurnedException>(() => late.SaveChangesAsync());
+
+        var home = await scratch.Context().PlayerParties.SingleAsync(p => p.Name == "Resting");
+        Assert.Equal(CompanyState.Idle, home.State);
+        Assert.Null(home.ToSiteId);
+        Assert.Null(home.RouteJson);
+        Assert.Equal(2, home.Season);
     }
 
     [PostgresFact]
@@ -283,6 +349,64 @@ public class SeasonCloseTests
             Assert.Equal("[]", party.PledgedIdsJson);
         }
         Assert.Equal("[\"a\"]", parties.Single(p => p.Name == "The Road").CharacterIdsJson);
+    }
+
+    private PartyService Parties(ApplicationDbContext db)
+    {
+        var content = new FakeGameContent();
+        var wallet = new MaterialWalletService(db, _log, NullLogger<MaterialWalletService>.Instance);
+        return new PartyService(db, new TavernService(db, content, wallet, Gold(db), _log, NullLogger<TavernService>.Instance), content, wallet, Gold(db),
+            _log, NullLogger<PartyService>.Instance, new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance));
+    }
+
+    [Fact]
+    public async Task ACompanyFormedOnTheLastMap_AsTheBellRang_IsStoodAtTheNewCapital()
+    {
+        await using var db = TestDb.Create();
+        var realm = await OverdueAsync(db);
+        Assert.True(await Seasons(db).EnsureSeasonCurrentAsync(realm));
+        // Written after the close by a request that had read the old map.
+        db.PlayerParties.Add(new PlayerParty
+        {
+            GameInstanceId = realm, UserId = Player, Name = "Late", Season = 1, State = CompanyState.Travelling, RegionId = "gone", SiteId = "gone:1",
+            ToSiteId = "gone:2", AutoMode = true, AutoRegionId = "gone", SortOrder = 9,
+        });
+        await db.SaveChangesAsync();
+
+        var listed = (await Parties(db).ListAsync(realm, Player)).Item2!;
+
+        var regions = WorldRegionBlob.ReadAllRegions(JsonNode.Parse((await db.WorldViewGameData.AsNoTracking().SingleAsync()).GameData));
+        string seat = regions.Single(r => r.IsCapital && r.IsOwnedByPlayer(Player)).RegionId;
+        Assert.Equal(4, listed.Parties.Count);
+        Assert.All(listed.Parties, p => Assert.Equal((CompanyState.Idle, seat), (p.State, p.RegionId)));
+        Assert.All(listed.Parties, p => Assert.Null(p.Auto));
+        Assert.All(await db.PlayerParties.AsNoTracking().ToListAsync(), p => Assert.Equal(2, p.Season));
+    }
+
+    [Fact]
+    public async Task AMapReadBeforeTheBell_StandsNoCompanyAnywhere()
+    {
+        await using var db = TestDb.Create();
+        var realm = await OverdueAsync(db);
+        foreach (var party in await db.PlayerParties.ToListAsync())
+        {
+            party.Season = 2;   // the close came between this request's reading the map and the companies
+            party.State = CompanyState.Idle;
+        }
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<SeasonTurnedException>(() => Parties(db).ListAsync(realm, Player));
+    }
+
+    [Fact]
+    public async Task ACompanyFormedAfterTheBell_BelongsToTheNewMap()
+    {
+        await using var db = TestDb.Create();
+        var realm = await OverdueAsync(db);
+        db.PlayerParties.RemoveRange(await db.PlayerParties.ToListAsync());
+        await db.SaveChangesAsync();
+        Assert.True(await Seasons(db).EnsureSeasonCurrentAsync(realm));
+        await Parties(db).ListAsync(realm, Player);
+        Assert.Equal(2, (await db.PlayerParties.AsNoTracking().SingleAsync()).Season);
     }
 
     [Fact]
@@ -372,7 +496,7 @@ public class SeasonCloseTests
     }
 
     [Fact]
-    public async Task TheSameSeasonsMap_AndOneInANewerFormat_AreWritten()
+    public async Task TheSameSeasonsMap_AndOneMadeAnewFromAnOldFormat_AreWritten()
     {
         await using var db = TestDb.Create();
         var realm = await OverdueAsync(db);
@@ -383,11 +507,82 @@ public class SeasonCloseTests
         row.GameData = changed.ToJsonString();
         await db.SaveChangesAsync();
 
-        row.GameData = """{"FormatVersion":1,"WorldSeed":7}""";
+        // A realm whose map is in a format no longer played: EnsureWorldAsync makes it another, in the same season.
+        var old = await db.AddInstanceAsync(TestIds.Rival);
+        await db.AddWorldAsync(old.Id, JsonNode.Parse("""{"WorldSeed":7,"Regions":[{"WorldSeed":1}],"FormatVersion":2}""")!);
+        await new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance).EnsureWorldAsync(old.Id);
+        var made = await db.WorldViewGameData.AsNoTracking().SingleAsync(w => w.GameInstanceId == old.Id);
+        Assert.NotEqual(7, SeedOf(made.GameData));
+    }
+
+    /// <summary>Season 1 played on bases (format 5), season 2 without them (format 4): the old map is refused all the same.</summary>
+    [Fact]
+    public async Task AMapInANewerFormatThanItsSuccessors_IsRefusedToo()
+    {
+        await using var db = TestDb.Create();
+        await OverdueAsync(db);
+        var row = await db.WorldViewGameData.SingleAsync();
+        row.GameData = $$"""{"WorldSeed":7,"FormatVersion":{{WorldRegionBlob.BasesFormatVersion}}}""";
         await Assert.ThrowsAsync<SeasonTurnedException>(() => db.SaveChangesAsync());
-        row.GameData = $$"""{"WorldSeed":7,"Regions":[{"WorldSeed":1}],"FormatVersion":{{WorldRegionBlob.CurrentFormatVersion + 1}}}""";
+    }
+
+    /// <summary>Does something as a request makes its first save: whatever another request got in first.</summary>
+    private sealed class JustBefore(Func<Task> other) : SaveChangesInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data, InterceptionResult<int> result, CancellationToken token = default)
+        {
+            if (_done) return result;
+            _done = true;
+            await other();
+            return result;
+        }
+    }
+
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARunTheCloseTookAway_IsAnsweredAsANewSeason_NotAsSettledAlready(bool closes)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm, run = Guid.NewGuid();
+        await using (var seed = scratch.Context())
+        {
+            realm = await OverdueAsync(seed);
+            seed.PveRuns.Add(new PveRun { Id = run, GameInstanceId = realm, UserId = Player, LocationId = "r1:1", StartedAt = DateTime.UtcNow.AddMinutes(-5) });
+            await seed.SaveChangesAsync();
+        }
+
+        await using var db = scratch.Context(new JustBefore(async () =>
+        {
+            await using var other = scratch.Context();
+            if (closes) Assert.True(await Seasons(other).EnsureSeasonCurrentAsync(realm));
+            else await other.PveRuns.ExecuteDeleteAsync();
+        }));
+        var content = new FakeGameContent();
+        var wallet = new MaterialWalletService(db, _log, NullLogger<MaterialWalletService>.Instance);
+        var pve = new WorldPveService(db, content, wallet, Gold(db), new TavernService(db, content, wallet, Gold(db), _log, NullLogger<TavernService>.Instance),
+            NullLogger<WorldPveService>.Instance, new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance));
+        Task<(PveOutcome Outcome, PveAbandonResponse? Response)> Leave() => pve.AbandonAsync(realm, Player, new PveAbandonRequest(run, SharedContract.Version));
+
+        if (closes) await Assert.ThrowsAsync<SeasonTurnedException>(Leave);
+        else Assert.Equal(PveError.RunAlreadyClaimed, (await Leave()).Outcome.Error);
+    }
+
+    [Fact]
+    public async Task ARowMadeInALaterSeason_IsThatSeasons()
+    {
+        await using var db = TestDb.Create();
+        var instance = await db.AddInstanceAsync();
+        instance.SeasonNumber = 4;
+        db.Users.Add(new ApplicationUser { Id = Player, UserName = "Player" });
         await db.SaveChangesAsync();
-        Assert.Equal(realm, row.GameInstanceId);
+
+        await new RealmMembershipService(db).JoinAsync(instance.Id, Player);
+        await new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance).EnsureWorldAsync(instance.Id);
+        Assert.Equal(4, (await db.PlayerGameData.SingleAsync()).Season);
+        Assert.Equal(4, (await db.WorldViewGameData.SingleAsync()).Season);
     }
 
     [Fact]
@@ -410,10 +605,14 @@ public class SeasonCloseTests
     // -----------------------------------------------------------------
 
     private async Task<(IActionResult? Refused, bool Ran)> AskAsync(ApplicationDbContext db, Guid realm, string method, string? season,
-        string action = "Claim", object? controller = null)
+        string action = "Claim", object? controller = null, string user = Player)
     {
         var services = new ServiceCollection().AddSingleton(db).AddSingleton(Seasons(db)).BuildServiceProvider();
-        var http = new DefaultHttpContext { RequestServices = services };
+        var http = new DefaultHttpContext
+        {
+            RequestServices = services,
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, user) }, "test")),
+        };
         http.Request.Method = method;
         if (season != null) http.Request.Headers[SeasonBellFilter.Header] = season;
         var route = new RouteData(new RouteValueDictionary { ["gameInstanceId"] = realm.ToString() });
@@ -460,6 +659,35 @@ public class SeasonCloseTests
         var players = new Controllers.PlayerGameDataController(db, null!, null!, _log, null!);
         Assert.True((await AskAsync(db, realm, "GET", "1", nameof(players.GetMyPlayerData), players)).Ran);
         Assert.Equal(2, (await db.GameInstances.AsNoTracking().SingleAsync()).SeasonNumber);
+    }
+
+    [Theory]
+    [InlineData(TestIds.Rival, false)]   // not a member
+    [InlineData(TestIds.Owner, true)]    // a realm its owner deleted
+    public async Task ARealmThatIsNotTheirs_OrIsGone_IsNotClosed(string who, bool deleted)
+    {
+        await using var db = TestDb.Create();
+        var realm = await OverdueAsync(db);
+        if (deleted) (await db.GameInstances.SingleAsync()).DeletedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+
+        Assert.True((await AskAsync(db, realm, "POST", "1", user: who)).Ran);
+        Assert.Equal(1, (await db.GameInstances.AsNoTracking().SingleAsync()).SeasonNumber);
+        if (deleted) Assert.False(await Seasons(db).EnsureSeasonCurrentAsync(realm));
+    }
+
+    [PostgresFact]
+    public async Task ACloseThatFails_LetsTheRosterBeRead_AndNothingBeWritten()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await OverdueAsync(seed);
+        await using var db = scratch.Context(new FailsAt(1));
+        var players = new Controllers.PlayerGameDataController(db, null!, null!, _log, null!);
+        Assert.True((await AskAsync(db, realm, "GET", "1", nameof(players.GetMyPlayerData), players)).Ran);
+
+        await using var again = scratch.Context(new FailsAt(1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AskAsync(again, realm, "POST", "1"));
     }
 
     [Fact]

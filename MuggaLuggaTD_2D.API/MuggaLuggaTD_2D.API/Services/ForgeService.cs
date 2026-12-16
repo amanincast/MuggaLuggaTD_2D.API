@@ -287,22 +287,17 @@ public class ForgeService
 
     // -----------------------------------------------------------------
 
-    /// <summary>The common frame: one transaction under the trade lock, the piece read from the ledger.</summary>
+    /// <summary>The common frame: a trade (its turn, then one transaction), the piece read from the ledger.</summary>
     private Task<ForgeOutcome> RunAsync(Guid realm, string userId, string? itemId, Func<ItemSaveData, Task<ForgeOutcome>> act) =>
-        Concurrency.TransactionAsync(_context, async () =>
+        BazaarService.TradeAsync(_context, async () =>
         {
-            await BazaarService.TradeLock.WaitAsync();
-            try
-            {
-                var held = await _items.FindAsync(realm, userId, itemId);
-                if (held == null) return new ForgeOutcome(ForgeError.NoSuchItem, "You do not hold that piece.");
-                if (held.Value.Listed) return new ForgeOutcome(ForgeError.Listed, "That piece is on the Bazaar. Take it down first.");
+            var held = await _items.FindAsync(realm, userId, itemId);
+            if (held == null) return new ForgeOutcome(ForgeError.NoSuchItem, "You do not hold that piece.");
+            if (held.Value.Listed) return new ForgeOutcome(ForgeError.Listed, "That piece is on the Bazaar. Take it down first.");
 
-                var outcome = await act(held.Value.Item);
-                if (outcome.Succeeded) _sessionLog.Log("FORGE", $"realm={realm} user={userId} item={itemId} {outcome.Response?.Message}");
-                return outcome;
-            }
-            finally { BazaarService.TradeLock.Release(); }
+            var outcome = await act(held.Value.Item);
+            if (outcome.Succeeded) _sessionLog.Log("FORGE", $"realm={realm} user={userId} item={itemId} {outcome.Response?.Message}");
+            return outcome;
         });
 
     /// <summary>Takes the cost, all or none. Null when paid; the refusal otherwise.</summary>

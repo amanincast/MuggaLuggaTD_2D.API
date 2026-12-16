@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MuggaLuggaTD_2D.API.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261216213814_SeasonTokens")]
+    [Migration("20261216220602_SeasonTokens")]
     partial class SeasonTokens
     {
         /// <inheritdoc />
@@ -1851,6 +1851,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<string>("RouteJson")
                         .HasColumnType("text");
+
+                    b.Property<int>("Season")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.Property<double?>("SecondAmbushAt")
                         .HasColumnType("double precision");

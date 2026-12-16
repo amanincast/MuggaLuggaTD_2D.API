@@ -111,8 +111,24 @@ public record BazaarOrdered(BazaarOutcome Outcome, MarketOrder? Order = null, in
 /// </summary>
 public class BazaarService
 {
-    /// <summary>One trade at a time; the Forge takes it too, so a piece can't be forged and listed at once.</summary>
-    public static readonly SemaphoreSlim TradeLock = new(1, 1);
+    private static readonly SemaphoreSlim TradeLock = new(1, 1);
+
+    /// <summary>
+    /// One trade at a time; the Forge comes through here too, so a piece can't be forged and listed at once, and so does a
+    /// season's close. The turn is waited for <b>before</b> the transaction and kept until it is committed. The other way
+    /// round, everyone waiting holds a database connection, and whoever has the turn may find none left to finish with.
+    /// Never call it from inside itself or inside a transaction.
+    /// </summary>
+    public static async Task<T> OneTradeAtATimeAsync<T>(Func<Task<T>> work)
+    {
+        await TradeLock.WaitAsync();
+        try { return await work(); }
+        finally { TradeLock.Release(); }
+    }
+
+    /// <summary>A trade: its turn, then one transaction.</summary>
+    public static Task<T> TradeAsync<T>(ApplicationDbContext context, Func<Task<T>> work) =>
+        OneTradeAtATimeAsync(() => Concurrency.TransactionAsync(context, work));
 
     /// <summary>A listing that came back, or an order that closed, stays on MY LISTINGS this long so the player sees why.</summary>
     public static readonly TimeSpan ShownAfterClosing = TimeSpan.FromHours(24);
@@ -305,7 +321,7 @@ public class BazaarService
     /// <summary>Lists one piece of equipment the seller holds. It leaves their inventory; the deposit leaves their purse.</summary>
     public Task<(BazaarOutcome Outcome, MarketplaceListing? Listing)> ListEquipmentAsync(
         Guid realmId, string sellerId, string? itemId)
-        => Concurrency.TransactionAsync(_context, () => ListEquipmentCoreAsync(realmId, sellerId, itemId));
+        => TradeAsync(_context, () => ListEquipmentCoreAsync(realmId, sellerId, itemId));
 
     private async Task<(BazaarOutcome Outcome, MarketplaceListing? Listing)> ListEquipmentCoreAsync(
         Guid realmId, string sellerId, string? itemId)
@@ -319,47 +335,42 @@ public class BazaarService
         if (await _items.IsLockedAsync(realmId, sellerId, itemId))
             return (new BazaarOutcome(BazaarError.Locked, ItemLedgerService.LockedRefusal), null);
 
-        await TradeLock.WaitAsync();
-        try
+        if (await ListedCountAsync(realmId, sellerId) >= BazaarAssay.MaxListings)
+            return (TooManyListings, null);
+
+        var listingId = Guid.NewGuid();
+        string? json = await _items.EscrowAsync(realmId, sellerId, itemId, listingId);
+        var item = ReadItem(json);
+        if (json == null || item == null)
+            return (new BazaarOutcome(BazaarError.NotHeld, "You do not hold that item, or it is already listed."), null);
+
+        long price = BazaarAssay.PriceOf(item);
+        long deposit = BazaarAssay.DepositOn(price);
+        var paid = await _gold.SpendAsync(realmId, sellerId, deposit, $"bazaar-deposit item={item.Id}");
+        if (!paid.Succeeded)
         {
-            if (await ListedCountAsync(realmId, sellerId) >= BazaarAssay.MaxListings)
-                return (TooManyListings, null);
-
-            var listingId = Guid.NewGuid();
-            string? json = await _items.EscrowAsync(realmId, sellerId, itemId, listingId);
-            var item = ReadItem(json);
-            if (json == null || item == null)
-                return (new BazaarOutcome(BazaarError.NotHeld, "You do not hold that item, or it is already listed."), null);
-
-            long price = BazaarAssay.PriceOf(item);
-            long deposit = BazaarAssay.DepositOn(price);
-            var paid = await _gold.SpendAsync(realmId, sellerId, deposit, $"bazaar-deposit item={item.Id}");
-            if (!paid.Succeeded)
-            {
-                await _items.ReleaseAsync(realmId, listingId);
-                return (new BazaarOutcome(BazaarError.CannotAfford, $"Listing it takes a {deposit:N0}g deposit, back when it sells."), null);
-            }
-
-            var listing = new MarketplaceListing
-            {
-                Id = listingId,
-                GameInstanceId = realmId,
-                SellerId = sellerId,
-                Kind = ListingKind.Equipment,
-                GoodsKey = item.Id,
-                GoodsName = Clip(item.ItemName ?? "Item"),
-                ItemData = json,
-                Quantity = 1,
-                Deposit = deposit,
-                ExpiresAt = DateTime.UtcNow.AddHours(BazaarAssay.ListingHours),
-            };
-            _context.MarketplaceListings.Add(listing);
-            await _context.SaveChangesAsync();
-
-            _sessionLog.Log("BAZAAR-LIST", $"user={sellerId} realm={realmId} item={item.Id} price={price} deposit={deposit}");
-            return (BazaarOutcome.Ok, listing);
+            await _items.ReleaseAsync(realmId, listingId);
+            return (new BazaarOutcome(BazaarError.CannotAfford, $"Listing it takes a {deposit:N0}g deposit, back when it sells."), null);
         }
-        finally { TradeLock.Release(); }
+
+        var listing = new MarketplaceListing
+        {
+            Id = listingId,
+            GameInstanceId = realmId,
+            SellerId = sellerId,
+            Kind = ListingKind.Equipment,
+            GoodsKey = item.Id,
+            GoodsName = Clip(item.ItemName ?? "Item"),
+            ItemData = json,
+            Quantity = 1,
+            Deposit = deposit,
+            ExpiresAt = DateTime.UtcNow.AddHours(BazaarAssay.ListingHours),
+        };
+        _context.MarketplaceListings.Add(listing);
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("BAZAAR-LIST", $"user={sellerId} realm={realmId} item={item.Id} price={price} deposit={deposit}");
+        return (BazaarOutcome.Ok, listing);
     }
 
     /// <summary>
@@ -389,7 +400,7 @@ public class BazaarService
     /// sell at once into any open orders for it, oldest first; the rest wait in the queue.
     /// </summary>
     public Task<BazaarListed> ListMaterialAsync(Guid realmId, string sellerId, string? materialName, int quantity)
-        => Concurrency.TransactionAsync(_context, () => ListMaterialCoreAsync(realmId, sellerId, materialName, quantity));
+        => TradeAsync(_context, () => ListMaterialCoreAsync(realmId, sellerId, materialName, quantity));
 
     private async Task<BazaarListed> ListMaterialCoreAsync(Guid realmId, string sellerId, string? materialName, int quantity)
     {
@@ -399,66 +410,61 @@ public class BazaarService
         if (quantity <= 0)
             return new BazaarListed(new BazaarOutcome(BazaarError.NothingNamed, "List at least one."));
 
-        await TradeLock.WaitAsync();
-        try
+        if (await ListedCountAsync(realmId, sellerId) >= BazaarAssay.MaxListings)
+            return new BazaarListed(TooManyListings);
+
+        var grant = new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = quantity } };
+        var spent = await _wallet.SpendAsync(realmId, sellerId, grant, "bazaar-list");
+        if (!spent.Succeeded)
+            return new BazaarListed(new BazaarOutcome(BazaarError.NotHeld, spent.Message));
+
+        long unit = BazaarAssay.PriceOf(material);
+        long deposit = BazaarAssay.DepositOn(unit * quantity);
+        var paid = await _gold.SpendAsync(realmId, sellerId, deposit, $"bazaar-deposit {material.MaterialName}x{quantity}");
+        if (!paid.Succeeded)
         {
-            if (await ListedCountAsync(realmId, sellerId) >= BazaarAssay.MaxListings)
-                return new BazaarListed(TooManyListings);
-
-            var grant = new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = quantity } };
-            var spent = await _wallet.SpendAsync(realmId, sellerId, grant, "bazaar-list");
-            if (!spent.Succeeded)
-                return new BazaarListed(new BazaarOutcome(BazaarError.NotHeld, spent.Message));
-
-            long unit = BazaarAssay.PriceOf(material);
-            long deposit = BazaarAssay.DepositOn(unit * quantity);
-            var paid = await _gold.SpendAsync(realmId, sellerId, deposit, $"bazaar-deposit {material.MaterialName}x{quantity}");
-            if (!paid.Succeeded)
-            {
-                await _wallet.GrantAsync(realmId, sellerId, grant, "bazaar-list-undone");
-                return new BazaarListed(new BazaarOutcome(BazaarError.CannotAfford,
-                    $"Listing those takes a {deposit:N0}g deposit, back as they sell."));
-            }
-
-            var now = DateTime.UtcNow;
-            var listing = new MarketplaceListing
-            {
-                GameInstanceId = realmId,
-                SellerId = sellerId,
-                Kind = ListingKind.Material,
-                GoodsKey = material.MaterialName,
-                GoodsName = material.MaterialName,
-                Quantity = quantity,
-                Deposit = deposit,
-                CreatedAt = now,
-                ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
-            };
-            _context.MarketplaceListings.Add(listing);
-
-            // Sell into the orders that are waiting, oldest first, at each order's own price.
-            var orders = await _context.MarketOrders
-                .Where(o => o.Status == MarketOrderStatus.Open && o.MaterialName == material.MaterialName && o.BuyerId != sellerId)
-                .ToListAsync();
-            int soldToOrders = 0;
-            foreach (var order in orders.OrderBy(o => o.CreatedAt).ThenBy(o => o.Id))
-            {
-                int take = Math.Min(listing.QuantityLeft, order.QuantityLeft);
-                if (take <= 0) continue;
-
-                SellUnits(listing, take, order.UnitPrice, order.GameInstanceId, order.BuyerId, now);
-                FillOrder(order, take, now);
-                await _wallet.GrantAsync(order.GameInstanceId, order.BuyerId,
-                    new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = take } }, "bazaar-order-fill");
-                soldToOrders += take;
-                if (listing.QuantityLeft == 0) break;
-            }
-            await _context.SaveChangesAsync();
-
-            _sessionLog.Log("BAZAAR-LIST",
-                $"user={sellerId} realm={realmId} material={material.MaterialName} x{quantity} deposit={deposit} toOrders={soldToOrders}");
-            return new BazaarListed(BazaarOutcome.Ok, listing, soldToOrders);
+            await _wallet.GrantAsync(realmId, sellerId, grant, "bazaar-list-undone");
+            return new BazaarListed(new BazaarOutcome(BazaarError.CannotAfford,
+                $"Listing those takes a {deposit:N0}g deposit, back as they sell."));
         }
-        finally { TradeLock.Release(); }
+
+        var now = DateTime.UtcNow;
+        var listing = new MarketplaceListing
+        {
+            GameInstanceId = realmId,
+            SellerId = sellerId,
+            Kind = ListingKind.Material,
+            GoodsKey = material.MaterialName,
+            GoodsName = material.MaterialName,
+            Quantity = quantity,
+            Deposit = deposit,
+            CreatedAt = now,
+            ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
+        };
+        _context.MarketplaceListings.Add(listing);
+
+        // Sell into the orders that are waiting, oldest first, at each order's own price.
+        var orders = await _context.MarketOrders
+            .Where(o => o.Status == MarketOrderStatus.Open && o.MaterialName == material.MaterialName && o.BuyerId != sellerId)
+            .ToListAsync();
+        int soldToOrders = 0;
+        foreach (var order in orders.OrderBy(o => o.CreatedAt).ThenBy(o => o.Id))
+        {
+            int take = Math.Min(listing.QuantityLeft, order.QuantityLeft);
+            if (take <= 0) continue;
+
+            SellUnits(listing, take, order.UnitPrice, order.GameInstanceId, order.BuyerId, now);
+            FillOrder(order, take, now);
+            await _wallet.GrantAsync(order.GameInstanceId, order.BuyerId,
+                new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = take } }, "bazaar-order-fill");
+            soldToOrders += take;
+            if (listing.QuantityLeft == 0) break;
+        }
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("BAZAAR-LIST",
+            $"user={sellerId} realm={realmId} material={material.MaterialName} x{quantity} deposit={deposit} toOrders={soldToOrders}");
+        return new BazaarListed(BazaarOutcome.Ok, listing, soldToOrders);
     }
 
     /// <summary>
@@ -467,56 +473,46 @@ public class BazaarService
     /// </summary>
     public Task<(BazaarOutcome Outcome, ItemSaveData? Returned, int MaterialsReturned)> PullBackAsync(
         Guid realmId, string sellerId, Guid listingId)
-        => Concurrency.TransactionAsync(_context, () => PullBackCoreAsync(realmId, sellerId, listingId));
+        => TradeAsync(_context, () => PullBackCoreAsync(realmId, sellerId, listingId));
 
     private async Task<(BazaarOutcome Outcome, ItemSaveData? Returned, int MaterialsReturned)> PullBackCoreAsync(
         Guid realmId, string sellerId, Guid listingId)
     {
-        await TradeLock.WaitAsync();
-        try
-        {
-            var listing = await _context.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId);
-            if (listing == null || listing.SellerId != sellerId || listing.GameInstanceId != realmId)
-                return (new BazaarOutcome(BazaarError.NotYours, "That is not your listing in this world."), null, 0);
-            if (listing.Status != ListingStatus.Active)
-                return (new BazaarOutcome(BazaarError.NotActive, "That listing is no longer on the Bazaar."), null, 0);
+        var listing = await _context.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId);
+        if (listing == null || listing.SellerId != sellerId || listing.GameInstanceId != realmId)
+            return (new BazaarOutcome(BazaarError.NotYours, "That is not your listing in this world."), null, 0);
+        if (listing.Status != ListingStatus.Active)
+            return (new BazaarOutcome(BazaarError.NotActive, "That listing is no longer on the Bazaar."), null, 0);
 
-            var (returned, left) = await ReturnUnsoldAsync(listing);
-            listing.Status = ListingStatus.Cancelled;
-            listing.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+        var (returned, left) = await ReturnUnsoldAsync(listing);
+        listing.Status = ListingStatus.Cancelled;
+        listing.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
 
-            _sessionLog.Log("BAZAAR-PULL", $"user={sellerId} listing={listing.Id} {listing.GoodsName} returned={left} depositKept={listing.Deposit - listing.DepositRefunded}");
-            return (BazaarOutcome.Ok, returned, listing.Kind == ListingKind.Material ? left : 0);
-        }
-        finally { TradeLock.Release(); }
+        _sessionLog.Log("BAZAAR-PULL", $"user={sellerId} listing={listing.Id} {listing.GoodsName} returned={left} depositKept={listing.Deposit - listing.DepositRefunded}");
+        return (BazaarOutcome.Ok, returned, listing.Kind == ListingKind.Material ? left : 0);
     }
 
     /// <summary>Banks every coin this seller's listings from this realm have earned.</summary>
     public Task<(long Collected, long Balance)> CollectAsync(Guid realmId, string sellerId)
-        => Concurrency.TransactionAsync(_context, () => CollectCoreAsync(realmId, sellerId));
+        => TradeAsync(_context, () => CollectCoreAsync(realmId, sellerId));
 
     private async Task<(long Collected, long Balance)> CollectCoreAsync(Guid realmId, string sellerId)
     {
-        await TradeLock.WaitAsync();
-        try
+        var owing = await _context.MarketplaceListings
+            .Where(l => l.GameInstanceId == realmId && l.SellerId == sellerId && l.EarnedGold > l.CollectedGold)
+            .ToListAsync();
+
+        long total = owing.Sum(l => l.GoldOwed);
+        foreach (var listing in owing)
         {
-            var owing = await _context.MarketplaceListings
-                .Where(l => l.GameInstanceId == realmId && l.SellerId == sellerId && l.EarnedGold > l.CollectedGold)
-                .ToListAsync();
-
-            long total = owing.Sum(l => l.GoldOwed);
-            foreach (var listing in owing)
-            {
-                listing.CollectedGold = listing.EarnedGold;
-                listing.UpdatedAt = DateTime.UtcNow;
-            }
-            await _context.SaveChangesAsync();
-
-            if (total > 0) await _gold.CreditAsync(realmId, sellerId, total, "bazaar-collect");
-            return (total, await _gold.BalanceAsync(realmId, sellerId));
+            listing.CollectedGold = listing.EarnedGold;
+            listing.UpdatedAt = DateTime.UtcNow;
         }
-        finally { TradeLock.Release(); }
+        await _context.SaveChangesAsync();
+
+        if (total > 0) await _gold.CreditAsync(realmId, sellerId, total, "bazaar-collect");
+        return (total, await _gold.BalanceAsync(realmId, sellerId));
     }
 
     // -----------------------------------------------------------------
@@ -528,48 +524,43 @@ public class BazaarService
     /// ledger under the buyer, so their next save may carry it.
     /// </summary>
     public Task<BazaarPurchase> BuyEquipmentAsync(Guid buyerRealm, string buyerId, Guid listingId, long? quotedPrice)
-        => Concurrency.TransactionAsync(_context, () => BuyEquipmentCoreAsync(buyerRealm, buyerId, listingId, quotedPrice));
+        => TradeAsync(_context, () => BuyEquipmentCoreAsync(buyerRealm, buyerId, listingId, quotedPrice));
 
     private async Task<BazaarPurchase> BuyEquipmentCoreAsync(Guid buyerRealm, string buyerId, Guid listingId, long? quotedPrice)
     {
-        await TradeLock.WaitAsync();
-        try
+        var listing = await _context.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId);
+        if (listing == null || listing.Kind != ListingKind.Equipment || listing.Status != ListingStatus.Active)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.NotActive, "That item is no longer for sale."));
+        if (listing.SellerId == buyerId)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.OwnListing, "That is your own listing."));
+
+        var item = ReadItem(listing.ItemData);
+        if (item == null)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "That item cannot be read."));
+
+        long price = BazaarAssay.PriceOf(item);
+        if (quotedPrice.HasValue && quotedPrice.Value != price)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.PriceChanged, $"The Assay now prices it at {price}g."));
+
+        var paid = await _gold.SpendAsync(buyerRealm, buyerId, price, $"bazaar-buy listing={listing.Id}");
+        if (!paid.Succeeded)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
+
+        string? json = await _items.TransferAsync(listing.GameInstanceId, listing.Id, buyerId, buyerRealm);
+        if (json == null)
         {
-            var listing = await _context.MarketplaceListings.FirstOrDefaultAsync(l => l.Id == listingId);
-            if (listing == null || listing.Kind != ListingKind.Equipment || listing.Status != ListingStatus.Active)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.NotActive, "That item is no longer for sale."));
-            if (listing.SellerId == buyerId)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.OwnListing, "That is your own listing."));
-
-            var item = ReadItem(listing.ItemData);
-            if (item == null)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "That item cannot be read."));
-
-            long price = BazaarAssay.PriceOf(item);
-            if (quotedPrice.HasValue && quotedPrice.Value != price)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.PriceChanged, $"The Assay now prices it at {price}g."));
-
-            var paid = await _gold.SpendAsync(buyerRealm, buyerId, price, $"bazaar-buy listing={listing.Id}");
-            if (!paid.Succeeded)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
-
-            string? json = await _items.TransferAsync(listing.GameInstanceId, listing.Id, buyerId, buyerRealm);
-            if (json == null)
-            {
-                // The escrow went missing (its world was wiped mid-trade). Give the gold back.
-                await _gold.CreditAsync(buyerRealm, buyerId, price, "bazaar-refund");
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.NotActive, "That item is no longer for sale."));
-            }
-
-            var now = DateTime.UtcNow;
-            SellUnits(listing, 1, price, buyerRealm, buyerId, now, item);
-            listing.BuyerId = buyerId;
-            await _context.SaveChangesAsync();
-
-            _sessionLog.Log("BAZAAR-BUY", $"buyer={buyerId} realm={buyerRealm} listing={listing.Id} item={listing.GoodsName} price={price}");
-            return new BazaarPurchase(BazaarOutcome.Ok, price, 1, ReadItem(json));
+            // The escrow went missing (its world was wiped mid-trade). Give the gold back.
+            await _gold.CreditAsync(buyerRealm, buyerId, price, "bazaar-refund");
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.NotActive, "That item is no longer for sale."));
         }
-        finally { TradeLock.Release(); }
+
+        var now = DateTime.UtcNow;
+        SellUnits(listing, 1, price, buyerRealm, buyerId, now, item);
+        listing.BuyerId = buyerId;
+        await _context.SaveChangesAsync();
+
+        _sessionLog.Log("BAZAAR-BUY", $"buyer={buyerId} realm={buyerRealm} listing={listing.Id} item={listing.GoodsName} price={price}");
+        return new BazaarPurchase(BazaarOutcome.Ok, price, 1, ReadItem(json));
     }
 
     /// <summary>
@@ -579,7 +570,7 @@ public class BazaarService
     /// </summary>
     public Task<BazaarPurchase> BuyMaterialAsync(Guid buyerRealm, string buyerId, string? materialName,
         int quantity, long? quotedUnitPrice)
-        => Concurrency.TransactionAsync(_context, () => BuyMaterialCoreAsync(buyerRealm, buyerId, materialName, quantity, quotedUnitPrice));
+        => TradeAsync(_context, () => BuyMaterialCoreAsync(buyerRealm, buyerId, materialName, quantity, quotedUnitPrice));
 
     private async Task<BazaarPurchase> BuyMaterialCoreAsync(Guid buyerRealm, string buyerId, string? materialName,
         int quantity, long? quotedUnitPrice)
@@ -594,40 +585,35 @@ public class BazaarService
         if (quotedUnitPrice.HasValue && quotedUnitPrice.Value != unit)
             return new BazaarPurchase(new BazaarOutcome(BazaarError.PriceChanged, $"The Assay now prices it at {unit}g."));
 
-        await TradeLock.WaitAsync();
-        try
+        var queue = await QueueAsync(material.MaterialName, buyerId);
+
+        int available = queue.Sum(l => l.QuantityLeft);
+        if (available < quantity)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.NotEnoughListed,
+                $"Only {available} {material.MaterialName} are listed."));
+
+        long total = unit * quantity;
+        var paid = await _gold.SpendAsync(buyerRealm, buyerId, total, $"bazaar-buy {material.MaterialName}x{quantity}");
+        if (!paid.Succeeded)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
+
+        var now = DateTime.UtcNow;
+        int remaining = quantity;
+        foreach (var listing in queue)
         {
-            var queue = await QueueAsync(material.MaterialName, buyerId);
-
-            int available = queue.Sum(l => l.QuantityLeft);
-            if (available < quantity)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.NotEnoughListed,
-                    $"Only {available} {material.MaterialName} are listed."));
-
-            long total = unit * quantity;
-            var paid = await _gold.SpendAsync(buyerRealm, buyerId, total, $"bazaar-buy {material.MaterialName}x{quantity}");
-            if (!paid.Succeeded)
-                return new BazaarPurchase(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
-
-            var now = DateTime.UtcNow;
-            int remaining = quantity;
-            foreach (var listing in queue)
-            {
-                if (remaining == 0) break;
-                int take = Math.Min(remaining, listing.QuantityLeft);
-                if (take <= 0) continue;
-                SellUnits(listing, take, unit, buyerRealm, buyerId, now);
-                remaining -= take;
-            }
-            await _context.SaveChangesAsync();
-
-            await _wallet.GrantAsync(buyerRealm, buyerId,
-                new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = quantity } }, "bazaar-buy");
-
-            _sessionLog.Log("BAZAAR-BUY", $"buyer={buyerId} realm={buyerRealm} material={material.MaterialName} x{quantity} price={total}");
-            return new BazaarPurchase(BazaarOutcome.Ok, total, quantity);
+            if (remaining == 0) break;
+            int take = Math.Min(remaining, listing.QuantityLeft);
+            if (take <= 0) continue;
+            SellUnits(listing, take, unit, buyerRealm, buyerId, now);
+            remaining -= take;
         }
-        finally { TradeLock.Release(); }
+        await _context.SaveChangesAsync();
+
+        await _wallet.GrantAsync(buyerRealm, buyerId,
+            new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = quantity } }, "bazaar-buy");
+
+        _sessionLog.Log("BAZAAR-BUY", $"buyer={buyerId} realm={buyerRealm} material={material.MaterialName} x{quantity} price={total}");
+        return new BazaarPurchase(BazaarOutcome.Ok, total, quantity);
     }
 
     // -----------------------------------------------------------------
@@ -640,7 +626,7 @@ public class BazaarService
     /// waits for sellers, for 72 hours.
     /// </summary>
     public Task<BazaarOrdered> PostOrderAsync(Guid buyerRealm, string buyerId, string? materialName, int quantity)
-        => Concurrency.TransactionAsync(_context, () => PostOrderCoreAsync(buyerRealm, buyerId, materialName, quantity));
+        => TradeAsync(_context, () => PostOrderCoreAsync(buyerRealm, buyerId, materialName, quantity));
 
     private async Task<BazaarOrdered> PostOrderCoreAsync(Guid buyerRealm, string buyerId, string? materialName, int quantity)
     {
@@ -651,80 +637,70 @@ public class BazaarService
             return new BazaarOrdered(new BazaarOutcome(BazaarError.NothingNamed,
                 $"An order asks for 1 to {BazaarAssay.MaxOrderQuantity}."));
 
-        await TradeLock.WaitAsync();
-        try
+        if (await OpenOrderCountAsync(buyerRealm, buyerId) >= BazaarAssay.MaxOrders)
+            return new BazaarOrdered(new BazaarOutcome(BazaarError.TooMany,
+                $"You already have {BazaarAssay.MaxOrders} orders open from this world. Cancel one first."));
+
+        long unit = BazaarAssay.PriceOf(material);
+        long held = unit * quantity;
+        var paid = await _gold.SpendAsync(buyerRealm, buyerId, held, $"bazaar-order {material.MaterialName}x{quantity}");
+        if (!paid.Succeeded)
+            return new BazaarOrdered(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
+
+        var now = DateTime.UtcNow;
+        var order = new MarketOrder
         {
-            if (await OpenOrderCountAsync(buyerRealm, buyerId) >= BazaarAssay.MaxOrders)
-                return new BazaarOrdered(new BazaarOutcome(BazaarError.TooMany,
-                    $"You already have {BazaarAssay.MaxOrders} orders open from this world. Cancel one first."));
+            GameInstanceId = buyerRealm,
+            BuyerId = buyerId,
+            MaterialName = material.MaterialName,
+            Quantity = quantity,
+            UnitPrice = unit,
+            HeldGold = held,
+            CreatedAt = now,
+            UpdatedAt = now,
+            ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
+        };
+        _context.MarketOrders.Add(order);
 
-            long unit = BazaarAssay.PriceOf(material);
-            long held = unit * quantity;
-            var paid = await _gold.SpendAsync(buyerRealm, buyerId, held, $"bazaar-order {material.MaterialName}x{quantity}");
-            if (!paid.Succeeded)
-                return new BazaarOrdered(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
-
-            var now = DateTime.UtcNow;
-            var order = new MarketOrder
-            {
-                GameInstanceId = buyerRealm,
-                BuyerId = buyerId,
-                MaterialName = material.MaterialName,
-                Quantity = quantity,
-                UnitPrice = unit,
-                HeldGold = held,
-                CreatedAt = now,
-                UpdatedAt = now,
-                ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
-            };
-            _context.MarketOrders.Add(order);
-
-            // Buy what is already on the stalls, oldest first, at the listing's price (the same assay).
-            int bought = 0;
-            foreach (var listing in await QueueAsync(material.MaterialName, buyerId))
-            {
-                int take = Math.Min(order.QuantityLeft, listing.QuantityLeft);
-                if (take <= 0) continue;
-                SellUnits(listing, take, unit, buyerRealm, buyerId, now);
-                FillOrder(order, take, now);
-                bought += take;
-                if (order.QuantityLeft == 0) break;
-            }
-            await _context.SaveChangesAsync();
-
-            if (bought > 0)
-                await _wallet.GrantAsync(buyerRealm, buyerId,
-                    new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = bought } }, "bazaar-order-fill");
-
-            _sessionLog.Log("BAZAAR-ORDER",
-                $"buyer={buyerId} realm={buyerRealm} material={material.MaterialName} x{quantity} unit={unit} boughtAtOnce={bought}");
-            return new BazaarOrdered(BazaarOutcome.Ok, order, bought);
+        // Buy what is already on the stalls, oldest first, at the listing's price (the same assay).
+        int bought = 0;
+        foreach (var listing in await QueueAsync(material.MaterialName, buyerId))
+        {
+            int take = Math.Min(order.QuantityLeft, listing.QuantityLeft);
+            if (take <= 0) continue;
+            SellUnits(listing, take, unit, buyerRealm, buyerId, now);
+            FillOrder(order, take, now);
+            bought += take;
+            if (order.QuantityLeft == 0) break;
         }
-        finally { TradeLock.Release(); }
+        await _context.SaveChangesAsync();
+
+        if (bought > 0)
+            await _wallet.GrantAsync(buyerRealm, buyerId,
+                new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = bought } }, "bazaar-order-fill");
+
+        _sessionLog.Log("BAZAAR-ORDER",
+            $"buyer={buyerId} realm={buyerRealm} material={material.MaterialName} x{quantity} unit={unit} boughtAtOnce={bought}");
+        return new BazaarOrdered(BazaarOutcome.Ok, order, bought);
     }
 
     /// <summary>Calls off an open order: the gold still held goes back to the buyer's purse.</summary>
     public Task<(BazaarOutcome Outcome, long Refunded)> CancelOrderAsync(Guid buyerRealm, string buyerId, Guid orderId)
-        => Concurrency.TransactionAsync(_context, () => CancelOrderCoreAsync(buyerRealm, buyerId, orderId));
+        => TradeAsync(_context, () => CancelOrderCoreAsync(buyerRealm, buyerId, orderId));
 
     private async Task<(BazaarOutcome Outcome, long Refunded)> CancelOrderCoreAsync(Guid buyerRealm, string buyerId, Guid orderId)
     {
-        await TradeLock.WaitAsync();
-        try
-        {
-            var order = await _context.MarketOrders.FirstOrDefaultAsync(o => o.Id == orderId);
-            if (order == null || order.BuyerId != buyerId || order.GameInstanceId != buyerRealm)
-                return (new BazaarOutcome(BazaarError.NotYours, "That is not your order in this world."), 0);
-            if (order.Status != MarketOrderStatus.Open)
-                return (new BazaarOutcome(BazaarError.NotActive, "That order is no longer open."), 0);
+        var order = await _context.MarketOrders.FirstOrDefaultAsync(o => o.Id == orderId);
+        if (order == null || order.BuyerId != buyerId || order.GameInstanceId != buyerRealm)
+            return (new BazaarOutcome(BazaarError.NotYours, "That is not your order in this world."), 0);
+        if (order.Status != MarketOrderStatus.Open)
+            return (new BazaarOutcome(BazaarError.NotActive, "That order is no longer open."), 0);
 
-            long refund = await CloseOrderAsync(order, MarketOrderStatus.Cancelled, "bazaar-order-cancel");
-            await _context.SaveChangesAsync();
+        long refund = await CloseOrderAsync(order, MarketOrderStatus.Cancelled, "bazaar-order-cancel");
+        await _context.SaveChangesAsync();
 
-            _sessionLog.Log("BAZAAR-ORDER-CANCEL", $"buyer={buyerId} order={order.Id} {order.MaterialName} refund={refund}");
-            return (BazaarOutcome.Ok, refund);
-        }
-        finally { TradeLock.Release(); }
+        _sessionLog.Log("BAZAAR-ORDER-CANCEL", $"buyer={buyerId} order={order.Id} {order.MaterialName} refund={refund}");
+        return (BazaarOutcome.Ok, refund);
     }
 
     // -----------------------------------------------------------------
@@ -736,42 +712,39 @@ public class BazaarService
     /// is kept), an order's held gold to its buyer. Called lazily before the board is read, and by the
     /// scheduler's sweep, so nothing waits on a player opening the Bazaar. Returns how many it closed.
     /// </summary>
-    public Task<int> SweepAsync(DateTime? at = null)
-        => Concurrency.TransactionAsync(_context, () => SweepCoreAsync(at ?? DateTime.UtcNow));
-
-    private async Task<int> SweepCoreAsync(DateTime now)
+    public async Task<int> SweepAsync(DateTime? at = null)
     {
+        var now = at ?? DateTime.UtcNow;
         // Cheap when nothing is due, which is nearly always: one indexed read each, no lock taken.
         bool listingsDue = await _context.MarketplaceListings.AnyAsync(l => l.Status == ListingStatus.Active && l.ExpiresAt <= now);
         bool ordersDue = await _context.MarketOrders.AnyAsync(o => o.Status == MarketOrderStatus.Open && o.ExpiresAt <= now);
         if (!listingsDue && !ordersDue) return 0;
+        return await TradeAsync(_context, () => SweepCoreAsync(now));
+    }
 
-        await TradeLock.WaitAsync();
-        try
+    private async Task<int> SweepCoreAsync(DateTime now)
+    {
+        var listings = await _context.MarketplaceListings
+            .Where(l => l.Status == ListingStatus.Active && l.ExpiresAt <= now).ToListAsync();
+        foreach (var listing in listings)
         {
-            var listings = await _context.MarketplaceListings
-                .Where(l => l.Status == ListingStatus.Active && l.ExpiresAt <= now).ToListAsync();
-            foreach (var listing in listings)
-            {
-                var (_, left) = await ReturnUnsoldAsync(listing);
-                listing.Status = ListingStatus.Returned;
-                listing.ReturnedAt = now;
-                listing.UpdatedAt = now;
-                _sessionLog.Log("BAZAAR-RETURN", $"user={listing.SellerId} listing={listing.Id} {listing.GoodsName} returned={left}");
-            }
-
-            var orders = await _context.MarketOrders
-                .Where(o => o.Status == MarketOrderStatus.Open && o.ExpiresAt <= now).ToListAsync();
-            foreach (var order in orders)
-            {
-                long refund = await CloseOrderAsync(order, MarketOrderStatus.Expired, "bazaar-order-expired");
-                _sessionLog.Log("BAZAAR-ORDER-EXPIRED", $"buyer={order.BuyerId} order={order.Id} {order.MaterialName} refund={refund}");
-            }
-
-            await _context.SaveChangesAsync();
-            return listings.Count + orders.Count;
+            var (_, left) = await ReturnUnsoldAsync(listing);
+            listing.Status = ListingStatus.Returned;
+            listing.ReturnedAt = now;
+            listing.UpdatedAt = now;
+            _sessionLog.Log("BAZAAR-RETURN", $"user={listing.SellerId} listing={listing.Id} {listing.GoodsName} returned={left}");
         }
-        finally { TradeLock.Release(); }
+
+        var orders = await _context.MarketOrders
+            .Where(o => o.Status == MarketOrderStatus.Open && o.ExpiresAt <= now).ToListAsync();
+        foreach (var order in orders)
+        {
+            long refund = await CloseOrderAsync(order, MarketOrderStatus.Expired, "bazaar-order-expired");
+            _sessionLog.Log("BAZAAR-ORDER-EXPIRED", $"buyer={order.BuyerId} order={order.Id} {order.MaterialName} refund={refund}");
+        }
+
+        await _context.SaveChangesAsync();
+        return listings.Count + orders.Count;
     }
 
     // -----------------------------------------------------------------
@@ -785,8 +758,8 @@ public class BazaarService
     /// gold they held: the purse survives a reset, and a sale that happened, or gold set aside, is not
     /// the same thing as goods left on a stall.
     /// </summary>
-    /// <remarks>The caller holds <see cref="TradeLock"/>: a season's close takes it before its transaction begins.</remarks>
-    internal static async Task ExpireRealmLockedAsync(ApplicationDbContext context, GoldService gold, ISessionLog log, Guid realmId)
+    /// <remarks>Only within <see cref="OneTradeAtATimeAsync{T}"/>: a season's close waits its turn before its transaction begins.</remarks>
+    public static async Task ExpireRealmAsync(ApplicationDbContext context, GoldService gold, ISessionLog log, Guid realmId)
     {
         var listings = await context.MarketplaceListings
             .Where(l => l.GameInstanceId == realmId &&
@@ -833,14 +806,6 @@ public class BazaarService
         log.Log("BAZAAR-RESET", $"realm={realmId} listings={listings.Count} orders={orders.Count} unitsDestroyed={destroyed} paidOut={owed.Values.Sum()}");
     }
 
-    /// <summary>As above, for a caller that does not hold the lock.</summary>
-    public static async Task ExpireRealmAsync(ApplicationDbContext context, GoldService gold, ISessionLog log, Guid realmId)
-    {
-        await TradeLock.WaitAsync();
-        try { await ExpireRealmLockedAsync(context, gold, log, realmId); }
-        finally { TradeLock.Release(); }
-    }
-
     // -----------------------------------------------------------------
     // Debug hooks (Marketplace §8; Development only, Combat Debug → Bazaar)
     // -----------------------------------------------------------------
@@ -853,75 +818,72 @@ public class BazaarService
     /// three others and of a good, so there is something to buy and something to sell into. Listed and wanted
     /// materials never overlap, since only a new listing or order matches.
     /// </summary>
-    public async Task<string> DebugSeedAsync(Guid realmId)
+    public Task<string> DebugSeedAsync(Guid realmId) => TradeAsync(_context, () => DebugSeedCoreAsync(realmId));
+
+    private async Task<string> DebugSeedCoreAsync(Guid realmId)
     {
-        await TradeLock.WaitAsync();
-        try
+        if (!await _context.Users.AnyAsync(u => u.Id == DebugTraderId))
         {
-            if (!await _context.Users.AnyAsync(u => u.Id == DebugTraderId))
+            _context.Users.Add(new ApplicationUser
             {
-                _context.Users.Add(new ApplicationUser
-                {
-                    Id = DebugTraderId, UserName = "debug-bazaar-trader", NormalizedUserName = "DEBUG-BAZAAR-TRADER",
-                    Email = "trader@debug.local", NormalizedEmail = "TRADER@DEBUG.LOCAL", DisplayName = "A travelling trader",
-                    SecurityStamp = Guid.NewGuid().ToString(),
-                });
-                await _context.SaveChangesAsync();
-            }
+                Id = DebugTraderId, UserName = "debug-bazaar-trader", NormalizedUserName = "DEBUG-BAZAAR-TRADER",
+                Email = "trader@debug.local", NormalizedEmail = "TRADER@DEBUG.LOCAL", DisplayName = "A travelling trader",
+                SecurityStamp = Guid.NewGuid().ToString(),
+            });
+            await _context.SaveChangesAsync();
+        }
 
-            var now = DateTime.UtcNow;
-            var materials = _content.Materials.Where(m => m.Category != MaterialCategory.Goods)
-                .OrderBy(m => m.Tier).ThenBy(m => m.Category).ThenBy(m => m.MaterialName).ToList();
-            var listed = materials.Take(3).ToList();
-            var wanted = materials.Skip(3).Take(3)
-                .Concat(_content.Materials.Where(m => m.Category == MaterialCategory.Goods).Take(1)).ToList();
+        var now = DateTime.UtcNow;
+        var materials = _content.Materials.Where(m => m.Category != MaterialCategory.Goods)
+            .OrderBy(m => m.Tier).ThenBy(m => m.Category).ThenBy(m => m.MaterialName).ToList();
+        var listed = materials.Take(3).ToList();
+        var wanted = materials.Skip(3).Take(3)
+            .Concat(_content.Materials.Where(m => m.Category == MaterialCategory.Goods).Take(1)).ToList();
 
-            foreach (var m in listed)
+        foreach (var m in listed)
+            _context.MarketplaceListings.Add(new MarketplaceListing
+            {
+                GameInstanceId = realmId, SellerId = DebugTraderId, Kind = ListingKind.Material, GoodsKey = m.MaterialName,
+                GoodsName = m.MaterialName, Quantity = 25, CreatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
+            });
+        foreach (var m in wanted)
+        {
+            long unit = BazaarAssay.PriceOf(m);
+            _context.MarketOrders.Add(new MarketOrder
+            {
+                GameInstanceId = realmId, BuyerId = DebugTraderId, MaterialName = m.MaterialName, Quantity = 30, UnitPrice = unit,
+                HeldGold = unit * 30, CreatedAt = now, UpdatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
+            });
+        }
+        await _context.SaveChangesAsync();
+
+        int gear = 0;
+        var template = _content.DroppableItems.FirstOrDefault(t => t.ItemType == ItemTypes.Weapon) ?? _content.DroppableItems.FirstOrDefault();
+        if (template != null)
+        {
+            foreach (var rarity in new[] { ItemRarityTypes.Common, ItemRarityTypes.Rare })
+            {
+                var piece = new ItemSaveData { Id = Guid.NewGuid().ToString(), ItemName = template.ItemName, ItemType = template.ItemType, ItemCount = 1 };
+                Items.Utilities.ItemDropCalculator.ApplyDropProperties(piece, 1, template.ImplicitPool, template.ExplicitPool, rarity);
+                piece.PowerTier = ItemPowerTier.Tier2;
+                await _items.GrantAsync(realmId, DebugTraderId, new[] { piece }, "debug bazaar seed");
+
+                var listingId = Guid.NewGuid();
+                string? json = await _items.EscrowAsync(realmId, DebugTraderId, piece.Id, listingId);
+                if (json == null) continue;
                 _context.MarketplaceListings.Add(new MarketplaceListing
                 {
-                    GameInstanceId = realmId, SellerId = DebugTraderId, Kind = ListingKind.Material, GoodsKey = m.MaterialName,
-                    GoodsName = m.MaterialName, Quantity = 25, CreatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
+                    Id = listingId, GameInstanceId = realmId, SellerId = DebugTraderId, Kind = ListingKind.Equipment,
+                    GoodsKey = piece.Id, GoodsName = Clip(piece.ItemName ?? "Item"), ItemData = json, Quantity = 1,
+                    CreatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
                 });
-            foreach (var m in wanted)
-            {
-                long unit = BazaarAssay.PriceOf(m);
-                _context.MarketOrders.Add(new MarketOrder
-                {
-                    GameInstanceId = realmId, BuyerId = DebugTraderId, MaterialName = m.MaterialName, Quantity = 30, UnitPrice = unit,
-                    HeldGold = unit * 30, CreatedAt = now, UpdatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
-                });
+                gear++;
             }
             await _context.SaveChangesAsync();
-
-            int gear = 0;
-            var template = _content.DroppableItems.FirstOrDefault(t => t.ItemType == ItemTypes.Weapon) ?? _content.DroppableItems.FirstOrDefault();
-            if (template != null)
-            {
-                foreach (var rarity in new[] { ItemRarityTypes.Common, ItemRarityTypes.Rare })
-                {
-                    var piece = new ItemSaveData { Id = Guid.NewGuid().ToString(), ItemName = template.ItemName, ItemType = template.ItemType, ItemCount = 1 };
-                    Items.Utilities.ItemDropCalculator.ApplyDropProperties(piece, 1, template.ImplicitPool, template.ExplicitPool, rarity);
-                    piece.PowerTier = ItemPowerTier.Tier2;
-                    await _items.GrantAsync(realmId, DebugTraderId, new[] { piece }, "debug bazaar seed");
-
-                    var listingId = Guid.NewGuid();
-                    string? json = await _items.EscrowAsync(realmId, DebugTraderId, piece.Id, listingId);
-                    if (json == null) continue;
-                    _context.MarketplaceListings.Add(new MarketplaceListing
-                    {
-                        Id = listingId, GameInstanceId = realmId, SellerId = DebugTraderId, Kind = ListingKind.Equipment,
-                        GoodsKey = piece.Id, GoodsName = Clip(piece.ItemName ?? "Item"), ItemData = json, Quantity = 1,
-                        CreatedAt = now, ExpiresAt = now.AddHours(BazaarAssay.ListingHours),
-                    });
-                    gear++;
-                }
-                await _context.SaveChangesAsync();
-            }
-
-            return $"A trader set up: 25 each of {string.Join(", ", listed.Select(m => m.MaterialName))} and {gear} piece(s) of gear " +
-                   $"to buy; wants 30 each of {string.Join(", ", wanted.Select(m => m.MaterialName))}.";
         }
-        finally { TradeLock.Release(); }
+
+        return $"A trader set up: 25 each of {string.Join(", ", listed.Select(m => m.MaterialName))} and {gear} piece(s) of gear " +
+               $"to buy; wants 30 each of {string.Join(", ", wanted.Select(m => m.MaterialName))}.";
     }
 
     /// <summary>Runs out the clock on this player's listings and orders from this realm, then sweeps, as 72 hours would.</summary>

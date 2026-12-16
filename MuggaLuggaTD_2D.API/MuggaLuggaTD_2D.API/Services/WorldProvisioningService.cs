@@ -71,6 +71,7 @@ public class WorldProvisioningService
             {
                 GameInstanceId = gameInstanceId,
                 GameData = json,
+                Season = await SeasonOfAsync(gameInstanceId),
                 CreatedAt = DateTime.UtcNow,
                 UpdatedAt = DateTime.UtcNow
             };
@@ -90,6 +91,9 @@ public class WorldProvisioningService
         return row;
     }
 
+    private Task<int> SeasonOfAsync(Guid gameInstanceId) =>
+        _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
+
     /// <summary>
     /// Throws the current world away and generates the next season's, keeping the same instance and
     /// the same players. Used only by a season reset.
@@ -102,7 +106,7 @@ public class WorldProvisioningService
     {
         var world = await GenerateWorldAsync(gameInstanceId, _ruleSet);
         var json = world.ToJsonString();
-        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
+        int season = await SeasonOfAsync(gameInstanceId);
 
         var row = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);

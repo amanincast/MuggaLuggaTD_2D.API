@@ -232,6 +232,7 @@ public partial class PartyService
             Name = CompanyRules.DefaultName(ordinal),
             Banner = CompanyRules.DefaultBanner(ordinal),
             SortOrder = parties.Count == 0 ? 0 : parties.Max(p => p.SortOrder) + 1,
+            Season = _mapSeason,
         };
         StandAtCapital(party, world, userId);
 
@@ -1122,9 +1123,10 @@ public partial class PartyService
             return await Concurrency.TransactionAsync(_context,
                 () => ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request));
         }
-        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {
             _context.ChangeTracker.Clear();
+            if (await Seasons.TurnedSinceAsync(_context, gameInstanceId, lost.StartedAt)) throw new SeasonTurnedException(gameInstanceId, race);
             return (new PartyOutcome(PartyError.RunNotFound, "That fight has already been settled."), null);
         }
     }
@@ -1624,25 +1626,30 @@ public partial class PartyService
     /// belong to the map that just ended. Standing nowhere, it is stood at the new capital by the next read
     /// (<see cref="PlaceStraysAsync"/>). Name, banner and members stay.
     /// </summary>
-    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
+    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId, int season)
     {
         foreach (var party in await context.PlayerParties.Where(p => p.GameInstanceId == realmId).ToListAsync())
-        {
-            party.State = CompanyState.Idle;
-            party.RegionId = party.SiteId = party.WorldId = null;
-            party.FromSiteId = party.ToSiteId = party.RouteJson = null;
-            party.DepartedAt = party.ArrivesAt = null;
-            party.AmbushAt = party.SecondAmbushAt = null;
-            party.HaltedAt = party.AmbushRunStartedAt = null;
-            party.AmbushRunId = null;
-            party.CaravanQuestId = null;
-            party.CaravanWagons = 0;
-            party.CaravanPerfect = false;
-            party.PurposeSiteId = null;
-            party.PurposeAt = null;
-            party.PledgedIdsJson = "[]";
-            party.UpdatedAt = DateTime.UtcNow;
-        }
+            ComeHome(party, season);
+    }
+
+    /// <summary>Takes a company off the map it was on, into <paramref name="season"/>: standing nowhere, doing nothing.</summary>
+    private static void ComeHome(PlayerParty party, int season)
+    {
+        party.Season = season;
+        party.State = CompanyState.Idle;
+        party.RegionId = party.SiteId = party.WorldId = null;
+        party.FromSiteId = party.ToSiteId = party.RouteJson = null;
+        party.DepartedAt = party.ArrivesAt = null;
+        party.AmbushAt = party.SecondAmbushAt = null;
+        party.HaltedAt = party.AmbushRunStartedAt = null;
+        party.AmbushRunId = null;
+        party.CaravanQuestId = null;
+        party.CaravanWagons = 0;
+        party.CaravanPerfect = false;
+        party.PurposeSiteId = null;
+        party.PurposeAt = null;
+        party.PledgedIdsJson = "[]";
+        party.UpdatedAt = DateTime.UtcNow;
     }
 
     /// <summary>The first company: the save's active party, less anyone committed elsewhere, at the capital's keep.</summary>
@@ -1666,6 +1673,7 @@ public partial class PartyService
             Banner = CompanyRules.DefaultBanner(1),
             CharacterIdsJson = MarchingArmy.WriteIds(members),
             SortOrder = 0,
+            Season = _mapSeason,
         };
         StandAtCapital(first, world, userId);
 
@@ -1689,12 +1697,23 @@ public partial class PartyService
     /// A newcomer's first company is formed when their save first loads, which can come before the world seats them:
     /// with no capital yet, it was formed nowhere, and a company nowhere can't walk or march (Reclaiming's intro could
     /// not start). Once the seat exists, the next read stands it at the keep.
+    ///
+    /// <para>A season's close leaves companies nowhere too, and they are stood at the new seat here. One formed on the last
+    /// map as the bell rang is on no map at all: it comes home first. And a map read before the bell is no map to stand
+    /// anyone on.</para>
     /// </summary>
     private async Task PlaceStraysAsync(List<PlayerParty> parties, JsonNode world, string userId)
     {
         bool placed = false;
         foreach (var party in parties)
         {
+            if (party.Season > _mapSeason) throw new SeasonTurnedException(party.GameInstanceId);
+            if (party.Season < _mapSeason)
+            {
+                AutoFightService.StandDown(party);
+                ComeHome(party, _mapSeason);
+                placed = true;
+            }
             if (party.State != CompanyState.Idle || !string.IsNullOrEmpty(party.RegionId) || !string.IsNullOrEmpty(party.SiteId)) continue;
             StandAtCapital(party, world, userId);
             if (string.IsNullOrEmpty(party.SiteId)) continue;
@@ -1741,6 +1760,10 @@ public partial class PartyService
     private async Task<JsonNode?> LoadWorldAsync(Guid gameInstanceId)
     {
         var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        _mapSeason = row?.Season ?? 0;
         return row == null ? null : JsonNode.Parse(row.GameData);
     }
+
+    /// <summary>The season of the map this request read last (<see cref="WorldViewGameData.Season"/>).</summary>
+    private int _mapSeason;
 }

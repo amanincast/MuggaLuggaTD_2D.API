@@ -87,8 +87,9 @@ public class PlayerGameDataController : ControllerBase
         // A member who has joined but not yet saved has no save: answering 404 is what starts them.
         if (playerData == null || playerData.GameData == RealmMembershipService.NoSaveYet)
         {
-            // The season with it: a new player's first save names it too.
-            return NotFound(new { message = "Player data not found", season = gameInstance.SeasonNumber });
+            // The season with it: a new player's first save names it too. Nobody else is told anything of the realm.
+            bool belongs = playerData != null || gameInstance.OwnerId == userId;
+            return NotFound(new { message = "Player data not found", season = belongs ? gameInstance.SeasonNumber : (int?)null });
         }
 
         var gameData = JsonSerializer.Deserialize<object>(playerData.GameData) ?? new { };
@@ -242,6 +243,7 @@ public class PlayerGameDataController : ControllerBase
             GameInstanceId = gameInstanceId,
             UserId = userId,
             GameData = gameDataJson,
+            Season = gameInstance.SeasonNumber,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };

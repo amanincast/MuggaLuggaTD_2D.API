@@ -19,6 +19,13 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
             migrationBuilder.AddColumn<int>(
                 name: "Season",
+                table: "PlayerParties",
+                type: "integer",
+                nullable: false,
+                defaultValue: 0);
+
+            migrationBuilder.AddColumn<int>(
+                name: "Season",
                 table: "PlayerGameData",
                 type: "integer",
                 nullable: false,
@@ -31,6 +38,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
             migrationBuilder.DropColumn(
                 name: "Season",
                 table: "WorldViewGameData");
+
+            migrationBuilder.DropColumn(
+                name: "Season",
+                table: "PlayerParties");
 
             migrationBuilder.DropColumn(
                 name: "Season",
