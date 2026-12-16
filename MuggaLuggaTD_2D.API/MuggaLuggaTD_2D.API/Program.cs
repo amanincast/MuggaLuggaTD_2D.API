@@ -82,6 +82,7 @@ builder.Services.AddSingleton<IGameContentProvider, GameContentProvider>();
 // Server-side conquest resolution (see WorldRaidService / WorldPveService).
 builder.Services.AddScoped<WorldRaidService>();
 builder.Services.AddScoped<WorldGarrisonService>();
+builder.Services.AddSingleton(RiftSettings.From(builder.Configuration));
 builder.Services.AddScoped<WorldPveService>();
 builder.Services.AddScoped<BossFightRecordService>();
 

@@ -458,6 +458,7 @@ namespace MuggaLuggaTD.Shared
         //   season's first once a hero in the realm is level 15. Its places are won in order; one Heart win seals it for the
         //   realm and it stays open its four hours. A Heart win gives its own chest (Rare, Legendary from empower 5) and
         //   points. Breach, shares and the factions' chip are gone; an eruption is always at full strength.
+        //   Before its release it also gained RiftRules.MinimumFightSeconds (#56): the server refuses a rift win faster than that.
         public const string Version = "2.25.0";
     }
 }

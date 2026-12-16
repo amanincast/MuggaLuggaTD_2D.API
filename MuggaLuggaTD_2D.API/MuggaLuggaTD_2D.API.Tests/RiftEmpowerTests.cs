@@ -109,6 +109,22 @@ public class RiftEmpowerTests : IDisposable
         return (outcome, response);
     }
 
+    [Fact]
+    public async Task AnEmpoweredWinTooFastToCount_HandsNoCrystalsBack()
+    {
+        var rift = await RealmWithRiftAsync();
+        await GiveAsync(minor: 1);
+        var (began, runId, _) = await BeginAsync(rift, 2, empower: 1);
+        Assert.True(began.Succeeded, began.Message);
+        (await _db.PveRuns.SingleAsync(r => r.Id == runId)).StartedAt = DateTime.UtcNow.AddSeconds(-30);
+        await _db.SaveChangesAsync();
+
+        var (outcome, _, _) = await Pve.ClaimAsync(_realm, TestIds.Player, "p", new PveClaimRequest(runId, SharedContract.Version));
+
+        Assert.Equal(PveError.RunTooFast, outcome.Error);
+        Assert.Equal((0, 0, 0), await HeldAsync());
+    }
+
     // -----------------------------------------------------------------
     // The dial
     // -----------------------------------------------------------------

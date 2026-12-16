@@ -474,6 +474,20 @@ public class WorldPveServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOrdinarySite_StillOnlyAsksTenSeconds()
+    {
+        // Only a rift asks for more (RiftRules.MinimumFightSeconds).
+        var region = TestWorld.Region();
+        var instanceId = await SeedWorldAsync(region);
+        var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
+        await AgeRunAsync(runId, TimeSpan.FromSeconds(11));
+
+        var (outcome, _, _) = await Service.ClaimAsync(instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+    }
+
+    [Fact]
     public async Task ARunLeftOpenForHoursCannotBeClaimed()
     {
         var region = TestWorld.Region();
