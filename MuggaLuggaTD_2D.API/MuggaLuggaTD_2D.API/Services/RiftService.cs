@@ -470,7 +470,9 @@ public partial class RiftService
     /// A win at one of the rift's places. One win seals a Lesser Rift and gives its closer the chest. A Great Rift's
     /// <b>Heart</b> gives its winner a chest of their own, once a rift, and the first one while it is open seals it for the
     /// realm; a later win at a higher empower raises a chest still unopened. A Great Rift that closed mid-fight still gives
-    /// the chest, since the fight was begun in time, but is not sealed by it. Who may fight it is the caller's to check.
+    /// the chest, since the fight was begun in time, but is not sealed by it. Who may fight it is the caller's to check,
+    /// and the caller tells the realm with <see cref="AnnounceAsync"/> once the win is committed: everyone reads the rifts
+    /// again at that word, and must not read them as they were.
     /// </summary>
     public async Task<RiftWinResult> RecordWinAsync(Guid riftId, string userId, int index, int empower = 0)
     {
@@ -555,7 +557,21 @@ public partial class RiftService
                     great ? null : rift.TargetUserId, rift.RegionId, rift.Kind.ToString(), rift.SealedAt);
             _sessionLog.Log("RIFT", $"realm={rift.GameInstanceId} rift={rift.Id} kind={rift.Kind} region={rift.RegionId} sealed by={userId}");
         }
-        await BroadcastAsync(rift);
+    }
+
+    /// <summary>Tells the realm a rift has changed, so every client reads the rifts again.</summary>
+    public async Task AnnounceAsync(Guid riftId)
+    {
+        try
+        {
+            var rift = await _context.Rifts.AsNoTracking().FirstOrDefaultAsync(r => r.Id == riftId);
+            if (rift != null) await BroadcastAsync(rift);
+        }
+        catch (Exception ex)
+        {
+            // The win is already paid: not being able to tell the realm must not fail its claim.
+            _logger.LogWarning(ex, "Could not announce rift {Rift}.", riftId);
+        }
     }
 
     /// <summary>

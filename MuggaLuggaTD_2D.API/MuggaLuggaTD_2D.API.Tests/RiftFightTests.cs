@@ -301,6 +301,12 @@ public class RiftFightTests : IDisposable
         var mine = await _db.RiftContributions.AsNoTracking().SingleAsync(c => c.RiftId == rift.Id);
         Assert.Equal((TestIds.Player, 1), (mine.UserId, mine.Wins));
         Assert.True(won.LockedUntil > DateTime.UtcNow.AddMinutes(9));
+        Assert.Single(_hub.Sent, s => s.Method == "RiftUpdated");
+
+        // The win itself tells nobody: the claim does, once it is committed, or the realm would read the rift as it was.
+        _hub.Sent.Clear();
+        await Rifts().RecordWinAsync(rift.Id, TestIds.Rival, 2);
+        Assert.DoesNotContain(_hub.Sent, s => s.Method == "RiftUpdated");
 
         // The same site is locked to them; the rift's other sites are not, and nor is it to anyone else.
         var (again, _, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", heart));

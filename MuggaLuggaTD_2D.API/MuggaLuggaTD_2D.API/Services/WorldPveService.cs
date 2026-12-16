@@ -288,8 +288,11 @@ public partial class WorldPveService
     {
         try
         {
-            return await Concurrency.TransactionAsync(_context,
+            var claimed = await Concurrency.TransactionAsync(_context,
                 () => ClaimCoreAsync(gameInstanceId, userId, displayName, request));
+            // Only now can anyone else read what the win did to the rift.
+            if (_rifts != null && claimed.Item2?.Rift is { } rift) await _rifts.AnnounceAsync(rift.RiftId);
+            return claimed;
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
         {

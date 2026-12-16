@@ -137,6 +137,7 @@ public class RiftController : ControllerBase
         if (!RiftRules.CanFight(rift.Stage)) return BadRequest(new { message = "The rift has not opened yet." });
         if (kind == RiftKind.Great) await _rifts.DebugSetPlacesWonAsync(rift, userId, RiftRules.SiteCount(kind));
         await _rifts.RecordWinAsync(rift.Id, userId, RiftRules.SiteCount(kind) - 1);
+        await _rifts.AnnounceAsync(rift.Id);
         return Ok(await _rifts.ViewAsync(gameInstanceId, userId));
     }
 
