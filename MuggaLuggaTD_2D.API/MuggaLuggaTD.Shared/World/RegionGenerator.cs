@@ -36,18 +36,19 @@ namespace MuggaLuggaTD.Shared.World
         private const int MinimumSiteSpacing = 4;
 
         /// <summary>Generates the interior of a region. The same arguments always give the same result.</summary>
-        public static RegionLayout Generate(string regionId, int seed, BiomeType biome, int tier)
+        /// <param name="ruleSet">The region's rules (<see cref="WorldRuleSets"/>): the ground is the same in both, the sites are not.</param>
+        public static RegionLayout Generate(string regionId, int seed, BiomeType biome, int tier, int ruleSet = WorldRuleSets.Today)
         {
             var terrain = GenerateTerrain(seed, biome);
-            var sites = PlaceSites(regionId, seed, biome, tier, terrain);
-            return new RegionLayout(Width, Height, terrain, sites);
+            var sites = PlaceSites(regionId, seed, biome, tier, terrain, ruleSet);
+            return new RegionLayout(Width, Height, terrain, sites, ruleSet);
         }
 
         /// <summary>Convenience overload for a region that already exists.</summary>
         public static RegionLayout Generate(WorldRegionData region)
         {
             if (region == null) return null;
-            return Generate(region.RegionId, region.Seed, region.Biome, region.Tier);
+            return Generate(region.RegionId, region.Seed, region.Biome, region.Tier, region.RuleSet);
         }
 
         // -----------------------------------------------------------------
@@ -350,7 +351,7 @@ namespace MuggaLuggaTD.Shared.World
         /// How many of each kind of site a region of a given tier holds. Richer regions are worth
         /// more and cost more to take, which is what gives the map somewhere to push toward.
         /// </summary>
-        private static Dictionary<LocationType, int> BudgetFor(int tier, BiomeType biome)
+        private static Dictionary<LocationType, int> BudgetFor(int tier, BiomeType biome, int ruleSet)
         {
             int t = tier < 1 ? 1 : (tier > 4 ? 4 : tier);
 
@@ -374,10 +375,16 @@ namespace MuggaLuggaTD.Shared.World
             if (biome == BiomeType.Desert && t >= 2)
                 budget[LocationType.Ruin] = 1;
 
+            if (ruleSet == WorldRuleSets.Bases)
+            {
+                budget[LocationType.NeutralHome] = 1;   // the region's own village
+                budget.Remove(LocationType.ResourceNode); // works are founded by the holder, not found
+            }
+
             return budget;
         }
 
-        private static List<SiteSpec> PlaceSites(string regionId, int seed, BiomeType biome, int tier, TerrainClass[] terrain)
+        private static List<SiteSpec> PlaceSites(string regionId, int seed, BiomeType biome, int tier, TerrainClass[] terrain, int ruleSet)
         {
             var sites = new List<SiteSpec>();
             var random = DeterministicRandom.ForSubject((ulong)(uint)seed, 0x5175E5);
@@ -385,7 +392,7 @@ namespace MuggaLuggaTD.Shared.World
             var candidates = BuildableCells(terrain);
             random.Shuffle(candidates);
 
-            var budget = BudgetFor(tier, biome);
+            var budget = BudgetFor(tier, biome, ruleSet);
             int index = 0;
 
             // A fixed order over the budget keeps placement deterministic: a Dictionary's own order

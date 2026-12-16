@@ -23,10 +23,18 @@ public class WorldProvisioningService
     private readonly ApplicationDbContext _context;
     private readonly ILogger<WorldProvisioningService> _logger;
 
-    public WorldProvisioningService(ApplicationDbContext context, ILogger<WorldProvisioningService> logger)
+    /// <summary>
+    /// Which rules a newly made world gets (<see cref="WorldRuleSets"/>). Stays 1 until bases are finished (next-direction
+    /// #47), so a season's reset never ships half of them.
+    /// </summary>
+    public const string RuleSetSetting = "World:RuleSet";
+    private readonly int _ruleSet;
+
+    public WorldProvisioningService(ApplicationDbContext context, ILogger<WorldProvisioningService> logger, IConfiguration? configuration = null)
     {
         _context = context;
         _logger = logger;
+        _ruleSet = WorldRuleSets.Read(configuration?.GetValue(RuleSetSetting, WorldRuleSets.Today) ?? WorldRuleSets.Today);
     }
 
     /// <summary>
@@ -39,7 +47,8 @@ public class WorldProvisioningService
     /// wrong sites cleared. Both are pre-release, and a migration for test realms would be code
     /// written to be used once and deleted.</para>
     /// </summary>
-    public async Task<WorldViewGameData> EnsureWorldAsync(Guid gameInstanceId)
+    /// <param name="ruleSet">The rules a world made here is played by, or null for the server's setting. A world that exists keeps its own.</param>
+    public async Task<WorldViewGameData> EnsureWorldAsync(Guid gameInstanceId, int? ruleSet = null)
     {
         var row = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
@@ -53,7 +62,7 @@ public class WorldProvisioningService
             staleVersion = WorldRegionBlob.GetFormatVersion(existing);
         }
 
-        var world = await GenerateWorldAsync(gameInstanceId);
+        var world = await GenerateWorldAsync(gameInstanceId, ruleSet ?? _ruleSet);
         var json = world.ToJsonString();
 
         if (row == null)
@@ -91,7 +100,7 @@ public class WorldProvisioningService
     /// </summary>
     public async Task<WorldViewGameData> RegenerateWorldAsync(Guid gameInstanceId)
     {
-        var world = await GenerateWorldAsync(gameInstanceId);
+        var world = await GenerateWorldAsync(gameInstanceId, _ruleSet);
         var json = world.ToJsonString();
 
         var row = await _context.WorldViewGameData
@@ -208,7 +217,7 @@ public class WorldProvisioningService
         return best;
     }
 
-    private async Task<JsonObject> GenerateWorldAsync(Guid gameInstanceId)
+    private async Task<JsonObject> GenerateWorldAsync(Guid gameInstanceId, int ruleSet)
     {
         var instance = await _context.GameInstances
             .Include(g => g.Owner)
@@ -235,6 +244,7 @@ public class WorldProvisioningService
         // rather than the same one it just finished, which would make a reset a memory wipe.
         int seed = SeedFor(gameInstanceId, instance?.SeasonNumber ?? 1);
         var regions = WorldMapGenerator.Generate(seed, seats);
+        foreach (var region in regions) region.RuleSet = ruleSet;
         // Every seat starts overrun, in every season (Reclaiming, Mike 2026-11-10: "the same even when a new season
         // starts"). The ramp starts at the player's level, so a returning roster still has a fight on its hands.
         foreach (var capital in regions.Where(r => r.IsCapital && !string.IsNullOrEmpty(r.OwnerUserId)))
