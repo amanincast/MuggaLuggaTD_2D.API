@@ -11,8 +11,8 @@ namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
 /// Rifts, phase 7 (polish). A rift rolls from all eight mutators; the Rift Heart's Rift Lord brings a third that is never
-/// one already on, and has a name fixed by its rift; a sealed Great Rift leaves a scar for the season; its top three are
-/// its Wardens on the standings.
+/// one already on, and has a name fixed by its rift; a sealed Great Rift leaves a scar for the season that
+/// names its sealer, who is its Warden on the standings.
 /// </summary>
 public class RiftPolishTests : IDisposable
 {
@@ -70,14 +70,18 @@ public class RiftPolishTests : IDisposable
         var instance = await _db.AddInstanceAsync();
         await _db.AddWorldAsync(instance.Id, TestWorld.Blob(TestWorld.Region("r1"), TestWorld.Region("r2", 1, 0), TestWorld.Region("r3", 2, 0)));
 
-        Rift Add(string region, RiftKind kind, RiftStage stage, int number)
+        foreach (var user in new[] { "d", "a", "f" })
+            _db.Users.Add(new ApplicationUser { Id = user, UserName = user, DisplayName = user.ToUpperInvariant() });
+
+        Rift Add(string region, RiftKind kind, RiftStage stage, int number, string sealedBy = "d")
         {
             var rift = new Rift
             {
                 GameInstanceId = instance.Id, SeasonNumber = instance.SeasonNumber, Kind = kind, EventNumber = number,
                 RegionId = region, Stage = stage, OmenAt = DateTime.UtcNow.AddDays(-3), OpensAt = DateTime.UtcNow.AddDays(-3),
                 ClosesAt = DateTime.UtcNow.AddDays(-3).AddHours(4), BreachMax = 1200, Breach = 0,
-                SealedAt = stage == RiftStage.Sealed ? DateTime.UtcNow.AddDays(-3) : null,
+                SealedAt = stage == RiftStage.Sealed ? DateTime.UtcNow.AddDays(-3).AddMinutes(number) : null,
+                SealedByUserId = stage == RiftStage.Sealed ? sealedBy : null,
             };
             _db.Rifts.Add(rift);
             return rift;
@@ -86,14 +90,19 @@ public class RiftPolishTests : IDisposable
         var sealedGreat = Add("r1", RiftKind.Great, RiftStage.Sealed, 1);
         Add("r2", RiftKind.Great, RiftStage.Erupted, 2);
         Add("r3", RiftKind.Lesser, RiftStage.Sealed, 1);
-        var other = Add("r2", RiftKind.Great, RiftStage.Sealed, 3);
+        var other = Add("r2", RiftKind.Great, RiftStage.Sealed, 3, "a");
+        // Sealed since 2.25.0 in the same region: nobody wore any Breach, and the sealer of another has left the realm.
+        var latest = Add("r2", RiftKind.Great, RiftStage.Sealed, 4, "f");
+        Add("r3", RiftKind.Great, RiftStage.Sealed, 5, "gone");
 
-        // Five fought the first: the top three by Breach are its Wardens. Two fought the second.
+        // Five fought the first, before 2.25.0: the top three by Breach are its Wardens, and the one who sealed it. Two fought the second.
         int breach = 500;
         foreach (var user in new[] { "a", "b", "c", "d", "e" })
             _db.RiftContributions.Add(new RiftContribution { RiftId = sealedGreat.Id, UserId = user, Breach = breach -= 80 });
         _db.RiftContributions.Add(new RiftContribution { RiftId = other.Id, UserId = "a", Breach = 900 });
         _db.RiftContributions.Add(new RiftContribution { RiftId = other.Id, UserId = "e", Breach = 300 });
+        _db.RiftContributions.Add(new RiftContribution { RiftId = latest.Id, UserId = "f", Wins = 1 });
+        _db.RiftContributions.Add(new RiftContribution { RiftId = latest.Id, UserId = "e", Wins = 2 });
         await _db.SaveChangesAsync();
         return instance.Id;
     }
@@ -109,21 +118,24 @@ public class RiftPolishTests : IDisposable
 
         // Long past the day the "recent" list keeps, the scars are still there; erupted and Lesser rifts leave none.
         Assert.Empty(view.Recent);
-        Assert.Equal(new[] { "r1", "r2" }, view.Scars!.OrderBy(s => s));
+        Assert.Equal(new[] { "r1", "r2", "r3" }, view.Scars!.OrderBy(s => s));
+        Assert.Equal(("D", "F"), (view.ScarNames!["r1"], view.ScarNames["r2"]));
     }
 
     [Fact]
-    public async Task ASealedGreatRiftsTopThree_AreItsWardens()
+    public async Task AGreatRiftsWarden_IsWhoSealedIt_AndOldRiftsKeepTheirTopThree()
     {
         var realm = await RealmWithRiftsAsync();
         var season = (await _db.GameInstances.SingleAsync(g => g.Id == realm)).SeasonNumber;
 
         var wardens = await RiftService.WardensAsync(_db, realm, season);
 
-        Assert.Equal(2, wardens["a"]);
+        Assert.Equal(2, wardens["a"]);   // sealed one and was in its top three: once for it
         Assert.Equal(1, wardens["b"]);
         Assert.Equal(1, wardens["c"]);
-        Assert.False(wardens.ContainsKey("d"));
-        Assert.Equal(1, wardens["e"]);
+        Assert.Equal(1, wardens["d"]);
+        Assert.Equal(1, wardens["e"]);   // fought the latest, but did not seal it
+        Assert.Equal(1, wardens["f"]);
+        Assert.False(wardens.ContainsKey("gone"));
     }
 }

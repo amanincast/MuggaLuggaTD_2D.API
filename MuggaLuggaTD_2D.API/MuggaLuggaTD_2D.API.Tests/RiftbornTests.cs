@@ -99,12 +99,11 @@ public class RiftbornTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    private async Task<Rift> EruptAsync(string regionId, double breachLeft = 1.0)
+    private async Task<Rift> EruptAsync(string regionId)
     {
         var (rifts, _) = Services();
         var (rift, error) = await rifts.DebugOpenAsync(_realm, TestIds.Player, RiftKind.Great, regionId);
         Assert.Null(error);
-        if (breachLeft < 1.0) await rifts.DebugSetBreachAsync(rift!, breachLeft);
         await rifts.DebugTimeOutAsync(rift!);
         return await _db.Rifts.AsNoTracking().SingleAsync(r => r.Id == rift!.Id);
     }
@@ -157,16 +156,10 @@ public class RiftbornTests : IDisposable
     }
 
     [Fact]
-    public void TheEruptionsArmy_IsHalfToOneAndAHalfTimesANormalSiege_ByTheBreachLeft()
+    public void TheEruptionsArmy_IsHalfAgainANormalSiege_AndClearsTheGate()
     {
-        Assert.Equal(0.5, RiftRules.EruptionSiegeFactor(0, 1200), 6);
-        Assert.Equal(1.0, RiftRules.EruptionSiegeFactor(600, 1200), 6);
-        Assert.Equal(1.5, RiftRules.EruptionSiegeFactor(1200, 1200), 6);
-        Assert.Equal(3000, RiftRules.EruptionMarch(2000, 1200, 1200), 6);
-
-        // An untouched rift clears the gate of what it besieges; a nearly sealed one is turned away at the walls.
-        Assert.True(RegionHoldCalculator.ClearsGate(RiftRules.EruptionMarch(2000, 1200, 1200), 2000));
-        Assert.False(RegionHoldCalculator.ClearsGate(RiftRules.EruptionMarch(2000, 1, 1200), 2000));
+        Assert.Equal(3000, RiftRules.EruptionMarch(2000), 6);
+        Assert.True(RegionHoldCalculator.ClearsGate(RiftRules.EruptionMarch(2000), 2000));
     }
 
     [Fact]
@@ -185,7 +178,7 @@ public class RiftbornTests : IDisposable
     {
         var capital = TestWorld.OwnedBy(TestIds.Player, "c");
         capital.IsCapital = true;
-        var regions = new List<WorldRegionData> { capital, Held(FactionId.Riftborn, "rb", 3, 0), Wild("w", -3, 0) };
+        var regions = new List<WorldRegionData> { capital, Held(FactionId.Riftborn, "rb", 3, 0), Wild("w", -3, 0, tier: 3) };
         Assert.DoesNotContain(RiftRules.GreatCandidates(regions), c => c.Region.RegionId == "rb");
         Assert.Contains(RiftRules.GreatCandidates(regions), c => c.Region.RegionId == "w");
     }
@@ -211,21 +204,6 @@ public class RiftbornTests : IDisposable
 
         var grimjaw = new List<WorldRegionData> { Held(FactionId.Grimjaw, "g", 0, 0), Wild("easy", 1, 0, tier: 1) };
         Assert.Null(FactionGrowthRules.PickExpansion(FactionId.Grimjaw, grimjaw, 0));
-    }
-
-    [Fact]
-    public void AFaction_ChipsTheRift_OnlyBesideIt_AndNeverSealsIt()
-    {
-        var rift = Wild("rift", 0, 0);
-        var regions = new List<WorldRegionData> { rift, Held(FactionId.Ashkin, "beside", 1, 0), Held(FactionId.Grimjaw, "far", 3, 0),
-            Held(FactionId.Riftborn, "rb", 0, 1) };
-
-        Assert.True(RiftRules.Chips(FactionId.Ashkin, rift, regions));
-        Assert.False(RiftRules.Chips(FactionId.Grimjaw, rift, regions));
-        Assert.False(RiftRules.Chips(FactionId.Riftborn, rift, regions));
-        Assert.Equal(24, RiftRules.FactionChip(1200));
-        Assert.Equal(1176, RiftRules.Chipped(1200, 24));
-        Assert.Equal(1, RiftRules.Chipped(10, 24));
     }
 
     [Fact]
@@ -273,13 +251,13 @@ public class RiftbornTests : IDisposable
     }
 
     [Fact]
-    public async Task AnEruptionOnAPlayersLand_LaysASiege_SizedByTheBreachLeft_ThatSettlesLikeAnyOther()
+    public async Task AnEruptionOnAPlayersLand_LaysASiege_ThatSettlesLikeAnyOther()
     {
         await RealmAsync();
         var before = await RegionsAsync();
         long hold = RegionHoldCalculator.AssessRegion(before.Single(r => r.RegionId == "r2"), before, 0).Hold;
 
-        var rift = await EruptAsync("r2", breachLeft: 0.5);
+        var rift = await EruptAsync("r2");
         Assert.Equal(RiftEruption.Besieged, rift.Eruption);
 
         // Still the player's until the muster closes.
@@ -288,7 +266,7 @@ public class RiftbornTests : IDisposable
         Assert.Equal(FactionId.Riftborn, siege.Faction);
         Assert.Equal(TestIds.Player, siege.DefenderUserId);
         Assert.Equal(SiegeState.Mustering, siege.State);
-        Assert.Equal(Math.Round(hold * RiftRules.EruptionSiegeFactor(rift.Breach, rift.BreachMax)), siege.March);
+        Assert.Equal(Math.Round(hold * RiftRules.EruptionSiegeFactor), siege.March);
         Assert.Contains(await _db.Letters.AsNoTracking().Where(l => l.UserId == TestIds.Player).ToListAsync(),
             l => l.Kind == nameof(LetterKind.SiegeDeclaredOnYou));
 
@@ -340,25 +318,16 @@ public class RiftbornTests : IDisposable
     }
 
     [Fact]
-    public async Task AFactionBesideAnOpenGreatRift_WearsItDown_ButNeverSealsIt()
+    public async Task ASealedGreatRift_ClosesWithoutAnEruption()
     {
-        await RealmAsync(Held(FactionId.Ashkin, "ash", -2, 1));
+        await RealmAsync();
         var (rifts, _) = Services();
         var (rift, _) = await rifts.DebugOpenAsync(_realm, TestIds.Player, RiftKind.Great, "r3");
-        int max = rift!.BreachMax;
+        await rifts.RecordWinAsync(rift!.Id, TestIds.Player, RiftRules.HeartIndex);
+        await rifts.DebugTimeOutAsync(rift);
 
-        _dice.Roll = 0;   // every roll lands
-        await Services().Factions.ActAsync(_realm, _now);
         var after = await _db.Rifts.AsNoTracking().SingleAsync(r => r.Id == rift.Id);
-        Assert.Equal(max - RiftRules.FactionChip(max), after.Breach);
-        Assert.Contains(_hub.Sent, s => s.Method == "RiftUpdated");
-
-        var tracked = await _db.Rifts.SingleAsync(r => r.Id == rift.Id);
-        tracked.Breach = 1;
-        await _db.SaveChangesAsync();
-        await Services().Factions.ActAsync(_realm, _now.AddMinutes(15));
-        var last = await _db.Rifts.AsNoTracking().SingleAsync(r => r.Id == rift.Id);
-        Assert.Equal(1, last.Breach);
-        Assert.Equal(RiftStage.Open, last.Stage);
+        Assert.Equal((RiftStage.Sealed, RiftEruption.None), (after.Stage, after.Eruption));
+        Assert.Equal(FactionId.None, (await RegionAsync("r3")).Faction);
     }
 }

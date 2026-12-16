@@ -166,12 +166,12 @@ public class PveController : ControllerBase
             return ToError(outcome);
         }
 
-        // A rift win changes no land: it was paid, and the rift's own broadcast told the realm.
+        // A rift win changes no land: it was paid, and the claim told the realm once it was committed.
         if (response?.Rift != null)
         {
             _sessionLog.Log("PVE-CLAIM",
-                $"user={userId} site={response.SiteId} rift={response.Rift.RiftId} breach=-{response.Rift.BreachTaken}" +
-                $"->{response.Rift.Breach} stage={response.Rift.Stage} xp={response.Experience} items={response.Items.Count}");
+                $"user={userId} site={response.SiteId} rift={response.Rift.RiftId} sealed={response.Rift.SealedByMe} " +
+                $"chest={response.Rift.Chest} stage={response.Rift.Stage} xp={response.Experience} items={response.Items.Count}");
             return Ok(response);
         }
 

@@ -124,7 +124,7 @@ public class RiftController : ControllerBase
         return Ok(await _rifts.ViewAsync(gameInstanceId, userId));
     }
 
-    /// <summary>Seals the newest live rift of a kind, as my win: a Great Rift's whole remaining Breach is mine.</summary>
+    /// <summary>Seals the newest live rift of a kind, as my win: a Great Rift's three places, won in order.</summary>
     [HttpPost("debug/seal")]
     public async Task<ActionResult<RiftsResponse>> DebugSeal(Guid gameInstanceId, [FromQuery] RiftKind kind)
     {
@@ -134,14 +134,16 @@ public class RiftController : ControllerBase
 
         var rift = await _rifts.DebugNewestAsync(gameInstanceId, userId, kind);
         if (rift == null) return BadRequest(new { message = $"No live {kind} Rift." });
-        if (!RiftRules.CanSeal(rift.Stage)) return BadRequest(new { message = "The rift has not opened yet." });
-        await _rifts.RecordWinAsync(rift.Id, userId, rift.Breach);
+        if (!RiftRules.CanFight(rift.Stage)) return BadRequest(new { message = "The rift has not opened yet." });
+        if (kind == RiftKind.Great) await _rifts.DebugSetPlacesWonAsync(rift, userId, RiftRules.SiteCount(kind));
+        await _rifts.RecordWinAsync(rift.Id, userId, RiftRules.SiteCount(kind) - 1);
+        await _rifts.AnnounceAsync(rift.Id);
         return Ok(await _rifts.ViewAsync(gameInstanceId, userId));
     }
 
-    /// <summary>Sets the live Great Rift's Breach to a fraction of its whole.</summary>
-    [HttpPost("debug/breach")]
-    public async Task<ActionResult<RiftsResponse>> DebugBreach(Guid gameInstanceId, [FromQuery] double fraction = 0.1)
+    /// <summary>Sets how many of a Great Rift's places I have won this season, 0 to 3, so any of them can be tried at once.</summary>
+    [HttpPost("debug/places")]
+    public async Task<ActionResult<RiftsResponse>> DebugPlaces(Guid gameInstanceId, [FromQuery] int won)
     {
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
@@ -149,7 +151,7 @@ public class RiftController : ControllerBase
 
         var rift = await _rifts.DebugNewestAsync(gameInstanceId, userId, RiftKind.Great);
         if (rift == null) return BadRequest(new { message = "No live Great Rift." });
-        await _rifts.DebugSetBreachAsync(rift, fraction);
+        await _rifts.DebugSetPlacesWonAsync(rift, userId, won);
         return Ok(await _rifts.ViewAsync(gameInstanceId, userId));
     }
 

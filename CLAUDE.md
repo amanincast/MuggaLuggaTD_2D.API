@@ -95,9 +95,9 @@ is not the dice but the **cooldown** — one raid per attacker per region per 4h
 ## NPC factions (`docs/design/npc-factions.md`, Unity repo)
 
 **The Riftborn** (Invasions phase 6, 1.61.0): `FactionService.Riftborn.cs`. A Great Rift's eruption seizes wild land,
-besieges held land (march = hold × (0.5 + Breach left/max)) or surges (+25% cap, `FactionState.Surges`) past 6 land
-eruptions a season (`Rift.Eruption`). They expand into any tier, are not scored, and a bordering faction chips an open
-Great Rift (never to 0) on its turn.
+besieges held land (march = hold × `EruptionSiegeFactor`, 1.5) or surges (+25% cap, `FactionState.Surges`) past 6 land
+eruptions a season (`Rift.Eruption`). They expand into any tier, and are not scored. Factions no longer wear
+a Great Rift down (2.25.0).
 
 **The catalogue** (Factions 2 step 1, 1.60.0): shared `FactionCatalog` replaces the hard-coded pair. Loops use
 `FactionCatalog.InPlay(cast, regions)` (the world's cast from the blob's optional `"Factions"`, default Grimjaw +
@@ -239,8 +239,8 @@ faction per realm, and `FactionRaid` rows for what they do.
 
 ## Rifts (`RiftRules`, `RiftService`, shared 1.53.0; spec: Invasions R1–R7)
 
-- **Two kinds.** A **Great Rift** is the realm's event: about 4 a day, 1 h omen, 4 h open, one live at a time, a
-  shared Breach (`BreachMax` = 600 × players active in the last day, at least 1,200). Unsealed, it **erupts**.
+- **Two kinds.** A **Great Rift** is the realm's event: about 4 a day, 1 h omen, 4 h open, one live at a time, only in
+  land of tier III and up, the season's first only once a member has a level 15 hero. Unsealed, it **erupts**.
   A **Lesser Rift** opens in one online player's region (seen in the last 30 min, `RealmPresence`), never a
   capital, one per player: about 6–8 a day per realm, 20 min omen, 90 min open, one win seals it. Unsealed,
   the region is **invaded until it is sealed or the season ends** (stage `Invaded`, still sealable).
@@ -249,21 +249,25 @@ faction per realm, and `FactionRaid` rows for what they do.
   nobody has played for a day.
 - **Advanced** every minute by `SiegeScheduler` (`RiftService.AdvanceAllAsync`) and by every `GET rifts` first.
   A unique (realm, season, kind, number) index stops two announcers making the same rift twice.
-- **Sealing:** `RecordWinAsync(rift, user, breach)` is the one way Breach comes off (revisioned, so two wins at once
-  both count and only one seals). The seal sets each share's chest (`GreatChestFor` by share and rank; a Lesser Rift
-  pays its sealer a Magic chest), awards `SeasonDeed.RiftSealed` (counts as clearing), and sends `RiftSealed`
-  letters. Chests are rolled when opened (`POST rifts/{id}/chest`).
+- **Sealing** (2.25.0, long-road §4.4; no shared Breach any more): `RecordWinAsync(rift, user, index, empower)`. The first
+  Heart win in time seals a Great Rift for the realm, and **it stays at stage Open until `ClosesAt`**, so ask `SealedAt`
+  whether it is safe, never the stage. Each player's own Heart win gives their chest once (`GreatChest`: Rare, Legendary
+  from empower 5) and 50 points, 50 more for the sealer. A Lesser Rift's one win seals it for a Magic chest. Both award
+  `SeasonDeed.RiftSealed` and send a `RiftSealed` letter. Chests are rolled when opened (`POST rifts/{id}/chest`).
+- **In order:** a Great Rift's places open one after another (`RiftRules.MayEnter`), and a win counts for the season:
+  `RiftService.GreatPlacesWonAsync`, read from `PlayerSiteClear` rows.
+- `Rift.Breach`/`BreachMax` are unused; `RiftContribution.Breach` still names the Wardens of older rifts.
 - **Presence** (`RealmPresence`, singleton, in memory): `GameHub.JoinGameInstance` marks a player in; leaving or
   disconnecting stamps when they were last seen. A restart forgets it, and clients rejoin at once.
 - **Fighting it** (phase 3, 1.57.0): `pve/begin` and `pve/claim` take a rift site id `rift:{riftId}:{n}`
   (`PveController` branches to `WorldPveService.BeginRiftAsync`; the claim branches inside `ClaimAsync`).
-  - Begin needs the rift Open or Invaded, a Lesser Rift's target player, the player's own 20-minute lockout on that
+  - Begin needs the rift Open or Invaded, a Lesser Rift's target player, the player's own 10-minute lockout on that
     site passed (`PlayerSiteClear` under the rift site id), and a company at rest anywhere in the rift's region
     (`PartyService.CompanyInRegionAsync`). It answers with the encounter (`RiftEncounterDto`: level, tier, donor
     biome, mutators), all derived from the rift id by `RiftRules`, nothing stored.
-  - Claim pays a run at the site's level and tier ×1.25 and calls `RecordWinAsync` with `BreachPerWin` (40 / 60 / 100;
-    all of a Lesser Rift). It returns no world (nothing in the blob changes), so the controller skips the write.
-    `RecordWinAsync` now broadcasts `RiftUpdated` on every win that took Breach, not only on the seal.
+  - Claim pays a run at the site's level and tier ×1.25 and calls `RecordWinAsync`. It returns no world (nothing in
+    the blob changes), so the controller skips the write. `ClaimAsync` broadcasts `RiftUpdated` **after its transaction
+    commits** (`AnnounceAsync`), since every client answers it by reading the rifts.
 - **The invasion** (phase 4, 1.58.0): `RiftService.InvasionsAsync` → `RiftRules.Invasion` windows (InvadedAt to
   SealedAt, open while Invaded).
   - **Ambushes:** a road leg through an invaded region is ×2 as likely to be ambushed (`AmbushChanceFactor`, in
@@ -280,9 +284,9 @@ faction per realm, and `FactionRaid` rows for what they do.
   `ExpireContractsAsync`). Holds lapse in `AdvanceAsync` unless the holder's rift fight is under way.
 - **Polish** (phase 7, 1.62.0): all eight mutators roll (`RiftRules.Shuffled`); the Heart (`HeartIndex` 2) always has a
   Rift Lord (`HasRiftLord`, `Naming.ForRiftLord`, `LordScale`, `LordMutator`; the fight itself is the client's).
-  `GET rifts` carries `Scars` (regions of this season's sealed Great Rifts), and `SeasonStandingEntry.Wardens` counts a
-  player's top-3 places on them (`RiftService.WardensAsync`, filled by `SeasonScoreService.StandingsAsync`).
-- Debug routes (Development): `rifts/debug/open|timeout|seal|breach`.
+  `GET rifts` carries `Scars` (regions of this season's sealed Great Rifts), and `SeasonStandingEntry.Wardens` counts
+  those the player sealed (`RiftService.WardensAsync`, filled by `SeasonScoreService.StandingsAsync`).
+- Debug routes (Development): `rifts/debug/open|timeout|seal|places`.
 
 ## The Forge (`ForgeRules`, `ForgeService`, shared 1.54.0, phase 2 1.56.0; spec: Forge)
 

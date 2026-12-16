@@ -252,9 +252,6 @@ public partial class FactionService
         var mustering = await MusteringAsync(gameInstanceId);
         var besieged = await BesiegedRegionsAsync(gameInstanceId);
 
-        // A faction beside an open Great Rift strikes at it now and then (row 7), win or lose its own turn.
-        await ChipTheRiftAsync(gameInstanceId, rows, regions, utcNow, done);
-
         // The Bone Synod's dead rise against whoever took their land (their signature), before anyone's turn.
         worldChanged |= RaiseTheDead(gameInstanceId, rows, regions, world, recent, lines, done, utcNow);
 

@@ -9,7 +9,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// <summary>The two kinds of rift (Invasions spec, revision R1; Mike 2026-10-10).</summary>
     public enum RiftKind
     {
-        /// <summary>A realm event: everyone's wins wear its Breach down; unsealed, it erupts.</summary>
+        /// <summary>A realm event: whoever wins its Heart seals it for everyone; unsealed, it erupts.</summary>
         Great = 0,
 
         /// <summary>A small tear in one player's region; one win seals it; unsealed, the region is invaded.</summary>
@@ -22,10 +22,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Announced: it opens at <c>OpensAt</c>.</summary>
         Omen = 0,
 
-        /// <summary>Open, and can be fought until <c>ClosesAt</c>.</summary>
+        /// <summary>
+        /// Open, and can be fought until <c>ClosesAt</c>. A Great Rift stays open after it is sealed (2.25.0), so the rest
+        /// of the realm can still win its places: whether the land is safe is its <c>SealedAt</c>, not its stage.
+        /// </summary>
         Open = 1,
 
-        /// <summary>Closed by the players. Final.</summary>
+        /// <summary>Closed by the players, and for a Great Rift its time is up too. Final.</summary>
         Sealed = 2,
 
         /// <summary>A Great Rift that was not sealed in time. Final.</summary>
@@ -91,7 +94,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Wild land: it became the Riftborn's at once.</summary>
         Seized = 1,
 
-        /// <summary>Held land: the Riftborn laid siege to it, with an army sized by the Breach left.</summary>
+        /// <summary>Held land: the Riftborn laid siege to it.</summary>
         Besieged = 2,
 
         /// <summary>Past the cap on land eruptions give, or nothing to take: the Riftborn grew stronger instead.</summary>
@@ -150,8 +153,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     }
 
     /// <summary>
-    /// Rifts from other realms (Invasions spec, revision R1–R7). When rifts come, where they open, how
-    /// big a Great Rift's Breach is, and what sealing one pays. Every number here is a first pass
+    /// Rifts from other realms (Invasions spec, revision R1–R7). When rifts come, where they open, in what
+    /// order a Great Rift's places are won, and what sealing one pays. Every number here is a first pass
     /// (tune).
     ///
     /// <para>Times are random ("keep it random", Mike 2026-10-10) but not <c>System.Random</c>: each
@@ -204,8 +207,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool IsLive(RiftStage stage) =>
             stage == RiftStage.Omen || stage == RiftStage.Open || stage == RiftStage.Invaded;
 
-        /// <summary>Whether a rift at this stage can be sealed by a win.</summary>
-        public static bool CanSeal(RiftStage stage) => stage == RiftStage.Open || stage == RiftStage.Invaded;
+        /// <summary>Whether a rift at this stage can be fought.</summary>
+        public static bool CanFight(RiftStage stage) => stage == RiftStage.Open || stage == RiftStage.Invaded;
 
         /// <summary>
         /// When rift number <paramref name="eventNumber"/> of this kind is due to open, before any
@@ -262,16 +265,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // Where (§3.3, R4)
         // -----------------------------------------------------------------
 
-        /// <summary>Great Rifts open in these rings from the map's centre.</summary>
-        public const int GreatInnerRing = 2;
-        public const int GreatOuterRing = 4;
+        /// <summary>Great Rifts open in land of this tier or higher (riftborn-world D8, 2.25.0), by tier and not by ring.</summary>
+        public const int GreatLeastTier = 3;
+
+        /// <summary>A realm's first Great Rift of a season waits for a hero of this level (riftborn-world D8).</summary>
+        public const int GreatHeroLevel = 15;
+
+        /// <summary>
+        /// Whether a realm's first Great Rift of the season may open, given its members' highest hero. Once one has opened this
+        /// season it is not asked again, so nobody leaving can stop them.
+        /// </summary>
+        public static bool GreatMayOpen(long highestHeroLevel) => highestHeroLevel >= GreatHeroLevel;
 
         /// <summary>A candidate bordering a player's region is this many times as likely.</summary>
         public const int BordersPlayerWeight = 3;
 
         /// <summary>
-        /// Where a Great Rift may open: not a capital nor next to one, in rings 2–4 (or anywhere else
-        /// that qualifies, on a map too small to have them), weighted toward land that borders a player.
+        /// Where a Great Rift may open: land of <see cref="GreatLeastTier"/> or higher that is not a capital nor next to one,
+        /// weighted toward land that borders a player. With no such land there is no Great Rift.
         /// </summary>
         public static List<(WorldRegionData Region, int Weight)> GreatCandidates(IReadOnlyList<WorldRegionData> regions)
         {
@@ -279,17 +290,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             var held = regions.Where(IsPlayerHeld).Select(r => r.Hex).ToList();
 
             // Not on land the Riftborn already hold (§3.3): a rift there would only feed them.
-            bool Allowed(WorldRegionData r) =>
-                !r.IsCapital && !capitals.Any(c => HexCoord.Distance(c, r.Hex) <= 1) &&
-                !FactionStrengthRules.Holds(FactionId.Riftborn, r);
-
-            var allowed = regions.Where(Allowed).ToList();
-            var inRings = allowed.Where(r =>
-            {
-                int ring = HexCoord.Distance(new HexCoord(0, 0), r.Hex);
-                return ring >= GreatInnerRing && ring <= GreatOuterRing;
-            }).ToList();
-            var pool = inRings.Count > 0 ? inRings : allowed;
+            var pool = regions.Where(r =>
+                r.Tier >= GreatLeastTier && !r.IsCapital && !capitals.Any(c => HexCoord.Distance(c, r.Hex) <= 1) &&
+                !FactionStrengthRules.Holds(FactionId.Riftborn, r));
 
             return pool
                 .Select(r => (r, held.Any(h => HexCoord.Distance(h, r.Hex) == 1) ? BordersPlayerWeight : 1))
@@ -344,37 +347,40 @@ namespace MuggaLuggaTD.Shared.Gameplay
             region.Ownership == LocationOwnership.Player && !string.IsNullOrEmpty(region.OwnerUserId);
 
         // -----------------------------------------------------------------
-        // Breach (R3)
-        // -----------------------------------------------------------------
-
-        public const int BreachPerActivePlayer = 600;
-        public const int LeastBreach = 1200;
-
-        /// <summary>A Great Rift's Breach, sized for four hours of a realm's players (those seen in the last day).</summary>
-        public static int BreachMax(int activePlayers) => Math.Max(LeastBreach, BreachPerActivePlayer * Math.Max(0, activePlayers));
-
-        // -----------------------------------------------------------------
-        // Pay (row 6, §5.5, R1)
+        // The order of its places (long-road §4.4, 2.25.0)
         // -----------------------------------------------------------------
 
         /// <summary>
-        /// A contributor's Rift chest for a sealed Great Rift, by their share of the Breach and their
-        /// place among contributors (1 = most). Null for a share too small to count.
+        /// Whether a player may fight at a rift's place: a Great Rift's are won in order, Breach, Hollow, Heart.
+        /// <paramref name="won"/> is the places they have won at any Great Rift this season, so someone who ran out of time
+        /// goes on from there at the next. A place already won can be fought again.
         /// </summary>
-        public static ItemRarityTypes? GreatChestFor(double share, int rank)
-        {
-            if (share <= 0) return null;
-            if (rank == 1 && share >= 0.25) return ItemRarityTypes.Legendary;
-            if (rank <= 3 || share >= 0.25) return ItemRarityTypes.Rare;
-            if (share >= 0.05) return ItemRarityTypes.Magic;
-            return ItemRarityTypes.Uncommon;
-        }
+        public static bool MayEnter(RiftKind kind, int index, ICollection<int> won) =>
+            kind != RiftKind.Great || Enumerable.Range(0, Math.Max(0, index)).All(i => won != null && won.Contains(i));
+
+        /// <summary>How many of a rift's places are open to a player who has won <paramref name="won"/>: the first ones, 1 to 3.</summary>
+        public static int PlacesOpen(RiftKind kind, ICollection<int> won) =>
+            Enumerable.Range(0, SiteCount(kind)).Count(i => MayEnter(kind, i, won));
+
+        // -----------------------------------------------------------------
+        // Pay (row 6, §5.5, R1; long-road §4.4)
+        // -----------------------------------------------------------------
+
+        /// <summary>A Heart won at this empower level or higher gives the better chest.</summary>
+        public const int LegendaryFromEmpower = 5;
+
+        /// <summary>The chest a player's own Heart win gives, once a rift: Rare, or Legendary from <see cref="LegendaryFromEmpower"/>.</summary>
+        public static ItemRarityTypes GreatChest(int empower) =>
+            empower >= LegendaryFromEmpower ? ItemRarityTypes.Legendary : ItemRarityTypes.Rare;
+
+        /// <summary>Season points for a player's own first Heart win at a Great Rift.</summary>
+        public const double GreatHeartPoints = 50.0;
+
+        /// <summary>Season points more for whoever's Heart win sealed it.</summary>
+        public const double GreatSealPoints = 50.0;
 
         /// <summary>Whoever seals a Lesser Rift gets this chest (R1).</summary>
         public const ItemRarityTypes LesserChest = ItemRarityTypes.Magic;
-
-        /// <summary>Season points for a share of a sealed Great Rift: 200 × share, at least 50 (row 6).</summary>
-        public static double GreatSealPoints(double share) => Math.Max(50.0, 200.0 * Math.Max(0, share));
 
         /// <summary>Season points for sealing a Lesser Rift: "a little", as a site cleared.</summary>
         public const double LesserSealPoints = 40.0;
@@ -574,20 +580,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static DateTime LockedUntil(DateTime? lastWonUtc) =>
             lastWonUtc.HasValue ? lastWonUtc.Value + SiteLockout : DateTime.MinValue;
 
-        /// <summary>
-        /// The Breach one win at a Great Rift's site wears away: Breach 40, Hollow 60, Heart 100 (the
-        /// spec's 1 : 1.5 : 2.5). A fixed figure rather than the run's experience ÷ 10, so a rift
-        /// sized for its realm's players (<see cref="BreachMax"/>) takes the same work at any level.
-        /// A Lesser Rift has no Breach to speak of: one win seals it. An empowered fight takes more
-        /// (<see cref="RiftEmpowerRules.BreachFactor"/>).
-        /// </summary>
-        public static int BreachPerWin(RiftKind kind, int index, int empower = 0)
-        {
-            if (kind == RiftKind.Lesser) return int.MaxValue;
-            int plain = index == 0 ? 40 : index == 1 ? 60 : 100;
-            return (int)Math.Round(plain * RiftEmpowerRules.BreachFactor(empower));
-        }
-
         // Combat numbers for the mutators (client-side rules; here so the Codex and the tests agree).
 
         /// <summary>Hasted: enemy move speed ×1.25.</summary>
@@ -630,7 +622,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool IsLive(RiftContractStatus status) => status == RiftContractStatus.Posted || status == RiftContractStatus.Taken;
 
         /// <summary>Whether a contract can be posted on this rift: a Lesser Rift, open or invading.</summary>
-        public static bool CanPostContract(RiftKind kind, RiftStage stage) => kind == RiftKind.Lesser && CanSeal(stage);
+        public static bool CanPostContract(RiftKind kind, RiftStage stage) => kind == RiftKind.Lesser && CanFight(stage);
 
         public static bool IsValidPrice(long price) => price >= ContractMinPrice && price <= ContractMaxPrice;
 
@@ -684,9 +676,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return !patrolled && HarassmentRules.IsHarried(realmId, regionId, hourIndex);
         }
 
-        /// <summary>A sealed Great Rift's top three contributors are its Wardens: a mark on their standings row for the season (row 6).</summary>
-        public const int WardenPlaces = 3;
-
         /// <summary>
         /// The mutator a Riftborn warband brings to an ambush in an invaded region: the rift's first, as its own site
         /// has (R4: "the tint, a mutator").
@@ -722,20 +711,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whether an eruption's outcome counts toward <see cref="EruptionLandCap"/>.</summary>
         public static bool HandsLand(RiftEruption eruption) => eruption == RiftEruption.Seized || eruption == RiftEruption.Besieged;
 
-        /// <summary>
-        /// How large the eruption's siege is against a normal faction siege (R8): × (0.5 + Breach left ÷ Breach max), so a
-        /// nearly sealed rift brings half an army and an untouched one half again as much.
-        /// </summary>
-        public static double EruptionSiegeFactor(int breachLeft, int breachMax) =>
-            0.5 + (breachMax <= 0 ? 0 : Math.Max(0, Math.Min(1.0, breachLeft / (double)breachMax)));
+        /// <summary>How large an eruption's siege is against a normal faction siege (R8): half again as much.</summary>
+        public const double EruptionSiegeFactor = 1.5;
 
         /// <summary>
-        /// The eruption siege's march. A normal faction siege marches what the region holds against it (the hold, the
-        /// bar any siege must answer), so the march is that hold × <see cref="EruptionSiegeFactor"/>: an untouched rift
-        /// clears the gate with room to spare, a nearly sealed one falls below it and is turned away at the walls.
+        /// The eruption siege's march. A normal faction siege marches what the region holds against it (the hold, the bar any
+        /// siege must answer), so this one clears the gate with room to spare.
         /// </summary>
-        public static double EruptionMarch(long hold, int breachLeft, int breachMax) =>
-            Math.Max(1, hold) * EruptionSiegeFactor(breachLeft, breachMax);
+        public static double EruptionMarch(long hold) => Math.Max(1, hold) * EruptionSiegeFactor;
 
         /// <summary>
         /// A Riftborn region's fights (R8): the Riftborn people of another biome, rolled from the region rather than a
@@ -748,38 +731,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A Riftborn region's one mutator.</summary>
         public static List<RiftMutator> LandMutators(string regionId) => OneMutator(LandKey(regionId));
-
-        // -----------------------------------------------------------------
-        // The factions chip the rift (row 7, §3.2)
-        // -----------------------------------------------------------------
-
-        /// <summary>On each of its turns, a faction bordering an open Great Rift strikes at it with this chance…</summary>
-        public const double FactionChipChance = 1.0 / 6.0;
-
-        /// <summary>…taking this share of the Breach's whole off it…</summary>
-        public const double FactionChipShare = 0.02;
-
-        /// <summary>…and losing this share of its strength.</summary>
-        public const double FactionChipCost = 0.05;
-
-        /// <summary>What one strike takes off the Breach.</summary>
-        public static int FactionChip(int breachMax) => Math.Max(1, (int)Math.Round(breachMax * FactionChipShare));
-
-        /// <summary>The Breach after a strike. A faction never seals a rift: the last point is a player's to take.</summary>
-        public static int Chipped(int breach, int chip) => Math.Max(1, breach - Math.Max(0, chip));
-
-        /// <summary>
-        /// Whether <paramref name="faction"/> strikes at a rift in <paramref name="riftRegion"/>: it holds land on or beside
-        /// it, and is not the Riftborn, who are what comes out of it.
-        /// </summary>
-        public static bool Chips(FactionId faction, WorldRegionData riftRegion, IReadOnlyCollection<WorldRegionData> regions)
-        {
-            if (riftRegion == null || faction == FactionId.Riftborn || !FactionStrengthRules.IsFaction(faction)) return false;
-            if (FactionStrengthRules.Holds(faction, riftRegion)) return true;
-            foreach (var r in regions)
-                if (FactionStrengthRules.Holds(faction, r) && HexCoord.Distance(r.Hex, riftRegion.Hex) == 1) return true;
-            return false;
-        }
 
         // -----------------------------------------------------------------
 

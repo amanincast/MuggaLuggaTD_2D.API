@@ -80,7 +80,7 @@ public partial class WorldPveService
     /// <summary>Counts the clear and the kills toward the player's quests. Optional so tests can leave it out.</summary>
     private readonly QuestService? _quests;
 
-    /// <summary>Wears a rift's Breach down and seals it (Invasions spec, phase 3). Optional so tests can leave it out.</summary>
+    /// <summary>Records a rift's wins and seals it (Invasions spec, phase 3). Optional so tests can leave it out.</summary>
     private readonly RiftService? _rifts;
 
     /// <summary>Wanted champions (Active Content A). Optional so tests can leave it out.</summary>
@@ -288,8 +288,11 @@ public partial class WorldPveService
     {
         try
         {
-            return await Concurrency.TransactionAsync(_context,
+            var claimed = await Concurrency.TransactionAsync(_context,
                 () => ClaimCoreAsync(gameInstanceId, userId, displayName, request));
+            // Only now can anyone else read what the win did to the rift.
+            if (_rifts != null && claimed.Item2?.Rift is { } rift) await _rifts.AnnounceAsync(rift.RiftId);
+            return claimed;
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
         {
@@ -695,7 +698,9 @@ public partial class WorldPveService
                     EncounterOf(rift, index, WorldRegionBlob.ReadRegion(paidRegion)) with { Empower = request.Empower });
         }
 
-        if (!RiftRules.CanSeal(rift.Stage))
+        // A Great Rift's end is the clock's, not the sweep's that marks it a little later: a fight begun in time earns its chest.
+        var now = DateTime.UtcNow;
+        if (!RiftRules.CanFight(rift.Stage) || (rift.Kind == RiftKind.Great && now >= rift.ClosesAt))
             return (new PveOutcome(PveError.NotPveTarget, rift.Stage == RiftStage.Omen
                 ? "The rift has not opened yet."
                 : "That rift is closed."), Guid.Empty, null);
@@ -705,7 +710,6 @@ public partial class WorldPveService
                 ? $"A Great Rift's fight can be empowered up to {RiftEmpowerRules.MaxLevel}."
                 : "Only a Great Rift's fight can be empowered."), Guid.Empty, null);
 
-        var now = DateTime.UtcNow;
         var clear = await ClearOfAsync(gameInstanceId, userId, request.SiteId);
         if (now < RiftRules.LockedUntil(clear?.LastClearedAt))
         {
@@ -724,6 +728,16 @@ public partial class WorldPveService
         if (regionNode == null)
             return (new PveOutcome(PveError.LocationNotFound, "The rift's region is gone."), Guid.Empty, null);
         var region = WorldRegionBlob.ReadRegion(regionNode);
+
+        // A Great Rift's places are won in order, over as many rifts as it takes (long-road §4.4).
+        if (rift.Kind == RiftKind.Great && index > 0)
+        {
+            var won = await RiftService.GreatPlacesWonAsync(_context, gameInstanceId, rift.SeasonNumber, userId,
+                WorldRegionBlob.ReadAllRegions(world), rift.Id);
+            if (!RiftRules.MayEnter(rift.Kind, index, won))
+                return (new PveOutcome(PveError.NotPveTarget,
+                    "A Great Rift's places are won in order: the Breach, then the Hollow, then the Heart."), Guid.Empty, null);
+        }
 
         // A Lesser Rift is its land's lord's to close (R4), and goes with the land: whoever holds the region now.
         // Land no player holds leaves it with its last lord. While someone holds its contract, it is theirs (R7).
@@ -880,10 +894,9 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Pays a won rift run: a run at the site's level and tier, ×1.25 (§4.4), and the Breach it wore
-    /// away (<see cref="RiftService.RecordWinAsync"/>, which seals the rift and pays its chests when
-    /// that empties it). A rift that closed while the player fought still pays the run, but takes no
-    /// Breach. Nothing about the world changes, so there is no world to write back.
+    /// Pays a won rift run: a run at the site's level and tier, ×1.25 (§4.4), and whatever the win did to the rift
+    /// (<see cref="RiftService.RecordWinAsync"/>: sealing it, and its chest). A rift that closed while the player
+    /// fought still pays the run, but is not sealed by it. Nothing about the world changes, so there is no world to write back.
     /// </summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRiftAsync(
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
@@ -915,9 +928,9 @@ public partial class WorldPveService
         clear.LastClearedAt = now;
         await _context.SaveChangesAsync();
 
-        // A rift that closed before this win loses no Breach to it and is not sealed by it, but the fight was entered, and its
-        // crystals paid, while the rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win).
-        int taken = _rifts == null ? 0 : await _rifts.RecordWinAsync(rift.Id, userId, RiftRules.BreachPerWin(rift.Kind, index, empower));
+        // A rift that closed before this win is not sealed by it, but the fight was entered, and its crystals paid, while the
+        // rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win), a Heart's chest too.
+        var did = _rifts == null ? new RiftWinResult() : await _rifts.RecordWinAsync(rift.Id, userId, index, empower);
 
         // Gear and materials are the run's plan up to the kills made (ClickUp 32, phase 2); the pricing rolls no gear.
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
@@ -950,12 +963,11 @@ public partial class WorldPveService
         }
 
         _logger.LogInformation(
-            "Rift win at {Site} by {User} (run {RunId}): {Xp} XP, {Items} item(s), empower {Empower}, Breach -{Taken} -> {Breach} ({Stage}).",
-            run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, empower, taken, after.Breach, after.Stage);
+            "Rift win at {Site} by {User} (run {RunId}): {Xp} XP, {Items} item(s), empower {Empower}, sealed {Sealed}, chest {Chest} ({Stage}).",
+            run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, empower, did.Sealed, did.Chest, after.Stage);
 
-        var win = new RiftWinDto(rift.Id, rift.Kind, index, taken, after.Breach, after.BreachMax, after.Stage,
-            after.Stage == RiftStage.Sealed && string.Equals(after.SealedByUserId, userId, StringComparison.Ordinal),
-            empower);
+        bool late = !did.Sealed && (!RiftRules.CanFight(after.Stage) || (after.Kind == RiftKind.Great && now >= after.ClosesAt));
+        var win = new RiftWinDto(rift.Id, rift.Kind, index, after.Stage, did.Sealed, did.Chest, late, empower);
         return (new PveOutcome(PveError.None), new PveClaimResponse(
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(now), WorldRewardsBackAt: null,

@@ -40,10 +40,11 @@ public class Rift : IRevisioned
     /// <summary>When a Lesser Rift's region was invaded (it was not sealed in time).</summary>
     public DateTime? InvadedAt { get; set; }
 
-    /// <summary>A Great Rift's Breach when it opened, and what is left of it. A Lesser Rift has 1: one win.</summary>
+    /// <summary>Unused since 2.25.0 (long-road §4.4): a Great Rift's shared Breach. New rifts write 1.</summary>
     public int BreachMax { get; set; }
     public int Breach { get; set; }
 
+    /// <summary>When it was sealed. A Great Rift stays Open after it, until <see cref="ClosesAt"/>.</summary>
     public DateTime? SealedAt { get; set; }
 
     [MaxLength(450)]
@@ -56,7 +57,7 @@ public class Rift : IRevisioned
     public long Revision { get; set; }
 }
 
-/// <summary>One player's part in one rift: what they took off its Breach, and their chest once it is sealed.</summary>
+/// <summary>One player's part in one rift: their wins, and the chest a Great Rift's Heart or sealing a Lesser Rift gave them.</summary>
 public class RiftContribution : IRevisioned
 {
     [Key]
@@ -67,13 +68,14 @@ public class RiftContribution : IRevisioned
     [MaxLength(450)]
     public string UserId { get; set; } = string.Empty;
 
+    /// <summary>Unused since 2.25.0: what they wore off a Great Rift's Breach. Old rows still name that rift's Wardens.</summary>
     public int Breach { get; set; }
 
     public int Wins { get; set; }
 
     public DateTime? LastWinAt { get; set; }
 
-    /// <summary>The chest this share earned when the rift was sealed; rolled when opened.</summary>
+    /// <summary>Their chest; rolled when opened.</summary>
     public ItemRarityTypes? ChestRarity { get; set; }
 
     public DateTime? ChestOpenedAt { get; set; }
