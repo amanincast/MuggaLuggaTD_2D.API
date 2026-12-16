@@ -300,7 +300,7 @@ public class SeasonCloseTests
 
         Assert.Same(elsewhere, Assert.Single(_rooms.All));
         Assert.Equal(CoopRoomState.Closed, fighting.State);
-        Assert.Equal(2, _hub.Sent.Count(s => s.Method == "CoopEnded" && ((CoopEndedNotification)s.Args[0]!).Outcome == "seasonEnded"));
+        Assert.Equal(2, _hub.Sent.Count(s => s.Method == "CoopEnded" && ((CoopEndedNotification)s.Args[0]!).Outcome == "gone"));
     }
 
     // -----------------------------------------------------------------

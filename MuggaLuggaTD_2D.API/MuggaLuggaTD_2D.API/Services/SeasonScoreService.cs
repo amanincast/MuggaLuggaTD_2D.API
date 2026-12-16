@@ -460,7 +460,7 @@ public class SeasonScoreService
                 _sessionLog.Log("COOP-SEASON-END", $"room={room.Id} realm={realm} fight={fight?.ToString() ?? "none"}");
                 if (fight is not { } on) continue;
                 foreach (var seat in room.Seats.Where(s => !s.Out))
-                    await _hubContext.Clients.User(seat.UserId).SendAsync("CoopEnded", new CoopEndedNotification(room.Id, on, "seasonEnded", 0));
+                    await _hubContext.Clients.User(seat.UserId).SendAsync("CoopEnded", new CoopEndedNotification(room.Id, on, "gone", 0));
             }
         }
         catch (Exception ex)
