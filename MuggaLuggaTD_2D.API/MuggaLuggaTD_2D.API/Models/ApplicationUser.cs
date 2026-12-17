@@ -13,6 +13,12 @@ public class ApplicationUser : IdentityUser
     /// <summary>The invite code this account registered with, if registration required one.</summary>
     public string? InviteCode { get; set; }
 
+    /// <summary>
+    /// The furthest chapter of the long road ever finished, in any realm (<see cref="MuggaLuggaTD.Shared.Gameplay.RoadRules"/>).
+    /// It only rises, and outlives seasons, leaving and deleted realms. Written by <c>RoadRecord.RaiseAsync</c> alone.
+    /// </summary>
+    public int RoadWalked { get; set; }
+
     // Navigation property for game saves
     public ICollection<GameSave> GameSaves { get; set; } = new List<GameSave>();
 

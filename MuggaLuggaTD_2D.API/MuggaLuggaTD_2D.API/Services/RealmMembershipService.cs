@@ -85,12 +85,13 @@ public class RealmMembershipService
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         });
+        await RoadRecord.StartAgainAsync(_context, gameInstanceId, userId);
 
         try
         {
             await _context.SaveChangesAsync();
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
         {
             // Two joins at once: the unique (realm, user) index let one through, and that one is ours.
             return JoinOutcome.AlreadyMember;

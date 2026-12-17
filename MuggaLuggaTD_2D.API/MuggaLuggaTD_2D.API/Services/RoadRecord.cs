@@ -1,0 +1,154 @@
+using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.Models;
+
+namespace MuggaLuggaTD_2D.API.Services;
+
+/// <summary>
+/// What the long road (<see cref="RoadRules"/>) keeps and reads: <see cref="FirstStepsProgress.Road"/> and
+/// <see cref="ApplicationUser.RoadWalked"/>. Static, because what must be kept happens all over the server: land lost, a
+/// geode cracked, a company given its orders.
+/// </summary>
+public static class RoadRecord
+{
+    /// <summary>
+    /// The player's row in this realm, made if they have none. The one place that makes it: the chapters they have finished
+    /// before are settled here, once, so finishing one later never changes what they are shown halfway through it.
+    /// </summary>
+    public static async Task<FirstStepsProgress> RowAsync(ApplicationDbContext context, Guid realm, string userId)
+    {
+        var row = context.FirstStepsProgress.Local.FirstOrDefault(p => p.GameInstanceId == realm && p.UserId == userId)
+                  ?? await context.FirstStepsProgress.FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.UserId == userId);
+        if (row != null) return row;
+        row = new FirstStepsProgress { GameInstanceId = realm, UserId = userId, ChaptersBefore = await WalkedAsync(context, userId) };
+        context.FirstStepsProgress.Add(row);
+        return row;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="keys"/> on the player's road, to be saved with the deed itself, in its transaction. Unlike
+    /// <see cref="FirstStepsService.RecordAsync"/> it never lets one go: the realm does not show these steps afterwards. Save
+    /// it apart from anything that <see cref="Concurrency.RetryAsync{T}"/> would save again, which reloads the row and loses it.
+    /// </summary>
+    public static async Task NoteAsync(ApplicationDbContext context, Guid realm, string userId, params string[] keys)
+    {
+        var row = await RowAsync(context, realm, userId);
+        var fresh = keys.Except(row.RoadKeys).ToList();
+        if (fresh.Count == 0) return;
+        row.Road = string.Join(',', row.RoadKeys.Concat(fresh));
+        row.UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>The furthest chapter this account has ever finished, in any realm and season.</summary>
+    public static Task<int> WalkedAsync(ApplicationDbContext context, string userId) =>
+        context.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.RoadWalked).FirstOrDefaultAsync();
+
+    /// <summary>
+    /// Raises <see cref="ApplicationUser.RoadWalked"/> to <paramref name="chapter"/>; never lowers it. By itself and at once,
+    /// since a login writes back the whole account as it read it (the column is not written with the entity).
+    /// </summary>
+    public static async Task RaiseAsync(ApplicationDbContext context, string userId, int chapter)
+    {
+        if (context.Database.IsRelational())
+        {
+            await context.Users.Where(u => u.Id == userId && u.RoadWalked < chapter)
+                .ExecuteUpdateAsync(set => set.SetProperty(u => u.RoadWalked, chapter));
+            return;
+        }
+        var user = await context.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user == null || user.RoadWalked >= chapter) return;
+        user.RoadWalked = chapter;
+        await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// What the realm shows of the road, asked only for the steps <paramref name="recorded"/> lacks: the path is read on
+    /// every screen, and a step once written down is never asked about again.
+    /// </summary>
+    public static async Task<RoadRules.Facts> FactsAsync(ApplicationDbContext context, Guid realm, string userId, int season,
+        IReadOnlyCollection<string> recorded, IReadOnlyList<WorldRegionData> regions)
+    {
+        var facts = new RoadRules.Facts();
+        bool Missing(params string[] steps) => steps.Any(s => !recorded.Contains(s));
+
+        if (Missing(RoadRules.Land)) facts.Land = Land(userId, recorded, regions);
+        if (Missing(RoadRules.Fortify))
+            facts.Fortified = await context.RegionFortifications.AnyAsync(f => f.GameInstanceId == realm && f.UserId == userId);
+        if (Missing(RoadRules.Patrol))
+            facts.Patrolled = await context.PlayerParties.AnyAsync(p =>
+                p.GameInstanceId == realm && p.UserId == userId && p.AutoMode && p.AutoOrder == AutoOrder.Patrol);
+
+        string earth = OtherWorldRules.Key(OtherWorld.Earth);
+        if (Missing(RoadRules.Envoy))
+            facts.EarthOpen = await context.PlayerOtherWorlds.AnyAsync(w => w.GameInstanceId == realm && w.UserId == userId && w.World == earth);
+        if (Missing(RoadRules.Through))
+            facts.CompanyInEarth = await context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.WorldId == earth);
+        if (Missing(RoadRules.Through, RoadRules.DepthFive, RoadRules.Foreman, RoadRules.Matriarch, RoadRules.Champion))
+            facts.Deepest = await context.PlayerDelves.Where(d => d.GameInstanceId == realm && d.UserId == userId)
+                .Select(d => d.Deepest).FirstOrDefaultAsync();
+
+        if (Missing(RoadRules.Breach, RoadRules.Hollow, RoadRules.Heart))
+            facts.GreatWins = await RiftService.GreatPlacesWonAsync(context, realm, season, userId, regions);
+        // The ledger's own words, not read as items: a piece that cannot be read must not stop a season from closing.
+        if (Missing(RoadRules.Gem))
+            facts.GemSet = await context.ItemGrants.AnyAsync(g => g.GameInstanceId == realm && g.UserId == userId && g.ItemJson.Contains("\"Gem\":\""));
+        return facts;
+    }
+
+    /// <summary>The regions that count for <see cref="RoadRules.Land"/>: held now, shared in cleansing, or kept from when they were.</summary>
+    private static HashSet<string> Land(string userId, IEnumerable<string> recorded, IReadOnlyList<WorldRegionData> regions)
+    {
+        var land = RoadRules.LandIn(recorded).ToHashSet(StringComparer.Ordinal);
+        foreach (var region in regions)
+            if (region.IsOwnedByPlayer(userId) || (HordeRules.IsCleansed(region) && HordeRules.Stakeholders(region).Contains(userId)))
+                land.Add(region.RegionId);
+        return land;
+    }
+
+    /// <summary>
+    /// The furthest chapter each player of the realm has finished this season, for its close. From the record, and from what
+    /// the realm still shows of the road: the last deeds may not have been read yet. Nobody is paid here.
+    /// </summary>
+    public static async Task<Dictionary<string, int>> FinishedAsync(ApplicationDbContext context, Guid realm, int season,
+        IReadOnlyList<WorldRegionData> regions)
+    {
+        var finished = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
+        {
+            var path = GuidedPathRules.Done(row.DoneSteps,
+                new GuidedPathRules.Facts { UserId = row.UserId, ChestOpened = row.ChestOpenedAt != null, ChaptersBefore = row.ChaptersBefore });
+            var facts = GuidedPathRules.Current(path) != null ? null
+                : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
+            finished[row.UserId] = RoadRules.Finished(path, RoadRules.Done(row.RoadKeys, facts));
+        }
+        return finished;
+    }
+
+    /// <summary>
+    /// Leaving the realm: the row stays until the season ends, stripped to what has been paid, so that joining again walks the
+    /// road anew and is not paid twice. After the map is saved, which notes the land being left.
+    /// </summary>
+    public static async Task StripAsync(ApplicationDbContext context, Guid realm, string userId)
+    {
+        var row = await context.FirstStepsProgress.FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.UserId == userId);
+        if (row == null) return;
+        var paid = GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey).Append(GuidedPathRules.GiftKey).ToHashSet();
+        row.Done = string.Join(',', row.DoneSteps.Where(paid.Contains));
+        row.Road = string.Join(',', row.RoadKeys.Where(RoadRules.IsRewardKey));
+        row.TargetRegionId = null;
+        row.MarchesRegionId = null;
+        row.MarchesTries = 0;
+        row.UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>Joining a realm left earlier this season: they start again, with what the account has learned since.</summary>
+    public static async Task StartAgainAsync(ApplicationDbContext context, Guid realm, string userId)
+    {
+        var row = await context.FirstStepsProgress.FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.UserId == userId);
+        if (row == null) return;
+        row.ChaptersBefore = await WalkedAsync(context, userId);
+        row.KeepsAll = false;
+    }
+}

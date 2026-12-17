@@ -1,0 +1,501 @@
+using Enums;
+using Items.Models;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services;
+using MuggaLuggaTD_2D.API.Tests.TestSupport;
+
+namespace MuggaLuggaTD_2D.API.Tests;
+
+/// <summary>
+/// The long road's chapters V to VIII (docs/design/long-road.md, Unity repo): they follow a finished path without unfinishing
+/// it, each step is the server's to say, each chapter pays once, and what an account has learned outlives the season.
+/// </summary>
+public class LongRoadTests
+{
+    private const string Player = TestIds.Player;
+
+    private readonly FakeGameContent _content = new()
+    {
+        DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } }
+    };
+    private readonly FakeSessionLog _log = new();
+
+    private GoldService Gold(ApplicationDbContext db) => new(db, _log, NullLogger<GoldService>.Instance);
+    private MaterialWalletService Wallet(ApplicationDbContext db) => new(db, _log, NullLogger<MaterialWalletService>.Instance);
+    private FirstStepsService Steps(ApplicationDbContext db) => new(db, _content,
+        new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance), _log, Wallet(db), Gold(db));
+
+    private static readonly string[] WholePath = GuidedPathRules.Steps.Select(s => s.Key).ToArray();
+
+    private static WorldRegionData Seat(bool overrun = false)
+    {
+        var seat = TestWorld.OwnedBy(Player, "r0");
+        seat.IsCapital = true;
+        if (overrun) seat.Horde = HordeRules.NewHorde(1);
+        return seat;
+    }
+
+    private static WorldRegionData Wild(string id, int q, int r, int broken = 0, bool cleansed = false)
+    {
+        var region = TestWorld.Region(id, q, r, tier: 1);
+        region.Horde = HordeRules.NewWildHorde(1);
+        if (broken > 0) region.Horde.Stakes.Add(new HordeStake { UserId = Player, Broken = broken });
+        if (cleansed) region.Horde.ReclaimedAtUtcTicks = DateTime.UtcNow.Ticks;
+        return region;
+    }
+
+    /// <summary>A realm whose player has walked the path and opened its chest, unless <paramref name="walked"/> is false.</summary>
+    private static async Task<Guid> RealmAsync(ApplicationDbContext db, bool walked = true, int account = 4, string road = "",
+        params WorldRegionData[] land)
+    {
+        var realm = await db.AddInstanceAsync();
+        db.Users.Add(new ApplicationUser { Id = Player, UserName = "Player", RoadWalked = account });
+        await db.AddWorldAsync(realm.Id, TestWorld.Blob(land.Length > 0 ? land : new[] { Seat() }));
+        if (walked)
+            db.FirstStepsProgress.Add(new FirstStepsProgress
+            {
+                GameInstanceId = realm.Id, UserId = Player, ChestOpenedAt = DateTime.UtcNow, Road = road,
+                // The rewards of the path's own chapters were paid long ago.
+                Done = string.Join(',', WholePath.Concat(GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey))),
+            });
+        await db.SaveChangesAsync();
+        return realm.Id;
+    }
+
+    private static string RoadTo(int chapter) =>
+        string.Join(',', RoadRules.Steps.Where(s => s.Chapter <= chapter).Select(s => s.Key));
+
+    private static async Task<int> HeldAsync(ApplicationDbContext db, string material) =>
+        await db.PlayerMaterials.AsNoTracking().Where(m => m.UserId == Player && m.MaterialName == material).SumAsync(m => m.Quantity);
+
+    private static async Task<FirstStepsProgress> RowAsync(ApplicationDbContext db) =>
+        await db.FirstStepsProgress.AsNoTracking().SingleAsync(p => p.UserId == Player);
+
+    // -----------------------------------------------------------------
+    // The rules
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public void TheRoadIsItsOwnList_AndNoneOfItIsTheClientsWord()
+    {
+        foreach (var (key, _) in RoadRules.Steps)
+        {
+            Assert.False(GuidedPathRules.IsStep(key), key);
+            Assert.False(GuidedPathRules.MayClientReport(key), key);
+        }
+        Assert.Equal(new[] { 5, 6, 7, 8 }, RoadRules.Steps.Select(s => s.Chapter).Distinct());
+        Assert.Equal(8, RoadRules.LastChapter);
+        Assert.Null(GuidedPathRules.Current(WholePath));
+    }
+
+    [Fact]
+    public void EveryStepButTheTwoOnlyARecordShows_IsReadFromTheRealm()
+    {
+        var all = RoadRules.Derived(new RoadRules.Facts
+        {
+            Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
+            Deepest = RoadRules.ChampionAt, GreatWins = new HashSet<int> { 0, 1, 2 }, GemSet = true,
+        });
+        Assert.Equal(new[] { RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
+        Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
+
+        // A company may have been recalled: having gone down at all says it stepped through.
+        Assert.Contains(RoadRules.Through, RoadRules.Derived(new RoadRules.Facts { Deepest = 1 }));
+        Assert.DoesNotContain(RoadRules.Foreman, RoadRules.Derived(new RoadRules.Facts { Deepest = 9 }));
+        foreach (int boss in new[] { RoadRules.ForemanAt, RoadRules.MatriarchAt, RoadRules.ChampionAt }) Assert.True(DelveRules.IsStratumBoss(boss));
+    }
+
+    [Fact]
+    public void AChapterFinished_CountsOnlyWithNoneMissingBeforeIt()
+    {
+        var road = RoadTo(6).Split(',').ToList();
+        Assert.Equal(6, RoadRules.Finished(WholePath, road));
+        Assert.Equal(4, RoadRules.Finished(WholePath, road.Where(k => k != RoadRules.Marches).ToList()));
+        Assert.Equal(2, RoadRules.Finished(GuidedPathRules.StepsOf(1).Concat(GuidedPathRules.StepsOf(2)).ToList(), road));
+        Assert.Equal(0, RoadRules.Finished(null, null));
+    }
+
+    [Fact]
+    public void TheRewards_AreMaterialsThatHelpWithTheNextChapter()
+    {
+        var dark = RoadRules.Reward(7);
+        Assert.Equal(RiftEmpowerRules.Cost(3), RiftEmpowerRules.Power(
+            dark.Single(g => g.MaterialName == RiftEmpowerRules.MinorCrystal).Quantity, dark.Single(g => g.MaterialName == RiftEmpowerRules.MajorCrystal).Quantity, 0));
+        foreach (int chapter in RoadRules.RewardedChapters)
+            Assert.All(RoadRules.Reward(chapter), g => Assert.True(g.Quantity > 0, g.MaterialName));
+        Assert.Empty(RoadRules.Reward(5)); // with the Marches' win
+    }
+
+    [Fact]
+    public void ThingsAppearWithTheirChapter_NeverTakenFromWhoeverHadThem()
+    {
+        Assert.True(RoadRules.IsHidden(RoadRules.GreatRifts, finished: 5, finishedBefore: 0, keepsAll: false));
+        Assert.False(RoadRules.IsHidden(RoadRules.GreatRifts, 6, 0, false));
+        Assert.False(RoadRules.IsHidden(RoadRules.GreatRifts, 0, 6, false), "a chapter finished in another season shows what it opens");
+        Assert.False(RoadRules.IsHidden(RoadRules.GreatRifts, 0, 0, keepsAll: true));
+        Assert.False(RoadRules.IsHidden(RoadRules.Fortifying, 4, 0, false));
+        Assert.True(RoadRules.IsHidden(RoadRules.Fortifying, 3, 0, false));
+        Assert.False(RoadRules.IsHidden("letters", 0, 0, false));
+    }
+
+    // -----------------------------------------------------------------
+    // Reading it
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AFinishedPath_StaysFinished_AndTheRoadBeginsWhereItStops()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db);
+
+        var path = await Steps(db).PathAsync(realm, Player);
+
+        Assert.Null(path.Current);
+        Assert.True(path.ChestOpened);
+        Assert.Equal(WholePath, path.Done);
+        Assert.Empty(path.Road);
+        Assert.Equal(RoadRules.Land, path.RoadCurrent);
+        Assert.Equal(1, path.RoadLand);
+    }
+
+    [Fact]
+    public async Task UntilThePathIsDone_TheRoadIsNotAskedFor_ButWhatWasDoneEarlyIsKept()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, walked: false, account: 0, land: new[] { Seat(overrun: true) });
+        db.PlayerOtherWorlds.Add(new PlayerOtherWorld { GameInstanceId = realm, UserId = Player, World = "earth" });
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Geode);
+        await db.SaveChangesAsync();
+
+        var path = await Steps(db).PathAsync(realm, Player);
+
+        Assert.Equal(GuidedPathRules.WalkSeat, path.Current);
+        Assert.Null(path.RoadCurrent);
+        Assert.Equal(new[] { RoadRules.Geode }, path.Road);
+    }
+
+    [Fact]
+    public async Task EveryFact_IsReadFromWhatTheSeasonHolds_AndWrittenDown()
+    {
+        await using var db = TestDb.Create();
+        var hard = TestWorld.Region("r9", 3, 0, tier: 3);
+        var realm = await RealmAsync(db, land: new[] { Seat(), TestWorld.OwnedBy(Player, "r1"), Wild("r2", 1, 0, broken: 2, cleansed: true), hard });
+        string earth = OtherWorldRules.Key(OtherWorld.Earth);
+        var rift = new Rift { GameInstanceId = realm, SeasonNumber = 1, Kind = RiftKind.Great, RegionId = "r9" };
+        db.AddRange(rift,
+            new RegionFortification { GameInstanceId = realm, UserId = Player, RegionId = "r0" },
+            new PlayerParty { GameInstanceId = realm, UserId = Player, Name = "Roads", AutoMode = true, AutoOrder = AutoOrder.Patrol },
+            new PlayerOtherWorld { GameInstanceId = realm, UserId = Player, World = earth },
+            new PlayerDelve { GameInstanceId = realm, UserId = Player, Deepest = 20 });
+        for (int place = 0; place <= RiftRules.HeartIndex; place++)
+            db.PlayerSiteClears.Add(new PlayerSiteClear { GameInstanceId = realm, UserId = Player, SiteId = RiftRules.SiteId(rift.Id.ToString(), place) });
+        await db.SaveChangesAsync();
+        var piece = new StateManagement.Models.ItemSaveData
+        {
+            Id = "blade", ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon, ItemCount = 1,
+            ExplicitAttributes = new List<ItemExplicitAttribute> { GemRules.LineOf("Garnet") },
+        };
+        await new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance).GrantAsync(realm, Player, new[] { piece }, "test");
+
+        var path = await Steps(db).PathAsync(realm, Player);
+
+        Assert.Equal(RoadRules.Steps.Select(s => s.Key).Except(new[] { RoadRules.Marches, RoadRules.Geode, RoadRules.Champion }), path.Road);
+        Assert.Equal(RoadRules.Marches, path.RoadCurrent);
+        Assert.Equal(RoadRules.LandNeeded, path.RoadLand);
+
+        // It stays, whatever the realm shows afterwards.
+        db.PlayerParties.RemoveRange(db.PlayerParties);
+        db.PlayerOtherWorlds.RemoveRange(db.PlayerOtherWorlds);
+        db.PlayerSiteClears.RemoveRange(db.PlayerSiteClears);
+        await db.SaveChangesAsync();
+        Assert.Equal(path.Road, (await Steps(db).PathAsync(realm, Player)).Road);
+    }
+
+    [Fact]
+    public async Task ALesserRift_OrOneOnSoftLand_IsNoBreach()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, land: new[] { Seat(), TestWorld.Region("r9", 3, 0, tier: 2), TestWorld.Region("r8", 4, 0, tier: 4) });
+        foreach (var rift in new[]
+                 {
+                     new Rift { GameInstanceId = realm, SeasonNumber = 1, Kind = RiftKind.Great, RegionId = "r9" },
+                     new Rift { GameInstanceId = realm, SeasonNumber = 1, Kind = RiftKind.Lesser, RegionId = "r8" },
+                 })
+        {
+            db.Rifts.Add(rift);
+            db.PlayerSiteClears.Add(new PlayerSiteClear { GameInstanceId = realm, UserId = Player, SiteId = RiftRules.SiteId(rift.Id.ToString(), 0) });
+        }
+        await db.SaveChangesAsync();
+
+        Assert.Empty((await Steps(db).PathAsync(realm, Player)).Road);
+    }
+
+    [Fact]
+    public async Task LandLostOrGrownWild_StillCounts()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, land: new[] { Seat(), TestWorld.OwnedBy(Player, "r1"), TestWorld.OwnedBy(Player, "r2") });
+        await Steps(db).PathAsync(realm, Player); // three held: but suppose they were lost before anybody looked
+        (await db.FirstStepsProgress.SingleAsync()).Road = "";
+        await db.SaveChangesAsync();
+
+        await RealmLock.RunAsync(db, realm, async held =>
+        {
+            var map = await held.LoadMapAsync();
+            WorldRegionBlob.CaptureWrecked(WorldRegionBlob.FindRegion(map, "r1")!, TestIds.Rival, "Rival", DateTime.UtcNow);
+            WorldRegionBlob.Lapse(WorldRegionBlob.FindRegion(map, "r2")!, 1);
+            await held.SaveMapAsync(null);
+        });
+
+        Assert.Equal(new[] { "r1", "r2" }, RoadRules.LandIn((await RowAsync(db)).RoadKeys).Order());
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Contains(RoadRules.Land, path.Road);
+        Assert.DoesNotContain(path.Road, k => !RoadRules.IsStep(k));
+    }
+
+    // -----------------------------------------------------------------
+    // Paying it
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AChapter_IsPaidOnce_InItsTurn()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(6).Replace(RoadRules.Marches + ",", ""));
+
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(0, await HeldAsync(db, GlimmerRules.Name)); // chapter VI is done, but V is not
+
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Marches);
+        await db.SaveChangesAsync();
+        await Steps(db).PathAsync(realm, Player);
+        await Steps(db).PathAsync(realm, Player);
+
+        Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(db, GlimmerRules.Name));
+        Assert.Equal(6, await RoadRecord.WalkedAsync(db, Player));
+    }
+
+    [PostgresFact]
+    public async Task TwoReadsAtOnce_PayAChapterOnce_OnPostgres()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed, road: RoadTo(8));
+
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
+        {
+            await using var db = scratch.Context();
+            await Steps(db).PathAsync(realm, Player);
+        }));
+
+        await using var check = scratch.Context();
+        Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(check, GlimmerRules.Name));
+        Assert.Equal(1, await HeldAsync(check, GemRules.DeepGeode));
+        Assert.Equal(RoadRules.ChapterEightShards, await HeldAsync(check, RiftLoot.ShardName));
+        Assert.Equal(8, await RoadRecord.WalkedAsync(check, Player));
+    }
+
+    [PostgresFact]
+    public async Task AGrantThatFails_LeavesNothingWritten_AndTheNextReadPays()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed, road: RoadTo(6));
+
+        // The first save writes the key down, the second is the grant.
+        await using (var db = scratch.Context(new FailsAt(2)))
+            Assert.Equal(RoadRules.Breach, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        await using (var between = scratch.Context())
+        {
+            Assert.Equal(0, await HeldAsync(between, GlimmerRules.Name));
+            Assert.DoesNotContain(RoadRules.RewardKey(6), (await RowAsync(between)).RoadKeys);
+        }
+
+        await using var next = scratch.Context();
+        await Steps(next).PathAsync(realm, Player);
+        Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(next, GlimmerRules.Name));
+    }
+
+    [PostgresFact]
+    public async Task AChestWhoseGrantFails_IsNotOpened()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context())
+        {
+            realm = await RealmAsync(seed);
+            (await seed.FirstStepsProgress.SingleAsync()).ChestOpenedAt = null;
+            await seed.SaveChangesAsync();
+        }
+
+        await using (var db = scratch.Context(new FailsAt(2)))
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Steps(db).OpenChestAsync(realm, Player));
+        await using var again = scratch.Context();
+        Assert.Equal(FirstStepsError.None, (await Steps(again).OpenChestAsync(realm, Player)).Error);
+        Assert.Equal(FirstStepsError.AlreadyOpened, (await Steps(again).OpenChestAsync(realm, Player)).Error);
+        Assert.Equal(1, await again.ItemGrants.CountAsync());
+    }
+
+    [PostgresFact]
+    public async Task ALogin_DoesNotPutAnOlderNumberBack()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        await using (var seed = scratch.Context()) await RealmAsync(seed);
+        await using var login = scratch.Context();
+        var account = await login.Users.SingleAsync(u => u.Id == Player);
+        await using (var road = scratch.Context()) await RoadRecord.RaiseAsync(road, Player, 7);
+
+        // What UserManager does: the whole account, as it was read.
+        account.LastLoginAt = DateTime.UtcNow;
+        login.Users.Update(account);
+        await login.SaveChangesAsync();
+
+        await using var check = scratch.Context();
+        Assert.Equal(7, await RoadRecord.WalkedAsync(check, Player));
+        await RoadRecord.RaiseAsync(check, Player, 5);
+        Assert.Equal(7, await RoadRecord.WalkedAsync(check, Player));
+    }
+
+    // -----------------------------------------------------------------
+    // Lessons are learned once
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AReturningPlayer_HasOnlyTheDeedsLeft_AndIsPaidAsThoseAreDone()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, walked: false, account: 6, land: new[] { Seat(overrun: true), Wild("r1", 1, 0) });
+
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(6, path.ChaptersBefore);
+        Assert.False(path.KeepsAll);
+        Assert.Equal(GuidedPathRules.Deeds, WholePath.Except(path.Done));
+        Assert.Equal(GuidedPathRules.Reclaim, path.Current);
+        Assert.Equal(0, await HeldAsync(db, ResourceNodeRules.Grain)); // not for nothing, in a realm just entered
+
+        await Steps(db).RecordAsync(realm, Player, GuidedPathRules.Reclaim);
+        Assert.Equal(GuidedPathRules.Claim, (await Steps(db).PathAsync(realm, Player)).Current);
+        Assert.Equal(GuidedPathRules.ChapterTwoGrain, await HeldAsync(db, ResourceNodeRules.Grain));
+
+        await Steps(db).RecordAsync(realm, Player, GuidedPathRules.Claim);
+        Assert.Equal(GuidedPathRules.Chest, (await Steps(db).PathAsync(realm, Player)).Current);
+        Assert.Equal(FirstStepsError.None, (await Steps(db).OpenChestAsync(realm, Player)).Error);
+        Assert.Equal(RoadRules.Land, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+    }
+
+    [Fact]
+    public async Task FinishingAChapterElsewhere_ChangesNothingHalfwayThroughThisOne()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, walked: false, account: 0, land: new[] { Seat(overrun: true) });
+        await Steps(db).RecordAsync(realm, Player, GuidedPathRules.WalkSeat);
+        await RoadRecord.RaiseAsync(db, Player, 5);
+
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(0, path.ChaptersBefore);
+        Assert.Equal(GuidedPathRules.SeatBands, path.Current);
+    }
+
+    [Fact]
+    public void WhatAChapterFinishedBeforeOpens_IsOpen()
+    {
+        Assert.True(GuidedPathRules.IsLocked(GuidedPathRules.Tavern, Array.Empty<string>()));
+        Assert.False(GuidedPathRules.IsLocked(GuidedPathRules.Tavern, Array.Empty<string>(), chaptersBefore: 2));
+        Assert.True(GuidedPathRules.IsLocked(GuidedPathRules.Raids, Array.Empty<string>(), chaptersBefore: 3));
+        Assert.False(GuidedPathRules.IsLocked(GuidedPathRules.Raids, Array.Empty<string>(), chaptersBefore: 4));
+    }
+
+    [Fact]
+    public async Task LeavingAndJoiningAgain_StartsTheRoadOver_AndPaysNothingTwice()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(6), land: new[] { Seat(), TestWorld.OwnedBy(Player, "r1") });
+        await db.AddPlayerSaveAsync(realm, Player, "{}");
+        (await db.GameInstances.SingleAsync()).AccessType = GameInstanceAccessType.Public;
+        (await db.FirstStepsProgress.SingleAsync()).KeepsAll = true;
+        await db.SaveChangesAsync();
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(db, GlimmerRules.Name));
+
+        Assert.Equal(RealmLeaveOutcome.Left, await new RealmDepartureService(db, _log, Gold(db), new FakeHubContext()).LeaveAsync(realm, Player));
+
+        var left = await RowAsync(db);
+        Assert.Equal(new[] { RoadRules.RewardKey(6) }, left.RoadKeys); // nor the land they left behind
+        Assert.Equal(GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey), left.DoneSteps);
+        Assert.NotNull(left.ChestOpenedAt);
+
+        Assert.Equal(JoinOutcome.Joined, await new RealmMembershipService(db).JoinAsync(realm, Player));
+        var back = await RowAsync(db);
+        Assert.Equal((6, false), (back.ChaptersBefore, back.KeepsAll));
+
+        await RoadRecord.NoteAsync(db, realm, Player, RoadTo(6).Split(','));
+        (await db.FirstStepsProgress.SingleAsync()).Done += "," + string.Join(',', WholePath);
+        await db.SaveChangesAsync();
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(0, await HeldAsync(db, GlimmerRules.Name)); // what they were paid went with the realm, and is not paid again
+        Assert.Equal(FirstStepsError.AlreadyOpened, (await Steps(db).OpenChestAsync(realm, Player)).Error);
+    }
+
+    // -----------------------------------------------------------------
+    // The season's close
+    // -----------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task TheClose_KeepsHowFarTheRoadWent_ReadOrNot()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var db = scratch.Context())
+        {
+            // Chapter VI's last step is at checkpoint 10, reached just before the bell and never read.
+            realm = await RealmAsync(db, road: RoadTo(6).Replace("," + RoadRules.Foreman, ""));
+            db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm, UserId = Player, Deepest = 10 });
+            db.FirstStepsProgress.Add(new FirstStepsProgress { GameInstanceId = realm, UserId = TestIds.Owner, Done = string.Join(',', GuidedPathRules.StepsOf(1)) });
+            foreach (var user in new[] { Player, TestIds.Owner }) await db.AddPlayerSaveAsync(realm, user, """{"Characters":[{"Id":"a","Level":3}]}""");
+            var instance = await db.GameInstances.SingleAsync();
+            instance.SeasonLengthDays = 7;
+            instance.SeasonStartedAt = DateTime.UtcNow.AddDays(-8);
+            foreach (var user in new[] { Player, TestIds.Owner })
+                db.SeasonScores.Add(new SeasonScore { GameInstanceId = realm, UserId = user, SeasonNumber = 1, SettledPoints = 10, JoinedAt = instance.SeasonStartedAt });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = scratch.Context())
+            Assert.True(await new SeasonScoreService(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
+                new FakeHubContext(), _log, NullLogger<SeasonScoreService>.Instance).EnsureSeasonCurrentAsync(realm));
+
+        await using var check = scratch.Context();
+        Assert.Equal(6, (await check.SeasonResults.SingleAsync(r => r.UserId == Player)).RoadChapter);
+        Assert.Equal(1, (await check.SeasonResults.SingleAsync(r => r.UserId == TestIds.Owner)).RoadChapter);
+        Assert.Equal(6, await RoadRecord.WalkedAsync(check, Player));
+        Assert.Empty(await check.FirstStepsProgress.ToListAsync());
+
+        // The new season: nothing of the old road, and no lessons.
+        var path = await Steps(check).PathAsync(realm, Player);
+        Assert.Equal((6, 0), (path.ChaptersBefore, path.Road.Count));
+    }
+
+    [PostgresFact]
+    public async Task AReadThatMeetsTheBell_WritesNothingIntoTheNewSeason()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed, walked: false, account: 0);
+        await using var db = scratch.Context();
+        db.AskedIn = (realm, 1); // as the season's filter marks a request
+        await using (var close = scratch.Context())
+        {
+            (await close.GameInstances.SingleAsync()).SeasonNumber = 2;
+            await close.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<SeasonTurnedException>(() => Steps(db).PathAsync(realm, Player));
+        await using var check = scratch.Context();
+        Assert.Empty(await check.FirstStepsProgress.ToListAsync());
+    }
+}

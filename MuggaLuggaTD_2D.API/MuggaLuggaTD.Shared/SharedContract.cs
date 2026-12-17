@@ -468,6 +468,8 @@ namespace MuggaLuggaTD.Shared
         //   SeasonResetRules.Notice (three days) before a season that ends in a full reset.
         // 2.29.0 - The Bazaar sells gear only up to the tier the buyer's best hero could temper to (next-direction #54; Mike
         //   2026-12-16): BazaarAssay.TooStrongFor. Selling and materials are not limited.
-        public const string Version = "2.29.0";
+        // 2.30.0 - The long road, chapters V to VIII (next-direction #24; Mike 2026-12-15): RoadRules; GuidedPathRules leaves a chapter
+        //   finished before only its deeds; the Deep Envoy writes once chapter V is done, not after the path at level 10.
+        public const string Version = "2.30.0";
     }
 }

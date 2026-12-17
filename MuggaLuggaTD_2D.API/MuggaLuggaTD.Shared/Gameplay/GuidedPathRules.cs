@@ -88,6 +88,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static bool MaySkip(string key) => key != null && Skippable.Contains(key);
 
+        /// <summary>
+        /// The steps that are not lessons: all that is left of a chapter its player has finished before, in another season or
+        /// realm (docs/design/long-road.md §7.1, Unity repo). Every reward is still paid.
+        /// </summary>
+        public static readonly IReadOnlyList<string> Deeds = new[] { Reclaim, Claim, Chest };
+
         /// <summary>The warbands a player breaks in the named region for chapter 3 (their stake, as the chest rule).</summary>
         public const int TargetBandsNeeded = HordeRules.StakeToShare;
 
@@ -120,6 +126,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             public WorldRegionData Target;
             public int RegionsHeld;
             public bool ChestOpened;
+            /// <summary>The chapters this player had finished when they began in this realm: only their <see cref="Deeds"/> are asked for.</summary>
+            public int ChaptersBefore;
 
             public bool Hired;
             public bool TalentLearned;
@@ -134,6 +142,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             var done = new HashSet<string>(StringComparer.Ordinal);
             if (f == null) return done;
+
+            foreach (var (key, chapter) in Steps)
+                if (chapter <= f.ChaptersBefore && !Deeds.Contains(key)) done.Add(key);
 
             // Chapter 1: a seat that is not overrun (made before Reclaiming, or taken back) has done all of it.
             if (f.Seat != null && !HordeRules.IsOverrun(f.Seat))
@@ -258,11 +269,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Whether a feature is locked. Open once its step is reached, once the step it serves is done (a player who
         /// already learned a talent keeps the Trainer: row 8, nothing already used is taken away), or for a
-        /// <paramref name="veteran"/> (one who has raided or besieged) the raids and sieges. Unknown features are open.
+        /// <paramref name="veteran"/> (one who has raided or besieged) the raids and sieges. Unknown features are open, and so is
+        /// whatever a chapter finished before (<see cref="Facts.ChaptersBefore"/>) opens.
         /// </summary>
-        public static bool IsLocked(string feature, ICollection<string> done, bool veteran = false)
+        public static bool IsLocked(string feature, ICollection<string> done, bool veteran = false, int chaptersBefore = 0)
         {
             if (feature == null || !OpenedBy.TryGetValue(feature, out var step)) return false;
+            if (ChapterOf(step) <= chaptersBefore) return false;
             if (veteran && (feature == Raids || feature == Sieges)) return false;
             if (done != null && done.Contains(step)) return false;
             return !Reached(step, done);

@@ -106,22 +106,26 @@ public class FirstStepsController : ControllerBase
         return Ok(await ProgressOf(gameInstanceId, userId));
     }
 
-    /// <summary>Debug, Development only: forgets this player's path on this world (Combat Debug).</summary>
+    /// <summary>
+    /// Debug, Development only: forgets this player's path on this world (Combat Debug), to begin it as a newcomer or as
+    /// someone who has finished <paramref name="chaptersBefore"/> chapters.
+    /// </summary>
     [HttpPost("debug/reset")]
-    public async Task<ActionResult<FirstStepsResponse>> DebugReset(Guid gameInstanceId)
+    public async Task<ActionResult<FirstStepsResponse>> DebugReset(Guid gameInstanceId, [FromQuery] int chaptersBefore = 0)
     {
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = UserId();
         if (userId == null) return Unauthorized();
         if (!await HasAccess(gameInstanceId, userId)) return Forbid();
-        await _steps.DebugResetAsync(gameInstanceId, userId);
+        await _steps.DebugResetAsync(gameInstanceId, userId, Math.Clamp(chaptersBefore, 0, RoadRules.LastChapter));
         return Ok(await ProgressOf(gameInstanceId, userId));
     }
 
     private async Task<FirstStepsResponse> ProgressOf(Guid gameInstanceId, string userId)
     {
         var path = await _steps.PathAsync(gameInstanceId, userId);
-        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran, path.GiftTaken);
+        return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran, path.GiftTaken,
+            path.Road, path.RoadCurrent, path.RoadLand, path.ChaptersBefore, path.KeepsAll);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);

@@ -353,12 +353,7 @@ public partial class PartyService
 
         var now = DateTime.UtcNow;
         // The Guided Path's march out is quick and safe (testers 2026-12-06): the path waits on it.
-        bool marchOut = false;
-        if (_firstSteps != null)
-        {
-            var path = await _firstSteps.PathAsync(gameInstanceId, userId);
-            marchOut = GuidedPathRules.IsMarchOut(path.Current, path.TargetRegionId, regionId);
-        }
+        bool marchOut = _firstSteps != null && await _firstSteps.IsMarchOutAsync(gameInstanceId, userId, regionId);
         var (refused, route, chance) = await DepartAsync(gameInstanceId, userId, world, parties, party, request.SiteId, now, 1.0,
             mayBeHome: true, marchOut ? GuidedPathRules.MarchSeconds : null);
         if (refused != null) return (refused, null);

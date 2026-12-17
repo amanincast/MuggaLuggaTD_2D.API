@@ -211,7 +211,18 @@ public class AutoFightService
             party.AutoSettledAt = Clock();
         }
         party.UpdatedAt = Clock();
-        await _context.SaveChangesAsync();
+        // A patrol is a step of the long road, kept with the order: the company may be recalled before anyone looks.
+        await Concurrency.TransactionAsync(_context, async () =>
+        {
+            await _context.SaveChangesAsync();
+            if (request.Order == AutoOrder.Patrol)
+                await Concurrency.RetryAsync(_context, async () =>
+                {
+                    await RoadRecord.NoteAsync(_context, gameInstanceId, userId, RoadRules.Patrol);
+                    await _context.SaveChangesAsync();
+                });
+            return true;
+        });
         _sessionLog.Log("AUTO-ORDER", $"user={userId} party={party.Id} order={request.Order} region={region.RegionId}");
 
         await SettleAsync(gameInstanceId, userId);

@@ -5,10 +5,13 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 /// <summary>
 /// A player's Guided Path on one world (grown from First Steps): the steps done in order, whether the chest is open, the
 /// current step (null once complete), chapter 3's named region (null until it can be named), and whether the player has
-/// raided or besieged before (the path's locks never hide what they already use).
+/// raided or besieged before (the path's locks never hide what they already use). Then the long road after it
+/// (<see cref="MuggaLuggaTD.Shared.Gameplay.RoadRules"/>): its steps done, the current one once the path is complete, the regions
+/// that count for its first, the chapters finished before this realm, and whether nothing is hidden from this player.
 /// </summary>
 public record FirstStepsResponse(List<string> Done, bool ChestOpened, string? Current = null, string? TargetRegionId = null,
-    bool Veteran = false, bool GiftTaken = false);
+    bool Veteran = false, bool GiftTaken = false, List<string>? Road = null, string? RoadCurrent = null, int RoadLand = 0,
+    int ChaptersBefore = 0, bool KeepsAll = false);
 
 /// <summary>One of the steps a client may report itself (<see cref="MuggaLuggaTD.Shared.Gameplay.GuidedPathRules.ClientReported"/>).</summary>
 public record FirstStepsMarkRequest(string Step);

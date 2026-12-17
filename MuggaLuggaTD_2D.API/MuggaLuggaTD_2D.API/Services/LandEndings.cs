@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 
@@ -37,6 +38,10 @@ public static class LandEndings
         foreach (var (regionId, was) in before)
             if (now.GetValueOrDefault(regionId).UserId != was.UserId && WorldRegionBlob.FindRegion(world, regionId) is { } node)
                 WorldRegionBlob.ClearFortifying(node);
+
+        // Land held this season counts on the long road however it was lost.
+        foreach (var lost in before.Where(b => now.GetValueOrDefault(b.Key).UserId != b.Value.UserId).GroupBy(b => b.Value.UserId, b => RoadRules.LandKey(b.Key)))
+            await RoadRecord.NoteAsync(context, realm, lost.Key, lost.ToArray());
 
         // Works stopped on the map are over, and nothing is given back. Left to run until they were due, they would finish
         // works begun anew there meanwhile, which have their own time to take.
