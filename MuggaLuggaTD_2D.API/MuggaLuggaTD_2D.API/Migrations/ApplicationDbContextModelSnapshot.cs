@@ -2540,6 +2540,46 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("RiftContributions");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornTraveller", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GateDropsJson")
+                        .HasColumnType("text");
+
+                    b.Property<int>("GateWon")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("RiftbornTravellers");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SeasonResult", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3756,6 +3796,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasForeignKey("RiftId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornTraveller", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SeasonResult", b =>

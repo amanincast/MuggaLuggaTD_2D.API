@@ -24,10 +24,12 @@ public class OtherWorldController : ControllerBase
     private readonly DelveService _delve;
     private readonly ItemLedgerService _items;
     private readonly IGameContentProvider _content;
+    private readonly RiftbornWorldService _riftborn;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
-        DelveService delve, ItemLedgerService items, IGameContentProvider content)
+        DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn)
     {
+        _riftborn = riftborn;
         _worlds = worlds;
         _items = items;
         _content = content;
@@ -77,9 +79,10 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (!OtherWorldRules.TryParseOffered(world, out var which)) return NotFound(new { message = "There is no such world." });
+        if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
-        await _worlds.UnlockAsync(gameInstanceId, userId, which, "debug");
+        if (OtherWorldRules.Info(which).KeepsUnlock) await _worlds.UnlockAsync(gameInstanceId, userId, which, "debug");
+        else await _riftborn.DebugSetWonAsync(gameInstanceId, userId, RiftbornWorldRules.GatePlaces);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
 
@@ -89,9 +92,21 @@ public class OtherWorldController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        if (!OtherWorldRules.TryParseOffered(world, out var which)) return NotFound(new { message = "There is no such world." });
+        if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
-        await _worlds.SealAsync(gameInstanceId, userId, which);
+        if (OtherWorldRules.Info(which).KeepsUnlock) await _worlds.SealAsync(gameInstanceId, userId, which);
+        else await _riftborn.DebugSetWonAsync(gameInstanceId, userId, 0);
+        return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
+    }
+
+    /// <summary>Debug: how many of the trial's fights you have won at the Riftborn's gate. The realm's gate itself opens with a sealed Great Rift.</summary>
+    [HttpPost("riftborn/debug/gate")]
+    public async Task<ActionResult<OtherWorldsResponse>> DebugGate(Guid gameInstanceId, [FromBody] RiftbornGateDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        await _riftborn.DebugSetWonAsync(gameInstanceId, userId, request?.Won ?? 0);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
 

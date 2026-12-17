@@ -7,8 +7,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
     /// The Riftborn's home world (design riftborn-world, Unity repo): how hard each of its tiers is, and the Sovereign
-    /// Beyond's clock, and its roads (step 3a). So far only Combat Debug asks: no real fight reads this yet, so
-    /// nothing a player does changes with it.
+    /// Beyond's clock, its roads (step 3a) and its gate (step 2). Only the gate is played: the rest is Combat Debug's so far.
     ///
     /// <list type="bullet">
     /// <item><b>Four tiers, V to VIII.</b> Level alone can't carry them (past 30 health and damage grow slowly), so each also
@@ -75,6 +74,75 @@ namespace MuggaLuggaTD.Shared.Gameplay
             var random = DeterministicRandom.ForSubject(Naming.Hash((key ?? "").ToLowerInvariant()), Naming.Hash("riftborn-world-modifiers"));
             random.Shuffle(pool);
             return pool.Take(StrengthOf(tier).Modifiers).ToList();
+        }
+
+        // -----------------------------------------------------------------
+        // The gate and its trial (design §4.2, §4.3). In code it is "the gate": Trial is the weekly one's word.
+        // -----------------------------------------------------------------
+
+        /// <summary>The trial's fights, a Great Rift's: the Breach, the Hollow, the Heart.</summary>
+        public const int GatePlaces = RiftRules.HeartIndex + 1;
+
+        private const int AllGatePlaces = (1 << GatePlaces) - 1;
+
+        /// <summary>The gate fights' ids, "world:riftborn:1" to "3", in order.</summary>
+        public static readonly IReadOnlyList<string> GateSiteIds =
+            Enumerable.Range(1, GatePlaces).Select(n => OtherWorldRules.SiteId(OtherWorld.Riftborn, n)).ToArray();
+
+        public static string GateSiteId(int place) => GateSiteIds[place];
+
+        /// <summary>The place (0 to 2) a gate fight's id names. Only the exact form <see cref="GateSiteIds"/> has.</summary>
+        public static bool TryParseGateSiteId(string siteId, out int place)
+        {
+            for (place = 0; place < GatePlaces; place++)
+                if (string.Equals(siteId, GateSiteIds[place], StringComparison.Ordinal)) return true;
+            place = 0;
+            return false;
+        }
+
+        public static bool IsGateSite(string siteId) => TryParseGateSiteId(siteId, out _);
+
+        /// <summary>What the trial is drawn from: everyone in a realm meets the same one that season.</summary>
+        public static string GateKey(string realmId, int season) => $"riftborn-gate:{(realmId ?? "").ToLowerInvariant()}:{season}";
+
+        /// <summary>The ground the trial is fought on.</summary>
+        public static BiomeType GateLand(string key)
+        {
+            var random = DeterministicRandom.ForSubject(Naming.Hash(key ?? ""), Naming.Hash("riftborn-gate-land"));
+            return Grounds[random.Next(Grounds.Length)];
+        }
+
+        /// <summary>Whose Riftborn pour through: never the ground's own.</summary>
+        public static BiomeType GateDonor(string key) => RiftRules.DonorBiome(key, GateLand(key));
+
+        public static List<RiftMutator> GateMutators(string key, int place) => RiftRules.Mutators(key, RiftKind.Great, place);
+
+        /// <summary>As the weakest Great Rift's: 20, 25 and 25.</summary>
+        public static int GateLevel(int place) => RiftRules.SiteLevel(RiftKind.Great, RiftRules.GreatLeastTier, place);
+
+        public static int GateTier(int place) => RiftRules.SiteTier(RiftKind.Great, RiftRules.GreatLeastTier, place);
+
+        /// <summary>Whether a place is won. <paramref name="won"/>: bit n is place n.</summary>
+        public static bool GateIsWon(int won, int place) => (won & (1 << place)) != 0;
+
+        /// <summary>Whether the trial is passed: every place won.</summary>
+        public static bool GatePassed(int won) => (won & AllGatePlaces) == AllGatePlaces;
+
+        /// <summary>The place to fight next, the first one not won; -1 once the trial is passed.</summary>
+        public static int GateNext(int won)
+        {
+            for (int place = 0; place < GatePlaces; place++)
+                if (!GateIsWon(won, place)) return place;
+            return -1;
+        }
+
+        /// <summary>Why a place can't be fought now, or null. The company is asked about apart (<see cref="OtherWorldRules.WhyNotSend"/>).</summary>
+        public static string WhyNotGate(bool realmSealedARift, int won, int place)
+        {
+            if (!realmSealedARift) return "The gate is shut until someone in the realm seals a Great Rift.";
+            if (GateIsWon(won, place)) return "You have won that fight already this season.";
+            if (place != GateNext(won)) return "The gate's fights are won in order: the Breach, then the Hollow, then the Heart.";
+            return null;
         }
 
         // -----------------------------------------------------------------

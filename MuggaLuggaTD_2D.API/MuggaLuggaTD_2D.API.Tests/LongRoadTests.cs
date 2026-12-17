@@ -233,6 +233,17 @@ public class LongRoadTests
     }
 
     [Fact]
+    public async Task AFightWonAtTheRiftbornsGate_CountsAsTheGreatRiftsOwn()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db);
+        db.RiftbornTravellers.Add(new RiftbornTraveller { GameInstanceId = realm, SeasonNumber = 1, UserId = Player, GateWon = 0b011 });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(new[] { RoadRules.Breach, RoadRules.Hollow }, (await Steps(db).PathAsync(realm, Player)).Road);
+    }
+
+    [Fact]
     public async Task ALesserRift_OrOneOnSoftLand_IsNoBreach()
     {
         await using var db = TestDb.Create();

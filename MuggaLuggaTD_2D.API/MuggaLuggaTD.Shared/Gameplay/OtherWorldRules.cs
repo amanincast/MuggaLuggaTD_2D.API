@@ -12,7 +12,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         Earth = 0,
 
-        /// <summary>The Riftborn's home (design riftborn-world, Unity repo): known by its ids, not yet offered to anyone.</summary>
+        /// <summary>The Riftborn's home (design riftborn-world, Unity repo), behind a gate the whole realm opens.</summary>
         Riftborn = 1,
     }
 
@@ -51,9 +51,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>A line on what it is, for the dossier: "An endless delve toward the core of the world."</summary>
         public string Line { get; }
 
+        /// <summary>
+        /// Whether a player's way in is a record of its own that the server keeps (the Earth Kingdom's, from the Envoy). Not the
+        /// Riftborn's: theirs is worked out from the season's rifts and the player's trial, and is never written down.
+        /// </summary>
+        public bool KeepsUnlock { get; }
+
         public OtherWorldInfo(OtherWorld world, string key, string name, Enums.AffinityTypes affinity, OtherWorldStyle style,
-            BiomeType biome, string line)
+            BiomeType biome, string line, bool keepsUnlock = true)
         {
+            KeepsUnlock = keepsUnlock;
             World = world;
             Key = key;
             Name = name;
@@ -76,7 +83,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// portal, at once; RECALL brings it back to the capital, at once. A company abroad stands on no hex: it cannot be
     /// ambushed, raided, garrisoned or marched, and its heroes fight nowhere at home.</para>
     ///
-    /// <para><b>The unlock outlasts the season</b> (Mike, 2026-12-06): only what is done inside a world resets.</para>
+    /// <para><b>Who may go</b> differs by world (<see cref="OtherWorldInfo.KeepsUnlock"/>). On the server one function answers
+    /// for all of them, <c>OtherWorldService.IsOpenAsync</c>.</para>
     /// </summary>
     public static class OtherWorldRules
     {
@@ -87,32 +95,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             new OtherWorldInfo(OtherWorld.Earth, "earth", "The Earth Kingdom", Enums.AffinityTypes.Earth, OtherWorldStyle.Delve,
                 BiomeType.Highland, "An endless delve toward the heart of the world."),
-        };
-
-        /// <summary>
-        /// Worlds whose ids both sides know but which nobody can be shown, sent to or given yet. The Riftborn's moves to
-        /// <see cref="Worlds"/> when its gate is built (riftborn-world step 2). Its name is a working one.
-        /// </summary>
-        private static readonly OtherWorldInfo[] Unoffered =
-        {
+            // Its name is a working one.
             new OtherWorldInfo(OtherWorld.Riftborn, "riftborn", "The Riftborn's World", Enums.AffinityTypes.Dark, OtherWorldStyle.Road,
-                BiomeType.Volcanic, "Six roads to one centre, and everything on them hostile."),
+                BiomeType.Volcanic, "Six roads to one centre, and everything on them hostile.", keepsUnlock: false),
         };
 
         /// <summary>Every other world a player can be shown or sent to, in order.</summary>
         public static IReadOnlyList<OtherWorldInfo> All => Worlds;
 
-        /// <summary>
-        /// The offered world a key names (<see cref="All"/>). Whatever opens, seals or enters a world on a client's word asks
-        /// this, not <see cref="TryParseKey"/>, which also knows worlds that are not out yet.
-        /// </summary>
-        public static bool TryParseOffered(string key, out OtherWorld world) => TryFind(Worlds, key, out world);
-
         public static OtherWorldInfo Info(OtherWorld world)
         {
             foreach (var info in Worlds)
-                if (info.World == world) return info;
-            foreach (var info in Unoffered)
                 if (info.World == world) return info;
             throw new ArgumentOutOfRangeException(nameof(world), world, "No such other world.");
         }
@@ -140,15 +133,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return TryParseKey(colon < 0 ? rest : rest.Substring(0, colon), out world);
         }
 
-        /// <summary>The world a key ("earth") names, offered or not.</summary>
-        public static bool TryParseKey(string key, out OtherWorld world) =>
-            TryFind(Worlds, key, out world) || TryFind(Unoffered, key, out world);
-
-        private static bool TryFind(OtherWorldInfo[] among, string key, out OtherWorld world)
+        /// <summary>The world a key ("earth") names.</summary>
+        public static bool TryParseKey(string key, out OtherWorld world)
         {
             world = default;
             if (string.IsNullOrEmpty(key)) return false;
-            foreach (var info in among)
+            foreach (var info in Worlds)
             {
                 if (!string.Equals(info.Key, key, StringComparison.Ordinal)) continue;
                 world = info.World;

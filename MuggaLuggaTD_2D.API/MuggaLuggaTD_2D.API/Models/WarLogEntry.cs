@@ -65,7 +65,10 @@ public enum WarLogKind
     RegionInvaded,
 
     /// <summary>A wanted champion was brought down (Active Content A); the actor claimed it. Detail: "{name}|{title}".</summary>
-    BountyClaimed
+    BountyClaimed,
+
+    /// <summary>The realm's first Great Rift of the season was sealed, which opens the Riftborn's gate. The actor sealed it.</summary>
+    RiftbornGateOpened
 }
 
 /// <summary>

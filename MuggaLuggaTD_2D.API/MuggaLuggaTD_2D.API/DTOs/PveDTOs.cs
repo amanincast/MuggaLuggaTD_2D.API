@@ -192,7 +192,17 @@ public record RiftEncounterDto(
     MuggaLuggaTD.Shared.World.BiomeType DonorBiome,
     List<MuggaLuggaTD.Shared.Gameplay.RiftMutator> Mutators,
     /// <summary>The level it was empowered to (2.19.0), which the client's enemies fight at; 0 for a plain fight.</summary>
-    int Empower = 0);
+    int Empower = 0,
+    /// <summary>
+    /// For a rift fight that is at no rift (2.34.0, the Riftborn's gate): its site, what its people and Lord are drawn from in
+    /// place of <see cref="RiftId"/>, and the ground it is fought on, as no region gives it one. Null at a rift.
+    /// </summary>
+    string? SiteId = null,
+    string? Key = null,
+    MuggaLuggaTD.Shared.World.BiomeType? Land = null);
+
+/// <summary>A fight of the Riftborn's trial won (2.34.0): which, every place this player has won by now (bits), and whether that is all of them.</summary>
+public record RiftbornGateWinDto(int Place, int Won, bool Passed);
 
 /// <summary>What a win at a rift site did (2.25.0): whether it sealed the rift, the chest it gave or raised, and whether the rift had closed before it.</summary>
 public record RiftWinDto(
@@ -296,6 +306,8 @@ public record PveClaimResponse(
     DateTime? WorldRewardsBackAt = null,
     /// <summary>A rift site's win (Invasions spec, phase 3); null for any other run.</summary>
     RiftWinDto? Rift = null,
+    /// <summary>A fight at the Riftborn's gate (2.34.0); null for any other run.</summary>
+    RiftbornGateWinDto? Gate = null,
     /// <summary>A wanted champion's win (Active Content A); null for any other run.</summary>
     BountyWinDto? Bounty = null,
     /// <summary>Whether the realm's boon raised this clear's gold (today's goal was reached; Active Content B).</summary>

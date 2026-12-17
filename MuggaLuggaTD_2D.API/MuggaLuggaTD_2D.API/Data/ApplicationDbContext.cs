@@ -53,6 +53,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
     public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
+    public DbSet<RiftbornTraveller> RiftbornTravellers => Set<RiftbornTraveller>();
     public DbSet<InviteCode> InviteCodes => Set<InviteCode>();
     public DbSet<PlayerSiteClear> PlayerSiteClears => Set<PlayerSiteClear>();
     public DbSet<BloodiedCharacter> BloodiedCharacters => Set<BloodiedCharacter>();
@@ -512,6 +513,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique();
             entity.HasIndex(e => new { e.GameInstanceId, e.Deepest });
+        });
+
+        // One row per player per season: two begins at once can't make two, and their wins can't be split.
+        builder.Entity<RiftbornTraveller>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.UserId }).IsUnique();
+            entity.Property(e => e.GateWon).HasDefaultValue(0);
         });
 
         // Configure TavernState (one row per player per realm; it is read and written on every

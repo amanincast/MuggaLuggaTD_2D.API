@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -7,9 +8,9 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// The other worlds a player has opened (design earth-kingdom §2, Unity repo). The unlock is a record the server
+/// The other worlds and who may go (design earth-kingdom §2, Unity repo). The Earth Kingdom's unlock is a record the server
 /// writes (the Deep Envoy's hand-in, queue item #2; the Combat Debug window in Development) and the client only reads.
-/// It is kept through the season's end (Mike, 2026-12-06), so <see cref="SeasonScoreService"/> never resets it.
+/// The Riftborn's world keeps none: its gate is read from the season (<see cref="RiftbornWorldService"/>).
 /// Sending and recalling companies is <see cref="PartyService.PortalAsync"/> / <see cref="PartyService.RecallAsync"/>.
 /// </summary>
 public class OtherWorldService
@@ -32,25 +33,41 @@ public class OtherWorldService
         var open = await _context.PlayerOtherWorlds.AsNoTracking()
             .Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId)
             .ToDictionaryAsync(w => w.World, w => w.UnlockedAt);
+        var gate = await RiftbornWorldService.GateAsync(_context, gameInstanceId, userId);
         return new OtherWorldsResponse(OtherWorldRules.All
-            .Select(info => open.TryGetValue(info.Key, out var at)
+            .Select(info => info.World == OtherWorld.Riftborn
+                ? new OtherWorldDto(info.Key, gate.Open && RiftbornWorldRules.GatePassed(gate.Won), null, Gate: gate)
+                : open.TryGetValue(info.Key, out var at)
                 ? new OtherWorldDto(info.Key, true, DateTime.SpecifyKind(at, DateTimeKind.Utc))
                 : new OtherWorldDto(info.Key, false, null, info.World == OtherWorld.Earth ? envoyRegionId : null))
             .ToList());
     }
 
-    /// <summary>Whether this player has opened <paramref name="world"/>.</summary>
-    public Task<bool> IsUnlockedAsync(Guid gameInstanceId, string userId, OtherWorld world)
+    /// <summary>Whether <paramref name="world"/> is open to this player.</summary>
+    public Task<bool> IsUnlockedAsync(Guid gameInstanceId, string userId, OtherWorld world) =>
+        IsOpenAsync(_context, gameInstanceId, userId, world);
+
+    /// <summary>The one answer to "may this player go there", for every world.</summary>
+    /// <param name="regions">The realm's regions, if the caller has the map in hand.</param>
+    public static Task<bool> IsOpenAsync(ApplicationDbContext context, Guid gameInstanceId, string userId, OtherWorld world,
+        IReadOnlyList<WorldRegionData>? regions = null)
     {
+        if (world == OtherWorld.Riftborn) return RiftbornWorldService.IsOpenAsync(context, gameInstanceId, userId, regions);
         string key = OtherWorldRules.Key(world);
-        return _context.PlayerOtherWorlds.AnyAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key);
+        return context.PlayerOtherWorlds.AnyAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key);
+    }
+
+    private static string KeptKey(OtherWorld world)
+    {
+        var info = OtherWorldRules.Info(world);
+        return info.KeepsUnlock ? info.Key : throw new InvalidOperationException($"{info.Name} keeps no unlock: it is read from the season.");
     }
 
     /// <summary>Opens <paramref name="world"/> to this player. Idempotent: true only when it was sealed until now. Saves.</summary>
     public async Task<bool> UnlockAsync(Guid gameInstanceId, string userId, OtherWorld world, string why)
     {
+        string key = KeptKey(world);
         if (await IsUnlockedAsync(gameInstanceId, userId, world)) return false;
-        string key = OtherWorldRules.Key(world);
         var row = new PlayerOtherWorld { GameInstanceId = gameInstanceId, UserId = userId, World = key };
         _context.PlayerOtherWorlds.Add(row);
         try
@@ -74,7 +91,7 @@ public class OtherWorldService
     /// <summary>Seals <paramref name="world"/> again (Combat Debug only). Companies there stay until recalled.</summary>
     public async Task<bool> SealAsync(Guid gameInstanceId, string userId, OtherWorld world)
     {
-        string key = OtherWorldRules.Key(world);
+        string key = KeptKey(world);
         var rows = await _context.PlayerOtherWorlds
             .Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key).ToListAsync();
         if (rows.Count == 0) return false;

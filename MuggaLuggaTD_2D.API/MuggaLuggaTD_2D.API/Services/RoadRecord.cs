@@ -90,7 +90,11 @@ public static class RoadRecord
                 .Select(d => d.Deepest).FirstOrDefaultAsync();
 
         if (Missing(RoadRules.Breach, RoadRules.Hollow, RoadRules.Heart))
-            facts.GreatWins = await RiftService.GreatPlacesWonAsync(context, realm, season, userId, regions);
+        {
+            // A fight won at the Riftborn's gate is the same fight, so it counts here too.
+            int won = await RiftbornWorldService.WonAsync(context, realm, season, userId, regions);
+            facts.GreatWins = Enumerable.Range(0, RiftbornWorldRules.GatePlaces).Where(place => (won & (1 << place)) != 0).ToHashSet();
+        }
         // The ledger's own words, not read as items: a piece that cannot be read must not stop a season from closing. With a
         // space too: that is how Postgres writes a piece a migration has changed.
         // Read whole, so only once the Matriarch has fallen, which comes before it on the road.

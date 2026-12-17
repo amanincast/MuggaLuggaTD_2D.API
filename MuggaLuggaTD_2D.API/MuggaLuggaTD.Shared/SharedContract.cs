@@ -473,6 +473,8 @@ namespace MuggaLuggaTD.Shared
         // 2.32.0 - The long road, chapters V to VIII (next-direction #24, tried as 2.30.0; Mike 2026-12-15): RoadRules; GuidedPathRules leaves a chapter
         //   finished before only its deeds; the Deep Envoy writes once chapter V is done, not after the path at level 10.
         // 2.33.0 - The Warlord of the Marches, chapter V's boss (next-direction #25; Mike 2026-12-15): MarchesRules.
-        public const string Version = "2.33.0";
+        // 2.34.0 - The Riftborn's gate and its trial (riftborn-world step 2, next-direction #18): OtherWorld.Riftborn is offered,
+        //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
+        public const string Version = "2.34.0";
     }
 }
