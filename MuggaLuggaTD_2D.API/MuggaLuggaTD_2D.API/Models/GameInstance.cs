@@ -68,6 +68,12 @@ public class GameInstance
     /// <summary>Which season this is. 1 for a fresh realm, incremented on every reset.</summary>
     public int SeasonNumber { get; set; } = 1;
 
+    /// <summary>
+    /// The season the realm's last full reset began (season-reset.md, Unity repo), or 0 if it never had one. From then on
+    /// its heroes are held to the experience the server paid them, and its older chests give tier 1.
+    /// </summary>
+    public int FullResetSeason { get; set; }
+
     /// <summary>When the current season closes. Nothing scores past this moment.</summary>
     public DateTime SeasonEndsAt => SeasonStartedAt.AddDays(SeasonLengthDays);
 

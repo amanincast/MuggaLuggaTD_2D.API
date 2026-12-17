@@ -84,12 +84,14 @@ builder.Services.AddSingleton<IGameContentProvider, GameContentProvider>();
 builder.Services.AddScoped<WorldRaidService>();
 builder.Services.AddScoped<WorldGarrisonService>();
 builder.Services.AddSingleton(RiftSettings.From(builder.Configuration));
+builder.Services.AddSingleton(SeasonSettings.From(builder.Configuration));
 builder.Services.AddScoped<WorldPveService>();
 builder.Services.AddScoped<BossFightRecordService>();
 
 // The server owns world generation now: a region is validated by regenerating it from its seed,
 // which only works if the server is the one that decided the seed.
 builder.Services.AddScoped<WorldProvisioningService>();
+builder.Services.AddScoped<SeasonResetService>();
 builder.Services.AddScoped<SeasonScoreService>();
 builder.Services.AddScoped<WarLogService>();
 builder.Services.AddScoped<LetterService>();

@@ -45,6 +45,10 @@ public class FakeGameContent : IGameContentProvider
             [MuggaLuggaTD.Shared.World.BiomeType.Forest] = new[] { "Wolf", "Troll" }
         };
 
+    /// <summary>One hero, the one <see cref="TestSave.Character"/> makes: a Warrior with 100 health, growing 10% a level.</summary>
+    public IReadOnlyDictionary<string, HeroTemplate> HeroTemplates { get; set; } =
+        new Dictionary<string, HeroTemplate> { ["TestHero"] = new("Warrior", 100, 0.1f) };
+
     /// <summary>Empty by default: only the boss records ask.</summary>
     public IReadOnlySet<string> FoeKeys { get; set; } = new HashSet<string>();
 

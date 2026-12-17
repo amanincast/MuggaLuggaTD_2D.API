@@ -18,8 +18,8 @@ namespace MuggaLuggaTD_2D.API.Models;
 /// machinery, and in fact the same call, that keeps season scores correct.</para>
 ///
 /// <para>Per realm rather than per account, like materials, because a realm is the unit everything
-/// contested is scoped to. Unlike a season score it <b>survives a season reset</b>: the scoreboard
-/// belongs to the season, but the purse belongs to the player.</para>
+/// contested is scoped to. An ordinary season's end leaves it alone; a full reset empties it
+/// (<see cref="Services.SeasonResetService"/>).</para>
 /// </summary>
 public class PlayerGold : IRevisioned
 {
@@ -53,6 +53,13 @@ public class PlayerGold : IRevisioned
 
     /// <summary>Total gold ever earned by clearing sites, kept apart for the same reason.</summary>
     public double LifetimeFromClears { get; set; }
+
+    /// <summary>
+    /// All the hero experience the server has paid this player since the realm's last full reset, or null where none has
+    /// happened: nothing is counted there, and nothing checked. No hero may hold more than this
+    /// (<see cref="Services.HeroLevels"/>). Here because every fight that pays experience pays this purse too.
+    /// </summary>
+    public long? ExperienceEarned { get; set; }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

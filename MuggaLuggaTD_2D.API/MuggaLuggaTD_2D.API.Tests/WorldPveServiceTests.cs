@@ -381,12 +381,14 @@ public class WorldPveServiceTests : IDisposable
         var instanceId = await SeedWorldAsync(region);
         var runId = await OpenRunAsync(instanceId, TestIds.Player, TestWorld.DungeonIn(region));
         await AgeRunAsync(runId, TimeSpan.FromMinutes(2));
+        await _db.CountExperienceAsync(instanceId);
 
         var (outcome, response, _) = await Service.ClaimAsync(
             instanceId, TestIds.Player, "Mike", new PveClaimRequest(runId, Contract));
 
         Assert.True(outcome.Succeeded, outcome.Message);
         Assert.Equal(GoldRules.GoldForClear(response!.Experience), response.Gold);
+        Assert.Equal(response.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == instanceId && g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.True(response.Gold > 0, "a cleared dungeon should pay something");
         Assert.Equal(response.GoldBalance, await Gold.BalanceAsync(instanceId, TestIds.Player));
     }

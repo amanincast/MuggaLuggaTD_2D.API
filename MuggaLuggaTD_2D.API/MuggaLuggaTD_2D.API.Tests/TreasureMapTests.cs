@@ -189,9 +189,11 @@ public class TreasureMapTests : IDisposable
         // its own plan, and the better could be claimed. The first is gone.
         Assert.Equal(firstPlan, (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == second.RunId)).DropsJson);
         Assert.False(await _db.PveRuns.AnyAsync(r => r.Id == first.RunId));
+        await _db.CountExperienceAsync(_realm);
         var won = await ClaimAsync(second.RunId);
 
         Assert.NotNull(won!.Cache);
+        Assert.Equal(won.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == _realm && g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.True(won.Cache!.ChestRarity >= ItemRarityTypes.Rare);
         Assert.NotEmpty(won.Cache.Chest);
         Assert.Equal(won.Gold, won.Cache.Gold);

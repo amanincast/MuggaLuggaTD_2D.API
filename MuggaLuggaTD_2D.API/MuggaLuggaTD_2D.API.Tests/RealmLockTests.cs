@@ -40,8 +40,11 @@ public class RealmLockTests
     /// <summary>A realm of three regions: the player's r0 and r1, and the rival's r2.</summary>
     private static async Task<Guid> RealmAsync(ApplicationDbContext db)
     {
-        var realm = await db.AddInstanceAsync();
-        db.Users.AddRange(new ApplicationUser { Id = Player, UserName = "Player" }, new ApplicationUser { Id = Rival, UserName = "Rival" });
+        // A second realm in one database has the same two players.
+        bool known = await db.Users.AnyAsync(u => u.Id == Player);
+        var realm = known ? db.GameInstances.Add(new GameInstance { Name = "Another", OwnerId = Player, SeasonNumber = 1, SeasonStartedAt = DateTime.UtcNow.AddDays(-1) }).Entity
+            : await db.AddInstanceAsync();
+        if (!known) db.Users.AddRange(new ApplicationUser { Id = Player, UserName = "Player" }, new ApplicationUser { Id = Rival, UserName = "Rival" });
         db.PlayerGold.Add(new PlayerGold { GameInstanceId = realm.Id, UserId = Player, SettledGold = 100, LastSettledAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
         await db.AddPlayerSaveAsync(realm.Id, Player, "{}");
@@ -399,6 +402,59 @@ public class RealmLockTests
     public async Task AWinThatFails_AtAnyStep_IsUnpaid_TakesNothing_AndCanBeClaimedAgain()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
+        var (realm, run) = await WonKeepAsync(scratch);
+
+        int step = 1;
+        for (; ; step++)
+        {
+            Assert.True(step < 40, "the claim never got through");
+            await using var db = scratch.Context(new FailsAt(step));
+            try
+            {
+                var answer = await Pve(db).Claim(realm, new PveClaimRequest(run.Id, SharedContract.Version));
+                Assert.True(answer.Result is OkObjectResult, (answer.Result as ObjectResult)?.Value?.ToString());
+                break;
+            }
+            catch (InvalidOperationException) { }
+
+            await using var after = scratch.Context();
+            Assert.Null((await after.PveRuns.SingleAsync()).ClaimedAt);
+            Assert.Equal(100, (long)(await after.PlayerGold.SingleAsync()).SettledGold);
+            Assert.Equal(0, (await after.PlayerGold.SingleAsync(g => g.UserId == Player)).ExperienceEarned);
+            Assert.Equal(LocationOwnership.Neutral, TestWorld.ReadRegion(await after.ReadWorldAsync(realm), "r5").Ownership);
+            Assert.Empty(_hub.Sent);
+        }
+
+        Assert.True(step > 3, $"only {step} steps: this no longer covers the pay and the land");
+        await using var check = scratch.Context();
+        Assert.NotNull((await check.PveRuns.SingleAsync()).ClaimedAt);
+        Assert.Equal(Player, TestWorld.ReadRegion(await check.ReadWorldAsync(realm), "r5").OwnerUserId);
+        Assert.Single(_hub.MethodsSentTo(realm), "WorldViewGameDataUpdated");
+        Assert.True((await check.PlayerGold.SingleAsync(g => g.UserId == Player)).ExperienceEarned > 0);
+    }
+
+    [PostgresFact]
+    public async Task AWinThatLosesARace_AtAnyStep_CountsItsExperienceOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        for (int step = 1; ; step++)
+        {
+            Assert.True(step < 40, "the claim never got through");
+            var (realm, run) = await WonKeepAsync(scratch);
+            var fails = new FailsAt(step, Deadlock);
+            await using var db = scratch.Context(fails);
+            var answer = await Pve(db).Claim(realm, new PveClaimRequest(run.Id, SharedContract.Version));
+            var paid = Assert.IsType<PveClaimResponse>(Assert.IsType<OkObjectResult>(answer.Result).Value);
+
+            await using var check = scratch.Context();
+            Assert.True(paid.Experience > 0);
+            Assert.Equal(paid.Experience, (await check.PlayerGold.SingleAsync(g => g.GameInstanceId == realm && g.UserId == Player)).ExperienceEarned);
+            if (fails.Saves < step) return;
+        }
+    }
+
+    private async Task<(Guid Realm, PveRun Run)> WonKeepAsync(ScratchPostgres scratch)
+    {
         Guid realm;
         var run = new PveRun { UserId = Player, LocationType = (int)LocationType.Castle, StartedAt = DateTime.UtcNow.AddMinutes(-3) };
         await using (var seed = scratch.Context())
@@ -417,31 +473,10 @@ public class RealmLockTests
             await seed.SaveChangesAsync();
         }
 
-        int step = 1;
-        for (; ; step++)
-        {
-            Assert.True(step < 40, "the claim never got through");
-            await using var db = scratch.Context(new FailsAt(step));
-            try
-            {
-                var answer = await Pve(db).Claim(realm, new PveClaimRequest(run.Id, SharedContract.Version));
-                Assert.True(answer.Result is OkObjectResult, (answer.Result as ObjectResult)?.Value?.ToString());
-                break;
-            }
-            catch (InvalidOperationException) { }
-
-            await using var after = scratch.Context();
-            Assert.Null((await after.PveRuns.SingleAsync()).ClaimedAt);
-            Assert.Equal(100, (long)(await after.PlayerGold.SingleAsync()).SettledGold);
-            Assert.Equal(LocationOwnership.Neutral, TestWorld.ReadRegion(await after.ReadWorldAsync(realm), "r5").Ownership);
-            Assert.Empty(_hub.Sent);
-        }
-
-        Assert.True(step > 3, $"only {step} steps: this no longer covers the pay and the land");
-        await using var check = scratch.Context();
-        Assert.NotNull((await check.PveRuns.SingleAsync()).ClaimedAt);
-        Assert.Equal(Player, TestWorld.ReadRegion(await check.ReadWorldAsync(realm), "r5").OwnerUserId);
-        Assert.Single(_hub.MethodsSentTo(realm), "WorldViewGameDataUpdated");
+        // Its purse counts the heroes' experience, as after a full reset.
+        await using (var seed = scratch.Context())
+            await seed.PlayerGold.Where(g => g.UserId == Player).ExecuteUpdateAsync(g => g.SetProperty(p => p.ExperienceEarned, 0L));
+        return (realm, run);
     }
 
     /// <summary>What the database says to the one it picks to undo a knot.</summary>

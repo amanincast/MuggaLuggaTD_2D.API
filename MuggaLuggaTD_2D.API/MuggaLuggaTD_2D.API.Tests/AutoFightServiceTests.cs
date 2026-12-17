@@ -216,6 +216,7 @@ public class AutoFightServiceTests : IDisposable
     public async Task AWinPaysGoldIntoThePurseAndBanksTheExperienceForTheClient()
     {
         var (instance, company, home, _) = await SeedAsync();
+        await _db.CountExperienceAsync(instance);
         await SendAsync(instance, company, AutoOrder.Roam, home.RegionId);
         _now += TimeSpan.FromHours(1);
 
@@ -224,6 +225,9 @@ public class AutoFightServiceTests : IDisposable
         Assert.All(card.Reports, r => Assert.True(r.Experience > 0));
         Assert.All(card.Reports, r => Assert.Equal(new[] { "hero-1", "hero-2", "hero-3" }, r.FighterIds));
         Assert.True(await _db.PlayerGold.AnyAsync(g => g.GameInstanceId == instance && g.LifetimeFromClears > 0));
+
+        // Counted before the heroes are given it, whether or not they ever are.
+        Assert.Equal(card.Reports.Sum(r => r.Experience), (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == instance && g.UserId == TestIds.Player)).ExperienceEarned);
 
         int collected = await Auto.CollectAsync(instance, TestIds.Player, new AutoCollectRequest(card.Reports.Select(r => r.Id).ToList()));
         Assert.Equal(card.Reports.Count, collected);

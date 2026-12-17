@@ -54,8 +54,12 @@ public class HiringService
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
-    public HiringService(ApplicationDbContext context, MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog)
+    private readonly SeasonSettings _seasonSettings;
+
+    public HiringService(ApplicationDbContext context, MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog,
+        SeasonSettings? seasonSettings = null)
     {
+        _seasonSettings = seasonSettings ?? new SeasonSettings();
         _context = context;
         _wallet = wallet;
         _gold = gold;
@@ -578,20 +582,25 @@ public class HiringService
     {
         var workers = await WorkersAsync(gameInstanceId, userId);
         var ids = WorkerLevelRules.Veterans(workers.Select(Candidate));
+        var realm = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        bool inFull = realm != null && _seasonSettings.ResetsInFull(realm.SeasonEndsAt);
         return ids.Select(id => workers.First(w => w.Id.ToString() == id))
-            .Select(w => (w, WorkerLevelRules.CarriedLevel(w.Level))).ToList();
+            .Select(w => (w, CarriedLevel(w, inFull))).ToList();
     }
+
+    private static int CarriedLevel(HiredWorker worker, bool inFull) =>
+        inFull ? SeasonResetRules.VeteranLevel : WorkerLevelRules.CarriedLevel(worker.Level);
 
     private static WorkerLevelRules.Candidate Candidate(HiredWorker w) => new() { Id = w.Id.ToString(), Keep = w.Keep, Hours = w.HoursWorked };
 
     /// <summary>
-    /// Readies a veteran for the new season (spec §3.4): half their level, hours reset to its start;
+    /// Readies a veteran for the new season (spec §3.4): half their level (level 1 in a full reset), hours reset to its start;
     /// tier and traits kept, promotions included; perks rolled above the new level dropped, to be
     /// rolled afresh when reached again; at the Hall, nothing carried.
     /// </summary>
-    public static void CarryOver(HiredWorker worker, DateTime now)
+    public static void CarryOver(HiredWorker worker, DateTime now, bool inFull = false)
     {
-        int level = WorkerLevelRules.CarriedLevel(worker.Level);
+        int level = CarriedLevel(worker, inFull);
         var kept = worker.RollList.Where(r => r.Level <= level).ToList();
         worker.HoursWorked = WorkerLevelRules.HoursAt(level);
         worker.Rolls = WorkerRollLog.Write(kept);
@@ -613,7 +622,7 @@ public class HiringService
     /// (★ KEEP first, then the highest levels), who come back at half their level (Workers spec §3.4).
     /// Goods gathered for the old map still fortify nothing on the new.
     /// </summary>
-    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
+    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId, bool inFull = false)
     {
         var now = DateTime.UtcNow;
         var workers = await context.HiredWorkers.Where(w => w.GameInstanceId == realmId).ToListAsync();
@@ -622,7 +631,7 @@ public class HiringService
             var veterans = WorkerLevelRules.Veterans(employer.Select(Candidate)).ToHashSet();
             foreach (var worker in employer)
             {
-                if (veterans.Contains(worker.Id.ToString())) CarryOver(worker, now);
+                if (veterans.Contains(worker.Id.ToString())) CarryOver(worker, now, inFull);
                 else context.HiredWorkers.Remove(worker);
             }
         }
