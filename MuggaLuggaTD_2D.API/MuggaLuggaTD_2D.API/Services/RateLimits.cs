@@ -9,13 +9,15 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// Rate limits (Hardening 8; Mike 2026-10-10: yes, with the measured numbers). Each player has two token
+/// Rate limits (Hardening 8; Mike 2026-10-10: yes, with the measured numbers). Each player has three token
 /// buckets:
 /// <list type="bullet">
 /// <item><b>general:</b> <see cref="GeneralTokens"/> requests per <see cref="Period"/>. Entering a realm is
 /// the busiest moment, at about 24 requests in a few seconds, so this leaves about 5× headroom.</item>
 /// <item><b>trade:</b> <see cref="TradeTokens"/> per period, for writes to the Bazaar, quests and hiring. That's
 /// far beyond a person clicking.</item>
+/// <item><b>build:</b> <see cref="BuildTokens"/> per period, for orders in a region's base. Placing pieces one by one is
+/// quick work, but every order holds the whole realm's lock (bases B4).</item>
 /// </list>
 /// Saves, content, login, the hub and the version check are never limited: a save refused for speed
 /// could lose progress, and those routes are cheap. A player is keyed by their user id, or by address
@@ -31,6 +33,7 @@ public static class RateLimits
 
     public const int GeneralTokens = 120;
     public const int TradeTokens = 20;
+    public const int BuildTokens = 40;
     public static readonly TimeSpan Period = TimeSpan.FromSeconds(10);
 
     public const string Refused = "Slow down a moment.";
@@ -55,6 +58,17 @@ public static class RateLimits
         return TradeAreas.Any(a => path.Contains(a));
     }
 
+    /// <summary>An order in a region's base: it also spends from the build bucket.</summary>
+    public static bool IsBuild(HttpRequest request)
+    {
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
+        string path = request.Path.Value?.ToLowerInvariant() ?? "";
+        return path.Contains("/regions/") && path.Contains("/base/");
+    }
+
+    /// <summary>The bucket a refused request most likely ran out of, for the tally.</summary>
+    public static string PolicyOf(HttpRequest request) => IsTrade(request) ? "trade" : IsBuild(request) ? "build" : "general";
+
     /// <summary>Whose buckets a request spends from: the player, or the address before login.</summary>
     public static string KeyOf(HttpContext context) =>
         context.User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -67,8 +81,8 @@ public static class RateLimits
     /// <summary>A path with its ids taken out, so refusals of one route add up: "/api/gameinstance/{id}/bazaar/buy".</summary>
     public static string RouteOf(string? path) => Ids.Replace((path ?? "").ToLowerInvariant(), "{id}");
 
-    /// <summary>The limiter: every request spends from its player's general bucket, and a trade from the trade bucket too.</summary>
-    public static PartitionedRateLimiter<HttpContext> Create(int generalTokens = GeneralTokens, int tradeTokens = TradeTokens)
+    /// <summary>The limiter: every request spends from its player's general bucket, and a trade or a build order from that bucket too.</summary>
+    public static PartitionedRateLimiter<HttpContext> Create(int generalTokens = GeneralTokens, int tradeTokens = TradeTokens, int buildTokens = BuildTokens)
     {
         var general = PartitionedRateLimiter.Create<HttpContext, string>(context =>
             IsExempt(context.Request)
@@ -80,7 +94,12 @@ public static class RateLimits
                 ? RateLimitPartition.GetNoLimiter("not-trade")
                 : RateLimitPartition.GetTokenBucketLimiter("t:" + KeyOf(context), _ => Bucket(tradeTokens)));
 
-        return PartitionedRateLimiter.CreateChained(general, trade);
+        var build = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            IsExempt(context.Request) || !IsBuild(context.Request)
+                ? RateLimitPartition.GetNoLimiter("not-build")
+                : RateLimitPartition.GetTokenBucketLimiter("b:" + KeyOf(context), _ => Bucket(buildTokens)));
+
+        return PartitionedRateLimiter.CreateChained(general, trade, build);
     }
 
     private static TokenBucketRateLimiterOptions Bucket(int tokens) => new()
@@ -104,7 +123,7 @@ public static class RateLimits
         int since = RateLimitTally.DayOf(DateTime.UtcNow.AddDays(-days));
         var rows = await context.RateLimitRefusals.AsNoTracking().Where(r => r.Day >= since).ToListAsync();
 
-        Console.WriteLine($"Rate-limit refusals, last {days} day(s) (limits: general {GeneralTokens}, trade {TradeTokens} per {Period.TotalSeconds:0} s):");
+        Console.WriteLine($"Rate-limit refusals, last {days} day(s) (limits: general {GeneralTokens}, trade {TradeTokens}, build {BuildTokens} per {Period.TotalSeconds:0} s):");
         foreach (var group in rows.GroupBy(r => (r.Day, r.Policy, r.Route)).OrderBy(g => g.Key.Day).ThenByDescending(g => g.Sum(r => r.Count)))
             Console.WriteLine($"  {group.Key.Day}  {group.Key.Policy,-7}  {group.Sum(r => r.Count),6} refused  {group.Count(),3} player(s)  {group.Key.Route}");
         Console.WriteLine(rows.Count == 0 ? "  None." : $"  {rows.Sum(r => r.Count)} in all.");
@@ -126,7 +145,7 @@ public class RateLimitTally
 
     public void Add(HttpContext context)
     {
-        string policy = RateLimits.IsTrade(context.Request) ? "trade" : "general";
+        string policy = RateLimits.PolicyOf(context.Request);
         var key = (DayOf(Clock()), policy, RateLimits.RouteOf(context.Request.Path.Value), RateLimits.KeyOf(context));
         _pending.AddOrUpdate(key, 1, (_, n) => n + 1);
     }

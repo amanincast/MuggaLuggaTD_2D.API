@@ -90,6 +90,15 @@ public class RateLimitTests : IDisposable
     }
 
     [Fact]
+    public void BuildOrders_HaveTheirOwnBucket_AndLookingAtABaseDoesNot()
+    {
+        using var limiter = RateLimits.Create();
+        Assert.Equal(RateLimits.BuildTokens, Admitted(limiter, () => Request("POST", Realm + "/regions/r1/base/place"), 60));
+        Assert.Equal(10, Admitted(limiter, () => Request("GET", Realm + "/regions/r1/base"), 10));
+        Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/regions/r1/base/move").Request));
+    }
+
+    [Fact]
     public void AnExemptRoute_GoesThrough_HoweverBusy()
     {
         using var limiter = RateLimits.Create();

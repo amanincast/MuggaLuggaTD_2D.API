@@ -22,7 +22,7 @@ dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API
 dotnet test MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.Tests/MuggaLuggaTD_2D.API.Tests.csproj
 
 # Build a ready-to-play test realm, then exit (Development only; stop the running API first)
-dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.csproj --launch-profile https -- seed-playtest --user <username or email> [--name Playtest]
+dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.csproj --launch-profile https -- seed-playtest --user <username or email> [--name Playtest] [--rules 2 [--base]]
 ```
 
 **The playtest seed rebuilds, it never repairs** (`PlaytestSeeder`). It deletes the realm of that
@@ -226,7 +226,8 @@ faction per realm, and `FactionRaid` rows for what they do.
 
 - **Per-player token buckets,** chained:
   - general: 120 per 10 s;
-  - trade: 20 per 10 s, for non-GET requests under `/bazaar`, `/quests` and `/hiring`.
+  - trade: 20 per 10 s, for non-GET requests under `/bazaar`, `/quests` and `/hiring`;
+  - build: 40 per 10 s, for orders in a region's base (`/regions/{id}/base/…`), which hold the realm's lock.
 - **Keyed** by the user id, or the IP before login. `UseRateLimiter` runs after `UseAuthentication` so the
   key is the user.
 - **Exempt:** `/api/content`, login and register, `POST .../playerdata/me` (a save is never refused),
@@ -235,7 +236,7 @@ faction per realm, and `FactionRaid` rows for what they do.
 - **The tally:** `RateLimitTally` counts refusals in memory, and the scheduler writes them each minute to
   `RateLimitRefusals` (day, policy, route without ids, who, count).
 - **Read it** with `dotnet run -- rate-limits [--days n]`.
-- **Tune it** with `RateLimits:General` and `RateLimits:Trade` in config.
+- **Tune it** with `RateLimits:General`, `RateLimits:Trade` and `RateLimits:Build` in config.
 
 ## Rifts (`RiftRules`, `RiftService`, shared 1.53.0; spec: Invasions R1–R7)
 

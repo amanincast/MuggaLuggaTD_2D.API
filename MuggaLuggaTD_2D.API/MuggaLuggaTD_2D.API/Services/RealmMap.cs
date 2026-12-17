@@ -26,12 +26,16 @@ public static class RealmMap
         public IReadOnlyDictionary<string, LandEndings.Holding> Land { get; set; } = LandEndings.PlayersLand(world);
     }
 
-    /// <summary>The realm's map as it is now, to read and change; null when it has none yet.</summary>
+    /// <summary>
+    /// The realm's map as it is now, to read and change; null when it has none yet. A tower raised since it was last written
+    /// counts in it already, so nothing under the lock judges a region by an old rating.
+    /// </summary>
     public static async Task<JsonNode?> LoadMapAsync(this RealmLock realm)
     {
         if (realm.Kept is Held held) return held.World;
         var row = await realm.Context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == realm.Realm);
         if (row == null || string.IsNullOrEmpty(row.GameData) || JsonNode.Parse(row.GameData) is not { } world) return null;
+        await RegionBuildService.BringUpToDateAsync(realm.Context, realm.Realm, world);
         realm.Kept = new Held(row, world);
         return world;
     }

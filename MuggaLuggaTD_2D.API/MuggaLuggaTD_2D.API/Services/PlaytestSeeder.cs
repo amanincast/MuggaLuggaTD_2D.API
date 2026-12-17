@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.DTOs;
 using Enums;
 using StateManagement.Models;
 
@@ -80,9 +82,12 @@ public class PlaytestSeeder
         string? rules = ArgAfter(args, "--rules");
         bool rulesKnown = args.Contains("--rules") ? rules is "1" or "2" : true;
 
-        if (string.IsNullOrWhiteSpace(user) || !rulesKnown)
+        // A base to look at (bases B4): the seat free of its horde, its Keep at III and some of everything built round it.
+        bool withBase = args.Contains("--base");
+
+        if (string.IsNullOrWhiteSpace(user) || !rulesKnown || (withBase && rules != "2"))
         {
-            Console.Error.WriteLine($"usage: dotnet run -- {Command} --user <username or email> [--name <realm>] [--rules 1|2]");
+            Console.Error.WriteLine($"usage: dotnet run -- {Command} --user <username or email> [--name <realm>] [--rules 1|2] [--base, with --rules 2]");
             return 2;
         }
 
@@ -93,6 +98,7 @@ public class PlaytestSeeder
         {
             var result = await seeder.SeedAsync(user, realm, rules == null ? null : int.Parse(rules));
             Console.WriteLine(result.Describe());
+            if (withBase) Console.WriteLine("  " + await seeder.BuildSampleBaseAsync(result.RealmId, scope.ServiceProvider.GetRequiredService<RegionBuildService>()));
             return 0;
         }
         catch (InvalidOperationException ex)
@@ -178,6 +184,54 @@ public class PlaytestSeeder
         return new SeedResult(instance.Id, realmName, user.UserName ?? userNameOrEmail, stale.Count,
             save.Characters.Select(c => $"{c.CharacterName} - {c.SignatureId} {c.SignatureAffinity} {c.Rarity} lvl {c.Level}").ToList(),
             grants.Count, GoldGranted);
+    }
+
+    /// <summary>Frees the seat and builds a small base on it through the service, the goods for it granted first. Returns what to print.</summary>
+    public async Task<string> BuildSampleBaseAsync(Guid realmId, RegionBuildService builds)
+    {
+        var (region, hexes) = await RealmLock.RunAsync(_context, realmId, async realm =>
+        {
+            var world = await realm.LoadMapAsync() ?? throw new InvalidOperationException("The realm has no map.");
+            var seat = WorldRegionBlob.ReadAllRegions(world).First(r => r.IsCapital && !string.IsNullOrEmpty(r.OwnerUserId));
+            var node = WorldRegionBlob.FindRegion(world, seat.RegionId)!;
+            (node as System.Text.Json.Nodes.JsonObject)!.Remove("Horde");
+            WorldRegionBlob.SetEntrenchment(node, 3);
+            await realm.SaveMapAsync(hub: null);
+            return (WorldRegionBlob.ReadRegion(node), WorldRegionBlob.ReadAllRegions(world).Select(r => r.Hex).ToHashSet());
+        });
+
+        var grid = BuildGrid.For(region, hexes.Contains);
+        var pieces = new List<PlacePiece>();
+        var standing = new Dictionary<GridCell, BuiltPiece>();
+        void Put(BuildKind kind, int dx, int dy)
+        {
+            int x = grid.KeepDoor.X + dx, y = grid.KeepDoor.Y + dy;
+            if (BuildingRules.Refuses(grid, standing, kind, x, y, false, out var givesWay) != null || givesWay.Count > 0) return;
+            pieces.Add(new PlacePiece(kind, x, y));
+            foreach (var square in BuildingRules.SquaresOf(kind, x, y, false)) standing[square] = new BuiltPiece { Kind = kind, X = x, Y = y };
+        }
+        foreach (var (kind, dx, dy) in new[]
+                 {
+                     (BuildKind.ArcherTower, -4, -3), (BuildKind.ArcherTower, 4, -3), (BuildKind.MageTower, -4, 4), (BuildKind.Ballista, 4, 4),
+                     (BuildKind.Spikes, -1, -5), (BuildKind.FireTrap, 1, -5)
+                 })
+            Put(kind, dx, dy);
+        // A wall eight squares out, with a gate wherever a road crosses it.
+        for (int i = -8; i <= 8; i++)
+            foreach (var (dx, dy) in new[] { (i, -8), (i, 8), (-8, i), (8, i) })
+            {
+                bool road = grid.GroundAt(grid.KeepDoor.X + dx, grid.KeepDoor.Y + dy) == BuildGround.Road;
+                Put(road ? BuildKind.Gate : i % 2 == 0 ? BuildKind.StoneWall : BuildKind.Palisade, dx, dy);
+            }
+
+        var bill = new Dictionary<string, int>();
+        foreach (var piece in pieces) BuildingRules.Add(bill, BuildingRules.PriceOf(piece.Kind));
+        await _wallet.GrantAsync(realmId, region.OwnerUserId, bill.Select(b => new MaterialGrant { MaterialName = b.Key, Quantity = b.Value }).ToList(), "playtest-seed");
+
+        var outcome = await builds.PlaceAsync(realmId, region.OwnerUserId, region.RegionId, pieces);
+        return outcome.Succeeded
+            ? $"base: {pieces.Count} pieces at {region.RegionId}, adding {outcome.Response!.Built} to its defence"
+            : $"base: not built ({outcome.Message})";
     }
 
     private IEnumerable<CharacterSaveData> BuildStarters()

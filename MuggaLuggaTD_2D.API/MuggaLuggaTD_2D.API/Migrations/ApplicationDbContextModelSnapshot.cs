@@ -2200,6 +2200,56 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("RealmGoalShares");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionBuild", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OwnerUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("RegionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("RegionSeed")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ShowAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ShowAt")
+                        .HasFilter("\"ShowAt\" IS NOT NULL");
+
+                    b.HasIndex("GameInstanceId", "RegionId")
+                        .IsUnique();
+
+                    b.ToTable("RegionBuilds");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionFortification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3615,6 +3665,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasForeignKey("GoalId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionBuild", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionFortification", b =>
