@@ -87,6 +87,9 @@ public partial class WorldPveService
             : new PveOutcome(PveError.NotEnoughMaterials, GlimmerRules.WhyShort(depth, await GlimmerOfAsync(gameInstanceId, userId)));
     }
 
+    /// <summary>What every leg's site id begins with. Not every other world's: a fight at the Riftborn's gate is not a leg.</summary>
+    private static readonly string LegPrefix = OtherWorldRules.Id(DelveRules.World) + ":";
+
     /// <summary>The Glimmer a player holds.</summary>
     public async Task<long> GlimmerOfAsync(Guid gameInstanceId, string userId) =>
         (await _wallet.ReadAsync(gameInstanceId, userId)).FirstOrDefault(m => m.MaterialName == GlimmerRules.Name)?.Quantity ?? 0;
@@ -104,7 +107,7 @@ public partial class WorldPveService
         // is settled with its other player (CoopService), and a won one still waits for its claim.
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && r.CoopFightId == null
-                        && r.LocationId.StartsWith(OtherWorldRules.Prefix))
+                        && r.LocationId.StartsWith(LegPrefix))
             .ToListAsync();
         if (open.Count > 0) _context.PveRuns.RemoveRange(open);
 

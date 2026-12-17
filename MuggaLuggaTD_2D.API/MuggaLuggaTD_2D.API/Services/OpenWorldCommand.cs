@@ -15,10 +15,10 @@ public static class OpenWorldCommand
     public static async Task<int> RunFromCommandLineAsync(IServiceProvider services, string[] args)
     {
         string world = Arg(args, "--world"), realm = Arg(args, "--realm"), player = Arg(args, "--player");
-        var info = OtherWorldRules.All.FirstOrDefault(w => w.Key == world);
+        var info = OtherWorldRules.All.FirstOrDefault(w => w.KeepsUnlock && w.Key == world);
         if (info == null || realm == "" || player == "")
         {
-            Console.Error.WriteLine($"Use: {Command} --world <{string.Join("|", OtherWorldRules.All.Select(w => w.Key))}> --realm <name> --player <name> [--yes]");
+            Console.Error.WriteLine($"Use: {Command} --world <{string.Join("|", OtherWorldRules.All.Where(w => w.KeepsUnlock).Select(w => w.Key))}> --realm <name> --player <name> [--yes]");
             return 1;
         }
 

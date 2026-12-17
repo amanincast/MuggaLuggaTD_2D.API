@@ -470,6 +470,8 @@ namespace MuggaLuggaTD.Shared
         //   2026-12-16): BazaarAssay.TooStrongFor. Selling and materials are not limited.
         // 2.31.0 - Buildings on the server (bases B4, next-direction #34): BuildGrid, BuildingRules, DefenceRules,
         //   WorldRegionData.Built in the hold, FortifyRules.DurationFor. Only in a bases realm; every other is unchanged.
-        public const string Version = "2.31.0";
+        // 2.34.0 - The Riftborn's gate and its trial (riftborn-world step 2, next-direction #18): OtherWorld.Riftborn is offered,
+        //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate. 2.32.0 and 2.33.0 are the long road's.
+        public const string Version = "2.34.0";
     }
 }

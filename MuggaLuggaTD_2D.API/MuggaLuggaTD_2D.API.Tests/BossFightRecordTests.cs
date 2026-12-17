@@ -114,7 +114,7 @@ public class BossFightRecordTests : IDisposable
         await Records.RecordAsync(_realm, TestIds.Player, wild, new string('9', 400));
 
         var kept = await _db.BossFightRecords.SingleAsync();
-        Assert.Equal((4, 1, (double)MaxSeconds, 3, 0), (kept.Tier, kept.Level, kept.Seconds, kept.PhaseReached, kept.HeroesDowned));
+        Assert.Equal((MuggaLuggaTD.Shared.Gameplay.RiftbornWorldRules.HighestTier, 1, (double)MaxSeconds, 3, 0), (kept.Tier, kept.Level, kept.Seconds, kept.PhaseReached, kept.HeroesDowned));
         Assert.Equal((MaxSignatures, 0, 0), (kept.SignaturesMet, kept.SignaturesMissed, kept.FormatVersion));
         Assert.Null(kept.BossKind);
         Assert.Null(kept.GameVersion);
@@ -129,6 +129,8 @@ public class BossFightRecordTests : IDisposable
     [InlineData("bounty:17", "bounty")]
     [InlineData("cache:00000000000000000000000000000000", "cache")]
     [InlineData("world:earth:5", "delve")]
+    [InlineData("world:riftborn:3", "gate")]
+    [InlineData("world:riftborn:r1-1:0", null)]
     [InlineData("hordepack:r1:0", null)]
     [InlineData("ambush:abc", null)]
     public void TheFightsKind_ComesFromItsRun(string siteId, string? kind) => Assert.Equal(kind, FightKindOf(siteId));

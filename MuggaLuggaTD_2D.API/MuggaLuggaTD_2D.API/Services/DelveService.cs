@@ -55,12 +55,8 @@ public class DelveService
         }).ToList();
     }
 
-    public static Task<bool> IsUnlockedAsync(ApplicationDbContext context, Guid gameInstanceId, string userId)
-    {
-        string key = OtherWorldRules.Key(DelveRules.World);
-        return context.PlayerOtherWorlds.AsNoTracking()
-            .AnyAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key);
-    }
+    public static Task<bool> IsUnlockedAsync(ApplicationDbContext context, Guid gameInstanceId, string userId) =>
+        OtherWorldService.IsOpenAsync(context, gameInstanceId, userId, DelveRules.World);
 
     public static async Task<int> DeepestOfAsync(ApplicationDbContext context, Guid gameInstanceId, string userId) =>
         await context.PlayerDelves.AsNoTracking()

@@ -550,8 +550,26 @@ public partial class RiftService
             if (_warLog != null)
                 await _warLog.RecordAsync(rift.GameInstanceId, WarLogKind.RiftSealed, userId,
                     great ? null : rift.TargetUserId, rift.RegionId, rift.Kind.ToString(), rift.SealedAt);
+            if (great) await TellOfTheGateAsync(rift, userId);
             _sessionLog.Log("RIFT", $"realm={rift.GameInstanceId} rift={rift.Id} kind={rift.Kind} region={rift.RegionId} sealed by={userId}");
         }
+    }
+
+    /// <summary>The season's first Great Rift sealed opens the Riftborn's gate (riftborn-world §4.2): a war log line, and a letter to everyone.</summary>
+    private async Task TellOfTheGateAsync(Rift rift, string userId)
+    {
+        var first = await RiftbornWorldService.OpenedByAsync(_context, rift.GameInstanceId, rift.SeasonNumber);
+        if (first?.Id != rift.Id) return;
+        if (_warLog != null)
+            await _warLog.RecordAsync(rift.GameInstanceId, WarLogKind.RiftbornGateOpened, userId, null, rift.RegionId, null, rift.SealedAt);
+        if (_letters != null)
+        {
+            string by = await NameOfAsync(userId);
+            foreach (var member in await MembersAsync(rift.GameInstanceId))
+                await _letters.SendAsync(rift.GameInstanceId, member, LetterKind.RiftbornGate, rift.SealedAt ?? Clock(),
+                    $"riftborn-gate:{rift.SeasonNumber}", rift.RegionId, actorName: by);
+        }
+        _sessionLog.Log("RIFTBORN-GATE", $"realm={rift.GameInstanceId} season={rift.SeasonNumber} opened by={userId} rift={rift.Id}");
     }
 
     /// <summary>Tells the realm a rift has changed, so every client reads the rifts again.</summary>

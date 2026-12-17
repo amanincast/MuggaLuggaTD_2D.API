@@ -272,8 +272,9 @@ public partial class WorldPveService
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
 
-        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game.
-        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId))
+        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game. Nor does
+        // one at the Riftborn's gate: losing costs only the try (riftborn-world §4.3).
+        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId) || RiftbornWorldRules.IsGateSite(run.LocationId))
         {
             await _context.SaveChangesAsync();
             return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
@@ -361,6 +362,12 @@ public partial class WorldPveService
         {
             var (delveOutcome, delveResponse) = await ClaimDelveAsync(gameInstanceId, userId, run, request);
             return (delveOutcome, delveResponse, null);
+        }
+
+        if (RiftbornWorldRules.IsGateSite(run.LocationId))
+        {
+            var (gateOutcome, gateResponse) = await ClaimGateAsync(gameInstanceId, userId, run, request);
+            return (gateOutcome, gateResponse, null);
         }
 
         if (BountyRules.IsSiteId(run.LocationId))
@@ -807,16 +814,7 @@ public partial class WorldPveService
             RiftEmpower = request.Empower > 0 ? request.Empower : null,
             RiftEmpowerPaidJson = paid == null ? null : JsonSerializer.Serialize(paid, DropJson),
         };
-        var plan = carried;
-        if (plan == null)
-        {
-            // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them. A rift adds
-            // its own (rift-fights §7): a drop one rarity up and Rift Shards.
-            plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
-            plan.AddRange(RiftLoot.Roll(rift.Kind, index, encounter.Level,
-                RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
-                WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
-        }
+        var plan = carried ?? PlanRiftDrops(run, rift.Kind, index, encounter);
         // What every empower level would add, each marked with the level it needs: stored whole, so the same drops wait whatever
         // level the next try is at. A plan carried from before 2.19.0 has none yet.
         if (rift.Kind == RiftKind.Great && plan.All(d => d.Empower == 0))
@@ -830,6 +828,19 @@ public partial class WorldPveService
         _logger.LogInformation("Rift run {RunId} opened by {User} at {Site} (tier {Tier}, {Donor}, {Mutators}, empower {Empower}).",
             run.Id, userId, request.SiteId, encounter.Tier, encounter.DonorBiome, string.Join("+", encounter.Mutators), request.Empower);
         return (new PveOutcome(PveError.None), run.Id, encounter);
+    }
+
+    /// <summary>
+    /// What a rift fight drops, decided as it opens (ClickUp 32, phase 2): the fight shows these and the claim grants them. A
+    /// rift adds its own (rift-fights §7): a drop one rarity up and Rift Shards.
+    /// </summary>
+    private List<RunDrop> PlanRiftDrops(PveRun run, RiftKind kind, int index, RiftEncounterDto encounter)
+    {
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
+        plan.AddRange(RiftLoot.Roll(kind, index, encounter.Level,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+        return plan;
     }
 
     /// <summary>The open run this attempt's key already opened at this site and level, or null.</summary>
@@ -931,19 +942,8 @@ public partial class WorldPveService
         var encounter = EncounterOf(rift, index, region) with { Empower = empower };
         var now = DateTime.UtcNow;
 
-        // One Heart win seals a Great Rift for the realm, so the ten seconds every run must last are not enough here
-        // (next-direction #56). Refused before the run is taken: nothing is written, paid or handed back.
-        double fought = (now - run.StartedAt).TotalSeconds;
-        double least = RiftRules.MinimumFightSeconds(_content.RunTuning, encounter.Tier);
-        if (fought < least)
-        {
-            _logger.LogWarning(
-                "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a tier {Tier} rift takes: {Verdict}.",
-                run.LocationId, userId, run.Id, fought, least, encounter.Tier, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
-            if (_riftSettings.EnforceMinimumFight)
-                return (new PveOutcome(PveError.RunTooFast,
-                    "That rift fight was over sooner than its waves can arrive, so the win could not be counted. The rift is as it was, and you may fight it again."), null);
-        }
+        var tooFast = WhyTooFast(run, userId, encounter.Tier, now, "The rift is as it was");
+        if (tooFast != null) return (tooFast, null);
 
         await TakeRunAsync(run, now);
 
@@ -960,6 +960,47 @@ public partial class WorldPveService
         // rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win), a Heart's chest too.
         var did = _rifts == null ? new RiftWinResult() : await _rifts.RecordWinAsync(rift.Id, userId, index, empower);
 
+        var (rewards, materials, goldBalance) = await PayRiftWinAsync(gameInstanceId, userId, run, request, encounter, empower,
+            rift.RegionId, "rift-claim");
+
+        var after = await _context.Rifts.AsNoTracking().FirstAsync(r => r.Id == rift.Id);
+
+        _logger.LogInformation(
+            "Rift win at {Site} by {User} (run {RunId}): {Xp} XP, {Items} item(s), empower {Empower}, sealed {Sealed}, chest {Chest} ({Stage}).",
+            run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, empower, did.Sealed, did.Chest, after.Stage);
+
+        bool late = !did.Sealed && (!RiftRules.CanFight(after.Stage) || (after.Kind == RiftKind.Great && now >= after.ClosesAt));
+        var win = new RiftWinDto(rift.Id, rift.Kind, index, after.Stage, did.Sealed, did.Chest, late, empower);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(
+            run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
+            rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(now), WorldRewardsBackAt: null,
+            Rift: win));
+    }
+
+    /// <summary>
+    /// Why a won rift fight is not counted: over sooner than its waves can arrive. One Heart win seals a Great Rift for the
+    /// realm, so the ten seconds every run must last are not enough (next-direction #56). Asked before the run is taken:
+    /// nothing is written, paid or handed back. Null: it counts (or the rule only logs).
+    /// </summary>
+    private PveOutcome? WhyTooFast(PveRun run, string userId, int tier, DateTime now, string asItWas)
+    {
+        double fought = (now - run.StartedAt).TotalSeconds;
+        double least = RiftRules.MinimumFightSeconds(_content.RunTuning, tier);
+        if (fought >= least) return null;
+        _logger.LogWarning(
+            "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a tier {Tier} rift takes: {Verdict}.",
+            run.LocationId, userId, run.Id, fought, least, tier, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
+        return !_riftSettings.EnforceMinimumFight ? null : new PveOutcome(PveError.RunTooFast,
+            $"That rift fight was over sooner than its waves can arrive, so the win could not be counted. {asItWas}, and you may fight it again.");
+    }
+
+    /// <summary>
+    /// What a won rift fight pays, at a rift or the Riftborn's gate: priced by its level, tier and empower level, its planned
+    /// drops up to the kills made, all granted here, and its kills counted for quests (<paramref name="regionId"/>: where, if in the realm).
+    /// </summary>
+    private async Task<(RunRewards Rewards, List<MaterialGrant> Materials, long GoldBalance)> PayRiftWinAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request, RiftEncounterDto encounter, int empower, string? regionId, string source)
+    {
         // Gear and materials are the run's plan up to the kills made (ClickUp 32, phase 2); the pricing rolls no gear.
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
             null, Random.Shared, site: RiftRules.SiteType);
@@ -974,32 +1015,20 @@ public partial class WorldPveService
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftEmpowerRules.Paid(grant.Quantity, empower);
 
-        await _wallet.GrantAsync(gameInstanceId, userId, materials, $"rift-claim run={run.Id}");
-        await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"rift-claim run={run.Id}");
-        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, $"rift-claim run={run.Id}");
-
-        var after = await _context.Rifts.AsNoTracking().FirstAsync(r => r.Id == rift.Id);
+        await _wallet.GrantAsync(gameInstanceId, userId, materials, $"{source} run={run.Id}");
+        await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"{source} run={run.Id}");
+        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, $"{source} run={run.Id}");
 
         if (_quests != null)
         {
             await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
             {
-                RegionId = rift.RegionId,
+                RegionId = regionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, encounter.DonorBiome, encounter.Tier, RiftRules.SiteType))
             });
         }
-
-        _logger.LogInformation(
-            "Rift win at {Site} by {User} (run {RunId}): {Xp} XP, {Items} item(s), empower {Empower}, sealed {Sealed}, chest {Chest} ({Stage}).",
-            run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, empower, did.Sealed, did.Chest, after.Stage);
-
-        bool late = !did.Sealed && (!RiftRules.CanFight(after.Stage) || (after.Kind == RiftKind.Great && now >= after.ClosesAt));
-        var win = new RiftWinDto(rift.Id, rift.Kind, index, after.Stage, did.Sealed, did.Chest, late, empower);
-        return (new PveOutcome(PveError.None), new PveClaimResponse(
-            run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
-            rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(now), WorldRewardsBackAt: null,
-            Rift: win));
+        return (rewards, materials, goldBalance);
     }
 
     private static bool ContractMatches(string clientVersion, out PveOutcome mismatch)

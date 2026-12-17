@@ -1,14 +1,8 @@
-using System.Security.Claims;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
-using MuggaLuggaTD_2D.API.Controllers;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -110,17 +104,18 @@ public class OtherWorldTests : IDisposable
     {
         var (instance, _, _) = await SeedAsync(unlocked: false);
 
-        Assert.False(Assert.Single((await Worlds.ListAsync(instance, TestIds.Player)).Worlds).Unlocked);
+        Assert.False((await EarthOfAsync(instance, TestIds.Player)).Unlocked);
         Assert.True(await Worlds.UnlockAsync(instance, TestIds.Player, OtherWorld.Earth, "test"));
         Assert.False(await Worlds.UnlockAsync(instance, TestIds.Player, OtherWorld.Earth, "test"));
 
-        var earth = Assert.Single((await Worlds.ListAsync(instance, TestIds.Player)).Worlds);
-        Assert.Equal("earth", earth.World);
-        Assert.True(earth.Unlocked);
+        Assert.True((await EarthOfAsync(instance, TestIds.Player)).Unlocked);
         Assert.Single(await _db.PlayerOtherWorlds.ToListAsync());
         // Another player in the realm has not opened it.
-        Assert.False(Assert.Single((await Worlds.ListAsync(instance, "someone-else")).Worlds).Unlocked);
+        Assert.False((await EarthOfAsync(instance, "someone-else")).Unlocked);
     }
+
+    private async Task<OtherWorldDto> EarthOfAsync(Guid instance, string user) =>
+        (await Worlds.ListAsync(instance, user)).Worlds.Single(w => w.World == "earth");
 
     // -----------------------------------------------------------------
     // The portal and RECALL
@@ -292,58 +287,27 @@ public class OtherWorldTests : IDisposable
     }
 
     // -----------------------------------------------------------------
-    // A world that is not out yet (riftborn-world step 3a)
+    // The second world (riftborn-world step 2; its gate is RiftbornGateTests')
     // -----------------------------------------------------------------
 
     [Fact]
-    public void TheRiftbornsWorldIsKnown_ButNotOffered()
+    public void TheRiftbornsWorldIsOffered_AndKeepsNoUnlock()
     {
         Assert.True(OtherWorldRules.TryParseKey("riftborn", out var world));
         Assert.Equal(OtherWorldStyle.Road, OtherWorldRules.Info(world).Style);
-        Assert.False(OtherWorldRules.TryParseOffered("riftborn", out _));
-        Assert.True(OtherWorldRules.TryParseOffered("earth", out _));
-        Assert.Equal(new[] { OtherWorld.Earth }, OtherWorldRules.All.Select(w => w.World));
+        Assert.Equal(new[] { OtherWorld.Earth, OtherWorld.Riftborn }, OtherWorldRules.All.Select(w => w.World));
+        Assert.Equal(new[] { OtherWorld.Earth }, OtherWorldRules.All.Where(w => w.KeepsUnlock).Select(w => w.World));
     }
 
     [Fact]
-    public async Task NoCompanyStepsIntoAWorldThatIsNotOut()
+    public async Task TheEarthKingdomsUnlock_OpensNoOtherWorld()
     {
         var (instance, _, company) = await SeedAsync();
 
         var (outcome, _) = await Parties.PortalAsync(instance, TestIds.Player, company, new PartyPortalRequest("riftborn", Contract));
 
-        Assert.Equal(PartyError.SiteNotFound, outcome.Error);
+        Assert.Equal(PartyError.Sealed, outcome.Error);
         Assert.Null((await _db.PlayerParties.SingleAsync()).WorldId);
-    }
-
-    [Fact]
-    public async Task EvenOnADevelopmentServer_AWorldThatIsNotOutIsNeitherOpenedNorSealed()
-    {
-        var (instance, _, _) = await SeedAsync(unlocked: false);
-        var controller = new OtherWorldController(Worlds, new RealmMembershipService(_db), new DevelopmentServer(), null!, null!, null!, null!)
-        {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, TestIds.Player) }, "test"))
-                }
-            }
-        };
-
-        Assert.IsType<NotFoundObjectResult>((await controller.DebugUnlock(instance, "riftborn")).Result);
-        Assert.IsType<NotFoundObjectResult>((await controller.DebugSeal(instance, "riftborn")).Result);
-        Assert.Empty(await _db.PlayerOtherWorlds.ToListAsync());
-    }
-
-    private sealed class DevelopmentServer : IWebHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Development";
-        public string ApplicationName { get; set; } = "MuggaLuggaTD_2D.API";
-        public string ContentRootPath { get; set; } = string.Empty;
-        public string WebRootPath { get; set; } = string.Empty;
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private async Task<System.Text.Json.Nodes.JsonNode> WorldAsync(Guid instance) =>

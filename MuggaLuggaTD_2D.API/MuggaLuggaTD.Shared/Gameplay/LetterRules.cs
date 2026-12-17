@@ -135,6 +135,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// season. Detail: when it ends (UTC, round-trip). ⚑ until read, while it is still the season being played.
         /// </summary>
         SeasonEnding,
+
+        /// <summary>
+        /// The realm sealed its first Great Rift this season, and the way to the Riftborn's world is open (riftborn-world
+        /// §4.2). Actor: who sealed it. Region: where.
+        /// </summary>
+        RiftbornGate,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -203,6 +209,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.TalentsReset:
                 case LetterKind.GearTakenOff:
                 case LetterKind.SeasonEnding:
+                case LetterKind.RiftbornGate:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

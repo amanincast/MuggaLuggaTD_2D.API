@@ -73,7 +73,10 @@ public class PveController : ControllerBase
         var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => BeginByKindAsync(gameInstanceId, userId, request));
         var (outcome, runId, rift, bounty, cache, horde, delve) = HordeRules.IsSiteId(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
-            : await begin();
+            // The trial's row is the season's: it may not be written as the season closes.
+            : RiftbornWorldRules.IsGateSite(request.SiteId)
+                ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
+                : await begin();
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-BEGIN-DENY", $"user={userId} site={request.SiteId} {outcome.Error}: {outcome.Message}");
@@ -105,6 +108,11 @@ public class PveController : ControllerBase
         {
             var (outcome, runId, rift) = await _pve.BeginRiftAsync(gameInstanceId, userId, request);
             return (outcome, runId, rift, null, null, null, null);
+        }
+        if (RiftbornWorldRules.IsGateSite(request.SiteId))
+        {
+            var (outcome, runId, gate) = await _pve.BeginGateAsync(gameInstanceId, userId, request);
+            return (outcome, runId, gate, null, null, null, null);
         }
         if (BountyRules.IsSiteId(request.SiteId))
         {
@@ -180,6 +188,14 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-CLAIM",
                 $"user={userId} site={response.SiteId} rift={response.Rift.RiftId} sealed={response.Rift.SealedByMe} " +
                 $"chest={response.Rift.Chest} stage={response.Rift.Stage} xp={response.Experience} items={response.Items.Count}");
+            return Ok(response);
+        }
+
+        // Nor does a fight at the Riftborn's gate.
+        if (response?.Gate != null)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} gate={response.Gate.Place + 1} won={response.Gate.Won} " +
+                $"passed={response.Gate.Passed} xp={response.Experience} items={response.Items.Count}");
             return Ok(response);
         }
 

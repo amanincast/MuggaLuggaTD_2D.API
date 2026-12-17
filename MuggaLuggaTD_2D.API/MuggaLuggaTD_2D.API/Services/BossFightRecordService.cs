@@ -72,7 +72,7 @@ public class BossFightRecordService
             RecordedAt = now,
             FightKind = fightKind,
             Outcome = report.Outcome,
-            Tier = Math.Clamp(report.Tier, 1, 4),
+            Tier = Math.Clamp(report.Tier, 1, RiftbornWorldRules.HighestTier),
             Level = Math.Clamp(report.Level, 1, MaxLevel),
             Empower = run.RiftEmpower ?? 0,
             // Never longer than the run has been open.
@@ -103,7 +103,9 @@ public class BossFightRecordService
         : BountyRules.IsSiteId(locationId) ? "bounty"
         : TreasureMapRules.IsSiteId(locationId) ? "cache"
         : HordeRules.IsSiteId(locationId) ? "horde"
-        : locationId.StartsWith(OtherWorldRules.Prefix, StringComparison.Ordinal) ? "delve"
+        : RiftbornWorldRules.IsGateSite(locationId) ? "gate"
+        : DelveRules.IsSiteId(locationId) ? "delve"
+        : OtherWorldRules.IsOtherWorld(locationId) ? null
         : HordeRules.IsPackSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
         : "site";
 

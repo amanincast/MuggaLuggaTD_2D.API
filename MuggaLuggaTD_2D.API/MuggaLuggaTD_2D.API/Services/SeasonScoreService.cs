@@ -698,6 +698,7 @@ public class SeasonScoreService
         await RiftService.ResetRealmAsync(_context, instance.Id);
         // The delve goes back to the gate (earth-kingdom §5.2); the Earth Kingdom stays open.
         await DelveService.ResetRealmAsync(_context, instance.Id);
+        RiftbornWorldService.ResetRealm(_context, instance.Id);
 
         // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.
         foreach (var save in await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToListAsync())

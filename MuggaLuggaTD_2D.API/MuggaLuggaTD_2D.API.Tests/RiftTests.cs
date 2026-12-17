@@ -473,7 +473,7 @@ public class RiftTests : IDisposable
         var shares = await check.RiftContributions.ToListAsync();
         Assert.Equal(2, shares.Count);
         Assert.All(shares, s => Assert.Equal((1, (ItemRarityTypes?)ItemRarityTypes.Rare), (s.Wins, s.ChestRarity)));
-        Assert.Equal(new[] { "Great:Rare:sealed", "Great:Rare:won" }, (await check.Letters.ToListAsync()).Select(l => l.Detail).OrderBy(d => d));
+        Assert.Equal(new[] { "Great:Rare:sealed", "Great:Rare:won" }, (await check.Letters.Where(l => l.Kind != nameof(LetterKind.RiftbornGate)).ToListAsync()).Select(l => l.Detail).OrderBy(d => d));
     }
 
     // -----------------------------------------------------------------

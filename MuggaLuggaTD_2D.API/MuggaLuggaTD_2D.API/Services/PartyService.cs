@@ -393,7 +393,7 @@ public partial class PartyService
     {
         if (request.SharedContractVersion != SharedContract.Version)
             return (Mismatch, null);
-        if (!OtherWorldRules.TryParseOffered(request.World, out var target))
+        if (!OtherWorldRules.TryParseKey(request.World, out var target))
             return (new PartyOutcome(PartyError.SiteNotFound, "There is no such world."), null);
         var info = OtherWorldRules.Info(target);
 
@@ -404,8 +404,7 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
 
-        bool unlocked = await _context.PlayerOtherWorlds.AnyAsync(w =>
-            w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == info.Key);
+        bool unlocked = await OtherWorldService.IsOpenAsync(_context, gameInstanceId, userId, target, WorldRegionBlob.ReadAllRegions(world));
         var capital = CapitalOf(world, userId);
         var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
         bool inCapital = capital != null && party.WorldId == null
@@ -756,6 +755,25 @@ public partial class PartyService
                && string.Equals(SiteSpec.RegionIdOf(party.SiteId), regionId, StringComparison.Ordinal)
             ? party
             : null;
+    }
+
+    /// <summary>
+    /// The company, if it may fight at the Riftborn's gate: at rest in its player's capital, as the portal asks of one to send
+    /// through. Else why not, in the portal's words.
+    /// </summary>
+    public static async Task<(PlayerParty? Company, string? Why)> CompanyAtTheGateAsync(ApplicationDbContext context, JsonNode world,
+        Guid gameInstanceId, string userId, Guid? partyId)
+    {
+        var party = partyId == null ? null : await context.PlayerParties
+            .FirstOrDefaultAsync(p => p.Id == partyId && p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        if (party == null) return (null, "Choose a company to fight at the gate.");
+        if (SettleArrival(party, DateTime.UtcNow)) await context.SaveChangesAsync();
+
+        var capital = CapitalOf(world, userId);
+        bool inCapital = capital != null && party.WorldId == null && string.Equals(party.RegionId, capital.RegionId, StringComparison.Ordinal);
+        var why = OtherWorldRules.WhyNotSend(party.Name, true, party.State, party.AutoMode, party.CaravanQuestId != null,
+            MarchingArmy.ReadIds(party.CharacterIdsJson).Count, inCapital, OtherWorldRules.Info(OtherWorld.Riftborn).Name);
+        return why == null ? (party, null) : (null, why);
     }
 
     /// <summary>A company halted by an ambush or landed, noticed by a settle: its owner's letter.</summary>

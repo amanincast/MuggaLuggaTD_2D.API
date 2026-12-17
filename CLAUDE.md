@@ -190,6 +190,11 @@ faction per realm, and `FactionRaid` rows for what they do.
   fights abroad: `WhyCannotFightAsync(..., abroadMayFight: true)`). A win moves `PlayerDelves.Deepest` (`ReachAsync`); a loss
   keeps nothing. The season's end clears the realm (`ResetRealmAsync`). Since 2.9.0 (#12) a leg is level 10 + d/2 and its modifiers are drawn by place (a stat, then one hazard at most, Pitch Dark past 40); the hazards are client-side. `GET worlds/earth/delve`; debug
   `POST worlds/earth/delve/debug`. Unity `docs/systems/other-worlds.md`.
+- **The Riftborn's gate** (`RiftbornWorldService`, `WorldPveService.Gate`, next-direction #18, shared 2.34.0): open once a Great Rift is
+  sealed this season (`OpenedByAsync`, never stored); a player passes by winning three fights, `world:riftborn:1` to `3`, there or at a Great Rift
+  (`WonAsync`, the one answer to "has this player beaten a Heart this season"). The gate's own wins and each fight's fixed drops are in `RiftbornTravellers`,
+  cleared at the season's close. `OtherWorldService.IsOpenAsync` answers for any world: no `PlayerOtherWorlds` row is ever written for this one. Debug:
+  `POST worlds/riftborn/debug/gate {won}`. Unity `docs/systems/riftborn-world.md`.
 - **Delvers** (earth-kingdom #6): `GET leaderboards/delvers` (`LeaderboardService.DelversAsync`, live, each player's deepest in
   any realm, the earlier first on a tie); the delve state carries the realm's ten (`DelveStateDto.Realm`). The season's close
   writes `SeasonResult.DelveDepth` (read before `DelveService.ResetRealmAsync`) for the Chronicles and for `?view=alltime`
