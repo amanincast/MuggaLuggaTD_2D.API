@@ -35,9 +35,8 @@ public class SeasonScoreService
     /// One closing at a time per realm. Season end is reached by whichever request happens to arrive
     /// first, and two arriving together would otherwise both close it and reset the world twice.
     ///
-    /// <para>This is per-process, which is the honest scope of it: a second API instance would need a
-    /// database-level claim instead. The game does not run that way yet, and pretending otherwise
-    /// with a more elaborate mechanism would buy nothing real.</para>
+    /// <para>This is per-process. The close also locks the realm's row in the database, which is what stops a second API
+    /// instance; this only spares the requests of one process from queueing there.</para>
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> ClosingLocks = new();
 
@@ -58,6 +57,9 @@ public class SeasonScoreService
     /// <summary>Grants the season chest's piece; optional so tests can build this without it.</summary>
     private readonly ItemLedgerService? _items;
 
+    /// <summary>The realm's fights of two, closed with its season; optional so tests can build this without it.</summary>
+    private readonly CoopRooms? _coop;
+
     private static readonly Random Dice = new();
 
     public SeasonScoreService(
@@ -70,9 +72,11 @@ public class SeasonScoreService
         HiringService? hiring = null,
         IGameContentProvider? content = null,
         ItemLedgerService? items = null,
-        LetterService? letters = null)
+        LetterService? letters = null,
+        CoopRooms? coop = null)
     {
         _letters = letters;
+        _coop = coop;
         _hiring = hiring;
         _content = content;
         _items = items;
@@ -358,23 +362,26 @@ public class SeasonScoreService
     /// world request calls it. That is the point: without a scheduler, arriving traffic is what
     /// notices the bell, and the arithmetic is clamped to the closing time so a late arrival gets
     /// the same answer an on-time one would have.</para>
+    ///
+    /// <para><b>Call it first.</b> A close starts from a clean context, so whatever the caller had read or changed is let go.
+    /// Never call it holding a transaction or within a trade.</para>
     /// </summary>
     public async Task<bool> EnsureSeasonCurrentAsync(Guid gameInstanceId)
     {
-        var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        if (instance == null || !instance.SeasonHasExpired(DateTime.UtcNow)) return false;
+        if (!await HasExpiredAsync(gameInstanceId)) return false;
 
         var gate = ClosingLocks.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
 
         try
         {
-            // Re-read inside the gate: another request may have closed it while we waited, in which
-            // case the instance now points at a fresh season and there is nothing to do.
-            await _context.Entry(instance).ReloadAsync();
-            if (!instance.SeasonHasExpired(DateTime.UtcNow)) return false;
+            // Asked again inside the gate: another request may have closed it while we waited.
+            if (!await HasExpiredAsync(gameInstanceId)) return false;
 
-            await CloseSeasonAsync(instance);
+            var closed = await CloseWholeAsync(gameInstanceId);
+            if (closed == null) return false;
+
+            await TellAsync(closed);
             return true;
         }
         finally
@@ -383,7 +390,96 @@ public class SeasonScoreService
         }
     }
 
-    private async Task CloseSeasonAsync(GameInstance instance)
+    private async Task<bool> HasExpiredAsync(Guid gameInstanceId)
+    {
+        var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        return instance is { DeletedAt: null } && instance.SeasonHasExpired(DateTime.UtcNow);
+    }
+
+    /// <summary>What a close did, for those to be told once it is committed.</summary>
+    private sealed record Closed(GameInstance Instance, int Season, WorldViewGameData World, List<Letter> Letters);
+
+    /// <summary>
+    /// The close in one transaction (season-reset.md §5.4): it happens whole, or the old season stands and the next request
+    /// starts it again. One that loses a race starts over, up to <see cref="Concurrency.Tries"/> times.
+    ///
+    /// <para>It is a trade, waited for before the transaction like any other. Waited for inside it, this would hold every
+    /// purse in the realm while waiting for a trade that waits for one of them, and the database could not see that neither
+    /// will move. It also means one realm closes at a time, so many overdue at once cannot use up the database.</para>
+    /// </summary>
+    private Task<Closed?> CloseWholeAsync(Guid gameInstanceId) => BazaarService.OneTradeAtATimeAsync(async () =>
+    {
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                _context.ChangeTracker.Clear();
+                try
+                {
+                    return await Concurrency.TransactionAsync(_context, async () =>
+                    {
+                        if (_context.Database.IsRelational())
+                        {
+                            // A wait this long is a knot the database cannot see: give up, let go and start again.
+                            await _context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '10s'");
+                            // Another server closing this realm waits here, then finds it closed. NO KEY, so that rows
+                            // which only point at the realm (a letter, a run) can still be written meanwhile.
+                            await _context.Database.ExecuteSqlInterpolatedAsync(
+                                $"SELECT 1 FROM \"GameInstances\" WHERE \"Id\" = {gameInstanceId} FOR NO KEY UPDATE");
+                            // An order under way reaches its company before it is read, or finds the season turned after.
+                            // Written between the two, a march would keep whatever of it the reset saw no need to clear.
+                            await _context.Database.ExecuteSqlInterpolatedAsync(
+                                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
+                        }
+                        var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+                        return instance == null || !instance.SeasonHasExpired(DateTime.UtcNow) ? null : await CloseSeasonAsync(instance);
+                    });
+                }
+                catch (Exception lost) when (attempt < Concurrency.Tries && _context.Database.IsRelational() && Concurrency.IsLostRace(lost))
+                {
+                    _logger.LogWarning(lost, "Closing the season of {Instance} lost a race (try {Attempt}); starting it again.", gameInstanceId, attempt);
+                }
+            }
+        }
+        catch
+        {
+            // Nothing of a close that failed may be written by whatever this request does next.
+            _context.ChangeTracker.Clear();
+            throw;
+        }
+        finally
+        {
+            // Every trade waited this long.
+            _logger.LogInformation("Closing the season of {Instance} took {Milliseconds} ms.", gameInstanceId, since.ElapsedMilliseconds);
+        }
+    });
+
+    /// <summary>Tells everyone about a close that is committed. Nothing here can undo it, so nothing here fails the request.</summary>
+    private async Task TellAsync(Closed closed)
+    {
+        var realm = closed.Instance.Id;
+        try
+        {
+            await BroadcastSeasonEndedAsync(closed.Instance, closed.Season, closed.World);
+            // The rooms live in memory, with last season's heroes in them, and a fight's runs are gone.
+            foreach (var (room, fight) in _coop?.CloseRealm(realm) ?? new())
+            {
+                _sessionLog.Log("COOP-SEASON-END", $"room={room.Id} realm={realm} fight={fight?.ToString() ?? "none"}");
+                if (fight is not { } on) continue;
+                foreach (var seat in room.Seats.Where(s => !s.Out))
+                    await _hubContext.Clients.User(seat.UserId).SendAsync("CoopEnded", new CoopEndedNotification(room.Id, on, "gone", 0));
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Season {Season} of {Instance} closed, but not everyone could be told.", closed.Season, realm);
+        }
+        if (_letters != null) await _letters.DeliverAsync(closed.Letters);
+    }
+
+    /// <summary>The close itself, inside <see cref="CloseWholeAsync"/>'s transaction. It tells nobody.</summary>
+    private async Task<Closed> CloseSeasonAsync(GameInstance instance)
     {
         int closing = instance.SeasonNumber;
         var startedAt = instance.SeasonStartedAt;
@@ -498,6 +594,8 @@ public class SeasonScoreService
         _context.PlayerSiteClears.RemoveRange(_context.PlayerSiteClears.Where(c => c.GameInstanceId == instance.Id));
         // Every company comes out of auto mode (its orders named the old map's regions) and every wound heals.
         await AutoFightService.ResetRealmAsync(_context, instance.Id);
+        // And home, from the road, an ambush or another world.
+        await PartyService.ResetRealmAsync(_context, instance.Id, instance.SeasonNumber);
         _context.Sieges.RemoveRange(_context.Sieges.Where(s => s.GameInstanceId == instance.Id));
 
         // A new map is a new world, so everyone walks its First Steps (and earns its chest) again.
@@ -516,6 +614,10 @@ public class SeasonScoreService
         // The delve goes back to the gate (earth-kingdom §5.2); the Earth Kingdom stays open.
         await DelveService.ResetRealmAsync(_context, instance.Id);
 
+        // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.
+        foreach (var save in await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToListAsync())
+            save.Season = instance.SeasonNumber;
+
         await _context.SaveChangesAsync();
 
         // Its goods on the Bazaar go with the world (Mike, 2026-10-01); gold already earned is paid.
@@ -528,15 +630,17 @@ public class SeasonScoreService
         // Everyone starts the new season at zero, rated against the map they were just seated in.
         await SettleAllAsync(instance.Id, JsonNode.Parse(fresh.GameData), DateTime.UtcNow);
 
-        await BroadcastSeasonEndedAsync(instance, closing, fresh);
-
         // Every ranked player's letter (the inbox), kept through the reset: letters age out instead.
+        var letters = new List<Letter>();
         if (_letters != null)
         {
             foreach (var result in written)
-                await _letters.SendAsync(instance.Id, result.UserId, LetterKind.SeasonEnded, endedAt, $"season:{closing}:ended",
-                    subjectId: closing.ToString(), detail: $"{closing}|{result.Rank}|{result.ChestRarity?.ToString() ?? ""}");
+                if (await _letters.AddAsync(instance.Id, result.UserId, LetterKind.SeasonEnded, endedAt, $"season:{closing}:ended",
+                        subjectId: closing.ToString(), detail: $"{closing}|{result.Rank}|{result.ChestRarity?.ToString() ?? ""}") is { } letter)
+                    letters.Add(letter);
+            await _context.SaveChangesAsync();
         }
+        return new Closed(instance, closing, fresh, letters);
     }
 
     private async Task BroadcastSeasonEndedAsync(GameInstance instance, int closedSeason, WorldViewGameData world)

@@ -244,10 +244,11 @@ public partial class WorldPveService
         {
             return await AbandonCoreAsync(gameInstanceId, userId, request);
         }
-        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {
-            // A claim settled it first (ClaimedAt is a concurrency token): it was won, so nobody is Bloodied.
             _context.ChangeTracker.Clear();
+            if (await Seasons.TurnedSinceAsync(_context, gameInstanceId, lost.StartedAt)) throw new SeasonTurnedException(gameInstanceId, race);
+            // A claim settled it first (ClaimedAt is a concurrency token): it was won, so nobody is Bloodied.
             return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
         }
     }
@@ -308,9 +309,10 @@ public partial class WorldPveService
             if (_rifts != null && claimed.Item2?.Rift is { } rift) await _rifts.AnnounceAsync(rift.RiftId);
             return claimed;
         }
-        catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PveRun))
+        catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {
             _context.ChangeTracker.Clear();
+            if (await Seasons.TurnedSinceAsync(_context, gameInstanceId, lost.StartedAt)) throw new SeasonTurnedException(gameInstanceId, race);
             return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been claimed."), null, null);
         }
     }

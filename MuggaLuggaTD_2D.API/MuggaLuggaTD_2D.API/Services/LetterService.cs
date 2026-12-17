@@ -81,19 +81,7 @@ public class LetterService
                 }
             }
 
-            letter = new Letter
-            {
-                GameInstanceId = gameInstanceId,
-                UserId = userId,
-                Kind = kind.ToString(),
-                OccurredAt = occurredAt,
-                DedupKey = Clip(dedupKey, 120)!,
-                RegionId = Clip(regionId, 32),
-                SubjectId = Clip(subjectId, 64),
-                ActorName = Clip(actorName, 64),
-                Detail = Clip(detail, 200),
-                ItemIds = JoinIds(itemIds),
-            };
+            letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, regionId, subjectId, actorName, detail, itemIds);
             _context.Letters.Add(letter);
             await _context.SaveChangesAsync();
 
@@ -105,6 +93,47 @@ public class LetterService
             // Do not leave a failed letter tracked, or the next unrelated save would retry - and fail - it.
             if (letter != null) _context.Entry(letter).State = EntityState.Detached;
             _logger.LogWarning(ex, "Could not send letter {Kind} to {User} in instance {Instance}.", kind, userId, gameInstanceId);
+        }
+    }
+
+    private static Letter Write(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
+        string? regionId, string? subjectId, string? actorName, string? detail, IEnumerable<string>? itemIds) => new()
+    {
+        GameInstanceId = gameInstanceId,
+        UserId = userId,
+        Kind = kind.ToString(),
+        OccurredAt = occurredAt,
+        DedupKey = Clip(dedupKey, 120)!,
+        RegionId = Clip(regionId, 32),
+        SubjectId = Clip(subjectId, 64),
+        ActorName = Clip(actorName, 64),
+        Detail = Clip(detail, 200),
+        ItemIds = JoinIds(itemIds),
+    };
+
+    /// <summary>
+    /// A letter that is part of a larger change, written with it or not at all: the caller saves, and once that is
+    /// committed hands what this returned to <see cref="DeliverAsync"/>. Null when it was written before.
+    /// </summary>
+    public async Task<Letter?> AddAsync(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
+        string? subjectId = null, string? detail = null)
+    {
+        if (!IsPlayer(userId)) return null;
+        if (await _context.Letters.AnyAsync(l => l.UserId == userId && l.GameInstanceId == gameInstanceId && l.DedupKey == dedupKey))
+            return null;
+        var letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, null, subjectId, null, detail, null);
+        _context.Letters.Add(letter);
+        return letter;
+    }
+
+    /// <summary>Trims the inboxes of letters already stored and shows them to whoever is online. Never throws.</summary>
+    public async Task DeliverAsync(IEnumerable<Letter> letters)
+    {
+        foreach (var letter in letters)
+        {
+            try { await TrimAsync(letter.GameInstanceId, letter.UserId); }
+            catch (Exception ex) { _logger.LogWarning(ex, "Could not trim the letters of {User}.", letter.UserId); }
+            await PushAsync(letter);
         }
     }
 

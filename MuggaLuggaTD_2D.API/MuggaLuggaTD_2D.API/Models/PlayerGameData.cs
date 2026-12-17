@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MuggaLuggaTD_2D.API.Models;
 
-public class PlayerGameData
+public class PlayerGameData : Data.ISeasoned
 {
     [Key]
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -26,4 +26,8 @@ public class PlayerGameData
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    /// <inheritdoc/>
+    [ConcurrencyCheck]
+    public int Season { get; set; }
 }

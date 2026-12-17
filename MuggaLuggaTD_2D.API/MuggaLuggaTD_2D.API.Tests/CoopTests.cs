@@ -123,7 +123,8 @@ public class CoopTests
 
         public SeasonScoreService Seasons(ApplicationDbContext db) =>
             new(db, new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance),
-                new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), Hub, new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance);
+                new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), Hub, new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance,
+                coop: Rooms);
 
         public async Task<T> Ask<T>(Func<CoopService, Task<T>> ask)
         {
@@ -636,6 +637,36 @@ public class CoopTests
         rig.Clock.Advance(TimeSpan.FromSeconds(55));
         Good(await rig.ResultAsync(room, host.FightId, true));
         Assert.Equal(("won", "gone"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+    }
+
+    [PostgresFact]
+    public async Task AFightBegunWhileAnotherRequestClosesTheSeason_IsNotOpened()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        await using (var db = rig.Db())
+        {
+            var realm = await db.GameInstances.SingleAsync();
+            realm.SeasonStartedAt = DateTime.UtcNow.AddDays(-1 - realm.SeasonLengthDays);
+            await db.SaveChangesAsync();
+        }
+
+        await using var closing = rig.Db();
+        Task<bool>? close = null;
+        Task<CoopAnswer<CoopRoomDto>>? begin = null;
+        await BazaarService.OneTradeAtATimeAsync(async () =>   // the close has its realm and waits here, and the fight waits for it
+        {
+            close = rig.Seasons(closing).EnsureSeasonCurrentAsync(rig.Realm);
+            await Task.Delay(300);
+            begin = rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision)));
+            await Task.Delay(300);
+            return 0;
+        });
+        Assert.True(await close!);
+        Refused(await begin!, "new season");
+        Assert.Empty(await rig.RunsAsync());
+        Assert.Empty(rig.Rooms.All);
     }
 
     [Fact]

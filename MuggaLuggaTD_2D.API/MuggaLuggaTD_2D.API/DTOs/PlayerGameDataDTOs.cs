@@ -12,7 +12,9 @@ public record PlayerGameDataResponse(
     string UserId,
     object GameData,
     DateTime CreatedAt,
-    DateTime UpdatedAt
+    DateTime UpdatedAt,
+    /// <summary>The realm's season, which the game names in every request it makes after this (SeasonBellFilter).</summary>
+    int Season
 );
 
 public record PlayerGameDataListResponse(

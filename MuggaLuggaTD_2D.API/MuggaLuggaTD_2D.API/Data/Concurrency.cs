@@ -22,6 +22,22 @@ public static class Concurrency
     public static bool IsUniqueViolation(DbUpdateException failure) =>
         failure.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 
+    /// <summary>
+    /// Whether work that failed may simply be done again from the start: it lost a race for a row, was picked to break a
+    /// deadlock, or waited too long for a lock. Only for a caller that undid all of it, a whole transaction.
+    /// </summary>
+    public static bool IsLostRace(Exception failure)
+    {
+        for (Exception? at = failure; at != null; at = at.InnerException)
+            if (at is DbUpdateConcurrencyException or SeasonTurnedException or Npgsql.PostgresException
+                {
+                    SqlState: Npgsql.PostgresErrorCodes.DeadlockDetected or Npgsql.PostgresErrorCodes.SerializationFailure
+                        or Npgsql.PostgresErrorCodes.LockNotAvailable or Npgsql.PostgresErrorCodes.UniqueViolation
+                })
+                return true;
+        return false;
+    }
+
     public const int Tries = 3;
 
     /// <summary>

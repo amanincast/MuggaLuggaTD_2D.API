@@ -109,6 +109,7 @@ public partial class RiftService
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Could not advance the rifts of {Instance}.", realm);
+                _context.ChangeTracker.Clear();
             }
         }
         return changed;

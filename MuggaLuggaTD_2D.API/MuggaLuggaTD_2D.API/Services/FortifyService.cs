@@ -178,7 +178,7 @@ public class FortifyService
     }
 
     /// <summary>The sweep: every realm with works due.</summary>
-    public async Task<int> CompleteAllDueAsync()
+    public async Task<int> CompleteAllDueAsync(ILogger? logger = null)
     {
         var now = Clock();
         var realms = await _context.RegionFortifications
@@ -186,7 +186,16 @@ public class FortifyService
             .Select(f => f.GameInstanceId).Distinct().ToListAsync();
 
         int total = 0;
-        foreach (var realm in realms) total += await CompleteDueAsync(realm);
+        foreach (var realm in realms)
+        {
+            // One realm failing (its season closed under this sweep, say) does not stop the rest.
+            try { total += await CompleteDueAsync(realm); }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex, "The fortify sweep failed in realm {Realm}.", realm);
+                _context.ChangeTracker.Clear();
+            }
+        }
         return total;
     }
 
