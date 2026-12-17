@@ -743,6 +743,9 @@ A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-1
     from anything `Concurrency.RetryAsync` would save again. Only `RoadRecord.RowAsync` makes a progress row.
   - `PathAsync` writes and pays in `RealmLock.QueueAsync`: never call it inside a transaction (a march asks `IsMarchOutAsync`).
   - `AspNetUsers.RoadWalked` is written by `RoadRecord.RaiseAsync` alone; EF ignores it when the account is saved.
+  - **The Warlord of the Marches** (#25, shared 2.33.0, `WorldPveService.Marches.cs`): a run at `{regionId}:marches`, drawn and fought
+    from `MarchesRules`. Only a player whose road waits for him has a camp (`FirstStepsProgress.MarchesRegionId`). Each try copies the
+    last try's drops; the claim records the step and pays once, in one transaction, whoever holds the land by then.
 - **The Forge step and Old Hobb's gift** (ClickUp 21/22, shared 1.96.0): the Guided Path's `p-ascend` ("Ascend Hobb's
   gift") sits between "Send a company on its own" and the chest.
   - `POST first-steps/gift` gives, once and only while that step is current (`GuidedPathRules.GiftDue`), two Common
