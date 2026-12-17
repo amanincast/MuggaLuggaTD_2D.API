@@ -74,8 +74,9 @@ public class WarLogService
             _context.WarLog.Add(entry);
             await _context.SaveChangesAsync();
 
-            await _hubContext.Clients.Group(gameInstanceId.ToString())
-                .SendAsync("WarLogEntryAdded", ToResponse(entry));
+            var told = ToResponse(entry);
+            await _context.TellAsync(() => _hubContext.Clients.Group(gameInstanceId.ToString())
+                .SendAsync("WarLogEntryAdded", told));
         }
         catch (Exception ex)
         {

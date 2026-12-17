@@ -126,12 +126,17 @@ public partial class RiftService
         if (instance == null || instance.SeasonHasExpired(now)) return 0;
 
         int changed = 0;
-        var live = await _context.Rifts
+        var due = await _context.Rifts.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == instance.SeasonNumber &&
-                        (r.Stage == RiftStage.Omen || r.Stage == RiftStage.Open))
-            .ToListAsync();
-        foreach (var rift in live)
-            if (await MoveOnAsync(rift, now)) changed++;
+                        ((r.Stage == RiftStage.Omen && r.OpensAt <= now) ||
+                         ((r.Stage == RiftStage.Omen || r.Stage == RiftStage.Open) && r.ClosesAt <= now)))
+            .Select(r => r.Id).ToListAsync();
+        foreach (var rift in due)
+        {
+            // One that fails is undone whole and tried again by the next sweep; it does not hold the others up.
+            try { if (await MoveOnAsync(gameInstanceId, rift, now)) changed++; }
+            catch (Exception ex) when (ex is not SeasonTurnedException) { _logger.LogWarning(ex, "Rift {Rift} could not move on.", rift); }
+        }
         changed += await LapseHoldsAsync(gameInstanceId, now);
 
         var world = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
@@ -204,7 +209,13 @@ public partial class RiftService
     }
 
     /// <summary>One rift's stage, brought up to <paramref name="now"/>. False if nothing was due, or another request moved it first.</summary>
-    private async Task<bool> MoveOnAsync(Rift rift, DateTime now)
+    private Task<bool> MoveOnAsync(Guid gameInstanceId, Guid riftId, DateTime now) =>
+        // Its stage, what its eruption does to the land and the season's count of that are one change.
+        RealmLock.RunAsync(_context, gameInstanceId, async _ =>
+            await _context.Rifts.FirstOrDefaultAsync(r => r.Id == riftId && r.GameInstanceId == gameInstanceId) is { } rift
+            && await MoveOnCoreAsync(rift, now));
+
+    private async Task<bool> MoveOnCoreAsync(Rift rift, DateTime now)
     {
         var was = rift.Stage;
         if (rift.Stage == RiftStage.Omen && now >= rift.OpensAt) rift.Stage = RiftStage.Open;
@@ -223,17 +234,7 @@ public partial class RiftService
         }
         if (rift.Stage == was) return false;
 
-        try
-        {
-            await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // The scheduler and a read moved it at once; theirs is the same move, and they announce it.
-            await _context.Entry(rift).ReloadAsync();
-            return false;
-        }
-
+        await _context.SaveChangesAsync();
         if (rift.Stage == RiftStage.Erupted) await EruptAsync(rift);
         await AnnounceStageAsync(rift, was);
         return true;
@@ -247,18 +248,11 @@ public partial class RiftService
     private async Task EruptAsync(Rift rift)
     {
         if (_factions == null) return;
-        try
-        {
-            int landErupted = await _context.Rifts.AsNoTracking().CountAsync(r =>
-                r.GameInstanceId == rift.GameInstanceId && r.SeasonNumber == rift.SeasonNumber && r.Id != rift.Id &&
-                (r.Eruption == RiftEruption.Seized || r.Eruption == RiftEruption.Besieged));
-            rift.Eruption = await _factions.EruptAsync(rift.GameInstanceId, rift.RegionId, landErupted, rift.ClosesAt);
-            await _context.SaveChangesAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "The eruption of rift {Rift} could not seat the Riftborn.", rift.Id);
-        }
+        int landErupted = await _context.Rifts.AsNoTracking().CountAsync(r =>
+            r.GameInstanceId == rift.GameInstanceId && r.SeasonNumber == rift.SeasonNumber && r.Id != rift.Id &&
+            (r.Eruption == RiftEruption.Seized || r.Eruption == RiftEruption.Besieged));
+        rift.Eruption = await _factions.EruptAsync(rift.GameInstanceId, rift.RegionId, landErupted, rift.ClosesAt);
+        await _context.SaveChangesAsync();
     }
 
     /// <summary>The war log, letters and broadcast for a rift that has just moved from <paramref name="was"/>.</summary>
@@ -735,7 +729,9 @@ public partial class RiftService
     private static DateTime Utc(DateTime at) => DateTime.SpecifyKind(at, DateTimeKind.Utc);
     private static DateTime? Utc(DateTime? at) => at == null ? null : Utc(at.Value);
 
-    private async Task BroadcastAsync(Rift rift)
+    private Task BroadcastAsync(Rift rift) => _context.TellAsync(() => BroadcastNowAsync(rift));
+
+    private async Task BroadcastNowAsync(Rift rift)
     {
         try
         {
@@ -828,7 +824,7 @@ public partial class RiftService
         if (rift.Stage == RiftStage.Omen) rift.OpensAt = now;
         rift.ClosesAt = now;
         await _context.SaveChangesAsync();
-        await MoveOnAsync(rift, now);
+        await MoveOnAsync(rift.GameInstanceId, rift.Id, now);
     }
 
     /// <summary>

@@ -289,7 +289,9 @@ public class LetterService
         await _context.SaveChangesAsync();
     }
 
-    private async Task PushAsync(Letter letter)
+    private Task PushAsync(Letter letter) => _context.TellAsync(() => PushNowAsync(letter));
+
+    private async Task PushNowAsync(Letter letter)
     {
         if (_hub == null) return;
         try

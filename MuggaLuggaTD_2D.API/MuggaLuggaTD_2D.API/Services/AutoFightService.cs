@@ -366,6 +366,35 @@ public class AutoFightService
     /// </summary>
     public async Task SettleAsync(Guid gameInstanceId, string userId)
     {
+        // On its own it is undone whole when it loses a race for a row, so it simply runs again.
+        bool alone = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null;
+        for (int tries = 1; ; tries++)
+        {
+            try
+            {
+                await SettleOnceAsync(gameInstanceId, userId);
+                return;
+            }
+            catch (Exception lost) when (alone && tries < Concurrency.Tries && lost is not SeasonTurnedException && Concurrency.IsLostRace(lost))
+            {
+                _context.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Holds a player's companies until the transaction ends, before anything else of theirs: their settling takes them
+    /// first too, so a claim that pays them and settles the realm can't cross it.
+    /// </summary>
+    public static async Task HoldCompaniesAsync(ApplicationDbContext context, Guid gameInstanceId, string userId)
+    {
+        if (context.Database.IsRelational())
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"UserId\" = {userId} ORDER BY \"Id\" FOR UPDATE");
+    }
+
+    private async Task SettleOnceAsync(Guid gameInstanceId, string userId)
+    {
         if (!await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode))
             return;
 

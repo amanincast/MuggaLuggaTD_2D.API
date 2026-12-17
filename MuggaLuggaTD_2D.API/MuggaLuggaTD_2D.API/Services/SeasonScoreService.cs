@@ -102,11 +102,48 @@ public class SeasonScoreService
     /// </summary>
     public async Task SettleAllAsync(Guid gameInstanceId, JsonNode? world = null, DateTime? at = null)
     {
+        // Part of a larger change: all of it lands with that change, or none of it.
+        if (InTransaction)
+        {
+            await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                await HoldAutoCompaniesAsync(gameInstanceId);
+                if (await SettleScoresAsync(gameInstanceId, world, at) is { } settled && _hiring != null)
+                    await _hiring.SettleAllAsync(gameInstanceId, settled.Regions, settled.Until);
+                return true;
+            });
+            return;
+        }
+
+        // On its own it waits its turn, so a map read before a capture can't write the old rates back after it. The workers
+        // come after, against the map as it is by then: holding every purse while waiting for them, this could meet a
+        // player's companies settling the other way round.
+        var done = await RealmLock.QueueAsync(_context, gameInstanceId, () => SettleScoresAsync(gameInstanceId, world, at));
+        if (done != null && _hiring != null)
+            await _hiring.SettleAllAsync(gameInstanceId, world == null ? null : done.Value.Regions, done.Value.Until);
+    }
+
+    private bool InTransaction =>
+        _context.HeldRealm != null || (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null);
+
+    /// <summary>The companies on auto settle their own pay (AutoFightService), companies first: taken first here too, the two can't cross.</summary>
+    private async Task HoldAutoCompaniesAsync(Guid gameInstanceId)
+    {
+        if (_context.Database.IsRelational())
+            await _context.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"AutoMode\" ORDER BY \"Id\" FOR UPDATE");
+    }
+
+    /// <summary>Everyone's points and gold, and the rates they earn at from here. Null when there is no such realm.</summary>
+    private async Task<(IReadOnlyList<WorldRegionData> Regions, DateTime Until)?> SettleScoresAsync(Guid gameInstanceId, JsonNode? world, DateTime? at)
+    {
+        await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
+        await Concurrency.RefreshAsync<FactionSeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
         var instance = await _context.GameInstances
             .Include(g => g.PlayerGameData)
             .FirstOrDefaultAsync(g => g.Id == gameInstanceId);
 
-        if (instance == null) return;
+        if (instance == null) return null;
 
         world ??= await LoadWorldAsync(gameInstanceId);
         var regions = WorldRegionBlob.ReadAllRegions(world);
@@ -136,9 +173,9 @@ public class SeasonScoreService
         // and a future sixth caller cannot forget to settle one of them.
         await _gold.SettleAllAsync(gameInstanceId, regions, scores.Keys, until);
 
-        // Workers too: what they gathered is paid up to the same instant, and a region that just
+        // Workers too (by the caller): what they gathered is paid up to the same instant, and a region that just
         // changed hands sends the workers of its former holder home.
-        if (_hiring != null) await _hiring.SettleAllAsync(gameInstanceId, regions, until);
+        return (regions, until);
     }
 
     /// <summary>
@@ -153,30 +190,19 @@ public class SeasonScoreService
     {
         if (points <= 0 || string.IsNullOrEmpty(userId)) return;
 
-        // One award at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in
-        // the same second) could write the other's points away. Inside a transaction the caller may already hold rows the
-        // turn's holder wants, so there it goes ahead as before.
-        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        // One at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in the
+        // same second) could write the other's points away.
+        await SettleAllAsync(gameInstanceId, world);
+        await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
         {
-            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
-            return;
-        }
-        var turn = AwardTurns.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
-        await turn.WaitAsync();
-        try
-        {
-            await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
-            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
-        }
-        finally { turn.Release(); }
+            await AwardNowAsync(gameInstanceId, userId, deed, points);
+            return true;
+        });
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> AwardTurns = new();
-
-    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points, JsonNode? world)
+    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points)
     {
-        await SettleAllAsync(gameInstanceId, world);
-
+        await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return;
 

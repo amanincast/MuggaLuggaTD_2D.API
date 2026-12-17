@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 
@@ -68,11 +69,13 @@ public partial class FactionService
     /// Debug only: hands one of the faction's regions to a neighbour, a player (not by their capital) or another
     /// faction, as a conquest would. Returns its id, or null when nothing it holds borders anyone.
     /// </summary>
-    private async Task<string?> LoseBorderRegionAsync(Guid gameInstanceId, FactionId faction, DateTime now)
+    private Task<string?> LoseBorderRegionAsync(Guid gameInstanceId, FactionId faction, DateTime now) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => LoseBorderRegionCoreAsync(realm, faction, now));
+
+    private async Task<string?> LoseBorderRegionCoreAsync(RealmLock realm, FactionId faction, DateTime now)
     {
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (worldRow == null || string.IsNullOrEmpty(worldRow.GameData)) return null;
-        var world = JsonNode.Parse(worldRow.GameData);
+        var world = await realm.LoadMapAsync();
+        if (world == null) return null;
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var byHex = regions.ToDictionary(r => r.Hex);
 
@@ -91,9 +94,7 @@ public partial class FactionService
                 else
                     continue;
 
-                worldRow.GameData = world!.ToJsonString();
-                worldRow.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
+                await realm.SaveMapAsync(_hub);
                 return region.RegionId;
             }
         }

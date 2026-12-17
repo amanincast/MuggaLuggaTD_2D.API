@@ -144,7 +144,12 @@ public class QuestService
     {
         try
         {
-            return await Concurrency.TransactionAsync(_context, () => HandInCoreAsync(gameInstanceId, userId, questId));
+            // It may be the deed that reaches the realm's goal, which pays everyone: it waits its turn before it holds a thing.
+            return await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+                return await HandInCoreAsync(gameInstanceId, userId, questId);
+            });
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PlayerQuest))
         {

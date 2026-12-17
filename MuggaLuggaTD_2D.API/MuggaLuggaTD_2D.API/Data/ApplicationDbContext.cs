@@ -72,6 +72,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
     // Hardening 4: every update to a revisioned row raises its revision, which is the row's
     // concurrency token, so the second of two racing writes is refused instead of overwriting.
+    /// <summary>The realm this context holds (<see cref="RealmLock"/>), or null.</summary>
+    internal RealmLock? HeldRealm { get; set; }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         RaiseRevisions();
@@ -108,8 +111,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     private void RefuseAnotherSeasonsMap()
     {
         foreach (var entry in ChangeTracker.Entries<WorldViewGameData>())
+        {
             if (Seasons.IsAnotherSeasonsMap(entry))
                 throw new SeasonTurnedException(entry.Entity.GameInstanceId);
+            // A map changed without the realm's lock could write over somebody else's change. The season's close holds the
+            // same row and brings a new map, with its season.
+            if (HeldRealm == null && entry.State == EntityState.Modified && Database.IsRelational()
+                && entry.Property(w => w.GameData).IsModified && !entry.Property(w => w.Season).IsModified)
+                throw new InvalidOperationException("A realm's map is changed through RealmLock and RealmMap only.");
+        }
     }
 
     private static EntityEntry? Seasoned(DbUpdateConcurrencyException lost) =>

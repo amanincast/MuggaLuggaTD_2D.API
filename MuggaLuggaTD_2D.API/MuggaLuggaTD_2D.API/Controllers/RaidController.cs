@@ -63,6 +63,11 @@ public class RaidController : ControllerBase
         // Marching after the bell would score into a season that has already been settled.
         await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
 
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => RaidCoreAsync(realm, gameInstanceId, userId, request));
+    }
+
+    private async Task<ActionResult<RegionRaidResponse>> RaidCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, RegionRaidRequest request)
+    {
         var (outcome, updatedWorld) = await _raids.RaidAsync(gameInstanceId, userId, request);
 
         if (!outcome.Succeeded)
@@ -79,7 +84,7 @@ public class RaidController : ControllerBase
                 new { message = "The raid resolved without producing world state." });
         }
 
-        await PersistAndBroadcastAsync(gameInstanceId, updatedWorld);
+        await realm.SaveMapAsync(_hubContext);
 
         var r = outcome.Response;
         _sessionLog.Log("RAID",
@@ -131,24 +136,6 @@ public class RaidController : ControllerBase
             => StatusCode(StatusCodes.Status429TooManyRequests, new { message = outcome.Message }),
         _ => BadRequest(new { message = outcome.Message })
     };
-
-    /// <summary>
-    /// Writes the server-mutated world back and notifies everyone in the instance, so a defender
-    /// sees their resolve drop without polling. Mirrors what PveController does on a claim.
-    /// </summary>
-    private async Task PersistAndBroadcastAsync(Guid gameInstanceId, JsonNode world)
-    {
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return;
-
-        row.GameData = world.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
-
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hubContext.Clients.Group(gameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(gameInstanceId, payload, row.UpdatedAt));
-    }
 
     private async Task<bool> HasAccessToGameInstance(Guid gameInstanceId, string userId)
     {

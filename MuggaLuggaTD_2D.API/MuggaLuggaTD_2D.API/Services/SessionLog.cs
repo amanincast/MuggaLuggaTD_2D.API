@@ -56,10 +56,15 @@ public class SessionLog : ISessionLog
         // One entry, one line: some of what is logged came from a client, and must not be able to start another.
         var words = message.ReplaceLineEndings(" ");
         var line = $"{Timestamp()} {category} {words}{System.Environment.NewLine}";
+        if (!Data.HeldLines.Keep(() => Write(line))) Write(line);
+    }
+
+    private void Write(string line)
+    {
         try
         {
             lock (_gate)
-                File.AppendAllText(_path, line, Encoding.UTF8);
+                File.AppendAllText(_path!, line, Encoding.UTF8);
         }
         catch
         {

@@ -74,15 +74,17 @@ public class HordeReturnService
     /// One realm's sweep. <paramref name="force"/> (Combat Debug) acts on one region now: "gather", "scatter",
     /// "hold", "fall" or "lapse".
     /// </summary>
-    public async Task<Outcome> SweepAsync(Guid gameInstanceId, DateTime now, string? forceRegionId = null, string? force = null)
+    public Task<Outcome> SweepAsync(Guid gameInstanceId, DateTime now, string? forceRegionId = null, string? force = null) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => SweepCoreAsync(realm, gameInstanceId, now, forceRegionId, force));
+
+    private async Task<Outcome> SweepCoreAsync(RealmLock realm, Guid gameInstanceId, DateTime now, string? forceRegionId, string? force)
     {
         var done = new List<string>();
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null || string.IsNullOrEmpty(row.GameData)) return new Outcome(done, false);
+        var world = await realm.LoadMapAsync();
+        if (world == null) return new Outcome(done, false);
         var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return new Outcome(done, false);
 
-        var world = JsonNode.Parse(row.GameData);
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var invaded = await InvadedAsync(gameInstanceId, regions);
         var letters = new List<(string UserId, LetterKind Kind, string RegionId, string Subject, string? Detail)>();
@@ -228,12 +230,9 @@ public class HordeReturnService
 
         if (!changed) return new Outcome(done, false);
 
-        row.GameData = world!.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+        await realm.SaveMapAsync(_hub);
         // Fallen or lapsed land changes what its holder earns (as a siege's fall does).
         if (holdings && _seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, now);
-        await BroadcastWorldAsync(row);
 
         if (_letters != null)
         {
@@ -284,13 +283,5 @@ public class HordeReturnService
         if (ids.Count == 0) return 0;
         var muster = await MarchingArmy.MusterAsync(_context, _content, _logger, gameInstanceId, userId, world, ids);
         return muster.Power;
-    }
-
-    private async Task BroadcastWorldAsync(WorldViewGameData row)
-    {
-        if (_hub == null) return;
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hub.Clients.Group(row.GameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(row.GameInstanceId, payload, row.UpdatedAt));
     }
 }

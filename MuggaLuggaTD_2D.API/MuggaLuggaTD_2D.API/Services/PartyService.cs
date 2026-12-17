@@ -1120,8 +1120,12 @@ public partial class PartyService
         // so a grant failing part-way leaves the fight to settle again.
         try
         {
-            return await Concurrency.TransactionAsync(_context,
-                () => ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request));
+            // It may be the deed that reaches the realm's goal (see QuestService.HandInAsync).
+            return await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+                return await ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request);
+            });
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {

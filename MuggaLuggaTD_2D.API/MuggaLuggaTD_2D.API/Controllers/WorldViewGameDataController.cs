@@ -129,14 +129,18 @@ public class WorldViewGameDataController : ControllerBase
         }
 
         var gameDataJson = JsonSerializer.Serialize(request.GameData);
-        var existingData = await _context.WorldViewGameData
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var existingData = await RealmLock.RunAsync(_context, gameInstanceId, async _ =>
+        {
+            var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+            if (row == null) return null;
+            row.GameData = gameDataJson;
+            row.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return row;
+        });
 
         if (existingData != null)
         {
-            existingData.GameData = gameDataJson;
-            existingData.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
 
             await _hubContext.Clients.Group(gameInstanceId.ToString())
                 .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
