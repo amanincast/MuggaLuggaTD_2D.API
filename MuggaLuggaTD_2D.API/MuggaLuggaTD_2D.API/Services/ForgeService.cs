@@ -70,7 +70,7 @@ public class ForgeService
     public Task<ForgeOutcome> TemperAsync(Guid realm, string userId, string? itemId) =>
         RunAsync(realm, userId, itemId, async item =>
         {
-            int level = await HighestHeroLevelAsync(realm, userId);
+            int level = await MarchingArmy.HighestHeroLevelAsync(_context, realm, userId, _logger);
             if (ForgeRules.CantTemper(item, level) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
 
             var cost = ForgeRules.TemperCost(item);
@@ -349,14 +349,6 @@ public class ForgeService
     private List<AffinityTypes> CrystalAffinities() =>
         _content.Materials.Where(m => m.Category == MaterialCategory.AffinityCrystal && m.AffinityType.HasValue)
             .Select(m => m.AffinityType!.Value).Distinct().OrderBy(a => a).ToList();
-
-    /// <summary>The level of the player's best hero, from their stored save.</summary>
-    private async Task<int> HighestHeroLevelAsync(Guid realm, string userId)
-    {
-        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, userId);
-        var levels = save?.Characters?.Where(c => c != null).Select(c => (int)Math.Max(1, c.Level)).ToList();
-        return levels == null || levels.Count == 0 ? 1 : levels.Max();
-    }
 
     // -----------------------------------------------------------------
     // Debug (Development only; Combat Debug → Forge)

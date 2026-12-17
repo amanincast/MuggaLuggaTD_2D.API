@@ -325,7 +325,8 @@ public class MarketplaceTests : IDisposable
         await Bazaar.ListMaterialAsync(Emberhold, Seller, Essence, 12);
         await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("blade-1") }, "test");
         var (_, blade) = await Bazaar.ListEquipmentAsync(Emberhold, Seller, "blade-1");
-        await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, blade!.Id, null);
+        await _db.AddPlayerSaveAsync(Frostmere, Buyer, """{"Characters":[{"Id":"a","Level":30}]}""");
+        Assert.True((await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, blade!.Id, null)).Outcome.Succeeded);
 
         var (materials, gear) = await Bazaar.DemandAsync();
         Assert.Equal(12, materials.Single(d => d.Name == Essence).Sold);

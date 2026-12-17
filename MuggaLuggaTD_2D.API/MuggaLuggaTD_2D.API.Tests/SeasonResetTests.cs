@@ -399,4 +399,43 @@ public class SeasonResetTests : IDisposable
         // Nothing that names a realm may be waved through as nobody's.
         Assert.Empty(SeasonTables.All.Where(t => t.Value.Fate == SeasonFate.NotARealms && t.Key.GetProperty("GameInstanceId") != null && t.Value.Why == "").Select(t => t.Key.Name));
     }
+
+    // -----------------------------------------------------------------
+    // The keepsake (D13)
+    // -----------------------------------------------------------------
+
+    private const string Treasures = """
+        [{"Id":"a","ItemName":"Pot","ItemType":1,"Rarity":0,"PowerTier":1},{"Id":"b","ItemName":"Cinder Helm","ItemType":1,"Rarity":4,"PowerTier":7}]
+        """;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSeasonsBestHeroAndPiece_AreRemembered_AndToldToTheirPlayerAlone(bool inFull)
+    {
+        var strong = Hero("m1", "Mage_1", 30);
+        strong["CharacterName"] = new string('R', 80);
+        var realm = await OverdueAsync(_db, save: new JsonObject
+        {
+            ["Characters"] = new JsonArray(Hero("w1", "Warrior_1", 3), strong), ["InventoryItems"] = JsonNode.Parse(Treasures),
+        }.ToJsonString());
+        var seasons = Seasons(_db, inFull ? Always : new SeasonSettings());
+        Assert.True(await seasons.EnsureSeasonCurrentAsync(realm));
+
+        var page = (await seasons.EndedForAsync(realm, Player, unseenOnly: true))!;
+        Assert.EndsWith("R, level 30", page.Mine!.BestHero);
+        Assert.Equal(64, page.Mine.BestHero!.Length);
+        Assert.Equal($"{(ItemRarityTypes)4} Cinder Helm, tier 7", page.Mine.BestPiece);
+        Assert.All(page.FinalTable, row => Assert.Null(row.BestHero ?? row.BestPiece));
+        Assert.Equal(page.Mine.BestPiece, (await seasons.HistoryForUserAsync(Player)).Single().BestPiece);
+    }
+
+    [Fact]
+    public async Task ASaveThatCannotBeRead_LeavesNoKeepsake_AndTheSeasonStillCloses()
+    {
+        var realm = await OverdueAsync(_db, save: "{ not a save");
+        Assert.True(await Seasons(_db).EnsureSeasonCurrentAsync(realm));
+        var result = await _db.SeasonResults.AsNoTracking().FirstAsync(r => r.UserId == Player);
+        Assert.Null(result.BestHero ?? result.BestPiece);
+    }
 }

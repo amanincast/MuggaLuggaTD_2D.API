@@ -113,7 +113,7 @@ public static class MarchingArmy
     /// the same saved roster rather than against whatever the request claimed.
     /// </summary>
     public static async Task<UserSaveData?> LoadPlayerSaveAsync(
-        ApplicationDbContext context, ILogger logger, Guid gameInstanceId, string userId)
+        ApplicationDbContext context, ILogger? logger, Guid gameInstanceId, string userId)
     {
         var row = await context.PlayerGameData
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
@@ -129,8 +129,15 @@ public static class MarchingArmy
         }
         catch (Newtonsoft.Json.JsonException ex)
         {
-            logger.LogWarning(ex, "Could not read player save for {UserId} in instance {Instance}.", userId, gameInstanceId);
+            logger?.LogWarning(ex, "Could not read player save for {UserId} in instance {Instance}.", userId, gameInstanceId);
             return null;
         }
+    }
+
+    /// <summary>The level of the player's best hero in a realm, from their stored save; 1 when there is none to read.</summary>
+    public static async Task<int> HighestHeroLevelAsync(ApplicationDbContext context, Guid realm, string userId, ILogger? logger = null)
+    {
+        var save = await LoadPlayerSaveAsync(context, logger, realm, userId);
+        return save?.Characters?.Where(c => c != null).Select(c => (int)Math.Max(1, c.Level)).DefaultIfEmpty(1).Max() ?? 1;
     }
 }

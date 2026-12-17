@@ -466,6 +466,8 @@ namespace MuggaLuggaTD.Shared
         //   server paid. Nothing changes before Season:FullResetFrom.
         // 2.28.0 - What the player sees of the reset (next-direction #53; Mike 2026-12-16): LetterKind.SeasonEnding, sent
         //   SeasonResetRules.Notice (three days) before a season that ends in a full reset.
-        public const string Version = "2.28.0";
+        // 2.29.0 - The Bazaar sells gear only up to the tier the buyer's best hero could temper to (next-direction #54; Mike
+        //   2026-12-16): BazaarAssay.TooStrongFor. Selling and materials are not limited.
+        public const string Version = "2.29.0";
     }
 }

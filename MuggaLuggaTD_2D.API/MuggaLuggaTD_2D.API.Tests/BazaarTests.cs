@@ -47,6 +47,18 @@ public class BazaarTests : IDisposable
         foreach (var realm in new[] { Emberhold, Frostmere })
             foreach (var player in new[] { Seller, Rival })
                 Gold.GrantAsync(realm, player, Purse, "test").GetAwaiter().GetResult();
+
+        // And every buyer has a hero the sword of these tests is sold to.
+        foreach (var realm in new[] { Emberhold, Frostmere })
+            foreach (var player in new[] { Rival, Buyer })
+                Best(realm, player, 9).GetAwaiter().GetResult();
+    }
+
+    private async Task Best(Guid realm, string player, int level)
+    {
+        _db.PlayerGameData.RemoveRange(_db.PlayerGameData.Where(p => p.GameInstanceId == realm && p.UserId == player));
+        await _db.SaveChangesAsync();
+        await _db.AddPlayerSaveAsync(realm, player, $$"""{"Characters":[{"Id":"a","Level":1},{"Id":"b","Level":{{level}}}]}""");
     }
 
     /// <summary>What each seller starts with in each world, for deposits.</summary>
@@ -410,5 +422,59 @@ public class BazaarTests : IDisposable
         // Another world's goods are untouched.
         var left = Assert.Single(await Bazaar.MaterialsAsync(Buyer));
         Assert.Equal("Legendary Shard", left.Name);
+    }
+
+    // -----------------------------------------------------------------
+    // Who may buy gear (season-reset.md §6)
+    // -----------------------------------------------------------------
+
+    /// <summary>The limit is the Forge's: whatever tier a best hero could temper to, the Bazaar sells them.</summary>
+    [Fact]
+    public void GearIsSold_UpToTheTierTheForgeWouldTemperTo()
+    {
+        for (int tier = 1; tier <= 10; tier++)
+            for (int level = 1; level <= 35; level++)
+            {
+                var item = Sword("a");
+                item.PowerTier = (ItemPowerTier)tier;
+                Assert.Equal(tier <= ForgeRules.TemperCap(level), BazaarAssay.TooStrongFor(item, level) == null);
+            }
+    }
+
+    [Fact]
+    public async Task GearAboveTheBuyersBestHero_IsRefused_SayingThatItIsTheLevel_AndCostsNothing()
+    {
+        await Ledger.GrantAsync(Emberhold, Seller, new[] { Sword("blade") }, "test");
+        var (listed, listing) = await Bazaar.ListEquipmentAsync(Emberhold, Seller, "blade");
+        Assert.True(listed.Succeeded);
+        await Best(Frostmere, Buyer, 8);
+
+        // Not even the gold for it: the level is still what is said.
+        var poor = await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, listing!.Id, null);
+        Assert.Equal(BazaarError.TooStrong, poor.Outcome.Error);
+        await Gold.GrantAsync(Frostmere, Buyer, 100_000, "test");
+        var refused = await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, listing.Id, null);
+        Assert.Equal("The Bazaar sells tier 4 gear once one of your heroes is level 9. Your best is level 8.", refused.Outcome.Message);
+        Assert.Equal(100_000, await Gold.BalanceAsync(Frostmere, Buyer));
+
+        // A strong hero in another realm does not count: the piece would arrive here.
+        await Best(Emberhold, Buyer, 30);
+        Assert.False((await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, listing.Id, null)).Outcome.Succeeded);
+
+        await Best(Frostmere, Buyer, 9);
+        Assert.True((await Bazaar.BuyEquipmentAsync(Frostmere, Buyer, listing.Id, null)).Outcome.Succeeded);
+    }
+
+    [Fact]
+    public async Task SomeoneWithNoHeroesYet_CountsAsLevelOne()
+    {
+        var plain = Sword("plain");
+        plain.PowerTier = ItemPowerTier.Tier1;
+        await Ledger.GrantAsync(Emberhold, Seller, new[] { plain, Sword("blade") }, "test");
+        var (_, first) = await Bazaar.ListEquipmentAsync(Emberhold, Seller, "plain");
+        var (_, second) = await Bazaar.ListEquipmentAsync(Emberhold, Seller, "blade");
+        await Gold.GrantAsync(Frostmere, "stranger", 100_000, "test");
+        Assert.True((await Bazaar.BuyEquipmentAsync(Frostmere, "stranger", first!.Id, null)).Outcome.Succeeded);
+        Assert.Equal(BazaarError.TooStrong, (await Bazaar.BuyEquipmentAsync(Frostmere, "stranger", second!.Id, null)).Outcome.Error);
     }
 }

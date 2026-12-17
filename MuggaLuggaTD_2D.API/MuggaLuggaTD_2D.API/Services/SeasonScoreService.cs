@@ -331,7 +331,7 @@ public class SeasonScoreService
             .Take(limit)
             .ToListAsync();
 
-        return results.Select(ToEntry).ToList();
+        return results.Select(r => WithKeepsake(ToEntry(r), r)).ToList();
     }
 
     /// <summary>The final table of a season that has already closed.</summary>
@@ -620,6 +620,7 @@ public class SeasonScoreService
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
                 result.FullReset = inFull;
+                (result.BestHero, result.BestPiece) = await KeepsakeAsync(instance.Id, score.UserId);
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
@@ -700,6 +701,33 @@ public class SeasonScoreService
         return new Closed(instance, closing, fresh, letters);
     }
 
+    /// <summary>
+    /// What the player is remembered by, read before a full reset takes it (D13). A save that cannot be read leaves none:
+    /// words must not keep a season from closing.
+    /// </summary>
+    private async Task<(string? Hero, string? Piece)> KeepsakeAsync(Guid realm, string userId)
+    {
+        // Outside the try: a lost race with the database is the close's to start over.
+        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, userId);
+        try
+        {
+            var hero = save?.Characters?.Where(c => c != null && !string.IsNullOrWhiteSpace(c.CharacterName))
+                .MaxBy(c => PartyPowerCalculator.CalculateCharacterPower(c, save.InventoryItems, _content?.AbilityTemplates, _content?.Signatures));
+            var piece = save?.InventoryItems?.Where(i => i != null && ForgeRules.IsForgeable(i) && !string.IsNullOrWhiteSpace(i.ItemName))
+                .MaxBy(PartyPowerCalculator.CalculateItemPower);
+            return (hero == null ? null : Named(hero.CharacterName, $", level {hero.Level}"),
+                piece == null ? null : Named($"{piece.Rarity} {piece.ItemName}", $", tier {(int)piece.PowerTier}"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No keepsake for {User} in {Realm}: their save could not be read.", userId, realm);
+            return (null, null);
+        }
+    }
+
+    /// <summary>A long name is cut, never the level or tier after it.</summary>
+    private static string Named(string name, string after) => (name.Length + after.Length <= 64 ? name : name[..(64 - after.Length)]) + after;
+
     private async Task BroadcastSeasonEndedAsync(GameInstance instance, int closedSeason, WorldViewGameData world)
     {
         var finalTable = await ResultsAsync(instance.Id, closedSeason);
@@ -741,7 +769,7 @@ public class SeasonScoreService
             mine.SeasonStartedAt,
             mine.SeasonEndedAt,
             table,
-            table.FirstOrDefault(e => e.UserId == userId),
+            table.FirstOrDefault(e => e.UserId == userId) is { } row ? WithKeepsake(row, mine) : null,
             mine.ChestRarity?.ToString(),
             mine.ChestOpenedAt != null,
             mine.ChestItemName,
@@ -993,6 +1021,10 @@ public class SeasonScoreService
     }
 
     private static string? Trim64(string? text) => text == null ? null : text.Length <= 64 ? text : text[..64];
+
+    /// <summary>For the player's own eyes: the final table everyone gets names nobody's heroes or gear.</summary>
+    private static SeasonResultEntry WithKeepsake(SeasonResultEntry entry, SeasonResult result) =>
+        entry with { BestHero = result.BestHero, BestPiece = result.BestPiece };
 
     private static SeasonResultEntry ToEntry(SeasonResult result) => new(
         result.SeasonNumber,

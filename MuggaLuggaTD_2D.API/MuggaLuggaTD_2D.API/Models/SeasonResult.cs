@@ -102,4 +102,14 @@ public class SeasonResult
 
     /// <summary>The season's close reset its players (season-reset.md): its page must not say their gear came with them.</summary>
     public bool FullReset { get; set; }
+
+    // ---- The keepsake (season-reset.md D13): words only, as the things themselves may be gone ----
+
+    /// <summary>The player's strongest hero at the close: "Rhen Swiftpurr, level 19".</summary>
+    [MaxLength(64)]
+    public string? BestHero { get; set; }
+
+    /// <summary>Their best piece of gear at the close: "Legendary Cinder Blade, tier 7".</summary>
+    [MaxLength(64)]
+    public string? BestPiece { get; set; }
 }
