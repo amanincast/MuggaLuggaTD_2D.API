@@ -74,8 +74,9 @@ public class WorldViewGameDataController : ControllerBase
         // has to earn from day one.
         await _seasons.SettleAllAsync(gameInstanceId);
 
-        // Re-read: seating a late joiner rewrites the blob.
-        worldData = await _context.WorldViewGameData
+        // Re-read: seating a late joiner rewrites the map, and settling may have waited for somebody's change to it. Untracked,
+        // or it would be the map this request first saw.
+        worldData = await _context.WorldViewGameData.AsNoTracking()
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
         if (worldData == null)
@@ -141,7 +142,6 @@ public class WorldViewGameDataController : ControllerBase
 
         if (existingData != null)
         {
-
             await _hubContext.Clients.Group(gameInstanceId.ToString())
                 .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
                     gameInstanceId, request.GameData, existingData.UpdatedAt));

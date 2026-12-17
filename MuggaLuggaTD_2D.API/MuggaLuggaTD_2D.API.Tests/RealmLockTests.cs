@@ -3,9 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
@@ -60,20 +58,6 @@ public class RealmLockTests
 
     private static async Task<int> ResolveAsync(ApplicationDbContext db, Guid realm, string regionId) =>
         TestWorld.ReadRegion(await db.ReadWorldAsync(realm), regionId).Resolve;
-
-    /// <summary>Waits until a request on this database is waiting for a row.</summary>
-    private static async Task SomebodyWaitsAsync(ScratchPostgres scratch, Task waiter)
-    {
-        await using var watch = scratch.Context();
-        var since = DateTime.UtcNow;
-        while (await watch.Database.SqlQuery<int>(
-                   $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() == 0)
-        {
-            Assert.True(DateTime.UtcNow - since < TimeSpan.FromSeconds(15), "nobody ever waited");
-            Assert.False(waiter.IsCompleted, "it went ahead without waiting");
-            await Task.Delay(25);
-        }
-    }
 
     // -----------------------------------------------------------------
     // Two at once
@@ -145,7 +129,7 @@ public class RealmLockTests
         // Read before the wait, as a controller does: what the lock then works on must not be this.
         await db.WorldViewGameData.SingleAsync();
         var ours = RealmLock.RunAsync(db, realm, held => SetResolveAsync(held, "r0", 40));
-        await SomebodyWaitsAsync(scratch, ours);
+        await scratch.WaitsForALockAsync(ours);
         await theirs.CommitAsync();
         await ours;
 
@@ -168,7 +152,7 @@ public class RealmLockTests
         await using var db = scratch.Context();
         int ran = 0;
         var late = RealmLock.RunAsync(db, realm, async held => { ran++; await SetResolveAsync(held, "r0", 1); });
-        await SomebodyWaitsAsync(scratch, late);
+        await scratch.WaitsForALockAsync(late);
         await close.CommitAsync();
 
         await Assert.ThrowsAsync<SeasonTurnedException>(() => late);
@@ -254,6 +238,74 @@ public class RealmLockTests
         Assert.Equal(worker.LifetimeOutput, (await check.PlayerMaterials.SingleAsync(m => m.MaterialName == good)).Quantity);
     }
 
+    [PostgresFact]
+    public async Task AClaimThatWaitedOutTheSeason_IsRefused_ButASettleIsNot()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed);
+
+        await using var other = scratch.Context();
+        await using var close = await other.Database.BeginTransactionAsync();
+        await other.Database.ExecuteSqlInterpolatedAsync($"UPDATE \"GameInstances\" SET \"SeasonNumber\" = \"SeasonNumber\" + 1 WHERE \"Id\" = {realm}");
+
+        await using var claims = scratch.Context();
+        var claim = RealmLock.QueueAsync(claims, realm, () => Task.FromResult(true), ofThisSeason: true);
+        await scratch.WaitsForALockAsync(claim);
+        await using var settles = scratch.Context();
+        var settle = RealmLock.QueueAsync(settles, realm, () => Task.FromResult(true));
+        await close.CommitAsync();
+
+        await Assert.ThrowsAsync<SeasonTurnedException>(() => claim);
+        Assert.True(await settle);
+    }
+
+    [PostgresFact]
+    public async Task OpeningTheMap_WhileLandIsTaken_ShowsItTaken()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed);
+
+        var holds = new TaskCompletionSource();
+        var finish = new TaskCompletionSource();
+        await using var taking = scratch.Context();
+        var capture = RealmLock.RunAsync(taking, realm, async held =>
+        {
+            WorldRegionBlob.CaptureRegion(WorldRegionBlob.FindRegion(await held.LoadMapAsync(), "r1")!, Rival, "Rival");
+            await held.SaveMapAsync(null);
+            holds.SetResult();
+            await finish.Task;
+        });
+        await holds.Task;
+
+        await using var db = scratch.Context();
+        // Both are seated, so that nothing but the settling has to wait.
+        var open = new WorldViewGameDataController(db, _hub, new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
+            Seasons(db), new ShippedFactionDataTests.ContentRoot(), _log) { ControllerContext = AsPlayer() }.GetWorldViewGameData(realm);
+        await Task.Delay(400);
+        Assert.False(open.IsCompleted);
+        finish.SetResult();
+        await capture;
+
+        var map = Assert.IsType<WorldViewGameDataResponse>(Assert.IsType<OkObjectResult>((await open).Result).Value);
+        var shown = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(map.GameData));
+        Assert.Equal(Rival, TestWorld.ReadRegion(shown, "r1").OwnerUserId);
+    }
+
+    [Fact]
+    public async Task AMapThatIsLate_IsNotShownOverANewerOne()
+    {
+        var realm = Guid.NewGuid();
+        WorldViewGameData Map(int minute) => new() { GameInstanceId = realm, GameData = "{}", UpdatedAt = new DateTime(2026, 12, 16, 12, minute, 0, DateTimeKind.Utc) };
+
+        await RealmMap.ShowAsync(_hub, Map(2));
+        await RealmMap.ShowAsync(_hub, Map(1));
+        await RealmMap.ShowAsync(_hub, Map(3));
+
+        Assert.Equal(2, _hub.MethodsSentTo(realm).Count());
+    }
+
     // -----------------------------------------------------------------
     // Whole, or not at all
     // -----------------------------------------------------------------
@@ -281,25 +333,20 @@ public class RealmLockTests
         Assert.Equal(100, (long)(await check.PlayerGold.SingleAsync()).SettledGold);
     }
 
-    /// <summary>Makes one save fail: the server stopping there.</summary>
-    private sealed class FailsAt(int save) : SaveChangesInterceptor
+    private static ControllerContext AsPlayer() => new()
     {
-        private int _saves;
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data, InterceptionResult<int> result, CancellationToken token = default) =>
-            ++_saves == save ? throw new InvalidOperationException("the server stopped") : new(result);
-    }
+        HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Player) }, "test")) },
+    };
 
     private PveController Pve(ApplicationDbContext db)
     {
         var content = new FakeGameContent();
         var items = new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance);
         var tavern = new TavernService(db, content, Wallet(db), Gold(db), _log, NullLogger<TavernService>.Instance);
-        var user = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Player) }, "test"));
         return new PveController(db, _hub, new WorldPveService(db, content, Wallet(db), Gold(db), tavern, NullLogger<WorldPveService>.Instance, items),
             Seasons(db), _log, null!, null!)
         {
-            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = user } },
+            ControllerContext = AsPlayer(),
         };
     }
 
@@ -352,6 +399,125 @@ public class RealmLockTests
         Assert.Single(_hub.MethodsSentTo(realm), "WorldViewGameDataUpdated");
     }
 
+    /// <summary>What the database says to the one it picks to undo a knot.</summary>
+    private static Exception Deadlock() => new DbUpdateException("a save failed",
+        new Npgsql.PostgresException("deadlock detected", "ERROR", "ERROR", Npgsql.PostgresErrorCodes.DeadlockDetected));
+
+    [PostgresFact]
+    public async Task ADeedThatReachesTheRealmsGoal_AndLosesARace_AtAnyStep_PaysEveryShareOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var now = DateTime.UtcNow;
+        var content = new FakeGameContent { DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = Enums.ItemTypes.Weapon } } };
+        await using (var seed = scratch.Context())
+        {
+            seed.Users.AddRange(new ApplicationUser { Id = Player, UserName = "Player" }, new ApplicationUser { Id = Rival, UserName = "Rival" });
+            await seed.SaveChangesAsync();
+        }
+
+        bool failed = true;
+        int step = 1;
+        for (; failed; step++)
+        {
+            Assert.True(step < 60, "it never got through");
+            Guid realm;
+            await using (var seed = scratch.Context())
+            {
+                var instance = new GameInstance { Name = "Realm", OwnerId = Player, SeasonNumber = 1, SeasonStartedAt = now.AddDays(-1), SeasonLengthDays = 30 };
+                seed.GameInstances.Add(instance);
+                await seed.SaveChangesAsync();
+                realm = instance.Id;
+                await seed.AddPlayerSaveAsync(realm, Player, "{}");
+                await seed.AddPlayerSaveAsync(realm, Rival, "{}");
+                await seed.AddWorldAsync(realm, TestWorld.Blob(TestWorld.OwnedBy(Player, "r0"), TestWorld.OwnedBy(Rival, "r2")));
+                var goal = new RealmGoal { GameInstanceId = realm, Day = RealmGoalRules.DayOf(now), Kind = RealmGoalKind.Slay, Subject = "Goblin", Target = 100, Count = 50 };
+                seed.RealmGoals.Add(goal);
+                seed.RealmGoalShares.Add(new RealmGoalShare { GoalId = goal.Id, UserId = Rival, Count = 50 });
+                await seed.SaveChangesAsync();
+            }
+
+            var fails = new FailsAt(step, Deadlock);
+            await using var db = scratch.Context(fails);
+            var items = new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance);
+            var goals = new RealmGoalService(db, content, items, _log, NullLogger<RealmGoalService>.Instance, scores: Seasons(db)) { Clock = () => now };
+            var quests = new QuestService(db, content, items, Gold(db), Wallet(db), _log, goals: goals);
+            await RealmLock.RunAsync(db, realm, _ => quests.RecordAsync(realm, Player, new QuestDeed { Kills = new() { ["Goblin"] = 50 } }));
+            failed = fails.Saves >= step;
+
+            await using var check = scratch.Context();
+            var after = await check.RealmGoals.SingleAsync(g => g.GameInstanceId == realm);
+            Assert.True(after.ReachedAt != null && after.Count == 100, $"step {step}: {after.Count}, reached {after.ReachedAt}");
+            Assert.All(await check.RealmGoalShares.Where(s => s.GoalId == after.Id).ToListAsync(), s => Assert.NotNull(s.ChestRarity));
+            foreach (var who in new[] { Player, Rival })
+                Assert.Equal(RealmGoalRules.RareSharePoints, (await check.SeasonScores.SingleAsync(s => s.GameInstanceId == realm && s.UserId == who)).ClearingPoints, 3);
+        }
+        Assert.True(step > 6, $"only {step} steps: this no longer covers the pay");
+    }
+
+    [PostgresFact]
+    public async Task ASettleThatLosesARace_RunsAgain_AndLeavesTheCallersRowsToUse()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context()) realm = await RealmAsync(seed);
+
+        await using var db = scratch.Context();
+        var purse = await db.PlayerGold.SingleAsync();
+        int tries = 0;
+        await RealmLock.QueueAsync(db, realm, async () =>
+        {
+            purse.SettledGold += 50;
+            await db.SaveChangesAsync();
+            if (++tries == 1) throw Deadlock();
+            return true;
+        });
+        purse.SettledGold += 1;
+        await db.SaveChangesAsync();
+
+        Assert.Equal(2, tries);
+        await using var check = scratch.Context();
+        Assert.Equal(151, (long)(await check.PlayerGold.SingleAsync()).SettledGold);
+    }
+
+    [PostgresFact]
+    public async Task AnEruptionThatFails_AtAnyStep_LeavesTheRiftToTheNextSweep()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        var now = DateTime.UtcNow;
+        await using (var seed = scratch.Context())
+        {
+            realm = (await seed.AddInstanceAsync()).Id;
+            await seed.AddWorldAsync(realm, TestWorld.Blob(TestWorld.Region("r3")));
+            seed.Rifts.Add(new Rift
+            {
+                GameInstanceId = realm, SeasonNumber = 1, Kind = RiftKind.Great, Stage = RiftStage.Open, RegionId = "r3",
+                OmenAt = now.AddDays(-2), OpensAt = now.AddDays(-1), ClosesAt = now.AddMinutes(-1),
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        for (int step = 1; ; step++)
+        {
+            Assert.True(step < 30, "it never erupted");
+            await using (var db = scratch.Context(new FailsAt(step)))
+            {
+                var factions = new FactionService(db, _log, new FakeGameContent(), hub: _hub);
+                await new RiftService(db, new FakeGameContent(), new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance), _log,
+                    NullLogger<RiftService>.Instance, _hub, new RealmPresence(), factions: factions) { Clock = () => now }.AdvanceAsync(realm);
+            }
+
+            await using var check = scratch.Context();
+            var rift = await check.Rifts.SingleAsync(r => r.RegionId == "r3" && r.ClosesAt < now);
+            bool seized = TestWorld.ReadRegion(await check.ReadWorldAsync(realm), "r3").Faction == FactionId.Riftborn;
+            Assert.Equal(rift.Stage == RiftStage.Erupted, rift.Eruption != RiftEruption.None);
+            Assert.Equal(rift.Eruption == RiftEruption.Seized, seized);
+            if (rift.Stage != RiftStage.Erupted) continue;
+            Assert.True(seized && step > 1);
+            break;
+        }
+    }
+
     [PostgresFact]
     public async Task AChangeThatLosesARace_RunsAgain_PaidAndToldOnce()
     {
@@ -386,28 +552,19 @@ public class RealmLockTests
         try
         {
             var log = new SessionLog(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Diagnostics:SessionLog"] = "true" }).Build(),
-                new Home(home), NullLogger<SessionLog>.Instance);
+                new ShippedFactionDataTests.ContentRoot { ContentRootPath = home }, NullLogger<SessionLog>.Instance);
             await RealmLock.RunAsync(db, realm, _ => { log.Log("KEPT", "gold"); return Task.CompletedTask; });
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                RealmLock.RunAsync(db, realm, _ => { log.Log("UNDONE", "gold"); throw new InvalidOperationException(); }));
+                RealmLock.RunAsync(db, realm, _ => { log.Log("UNDONE", "gold"); log.Log("RAID-DENY", "why"); throw new InvalidOperationException(); }));
             log.Log("AFTER", "free again");
 
             string text = File.ReadAllText(Directory.GetFiles(Path.Combine(home, "logs")).Single());
             Assert.Contains("KEPT", text);
             Assert.DoesNotContain("UNDONE", text);
             Assert.Contains("AFTER", text);
+            Assert.Contains("RAID-DENY", text);
         }
         finally { Directory.Delete(home, recursive: true); }
-    }
-
-    private sealed class Home(string path) : Microsoft.AspNetCore.Hosting.IWebHostEnvironment
-    {
-        public string ContentRootPath { get; set; } = path;
-        public string WebRootPath { get; set; } = path;
-        public string ApplicationName { get; set; } = "tests";
-        public string EnvironmentName { get; set; } = "tests";
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     // -----------------------------------------------------------------

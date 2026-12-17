@@ -107,7 +107,8 @@ public class SeasonScoreService
         {
             await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
             {
-                await HoldAutoCompaniesAsync(gameInstanceId);
+                // The companies on auto settle their own pay (AutoFightService), companies first: taken first here too, the two can't cross.
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, autoOnly: true);
                 if (await SettleScoresAsync(gameInstanceId, world, at) is { } settled && _hiring != null)
                     await _hiring.SettleAllAsync(gameInstanceId, settled.Regions, settled.Until);
                 return true;
@@ -125,14 +126,6 @@ public class SeasonScoreService
 
     private bool InTransaction =>
         _context.HeldRealm != null || (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null);
-
-    /// <summary>The companies on auto settle their own pay (AutoFightService), companies first: taken first here too, the two can't cross.</summary>
-    private async Task HoldAutoCompaniesAsync(Guid gameInstanceId)
-    {
-        if (_context.Database.IsRelational())
-            await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"AutoMode\" ORDER BY \"Id\" FOR UPDATE");
-    }
 
     /// <summary>Everyone's points and gold, and the rates they earn at from here. Null when there is no such realm.</summary>
     private async Task<(IReadOnlyList<WorldRegionData> Regions, DateTime Until)?> SettleScoresAsync(Guid gameInstanceId, JsonNode? world, DateTime? at)
@@ -416,6 +409,13 @@ public class SeasonScoreService
         }
     }
 
+    /// <summary>For an order about the map: one that finds the season over closes it, and is refused, since the map it names is gone.</summary>
+    /// <exception cref="SeasonTurnedException">The season ended on this order.</exception>
+    public async Task RefuseAfterTheBellAsync(Guid gameInstanceId)
+    {
+        if (await EnsureSeasonCurrentAsync(gameInstanceId)) throw new SeasonTurnedException(gameInstanceId);
+    }
+
     private async Task<bool> HasExpiredAsync(Guid gameInstanceId)
     {
         var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
@@ -447,16 +447,11 @@ public class SeasonScoreService
                     {
                         if (_context.Database.IsRelational())
                         {
-                            // A wait this long is a knot the database cannot see: give up, let go and start again.
-                            await _context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '10s'");
-                            // Another server closing this realm waits here, then finds it closed. NO KEY, so that rows
-                            // which only point at the realm (a letter, a run) can still be written meanwhile.
-                            await _context.Database.ExecuteSqlInterpolatedAsync(
-                                $"SELECT 1 FROM \"GameInstances\" WHERE \"Id\" = {gameInstanceId} FOR NO KEY UPDATE");
+                            // Another server closing this realm waits here, then finds it closed. So does any change to its map.
+                            await RealmLock.HoldRowPatientlyAsync(_context, gameInstanceId);
                             // An order under way reaches its company before it is read, or finds the season turned after.
                             // Written between the two, a march would keep whatever of it the reset saw no need to clear.
-                            await _context.Database.ExecuteSqlInterpolatedAsync(
-                                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
+                            await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId);
                         }
                         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
                         return instance == null || !instance.SeasonHasExpired(DateTime.UtcNow) ? null : await CloseSeasonAsync(instance);
@@ -678,9 +673,7 @@ public class SeasonScoreService
                 instance.Id, closedSeason, instance.SeasonNumber, instance.SeasonEndsAt, finalTable));
 
         // And the map itself changed under everyone, so the ordinary world broadcast follows.
-        var payload = JsonSerializer.Deserialize<object>(world.GameData) ?? new { };
-        await _hubContext.Clients.Group(instance.Id.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(instance.Id, payload, world.UpdatedAt));
+        await RealmMap.ShowAsync(_hubContext, world);
     }
 
     // -----------------------------------------------------------------

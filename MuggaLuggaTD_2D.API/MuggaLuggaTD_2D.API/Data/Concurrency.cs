@@ -38,6 +38,13 @@ public static class Concurrency
         return false;
     }
 
+    /// <summary>
+    /// Whether a failure must reach whoever opened the transaction, even from work that otherwise never throws: it lost a
+    /// race, so the whole change is undone and run again. Swallowed here, the rest would be committed without this part.
+    /// </summary>
+    public static bool UndoesTheWhole(DbContext context, Exception failure) =>
+        context.Database.IsRelational() && context.Database.CurrentTransaction != null && IsLostRace(failure);
+
     public const int Tries = 3;
 
     /// <summary>

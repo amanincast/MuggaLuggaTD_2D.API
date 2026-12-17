@@ -70,11 +70,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RiftContribution> RiftContributions => Set<RiftContribution>();
     public DbSet<RiftContract> RiftContracts => Set<RiftContract>();
 
-    // Hardening 4: every update to a revisioned row raises its revision, which is the row's
-    // concurrency token, so the second of two racing writes is refused instead of overwriting.
     /// <summary>The realm this context holds (<see cref="RealmLock"/>), or null.</summary>
     internal RealmLock? HeldRealm { get; set; }
 
+    // Hardening 4: every update to a revisioned row raises its revision, which is the row's
+    // concurrency token, so the second of two racing writes is refused instead of overwriting.
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         RaiseRevisions();

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
@@ -45,8 +46,27 @@ public static class RealmMap
 
         if (hub == null || held.Told) return;
         held.Told = true;
-        realm.After(() => hub.Clients.Group(realm.Realm.ToString()).SendAsync("WorldViewGameDataUpdated",
-            new WorldViewGameDataUpdated(realm.Realm, JsonSerializer.Deserialize<object>(held.Row.GameData) ?? new { }, held.Row.UpdatedAt)));
+        realm.After(() => ShowAsync(hub, held.Row));
+    }
+
+    private sealed class Shown { public DateTime At { get; set; } }
+    private static readonly ConcurrentDictionary<Guid, Shown> LastShown = new();
+
+    /// <summary>
+    /// Shows a committed map to the realm, unless a later one has been shown already: telling comes after the lock is let
+    /// go, so a quicker change may have passed this one, and a game keeps whichever map it heard last.
+    /// </summary>
+    public static Task ShowAsync(IHubContext<GameHub> hub, WorldViewGameData row)
+    {
+        var map = new WorldViewGameDataUpdated(row.GameInstanceId, JsonSerializer.Deserialize<object>(row.GameData) ?? new { }, row.UpdatedAt);
+        var shown = LastShown.GetOrAdd(row.GameInstanceId, _ => new Shown());
+        // Sent off inside, so they leave in order; waited for outside, so a slow line holds up nobody.
+        lock (shown)
+        {
+            if (row.UpdatedAt < shown.At) return Task.CompletedTask;
+            shown.At = row.UpdatedAt;
+            return hub.Clients.Group(row.GameInstanceId.ToString()).SendAsync("WorldViewGameDataUpdated", map);
+        }
     }
 
     /// <summary>Tells the game now, or after the commit while this context holds a realm.</summary>

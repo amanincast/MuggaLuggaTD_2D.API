@@ -1125,7 +1125,7 @@ public partial class PartyService
             {
                 await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
                 return await ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request);
-            });
+            }, ofThisSeason: true);
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {

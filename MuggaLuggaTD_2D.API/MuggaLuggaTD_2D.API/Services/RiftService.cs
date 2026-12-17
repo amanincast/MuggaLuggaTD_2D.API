@@ -135,7 +135,7 @@ public partial class RiftService
         {
             // One that fails is undone whole and tried again by the next sweep; it does not hold the others up.
             try { if (await MoveOnAsync(gameInstanceId, rift, now)) changed++; }
-            catch (Exception ex) when (ex is not SeasonTurnedException) { _logger.LogWarning(ex, "Rift {Rift} could not move on.", rift); }
+            catch (Exception ex) when (ex is not SeasonTurnedException) { _logger.LogError(ex, "Rift {Rift} could not move on; it stays as it was until it can.", rift); }
         }
         changed += await LapseHoldsAsync(gameInstanceId, now);
 

@@ -146,7 +146,7 @@ public class RealmGoalService
 
             if (reachedNow) await PayAsync(gameInstanceId, goal, userId);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             _logger.LogWarning(ex, "Could not count a deed toward the realm goal in {Instance}.", gameInstanceId);
         }

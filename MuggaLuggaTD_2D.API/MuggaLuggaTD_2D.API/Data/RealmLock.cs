@@ -92,9 +92,11 @@ public sealed class RealmLock
     /// <summary>
     /// For work that reads the map and writes what follows from it (everyone's points and gold, a hand-in that may pay the
     /// realm), but not the map: it waits its turn among the changes, and keeps the rows the context already has. It is one
-    /// transaction, or part of the one that is open.
+    /// transaction, or part of the one that is open. Its own transaction is run again if it loses a race.
     /// </summary>
-    public static async Task<T> QueueAsync<T>(ApplicationDbContext context, Guid realm, Func<Task<T>> work)
+    /// <param name="ofThisSeason">It is a player's claim on this season: refused if the season ended while it waited.</param>
+    /// <exception cref="SeasonTurnedException">Only when <paramref name="ofThisSeason"/>.</exception>
+    public static async Task<T> QueueAsync<T>(ApplicationDbContext context, Guid realm, Func<Task<T>> work, bool ofThisSeason = false)
     {
         if (context.HeldRealm != null || !context.Database.IsRelational()) return await work();
         if (context.Database.CurrentTransaction != null)
@@ -103,20 +105,49 @@ public sealed class RealmLock
             return await work();
         }
 
+        int? season = ofThisSeason ? await SeasonAsync(context, realm) : null;
+        // Run again only over what is saved: a change the caller had not saved yet could not be told from this one's.
+        bool repeatable = !context.ChangeTracker.HasChanges();
+        var had = context.ChangeTracker.Entries().Select(e => e.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
+
         var gate = Gates.GetOrAdd(realm, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
         try
         {
-            return await Concurrency.TransactionAsync(context, async () =>
+            for (int attempt = 1; ; attempt++)
             {
-                await HoldRowAsync(context, realm);
-                return await work();
-            });
+                try
+                {
+                    return await Concurrency.TransactionAsync(context, async () =>
+                    {
+                        await HoldRowPatientlyAsync(context, realm);
+                        if (ofThisSeason && await SeasonAsync(context, realm) != season) throw new SeasonTurnedException(realm);
+                        return await work();
+                    });
+                }
+                catch (Exception lost) when (repeatable && attempt < Concurrency.Tries && lost is not SeasonTurnedException && Concurrency.IsLostRace(lost))
+                {
+                    // Undone whole. The caller's rows are read again, and what this try added is let go.
+                    foreach (var entry in context.ChangeTracker.Entries().ToList())
+                        if (had.Contains(entry.Entity)) await entry.ReloadAsync();
+                        else entry.State = EntityState.Detached;
+                }
+            }
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Holds the realm's row until the open transaction ends. A wait of ten seconds, here or on any row after it, is a knot
+    /// the database cannot see: it gives up, lets go and starts again. The season's close takes the realm with this too.
+    /// </summary>
+    internal static async Task HoldRowPatientlyAsync(ApplicationDbContext context, Guid realm)
+    {
+        await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '10s'");
+        await HoldRowAsync(context, realm);
     }
 
     // NO KEY, so that rows which only point at the realm (a letter, a run) can still be written meanwhile.
@@ -136,12 +167,7 @@ public sealed class RealmLock
             {
                 var result = await Concurrency.TransactionAsync(context, async () =>
                 {
-                    if (relational)
-                    {
-                        // A wait this long is a knot the database cannot see: give up, let go and start again.
-                        await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '10s'");
-                        await HoldRowAsync(context, realm);
-                    }
+                    if (relational) await HoldRowPatientlyAsync(context, realm);
                     if (await SeasonAsync(context, realm) != season) throw new SeasonTurnedException(realm);
                     var done = await work(mine);
                     // Whatever the work left to its caller to save belongs to this change, or it would be lost with the context.
@@ -175,7 +201,8 @@ public sealed class RealmLock
 
 /// <summary>
 /// Session log lines written while a realm is held, kept until it is committed: a change that is undone and run again
-/// would otherwise log its gold twice, and one that failed would log gold nobody got.
+/// would otherwise log its gold twice, and one that failed would log gold nobody got. A refusal or an error is written
+/// at once: it happened, whatever became of the change.
 /// </summary>
 internal sealed class HeldLines
 {

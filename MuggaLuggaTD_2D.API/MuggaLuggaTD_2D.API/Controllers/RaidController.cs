@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -61,7 +59,7 @@ public class RaidController : ControllerBase
             return Forbid();
 
         // Marching after the bell would score into a season that has already been settled.
-        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+        await _seasons.RefuseAfterTheBellAsync(gameInstanceId);
 
         return await RealmLock.RunAsync(_context, gameInstanceId, realm => RaidCoreAsync(realm, gameInstanceId, userId, request));
     }

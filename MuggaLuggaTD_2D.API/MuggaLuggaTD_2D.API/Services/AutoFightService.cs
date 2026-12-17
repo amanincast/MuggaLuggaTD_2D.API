@@ -384,13 +384,16 @@ public class AutoFightService
 
     /// <summary>
     /// Holds a player's companies until the transaction ends, before anything else of theirs: their settling takes them
-    /// first too, so a claim that pays them and settles the realm can't cross it.
+    /// first too, so a claim that pays them and settles the realm can't cross it. Without a player, the whole realm's.
     /// </summary>
-    public static async Task HoldCompaniesAsync(ApplicationDbContext context, Guid gameInstanceId, string userId)
+    public static async Task HoldCompaniesAsync(ApplicationDbContext context, Guid gameInstanceId, string userId = "", bool autoOnly = false)
     {
         if (context.Database.IsRelational())
             await context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"UserId\" = {userId} ORDER BY \"Id\" FOR UPDATE");
+                $"""
+                 SELECT 1 FROM "PlayerParties" WHERE "GameInstanceId" = {gameInstanceId}
+                 AND ({userId} = '' OR "UserId" = {userId}) AND ("AutoMode" OR NOT {autoOnly}) ORDER BY "Id" FOR UPDATE
+                 """);
     }
 
     private async Task SettleOnceAsync(Guid gameInstanceId, string userId)
@@ -404,9 +407,7 @@ public class AutoFightService
         // Inside a caller's transaction (a trade, Hardening 3) it joins that one; the row lock still holds.
         await using var transaction = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null
             ? await _context.Database.BeginTransactionAsync() : null;
-        if (_context.Database.IsRelational())
-            await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"UserId\" = {userId} AND \"AutoMode\" FOR UPDATE");
+        await HoldCompaniesAsync(_context, gameInstanceId, userId, autoOnly: true);
 
         var parties = await _context.PlayerParties
             .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode)
