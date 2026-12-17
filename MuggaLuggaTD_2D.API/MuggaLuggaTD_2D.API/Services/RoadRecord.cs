@@ -91,9 +91,12 @@ public static class RoadRecord
 
         if (Missing(RoadRules.Breach, RoadRules.Hollow, RoadRules.Heart))
             facts.GreatWins = await RiftService.GreatPlacesWonAsync(context, realm, season, userId, regions);
-        // The ledger's own words, not read as items: a piece that cannot be read must not stop a season from closing.
-        if (Missing(RoadRules.Gem))
-            facts.GemSet = await context.ItemGrants.AnyAsync(g => g.GameInstanceId == realm && g.UserId == userId && g.ItemJson.Contains("\"Gem\":\""));
+        // The ledger's own words, not read as items: a piece that cannot be read must not stop a season from closing. With a
+        // space too: that is how Postgres writes a piece a migration has changed.
+        // Read whole, so only once the Matriarch has fallen, which comes before it on the road.
+        if (Missing(RoadRules.Gem) && (recorded.Contains(RoadRules.Matriarch) || facts.Deepest >= RoadRules.MatriarchAt))
+            facts.GemSet = await context.ItemGrants.AnyAsync(g => g.GameInstanceId == realm && g.UserId == userId && 
+                (g.ItemJson.Contains("\"Gem\":\"") || g.ItemJson.Contains("\"Gem\": \"")));
         return facts;
     }
 
@@ -119,7 +122,7 @@ public static class RoadRecord
         {
             var path = GuidedPathRules.Done(row.DoneSteps,
                 new GuidedPathRules.Facts { UserId = row.UserId, ChestOpened = row.ChestOpenedAt != null, ChaptersBefore = row.ChaptersBefore });
-            var facts = GuidedPathRules.Current(path) != null ? null
+            var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList()) == null ? null
                 : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
             finished[row.UserId] = RoadRules.Finished(path, RoadRules.Done(row.RoadKeys, facts));
         }

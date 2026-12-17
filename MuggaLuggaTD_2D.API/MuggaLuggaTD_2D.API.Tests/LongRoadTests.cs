@@ -216,6 +216,22 @@ public class LongRoadTests
         Assert.Equal(path.Road, (await Steps(db).PathAsync(realm, Player)).Road);
     }
 
+    [Theory]
+    [InlineData("{\"Gem\":\"Garnet\"}", 20, true)]
+    [InlineData("{\"Gem\": \"Garnet\"}", 20, true)] // as Postgres writes a piece that a migration changed
+    [InlineData("{\"Gem\":null}", 20, false)]
+    [InlineData("{\"Gem\":\"Garnet\"}", 19, false)] // not asked until the Matriarch has fallen
+    public async Task AGemSetBeforeTheRoad_IsFoundInTheLedger(string item, int deepest, bool found)
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db);
+        db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm, UserId = Player, Deepest = deepest });
+        db.ItemGrants.Add(new ItemGrant { GameInstanceId = realm, UserId = Player, ItemId = "blade", ItemJson = item });
+        await db.SaveChangesAsync();
+
+        Assert.Equal(found, (await Steps(db).PathAsync(realm, Player)).Road.Contains(RoadRules.Gem));
+    }
+
     [Fact]
     public async Task ALesserRift_OrOneOnSoftLand_IsNoBreach()
     {
@@ -439,6 +455,30 @@ public class LongRoadTests
         await Steps(db).PathAsync(realm, Player);
         Assert.Equal(0, await HeldAsync(db, GlimmerRules.Name)); // what they were paid went with the realm, and is not paid again
         Assert.Equal(FirstStepsError.AlreadyOpened, (await Steps(db).OpenChestAsync(realm, Player)).Error);
+    }
+
+    [PostgresFact]
+    public async Task JoiningAgainTwiceAtOnce_IsNoError()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context())
+        {
+            realm = await RealmAsync(seed);
+            (await seed.GameInstances.SingleAsync()).AccessType = GameInstanceAccessType.Public;
+            (await seed.FirstStepsProgress.SingleAsync()).KeepsAll = true; // so that both change the row they left behind
+            await seed.SaveChangesAsync();
+        }
+        async Task<JoinOutcome> JoinAsync()
+        {
+            await using var db = scratch.Context();
+            return await new RealmMembershipService(db).JoinAsync(realm, Player);
+        }
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(JoinAsync)));
+
+        Assert.Single(outcomes, JoinOutcome.Joined);
+        Assert.Equal(3, outcomes.Count(o => o == JoinOutcome.AlreadyMember));
     }
 
     // -----------------------------------------------------------------

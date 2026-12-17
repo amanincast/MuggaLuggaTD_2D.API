@@ -71,7 +71,7 @@ public class EnvoyService
 
             // The road first: it is a cheap read, and the heroes' levels parse the whole save. Her quest pays by them.
             if (!force && !await DueAsync(gameInstanceId, userId)) return null;
-            int level = await TopHeroLevelAsync(gameInstanceId, userId);
+            int level = await MarchingArmy.HighestHeroLevelAsync(_context, gameInstanceId, userId, _logger);
 
             var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
             if (row == null) return null;
@@ -127,12 +127,5 @@ public class EnvoyService
         var progress = await _context.FirstStepsProgress.AsNoTracking()
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         return progress != null && EnvoyRules.Due(progress.RoadKeys.ToList());
-    }
-
-    private async Task<int> TopHeroLevelAsync(Guid gameInstanceId, string userId)
-    {
-        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, userId);
-        var levels = save?.Characters?.Where(c => c != null).Select(c => (int)Math.Max(1, c.Level)).ToList();
-        return levels == null || levels.Count == 0 ? 1 : levels.Max();
     }
 }

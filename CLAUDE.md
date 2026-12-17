@@ -181,7 +181,7 @@ faction per realm, and `FactionRaid` rows for what they do.
   company drop the caravan (`DropCaravanAsync`). Setting out: `POST parties/{id}/escort`. Unity `docs/systems/caravans.md`.
 - **Seek, the Deep Envoy** (`QuestKind.Seek`, `EnvoyService`, earth-kingdom #2, shared 2.5.0): never on a board. `EnvoyService.CheckAsync`
   (run by `GET worlds` and `QuestService.BoardAsync`, never throws) writes the `EnvoyCalls` letter and the quest once the
-  Guided Path is done and a hero is level 10 (`EnvoyRules.Due`), in a region 5+ hexes from the capital (`PickRegion`).
+  long road's chapter V is done (`EnvoyRules.Due`, 2.30.0), in a region 5+ hexes from the capital (`PickRegion`).
   Its `OfferId` is fixed (`envoy.earth`, the unique index keeps one). Outside `MaxActive`, not abandonable; the hand-in
   needs a company `Idle` in its region and not abroad, and writes the unlock (`OtherWorldService.UnlockAsync`). Debug:
   `POST worlds/debug/envoy`, `worlds/debug/envoy/forget`. Unity `docs/systems/other-worlds.md`.
@@ -736,6 +736,12 @@ A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-1
   equipment piece at level 5, **always Rare** (`ItemDropCalculator.ApplyDropProperties` takes an
   optional rarity), and grants it through the item ledger, so the next save keeps it.
 - Pinned by `FirstStepsTests` and a hook test in each of the Tavern, PvE and Party suites.
+- **The long road** (next-direction #24, shared 2.30.0, migration `LongRoad`; Unity `docs/systems/long-road.md`): chapters V to
+  VIII, `RoadRules`, kept in `FirstStepsProgress.Road`.
+  - A deed the realm does not show afterwards is kept with `RoadRecord.NoteAsync`, in the action's own transaction, saved apart
+    from anything `Concurrency.RetryAsync` would save again. Only `RoadRecord.RowAsync` makes a progress row.
+  - `PathAsync` writes and pays in `RealmLock.QueueAsync`: never call it inside a transaction (a march asks `IsMarchOutAsync`).
+  - `AspNetUsers.RoadWalked` is written by `RoadRecord.RaiseAsync` alone; EF ignores it when the account is saved.
 - **The Forge step and Old Hobb's gift** (ClickUp 21/22, shared 1.96.0): the Guided Path's `p-ascend` ("Ascend Hobb's
   gift") sits between "Send a company on its own" and the chest.
   - `POST first-steps/gift` gives, once and only while that step is current (`GuidedPathRules.GiftDue`), two Common

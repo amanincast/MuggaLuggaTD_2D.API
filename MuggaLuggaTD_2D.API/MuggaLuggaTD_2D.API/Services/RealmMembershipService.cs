@@ -91,7 +91,15 @@ public class RealmMembershipService
         {
             await _context.SaveChangesAsync();
         }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException)
+        {
+            // Two joins at once by someone who had left: the other changed their road's row first. Is it in?
+            _context.ChangeTracker.Clear();
+            if (await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId))
+                return JoinOutcome.AlreadyMember;
+            throw;
+        }
+        catch (DbUpdateException)
         {
             // Two joins at once: the unique (realm, user) index let one through, and that one is ours.
             return JoinOutcome.AlreadyMember;
