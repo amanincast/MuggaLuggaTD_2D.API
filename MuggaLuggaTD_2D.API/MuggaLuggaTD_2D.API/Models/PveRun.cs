@@ -86,6 +86,12 @@ public class PveRun
     public string? RiftEmpowerPaidJson { get; set; }
 
     /// <summary>
+    /// A fight on a road of the Riftborn's world (next-direction #19): its road, region, place, and the refill, step and easing it
+    /// was begun at (<c>RiftbornRunJson</c>, versioned). Null for any other run; one that can't be read pays nothing.
+    /// </summary>
+    public string? RiftbornJson { get; set; }
+
+    /// <summary>
     /// The client's key for this attempt at a rift. A begin whose answer was lost is sent again with the same key and gets
     /// this run back, rather than paying its crystals twice.
     /// </summary>

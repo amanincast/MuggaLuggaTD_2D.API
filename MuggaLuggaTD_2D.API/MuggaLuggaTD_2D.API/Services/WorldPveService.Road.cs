@@ -1,0 +1,328 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+
+namespace MuggaLuggaTD_2D.API.Services;
+
+/// <summary>
+/// A road of the Riftborn's world (design riftborn-world §6, Unity repo; next-direction #19). Each place of a region is a fight
+/// of its own kind (the seat a Rift Lord's field), begun by a company abroad there, at the region's tier and step. To the client
+/// it is a rift fight (the encounter in the begin's <c>rift</c> slot, with its site, key, land and step), but it is priced,
+/// planned and paid here, never through a rift's empower: the strength is the land's.
+///
+/// <para>A fight begun and never won is a loss: given up or fallen (the client says so, <see cref="LoseRoadAsync"/>), or found
+/// still open at the next begin. Each loss drops its region a step and, until the region is first freed, counts toward easing
+/// that place. A begin sent again because its answer was lost is the same attempt, and no loss. Everything here runs under the
+/// realm's lock, in the season.</para>
+/// </summary>
+public partial class WorldPveService
+{
+    /// <summary>What a road run was begun at, kept on the run (<see cref="PveRun.RiftbornJson"/>).</summary>
+    public sealed record RoadRunData(int V, int Road, int Region, int Place, int Refill, int Step, int Eased)
+    {
+        public const int Version = 1;
+
+        public static RoadRunData? Read(string? json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            try
+            {
+                var data = JsonSerializer.Deserialize<RoadRunData>(json, DropJson);
+                return data != null && data.V == Version && data.Road >= 1 && data.Road <= RiftbornWorldRules.Roads
+                       && data.Region >= 1 && data.Region <= RiftbornWorldRules.RegionsPerRoad
+                       && data.Place >= 0 && data.Place < RiftbornWorldRules.Places ? data : null;
+            }
+            catch (JsonException) { return null; }
+        }
+
+        public string Write() => JsonSerializer.Serialize(this, DropJson);
+    }
+
+    /// <summary>A road place's land, the kind of fight it is, and the encounter the client is sent.</summary>
+    public sealed record RoadFightOf(WorldRegionData Land, LocationType Type, RiftEncounterDto Encounter);
+
+    /// <summary>What waits at a road place for this player: the same land for everyone on that road in that realm and season.</summary>
+    public static RoadFightOf RoadEncounter(Guid gameInstanceId, int season, int road, int region, int place, int step, int eased)
+    {
+        var land = RiftbornWorldRules.RoadRegion(gameInstanceId.ToString(), season, road, region);
+        string key = RiftbornWorldRules.FightKey(land), siteId = RiftbornWorldRules.PlaceId(road, region, place);
+        var type = RegionGenerator.Generate(land).Sites.FirstOrDefault(s => s.SiteId == siteId)?.Type ?? RiftRules.SiteType;
+        // The seat is fought as a Heart, so the client brings its Rift Lord; a held place as a Breach, with none.
+        int asSite = place == RiftbornWorldRules.SeatIndex ? RiftRules.HeartIndex : 0;
+        var encounter = new RiftEncounterDto(Guid.Empty, RiftKind.Great, asSite, land.RegionId,
+            RiftbornWorldRules.RoadLevel(land.Tier, step, eased), RiftbornWorldRules.WaveTier, RiftRules.DonorBiome(key, land.Biome),
+            RiftbornWorldRules.Modifiers(key, land.Tier), Empower: 0, SiteId: siteId, Key: key, Land: land.Biome, Step: step);
+        return new RoadFightOf(land, type, encounter);
+    }
+
+    /// <summary>The kind of fight a road place is, from its region's layout (the seat a Portal's field).</summary>
+    private async Task<LocationType> RoadTypeOfAsync(Guid gameInstanceId, string siteId)
+    {
+        if (!RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place)) return RiftRules.SiteType;
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        return RoadEncounter(gameInstanceId, season, road, region, place, 0, 0).Type;
+    }
+
+    /// <summary>The level a road win is priced at (§8: as a level 30 fight pays), whatever its land's level or easing.</summary>
+    public const int RoadPriceLevel = 30;
+
+    /// <summary>What a road win would pay, before the share per hero: priced at level 30, then the tier's and the step's tenths.</summary>
+    private PvePayDto RoadPayOf(RiftEncounterDto encounter, LocationType type)
+    {
+        var r = Price(RoadPriceLevel, RiftbornWorldRules.WaveTier, type);
+        int tier = RiftbornWorldRules.TierOf(RiftbornWorldRules.TryParseRoadPlace(encounter.SiteId, out _, out int region, out _) ? region : 1);
+        return new PvePayDto(RiftbornWorldRules.Paid(r.Experience, tier, encounter.Step), RiftbornWorldRules.Paid(r.Gold, tier, encounter.Step),
+            RunRewardCalculator.PlannedEnemies(RiftbornWorldRules.WaveTier, _content.RunTuning, type));
+    }
+
+    /// <summary>Opens a fight at a place of the player's road with the company the request names.</summary>
+    public async Task<(PveOutcome Outcome, Guid RunId, RiftEncounterDto? Encounter)> BeginRoadAsync(
+        Guid gameInstanceId, string userId, PveBeginRequest request)
+    {
+        if (!ContractMatches(request.SharedContractVersion, out var mismatch))
+            return (mismatch, Guid.Empty, null);
+        if (!RiftbornWorldRules.TryParseRoadPlace(request.SiteId, out int road, out int region, out int place))
+            return (new PveOutcome(PveError.LocationNotFound, "There is no such place."), Guid.Empty, null);
+        if (request.Empower != 0)
+            return (new PveOutcome(PveError.NotPveTarget, "The Riftborn's own land can't be empowered: it is as strong as it is."), Guid.Empty, null);
+
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
+
+        // Sent again because its answer was lost: the same fight, and no loss.
+        var resent = await SameAttemptAsync(gameInstanceId, userId, request);
+        if (resent != null && RoadRunData.Read(resent.RiftbornJson) is { } was)
+            return (new PveOutcome(PveError.None), resent.Id,
+                RoadEncounter(gameInstanceId, season, was.Road, was.Region, was.Place, was.Step, was.Eased).Encounter);
+
+        if (!await RiftbornWorldService.IsOpenAsync(_context, gameInstanceId, userId))
+            return (new PveOutcome(PveError.NotPveTarget, "The Riftborn's world is not open to you: pass the trial at its gate first."), Guid.Empty, null);
+        int mine = await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: true);
+        if (mine != road)
+            return (new PveOutcome(PveError.NotPveTarget, "That road is not yours. Each player walks the road they were given."), Guid.Empty, null);
+
+        string world = OtherWorldRules.Key(OtherWorld.Riftborn);
+        var company = request.PartyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
+            p.Id == request.PartyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        if (company == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "Send a company through the Riftborn's gate first."), Guid.Empty, null);
+        if (!string.Equals(company.WorldId, world, StringComparison.Ordinal))
+            return (new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not beyond the Riftborn's gate."), Guid.Empty, null);
+        if (company.State != CompanyState.Abroad)
+            return (new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not ready to fight."), Guid.Empty, null);
+        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
+            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
+        if (cannot != null) return (new PveOutcome(PveError.FightersUnavailable, cannot), Guid.Empty, null);
+
+        var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+        var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
+        var now = DateTime.UtcNow;
+        foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, now);
+
+        // One fight open on the road at a time: any left open was lost. Only the road's: the gate's and the delve's are their own.
+        var open = await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null
+                                                     && r.LocationId.StartsWith(RoadPlacePrefix)).ToListAsync();
+        foreach (var lost in open)
+        {
+            if (RoadRunData.Read(lost.RiftbornJson) is { } data && data.Road == road)
+                await CountRoadLossAsync(traveller, rows, data, days);
+            _context.PveRuns.Remove(lost);
+        }
+
+        var here = await RiftbornWorldService.RegionRowAsync(_context, traveller, region, days);
+        rows[region] = here;
+        var why = RiftbornWorldRules.WhyNotRoadPlace(
+            RiftbornWorldRules.IsRegionOpen(region, RiftbornWorldService.FirstFreedMask(rows.Values)), here.Freed, place);
+        if (why != null)
+        {
+            await _context.SaveChangesAsync();   // the losses found stand, whatever is refused now
+            return (new PveOutcome(PveError.NotPveTarget, why), Guid.Empty, null);
+        }
+
+        int eased = RiftbornWorldService.EasedAt(here, place);
+        var fight = RoadEncounter(gameInstanceId, season, road, region, place, here.Step, eased);
+        PartyService.ClearPurpose(company);
+
+        var run = new PveRun
+        {
+            GameInstanceId = gameInstanceId,
+            UserId = userId,
+            LocationId = request.SiteId,
+            LocationType = (int)fight.Type,
+            FighterIdsJson = MarchingArmy.WriteIds(fighters),
+            StartedAt = now,
+            AttemptKey = request.AttemptKey,
+            FightLevel = fight.Encounter.Level,
+            RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, here.Refill, here.Step, eased).Write(),
+        };
+
+        // What the place drops is settled at its first begin in this refill and kept until it is won (§6.4).
+        var plans = RoadPlansOf(here);
+        if (!plans.TryGetValue(place, out var plan) || plan == null)
+        {
+            plan = PlanRoadDrops(run, fight, place);
+            plans[place] = plan;
+            here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
+        }
+        StoreDrops(run, plan);
+        _context.PveRuns.Add(run);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Road fight at {Site} opened by {User} with {Company} (run {RunId}, level {Level}, step {Step}, eased {Eased}, {Type}, refill {Refill}).",
+            request.SiteId, userId, company.Name, run.Id, fight.Encounter.Level, here.Step, eased, fight.Type, here.Refill);
+        return (new PveOutcome(PveError.None), run.Id, fight.Encounter);
+    }
+
+    private static readonly string RoadPlacePrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
+
+    /// <summary>A road fight lost: its region a step weaker, and its place a loss nearer easing while the region was never freed.</summary>
+    private async Task CountRoadLossAsync(RiftbornTraveller traveller, Dictionary<int, RiftbornRegion> rows, RoadRunData lost, int days)
+    {
+        if (!rows.TryGetValue(lost.Region, out var row))
+        {
+            row = await RiftbornWorldService.RegionRowAsync(_context, traveller, lost.Region, days);
+            rows[lost.Region] = row;
+        }
+        // A fight of an earlier refill says nothing about this one.
+        if (row.Refill != lost.Refill) return;
+        row.Step = RiftbornWorldRules.StepAfterLoss(row.Step);
+        if (row.FirstFreedAt == null) row.Losses = RiftbornWorldRules.WithLoss(row.Losses, lost.Place);
+    }
+
+    private static Dictionary<int, List<RunDrop>> RoadPlansOf(RiftbornRegion row)
+    {
+        if (string.IsNullOrEmpty(row.DropsJson)) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<int, List<RunDrop>>>(row.DropsJson, DropJson) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    /// <summary>A road place's drops: as a fight of its kind and level, with the Rift Shards of a Great Rift's Breach, or its Heart at the seat.</summary>
+    private List<RunDrop> PlanRoadDrops(PveRun run, RoadFightOf fight, int place)
+    {
+        var encounter = fight.Encounter;
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, fight.Type);
+        plan.AddRange(RiftLoot.Roll(RiftKind.Great, encounter.SiteIndex, encounter.Level,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type),
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+        return plan;
+    }
+
+    /// <summary>
+    /// The player gave up or fell at a road place (the client says so; a fight never won is found at the next begin anyway). The
+    /// run is closed, the loss counted, and nobody is Bloodied or taken. Under the realm's lock, in the season.
+    /// </summary>
+    public async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> LoseRoadAsync(Guid gameInstanceId, string userId, Guid runId)
+    {
+        var run = await _context.PveRuns.FirstOrDefaultAsync(r => r.Id == runId && r.GameInstanceId == gameInstanceId && r.UserId == userId);
+        if (run == null) return (new PveOutcome(PveError.RunNotFound, "No such run for this player."), null);
+        if (run.ClaimedAt != null) return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
+
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
+        run.ClaimedAt = DateTime.UtcNow;
+        if (RoadRunData.Read(run.RiftbornJson) is { } data
+            && await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: false) == data.Road)
+        {
+            var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+            var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
+            foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, run.ClaimedAt.Value);
+            await CountRoadLossAsync(traveller, rows, data, days);
+        }
+        await _context.SaveChangesAsync();
+        _logger.LogInformation("Road fight at {Site} lost by {User} (run {RunId}).", run.LocationId, userId, run.Id);
+        return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
+    }
+
+    /// <summary>Pays a won road fight, if its place is still held in the refill it was begun in, and frees the place.</summary>
+    private async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRoadAsync(
+        Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
+    {
+        var data = RoadRunData.Read(run.RiftbornJson);
+        if (data == null || data.Place != OtherWorldRules.PlaceOf(run.LocationId)
+            || run.LocationId != RiftbornWorldRules.PlaceId(data.Road, data.Region, data.Place))
+            return (new PveOutcome(PveError.RunNotFound, "That fight can't be read, so it can't be counted."), null);
+
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
+        var fight = RoadEncounter(gameInstanceId, season, data.Road, data.Region, data.Place, data.Step, data.Eased);
+        var now = DateTime.UtcNow;
+
+        int tier = RiftbornWorldRules.TierOf(data.Region);
+        var tooFast = WhyTooFast(run, userId, RiftbornWorldRules.MinimumRoadSeconds(tier), now,
+            $"tier {tier} road place", "The Riftborn still hold it");
+        if (tooFast != null) return (tooFast, null);
+
+        await TakeRunAsync(run, now);
+
+        if (await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: false) != data.Road)
+            return (new PveOutcome(PveError.NotPveTarget, "That road is not yours this season."), null);
+        var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+        var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
+        foreach (var r in rows.Values) RiftbornWorldService.Settle(r, days, now);
+        if (!rows.TryGetValue(data.Region, out var row) || row.Refill != data.Refill || !RiftbornWorldRules.IsHeld(row.Freed, data.Place))
+        {
+            await _context.SaveChangesAsync();
+            return (new PveOutcome(PveError.RunAlreadyClaimed, "That place was freed already in this refill, so this win pays nothing."), null);
+        }
+
+        row.Freed |= 1 << data.Place;
+        var plans = RoadPlansOf(row);
+        plans.Remove(data.Place);
+        row.DropsJson = plans.Count == 0 ? null : JsonSerializer.Serialize(plans, DropJson);
+        bool lordFell = data.Place == RiftbornWorldRules.SeatIndex, nextOpened = false;
+        if (lordFell)
+        {
+            row.LordFellAt = now;
+            nextOpened = row.FirstFreedAt == null && data.Region < RiftbornWorldRules.RegionsPerRoad;
+            row.FirstFreedAt ??= now;
+        }
+        await _context.SaveChangesAsync();
+
+        var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
+
+        _logger.LogInformation("Road fight at {Site} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), freed {Freed}, lord {Lord}, next {Next}.",
+            run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, row.Freed, lordFell, nextOpened);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(
+            run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
+            rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: null, WorldRewardsBackAt: null,
+            Road: new RiftbornRoadWinDto(data.Region, data.Place, row.Freed, lordFell, nextOpened,
+                RiftbornWorldRules.RefillsAt(row.LordFellAt) is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)));
+    }
+
+    /// <summary>
+    /// What a won road fight pays: priced as a level 30 fight of its kind, with a tenth more a tier above IV and a step (§8), its
+    /// planned drops up to the kills made, all granted here. Rift Shards come as rolled. Its kills count for quests, in no region.
+    /// </summary>
+    private async Task<(RunRewards Rewards, List<MaterialGrant> Materials, long GoldBalance)> PayRoadWinAsync(Guid gameInstanceId,
+        string userId, PveRun run, PveClaimRequest request, RoadFightOf fight, int tier, int step)
+    {
+        var encounter = fight.Encounter;
+        var rewards = RunRewardCalculator.Calculate(RoadPriceLevel, RiftbornWorldRules.WaveTier, _content.RunTuning, null, Random.Shared, site: fight.Type);
+        rewards.Experience = RiftbornWorldRules.Paid(rewards.Experience, tier, step);
+        rewards.Gold = RiftbornWorldRules.Paid(rewards.Gold, tier, step);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type), encounter.Level, encounter.Tier, fight.Type);
+        rewards.Items = dropped;
+        foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
+            grant.Quantity = (int)RiftbornWorldRules.Paid(grant.Quantity, tier, step);
+
+        string source = $"riftborn-road run={run.Id}";
+        await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
+        await _items.GrantAsync(gameInstanceId, userId, rewards.Items, source);
+        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);
+
+        if (_quests != null)
+        {
+            await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
+            {
+                RegionId = null,
+                Kills = new Dictionary<string, int>(_quests.ClampKills(request.Kills, encounter.DonorBiome, encounter.Tier, fight.Type))
+            });
+        }
+        return (rewards, materials, goldBalance);
+    }
+}
