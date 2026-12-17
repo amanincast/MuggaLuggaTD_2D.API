@@ -22,7 +22,7 @@ dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API
 dotnet test MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.Tests/MuggaLuggaTD_2D.API.Tests.csproj
 
 # Build a ready-to-play test realm, then exit (Development only; stop the running API first)
-dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.csproj --launch-profile https -- seed-playtest --user <username or email> [--name Playtest]
+dotnet run --project MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API/MuggaLuggaTD_2D.API.csproj --launch-profile https -- seed-playtest --user <username or email> [--name Playtest] [--rules 2 [--base]]
 ```
 
 **The playtest seed rebuilds, it never repairs** (`PlaytestSeeder`). It deletes the realm of that
@@ -181,7 +181,7 @@ faction per realm, and `FactionRaid` rows for what they do.
   company drop the caravan (`DropCaravanAsync`). Setting out: `POST parties/{id}/escort`. Unity `docs/systems/caravans.md`.
 - **Seek, the Deep Envoy** (`QuestKind.Seek`, `EnvoyService`, earth-kingdom #2, shared 2.5.0): never on a board. `EnvoyService.CheckAsync`
   (run by `GET worlds` and `QuestService.BoardAsync`, never throws) writes the `EnvoyCalls` letter and the quest once the
-  long road's chapter V is done (`EnvoyRules.Due`, 2.30.0), in a region 5+ hexes from the capital (`PickRegion`).
+  long road's chapter V is done (`EnvoyRules.Due`, 2.32.0), in a region 5+ hexes from the capital (`PickRegion`).
   Its `OfferId` is fixed (`envoy.earth`, the unique index keeps one). Outside `MaxActive`, not abandonable; the hand-in
   needs a company `Idle` in its region and not abroad, and writes the unlock (`OtherWorldService.UnlockAsync`). Debug:
   `POST worlds/debug/envoy`, `worlds/debug/envoy/forget`. Unity `docs/systems/other-worlds.md`.
@@ -226,7 +226,8 @@ faction per realm, and `FactionRaid` rows for what they do.
 
 - **Per-player token buckets,** chained:
   - general: 120 per 10 s;
-  - trade: 20 per 10 s, for non-GET requests under `/bazaar`, `/quests` and `/hiring`.
+  - trade: 20 per 10 s, for non-GET requests under `/bazaar`, `/quests` and `/hiring`;
+  - build: 40 per 10 s, for orders in a region's base (`/regions/{id}/base/…`), which hold the realm's lock.
 - **Keyed** by the user id, or the IP before login. `UseRateLimiter` runs after `UseAuthentication` so the
   key is the user.
 - **Exempt:** `/api/content`, login and register, `POST .../playerdata/me` (a save is never refused),
@@ -235,7 +236,7 @@ faction per realm, and `FactionRaid` rows for what they do.
 - **The tally:** `RateLimitTally` counts refusals in memory, and the scheduler writes them each minute to
   `RateLimitRefusals` (day, policy, route without ids, who, count).
 - **Read it** with `dotnet run -- rate-limits [--days n]`.
-- **Tune it** with `RateLimits:General` and `RateLimits:Trade` in config.
+- **Tune it** with `RateLimits:General`, `RateLimits:Trade` and `RateLimits:Build` in config.
 
 ## Rifts (`RiftRules`, `RiftService`, shared 1.53.0; spec: Invasions R1–R7)
 
@@ -736,7 +737,7 @@ A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-1
   equipment piece at level 5, **always Rare** (`ItemDropCalculator.ApplyDropProperties` takes an
   optional rarity), and grants it through the item ledger, so the next save keeps it.
 - Pinned by `FirstStepsTests` and a hook test in each of the Tavern, PvE and Party suites.
-- **The long road** (next-direction #24, shared 2.30.0, migration `LongRoad`; Unity `docs/systems/long-road.md`): chapters V to
+- **The long road** (next-direction #24, shared 2.32.0, migration `LongRoad`; Unity `docs/systems/long-road.md`): chapters V to
   VIII, `RoadRules`, kept in `FirstStepsProgress.Road`.
   - A deed the realm does not show afterwards is kept with `RoadRecord.NoteAsync`, in the action's own transaction, saved apart
     from anything `Concurrency.RetryAsync` would save again. Only `RoadRecord.RowAsync` makes a progress row.

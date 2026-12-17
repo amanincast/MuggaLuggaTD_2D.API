@@ -101,6 +101,7 @@ public static class WorldRegionBlob
             Faction = (FactionId)(region["Faction"]?.GetValue<int>() ?? 0),
             IsCapital = region["IsCapital"]?.GetValue<bool>() ?? false,
             Entrenchment = region["Entrenchment"]?.GetValue<int>() ?? 0,
+            Built = region["Built"]?.GetValue<int>() ?? 0,
             FortifyingTo = region["FortifyingTo"]?.GetValue<int>() ?? 0,
             FortifyEndsAtUtcTicks = region["FortifyEndsAtUtcTicks"]?.GetValue<long>() ?? 0,
             Resolve = region["Resolve"]?.GetValue<int>() ?? 100,
@@ -362,6 +363,7 @@ public static class WorldRegionBlob
         SetUnrulySince(regionNode, 0);
         EndGathering(regionNode);
         (regionNode as JsonObject)?.Remove("HordeSafeUntilUtcTicks");
+        if (IsBases(regionNode)) SetEntrenchment(regionNode, 0);
         SetHorde(regionNode, HordeRules.NewWildHorde(tier));
     }
 
@@ -669,6 +671,9 @@ public static class WorldRegionBlob
         // ping-ponging between two players.
         regionNode["ClaimedAtUtcTicks"] = (claimedAt ?? DateTime.UtcNow).Ticks;
 
+        // In a bases realm claimed land starts with the least of Keeps, whatever stood there (docs/design/bases.md §8).
+        if (IsBases(regionNode)) SetEntrenchment(regionNode, 1);
+
         // Works the previous holder paid for stop where they stand; the goods are not returned.
         ClearFortifying(regionNode);
 
@@ -708,7 +713,7 @@ public static class WorldRegionBlob
         int captured = TakePrisoners(regionNode, claimedAt);
 
         CaptureRegion(regionNode, userId, displayName, claimedAt);
-        regionNode["Entrenchment"] = 0;
+        if (!IsBases(regionNode)) regionNode["Entrenchment"] = 0;
         regionNode["Resolve"] = SiegeAssaultRules.WreckedResolve;
 
         return captured;
@@ -783,6 +788,18 @@ public static class WorldRegionBlob
     /// <summary>Raises a region's walls to <paramref name="entrenchment"/> at once (a faction's fortify).</summary>
     public static void SetEntrenchment(JsonNode regionNode, int entrenchment) =>
         regionNode["Entrenchment"] = Math.Clamp(entrenchment, 0, FortifyRules.MaxLevel);
+
+    /// <summary>Whether a map is a bases realm's: all its regions are on one rule set.</summary>
+    public static bool IsBasesWorld(JsonNode world) => GetRegions(world)?.FirstOrDefault() is { } first && IsBases(first);
+
+    private static bool IsBases(JsonNode regionNode) => WorldRuleSets.Read(regionNode["RuleSet"]?.GetValue<int>() ?? 0) == WorldRuleSets.Bases;
+
+    /// <summary>What is built there adds this to its defence (<see cref="RegionBuildService"/>). None is not written, as in every other realm.</summary>
+    public static void SetBuilt(JsonNode regionNode, int built)
+    {
+        if (built > 0) regionNode["Built"] = built;
+        else (regionNode as JsonObject)?.Remove("Built");
+    }
 
     /// <summary>Every champion stationed in the region becomes a prisoner where they stood. Returns how many.</summary>
     private static int TakePrisoners(JsonNode regionNode, DateTime claimedAt)
@@ -869,6 +886,7 @@ public static class WorldRegionBlob
             ["SiteOverrides"] = new JsonObject()
         };
         if (WorldRuleSets.IsBases(region)) node["RuleSet"] = region.RuleSet;
+        if (region.Built > 0) node["Built"] = region.Built;
         if (region.Horde != null) node["Horde"] = WriteHorde(region.Horde);
         if (region.StewardNeeded) node["StewardNeeded"] = true;
         if (!string.IsNullOrEmpty(region.StewardId)) SetSteward(node, region.StewardId, region.StewardClass, region.StewardLevel);

@@ -35,13 +35,14 @@ public static class LandEndings
     {
         var now = PlayersLand(world);
 
-        foreach (var (regionId, was) in before)
-            if (now.GetValueOrDefault(regionId).UserId != was.UserId && WorldRegionBlob.FindRegion(world, regionId) is { } node)
-                WorldRegionBlob.ClearFortifying(node);
+        var lost = before.Where(b => now.GetValueOrDefault(b.Key).UserId != b.Value.UserId).Select(b => b.Key).ToList();
+        foreach (var regionId in lost)
+            if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.ClearFortifying(node);
+        await RegionBuildService.ChangeHandsAsync(context, realm, world, lost);
 
         // Land held this season counts on the long road however it was lost.
-        foreach (var lost in before.Where(b => now.GetValueOrDefault(b.Key).UserId != b.Value.UserId).GroupBy(b => b.Value.UserId, b => RoadRules.LandKey(b.Key)))
-            await RoadRecord.NoteAsync(context, realm, lost.Key, lost.ToArray());
+        foreach (var theirs in lost.GroupBy(id => before[id].UserId, RoadRules.LandKey))
+            await RoadRecord.NoteAsync(context, realm, theirs.Key, theirs.ToArray());
 
         // Works stopped on the map are over, and nothing is given back. Left to run until they were due, they would finish
         // works begun anew there meanwhile, which have their own time to take.

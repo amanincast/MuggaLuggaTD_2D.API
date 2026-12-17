@@ -264,7 +264,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static long Hold(WorldRegionData region, IReadOnlyCollection<WorldRegionData> regions, double patrolPower)
         {
             if (region == null) return 0;
-            double garrison = RegionHoldCalculator.GarrisonPowerOf(region) + Math.Max(0, patrolPower);
+            double garrison = RegionHoldCalculator.DefencePowerOf(region) + Math.Max(0, patrolPower);
             return RegionHoldCalculator.Hold(garrison, region.Tier, region.Entrenchment,
                 SupplyCalculator.SupplyFor(region, regions), region.Resolve, StewardBonusRules.HoldFactor(region));
         }

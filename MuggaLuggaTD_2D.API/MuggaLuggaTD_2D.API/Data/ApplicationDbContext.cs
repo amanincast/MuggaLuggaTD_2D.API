@@ -48,6 +48,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<HiredWorker> HiredWorkers => Set<HiredWorker>();
     public DbSet<HiringState> HiringStates => Set<HiringState>();
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
+    public DbSet<RegionBuild> RegionBuilds => Set<RegionBuild>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
@@ -533,6 +534,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<HiringState>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique();
+        });
+
+        // What stands in a region: one row each, and the sweep looks for what is due to be shown.
+        builder.Entity<RegionBuild>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.RegionId }).IsUnique();
+            entity.HasIndex(e => e.ShowAt).HasFilter("\"ShowAt\" IS NOT NULL");
         });
 
         // Configure RegionFortification (the sweep looks for works under way that are due)

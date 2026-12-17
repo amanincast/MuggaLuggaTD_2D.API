@@ -1,0 +1,317 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using MuggaLuggaTD.Shared.World;
+
+namespace MuggaLuggaTD.Shared.Gameplay
+{
+    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Works, halls and dressing join later.</summary>
+    public enum BuildKind
+    {
+        None = 0,
+        Palisade = 1,
+        StoneWall = 2,
+        Gate = 3,
+        StoneGate = 4,
+        ArcherTower = 5,
+        MageTower = 6,
+        Ballista = 7,
+        Spikes = 8,
+        FireTrap = 9
+    }
+
+    public enum BuildGroup { Wall, Tower, Trap }
+
+    /// <summary>One kind of piece: what it asks for and what it is worth.</summary>
+    public sealed class BuildInfo
+    {
+        public BuildKind Kind;
+        public string Name;
+        public BuildGroup Group;
+
+        /// <summary>Squares along the wall it stands in; everything is one square deep.</summary>
+        public int Length = 1;
+
+        /// <summary>A wall its own side walks through.</summary>
+        public bool IsGate;
+
+        /// <summary>The Keep's level it is unlocked at (<see cref="BuildingRules.KeepLevelOf"/>).</summary>
+        public int KeepLevel = 1;
+
+        public IReadOnlyList<(string Good, int Quantity)> Price;
+
+        /// <summary>What it adds to the defence rating at level 1 in a tier 1 region (<see cref="DefenceRules"/>).</summary>
+        public int Defence;
+
+        public bool IsWall => Group == BuildGroup.Wall;
+        public bool IsTrap => Group == BuildGroup.Trap;
+
+        /// <summary>Towers and traps rise to <see cref="BuildingRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
+        public bool CanRise => !IsWall;
+    }
+
+    /// <summary>A piece standing in a region, by its bottom-left square (<see cref="BuildGrid"/>).</summary>
+    [Serializable]
+    public class BuiltPiece
+    {
+        /// <summary>Its number in its region, never given twice.</summary>
+        public int Id;
+
+        public BuildKind Kind;
+        public int X, Y;
+
+        /// <summary>A gate in a wall that runs up and down.</summary>
+        public bool Turned;
+
+        /// <summary>
+        /// Its level from <see cref="LevelFromUtcTicks"/> on; before that it stands one lower. So a raise finishes by itself, and
+        /// what stood at an earlier moment can still be told. Ask <see cref="BuildingRules.LevelAt"/>.
+        /// </summary>
+        public int Level = 1;
+
+        /// <summary>When <see cref="Level"/> is reached, or was; 0 on one never raised.</summary>
+        public long LevelFromUtcTicks;
+
+        public long PlacedAtUtcTicks;
+
+        /// <summary>When it was broken; 0 while it is whole. It does nothing until mended.</summary>
+        public long BrokenAtUtcTicks;
+
+        public bool IsBroken => BrokenAtUtcTicks > 0;
+
+        /// <summary>The goods its holder really paid for it. Empty on what was captured, so taking that down gives nothing.</summary>
+        public Dictionary<string, int> Paid = new Dictionary<string, int>();
+    }
+
+    /// <summary>
+    /// Building in a region (bases B4, docs/design/bases.md §5, Unity repo): what each piece costs, where it may stand, what
+    /// raising, mending and taking down come to. Shared so the client quotes and greys out what the server will charge and
+    /// refuse. Prices and times are first numbers, to be tuned; everything is paid in goods (D4).
+    /// </summary>
+    public static class BuildingRules
+    {
+        public const int MostLevel = 3;
+
+        /// <summary>The share of its price a broken piece costs to mend, and of what was paid that taking one down gives back.</summary>
+        public const double MendShare = 0.25, TakeDownShare = 0.5;
+
+        /// <summary>
+        /// The most pieces one region's record may hold. It keeps the document a sane size and is no rule of the game (D29: what
+        /// a player can pay for is the limit); fights were measured with 300.
+        /// </summary>
+        public const int MostPieces = 1000;
+
+        /// <summary>The most pieces in one order: a dragged wall, or everything in a rectangle.</summary>
+        public const int MostInOneOrder = 200;
+
+        private const string Timber = ResourceNodeRules.Timber, Stone = ResourceNodeRules.Stone, Ore = ResourceNodeRules.Ore, Hides = ResourceNodeRules.Hides;
+
+        private static readonly IReadOnlyDictionary<BuildKind, BuildInfo> Infos = new[]
+        {
+            new BuildInfo { Kind = BuildKind.Palisade, Name = "Palisade", Price = new[] { (Timber, 4) }, Defence = 5 },
+            new BuildInfo { Kind = BuildKind.StoneWall, Name = "Stone wall", Price = new[] { (Stone, 14) }, Defence = 18, KeepLevel = 2 },
+            new BuildInfo { Kind = BuildKind.Gate, Name = "Gate", Length = 2, IsGate = true, Price = new[] { (Timber, 16) }, Defence = 10 },
+            new BuildInfo { Kind = BuildKind.StoneGate, Name = "Stone gate", Length = 2, IsGate = true, Price = new[] { (Stone, 40), (Timber, 8) }, Defence = 36, KeepLevel = 2 },
+            new BuildInfo { Kind = BuildKind.ArcherTower, Name = "Archer tower", Group = BuildGroup.Tower, Price = new[] { (Timber, 40), (Stone, 20) }, Defence = 75 },
+            new BuildInfo { Kind = BuildKind.MageTower, Name = "Mage tower", Group = BuildGroup.Tower, Price = new[] { (Stone, 60), (Ore, 30) }, Defence = 110, KeepLevel = 2 },
+            new BuildInfo { Kind = BuildKind.Ballista, Name = "Ballista", Group = BuildGroup.Tower, Price = new[] { (Timber, 60), (Ore, 40), (Hides, 20) }, Defence = 150, KeepLevel = 3 },
+            new BuildInfo { Kind = BuildKind.Spikes, Name = "Spikes", Group = BuildGroup.Trap, Price = new[] { (Timber, 10), (Ore, 6) }, Defence = 20 },
+            new BuildInfo { Kind = BuildKind.FireTrap, Name = "Fire trap", Group = BuildGroup.Trap, Price = new[] { (Hides, 14), (Ore, 10) }, Defence = 30, KeepLevel = 2 },
+        }.ToDictionary(i => i.Kind);
+
+        public static IEnumerable<BuildInfo> All => Infos.Values;
+
+        /// <summary>What a kind is, or null for one this build does not know.</summary>
+        public static BuildInfo Of(BuildKind kind) => Infos.TryGetValue(kind, out var info) ? info : null;
+
+        /// <summary>The Keep's level, 1 to 5: the region's entrenchment, raised by fortifying (<see cref="FortifyRules"/>).</summary>
+        public static int KeepLevelOf(WorldRegionData region) =>
+            Math.Max(1, Math.Min(FortifyRules.MaxLevel, region?.Entrenchment ?? 1));
+
+        /// <summary>Why a kind is not unlocked in a region yet, in words for the player; null when it is.</summary>
+        public static string Locked(BuildKind kind, WorldRegionData region)
+        {
+            var info = Of(kind);
+            if (info == null) return "That can't be built.";
+            return KeepLevelOf(region) >= info.KeepLevel ? null
+                : $"{info.Name}: raise the Keep to level {RegionHoldCalculator.EntrenchmentLabel(info.KeepLevel)} first.";
+        }
+
+        /// <summary>Why a piece cannot be raised now, in words for the player; null when it can.</summary>
+        public static string RaiseRefuses(BuiltPiece piece, DateTime now)
+        {
+            if (Of(piece.Kind)?.CanRise != true) return "Walls are not raised: build stone.";
+            if (piece.IsBroken) return "Mend it first.";
+            if (IsRaising(piece, now)) return "It is being raised already.";
+            return LevelAt(piece, now) >= MostLevel ? "It is as good as it gets." : null;
+        }
+
+        // ------------------------------------------------ what it costs
+
+        /// <summary>The goods raising a piece to <paramref name="toLevel"/> costs: its price, then twice it.</summary>
+        public static Dictionary<string, int> CostToRaise(BuildKind kind, int toLevel) => Times(Of(kind), toLevel - 1);
+
+        /// <summary>How long raising to <paramref name="toLevel"/> takes. Putting up, moving, mending and taking down are at once.</summary>
+        public static TimeSpan TimeToRaise(int toLevel) => toLevel >= 3 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(10);
+
+        public static Dictionary<string, int> PriceOf(BuildKind kind) => Times(Of(kind), 1);
+
+        /// <summary>
+        /// What mending a broken piece costs: a quarter of everything its level is worth, each good rounded up. By its worth and
+        /// not by what was paid, or a captured base would be mended for nothing.
+        /// </summary>
+        public static Dictionary<string, int> CostToMend(BuiltPiece piece, DateTime now)
+        {
+            int level = LevelAt(piece, now);
+            return Times(Of(piece.Kind), 1 + (level * (level - 1) / 2)).ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * MendShare));
+        }
+
+        /// <summary>What taking a piece down gives back: half of what was really paid, rounded down.</summary>
+        public static Dictionary<string, int> Returned(BuiltPiece piece) =>
+            (piece.Paid ?? new Dictionary<string, int>()).Select(p => (p.Key, Value: (int)(p.Value * TakeDownShare)))
+            .Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
+
+        /// <summary>Adds one bill to another.</summary>
+        public static void Add(Dictionary<string, int> to, IReadOnlyDictionary<string, int> bill)
+        {
+            foreach (var (good, quantity) in bill) to[good] = (to.TryGetValue(good, out int had) ? had : 0) + quantity;
+        }
+
+        private static Dictionary<string, int> Times(BuildInfo info, int times) =>
+            info.Price.ToDictionary(p => p.Good, p => p.Quantity * times);
+
+        // ------------------------------------------------ over time
+
+        /// <summary>The level a piece stands at now: a raise counts from the moment it is done, whether anyone has looked or not.</summary>
+        public static int LevelAt(BuiltPiece piece, DateTime now) => Math.Max(1, IsRaising(piece, now) ? piece.Level - 1 : piece.Level);
+
+        public static bool IsRaising(BuiltPiece piece, DateTime now) => piece.LevelFromUtcTicks > now.Ticks;
+
+        /// <summary>When the next raise under way is done, or null with none.</summary>
+        public static DateTime? NextDone(IEnumerable<BuiltPiece> pieces, DateTime now)
+        {
+            long next = pieces.Where(p => IsRaising(p, now)).Select(p => p.LevelFromUtcTicks).DefaultIfEmpty(0).Min();
+            return next == 0 ? (DateTime?)null : new DateTime(next, DateTimeKind.Utc);
+        }
+
+        /// <summary>
+        /// The pieces pass to another holder (bases D14): they stand as they are, what was being raised stays at the level it had,
+        /// and nothing counts as paid any more, so selling a conquest earns nothing.
+        /// </summary>
+        public static void ChangeHands(IEnumerable<BuiltPiece> pieces, DateTime now)
+        {
+            foreach (var piece in pieces)
+            {
+                if (IsRaising(piece, now))
+                {
+                    piece.Level = LevelAt(piece, now);
+                    piece.LevelFromUtcTicks = 0;
+                }
+                piece.Paid = new Dictionary<string, int>();
+            }
+        }
+
+        // ------------------------------------------------ where it may stand
+
+        /// <summary>The squares a piece covers.</summary>
+        public static IEnumerable<GridCell> SquaresOf(BuildKind kind, int x, int y, bool turned)
+        {
+            int length = Of(kind)?.Length ?? 1;
+            for (int i = 0; i < length; i++) yield return turned ? new GridCell(x, y + i) : new GridCell(x + i, y);
+        }
+
+        public static IEnumerable<GridCell> SquaresOf(BuiltPiece piece) => SquaresOf(piece.Kind, piece.X, piece.Y, piece.Turned);
+
+        /// <summary>Which piece stands on each square.</summary>
+        public static Dictionary<GridCell, BuiltPiece> Standing(IEnumerable<BuiltPiece> pieces)
+        {
+            var on = new Dictionary<GridCell, BuiltPiece>();
+            foreach (var piece in pieces)
+                foreach (var square in SquaresOf(piece)) on[square] = piece;
+            return on;
+        }
+
+        /// <summary>
+        /// Why a piece cannot go here, in words for the player; null when it can. <paramref name="givesWay"/> are the walls whose
+        /// place it takes: they are taken down for it.
+        /// </summary>
+        /// <param name="moving">The piece being moved, whose own squares are free to it. A moved piece takes nobody's place.</param>
+        public static string Refuses(BuildGrid grid, IReadOnlyDictionary<GridCell, BuiltPiece> standing, BuildKind kind, int x, int y,
+            bool turned, out List<BuiltPiece> givesWay, BuiltPiece moving = null)
+        {
+            givesWay = new List<BuiltPiece>();
+            var info = Of(kind);
+            if (info == null) return "That can't be built.";
+            foreach (var square in SquaresOf(kind, x, y, turned))
+            {
+                var ground = grid.GroundAt(square.X, square.Y);
+                if (ground == BuildGround.Blocked) return "Nothing can stand on this ground.";
+                if (ground == BuildGround.Road && !info.IsGate && !info.IsTrap) return "Only a gate or a trap may stand on the road.";
+                if (!standing.TryGetValue(square, out var there) || there == moving || givesWay.Contains(there)) continue;
+                if (moving != null || !GivesWay(there, info, x, y, turned)) return "Something stands here already.";
+                givesWay.Add(there);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// A wall gives way to another kind of wall or to a gate, and a gate only to another gate on the same squares: half of
+        /// one taken would leave a hole, and a wall drawn across one would cut it away unasked.
+        /// </summary>
+        private static bool GivesWay(BuiltPiece old, BuildInfo wall, int x, int y, bool turned)
+        {
+            var was = Of(old.Kind);
+            if (was == null || !was.IsWall || !wall.IsWall || was.Kind == wall.Kind) return false;
+            return !was.IsGate || (wall.IsGate && old.X == x && old.Y == y && old.Turned == turned);
+        }
+
+        /// <summary>Why nothing may be built, moved or mended in a region now, in words for the player; null when it may.</summary>
+        /// <param name="besieged">Whether an army stands at its gates, which only the server's tables know.</param>
+        public static string Closed(WorldRegionData region, string userId, bool besieged)
+        {
+            if (region == null || !region.IsOwnedByPlayer(userId)) return "Only land you hold can be built on.";
+            if (!WorldRuleSets.IsBases(region)) return "Nothing can be built in this realm.";
+            if (HordeRules.IsOverrun(region)) return "Take the land back from the horde first.";
+            if (besieged) return "Nobody builds with an army at the gate.";
+            return null;
+        }
+
+        /// <summary>
+        /// Whether a horde is gathering there: nothing may be taken down then, and a wall another takes the place of gives
+        /// nothing back, or whoever expects to lose the land would sell it first.
+        /// </summary>
+        public static bool HoldsWhatStands(WorldRegionData region) => region?.Gathering != null;
+    }
+
+    /// <summary>
+    /// What is built, as part of a region's defence rating (docs/design/bases.md §8, Unity repo): <see cref="RegionHoldCalculator"/>
+    /// adds it to the guards and the land's own. It is in the same measure, party power.
+    /// </summary>
+    public static class DefenceRules
+    {
+        /// <summary>
+        /// What a level is worth against the first: the root of how much harder it hits times how much longer it stands, from
+        /// the test's numbers (docs/systems/bases.md).
+        /// </summary>
+        public static double LevelFactor(int level) => level >= 3 ? 3.1 : level == 2 ? 1.8 : 1.0;
+
+        /// <summary>
+        /// The points everything standing in a tier <paramref name="tier"/> region adds. Broken pieces add nothing, one being
+        /// raised counts at its old level, and walls count for no more than the towers and traps behind them: walls alone
+        /// stop nobody, and rows of cheap palisade would otherwise price every attacker out.
+        /// </summary>
+        public static int Built(IEnumerable<BuiltPiece> pieces, int tier, DateTime now)
+        {
+            double walls = 0, strikes = 0;
+            foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
+            {
+                var info = BuildingRules.Of(piece.Kind);
+                if (info == null || piece.IsBroken) continue;
+                if (info.IsWall) walls += info.Defence;
+                else strikes += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
+            }
+            double land = RegionHoldCalculator.HoldFloor(tier) / RegionHoldCalculator.HoldFloorPerTier;
+            return (int)Math.Round((strikes + Math.Min(walls, strikes)) * land, MidpointRounding.AwayFromZero);
+        }
+    }
+}

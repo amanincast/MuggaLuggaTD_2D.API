@@ -69,6 +69,9 @@ public class WorldProvisioningService
             staleVersion = WorldRegionBlob.GetFormatVersion(existing);
         }
 
+        // Nothing built on an older map stands on this one.
+        await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
+
         var world = await GenerateWorldAsync(gameInstanceId, ruleSet ?? _ruleSet);
         var json = world.ToJsonString();
 
@@ -111,6 +114,7 @@ public class WorldProvisioningService
     /// </summary>
     public async Task<WorldViewGameData> RegenerateWorldAsync(Guid gameInstanceId)
     {
+        await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
         var world = await GenerateWorldAsync(gameInstanceId, _ruleSet);
         var json = world.ToJsonString();
         int season = await SeasonOfAsync(gameInstanceId);

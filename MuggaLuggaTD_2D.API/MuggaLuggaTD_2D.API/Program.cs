@@ -104,6 +104,7 @@ builder.Services.AddScoped<FirstStepsService>();
 builder.Services.AddScoped<QuestService>();
 builder.Services.AddScoped<HiringService>();
 builder.Services.AddScoped<FortifyService>();
+builder.Services.AddScoped<RegionBuildService>();
 builder.Services.AddScoped<TalentService>();
 builder.Services.AddScoped<PartyService>();
 builder.Services.AddScoped<OtherWorldService>();
@@ -146,7 +147,8 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = RateLimits.Create(
         builder.Configuration.GetValue("RateLimits:General", RateLimits.GeneralTokens),
-        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens));
+        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens),
+        builder.Configuration.GetValue("RateLimits:Build", RateLimits.BuildTokens));
     options.OnRejected = async (rejected, token) =>
     {
         var http = rejected.HttpContext;

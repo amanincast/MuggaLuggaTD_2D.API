@@ -186,9 +186,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
             double supply = SupplyCalculator.SupplyFor(region, allRegions);
 
             var assessment = Assess(
-                GarrisonPowerOf(region), region.Tier, region.Entrenchment, supply, region.Resolve, marchingPower,
+                DefencePowerOf(region), region.Tier, region.Entrenchment, supply, region.Resolve, marchingPower,
                 StewardBonusRules.HoldFactor(region), StewardBonusRules.ResolveLossFactor(region));
 
+            assessment.GarrisonPower = GarrisonPowerOf(region);
+            assessment.Built = region.Built;
             assessment.GarrisonCount = GarrisonCountOf(region);
             return assessment;
         }
@@ -211,6 +213,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             return total;
         }
+
+        /// <summary>
+        /// What defends a region beside the land itself: its garrison and what is built there (bases B4,
+        /// <see cref="WorldRegionData.Built"/>: 0 in a realm on today's rules). What every hold is worked out from.
+        /// </summary>
+        public static double DefencePowerOf(WorldRegionData region) => GarrisonPowerOf(region) + (region?.Built ?? 0);
 
         /// <summary>How many characters are stationed in a region, across all its sites.</summary>
         public static int GarrisonCountOf(WorldRegionData region)
@@ -243,6 +251,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Combined power of everything stationed in the region.</summary>
         public double GarrisonPower;
+
+        /// <summary>What the holder's walls, towers and traps add (<see cref="DefenceRules.Built"/>); 0 where nothing is built.</summary>
+        public int Built;
 
         /// <summary>How many characters are stationed there.</summary>
         public int GarrisonCount;
