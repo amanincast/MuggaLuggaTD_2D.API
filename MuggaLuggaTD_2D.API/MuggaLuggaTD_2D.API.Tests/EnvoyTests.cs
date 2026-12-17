@@ -12,8 +12,8 @@ using MuggaLuggaTD_2D.API.Tests.TestSupport;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): she writes after the Guided Path with a hero at level
-/// 10 (Mike, 2026-12-06), waits at least 5 hexes from the capital, and her hand-in, with a company at rest there, opens
+/// The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): she writes once the long road's chapter V is
+/// done (Mike, 2026-12-15), waits at least 5 hexes from the capital, and her hand-in, with a company at rest there, opens
 /// the Earth Kingdom.
 /// </summary>
 public class EnvoyTests : IDisposable
@@ -40,7 +40,7 @@ public class EnvoyTests : IDisposable
     /// The capital r0 at the middle; r4 four hexes out, r5a and r5b five out, r7 seven out; r6c, six out, is a rival's
     /// capital. The player's company stands in the capital.
     /// </summary>
-    private async Task<(Guid Instance, Guid Company)> SeedAsync(bool pathDone = true, int level = EnvoyRules.HeroLevel)
+    private async Task<(Guid Instance, Guid Company)> SeedAsync(bool marchesWon = true, int level = 10)
     {
         var instance = await _db.AddInstanceAsync();
         var capital = TestWorld.OwnedBy(TestIds.Player, "r0");
@@ -55,15 +55,13 @@ public class EnvoyTests : IDisposable
         save.ActiveCharacterIds = new List<string> { "hero-1", "hero-2" };
         await _db.AddPlayerSaveAsync(instance.Id, TestIds.Player, TestSave.ToJson(save));
 
-        if (pathDone)
+        _db.FirstStepsProgress.Add(new FirstStepsProgress
         {
-            _db.FirstStepsProgress.Add(new FirstStepsProgress
-            {
-                GameInstanceId = instance.Id, UserId = TestIds.Player,
-                Done = string.Join(',', GuidedPathRules.Steps.Select(s => s.Key))
-            });
-            await _db.SaveChangesAsync();
-        }
+            GameInstanceId = instance.Id, UserId = TestIds.Player,
+            Done = string.Join(',', GuidedPathRules.Steps.Select(s => s.Key)),
+            Road = string.Join(',', RoadRules.StepsOf(5).Where(s => marchesWon || s != RoadRules.Marches))
+        });
+        await _db.SaveChangesAsync();
         var (_, list) = await Parties.ListAsync(instance.Id, TestIds.Player);
         return (instance.Id, list!.Parties.Single().Id);
     }
@@ -113,9 +111,9 @@ public class EnvoyTests : IDisposable
         Assert.Equal("earth", offer.Target);
         Assert.False(QuestRules.IsDone(offer, 1));
         Assert.Equal(0, QuestRules.Advance(offer, 0, new QuestDeed { RegionId = "r5a", ClearedSiteId = "r5a:1", AmbushWon = true }));
-        Assert.True(EnvoyRules.Due(true, 10));
-        Assert.False(EnvoyRules.Due(true, 9));
-        Assert.False(EnvoyRules.Due(false, 30));
+        Assert.True(EnvoyRules.Due(RoadRules.StepsOf(5).ToList()));
+        Assert.False(EnvoyRules.Due(RoadRules.StepsOf(5).Where(s => s != RoadRules.Land).ToList()));
+        Assert.False(EnvoyRules.Due(null));
     }
 
     // -----------------------------------------------------------------
@@ -123,7 +121,7 @@ public class EnvoyTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task SheWritesOnceThePathIsDoneWithAHeroAtTen_PuttingHerQuestInTheLog()
+    public async Task SheWritesOnceChapterFiveIsDone_PuttingHerQuestInTheLog()
     {
         var (instance, _) = await SeedAsync();
 
@@ -133,6 +131,7 @@ public class EnvoyTests : IDisposable
         var quest = await EnvoyQuestAsync(instance);
         Assert.NotNull(quest);
         Assert.Equal(region, quest!.Offer.RegionId);
+        Assert.Equal(10, quest.Offer.Level); // her chest is rolled at it
         var letters = await Letters.PageAsync(instance, TestIds.Player);
         var letter = Assert.Single(letters.Letters, l => l.Kind == nameof(LetterKind.EnvoyCalls));
         Assert.Equal(region, letter.RegionId);
@@ -144,12 +143,10 @@ public class EnvoyTests : IDisposable
         Assert.Single((await Letters.PageAsync(instance, TestIds.Player)).Letters, l => l.Kind == nameof(LetterKind.EnvoyCalls));
     }
 
-    [Theory]
-    [InlineData(false, 10)]
-    [InlineData(true, 9)]
-    public async Task SheDoesNotWriteBeforeThePathIsDoneAndAHeroIsTen(bool pathDone, int level)
+    [Fact]
+    public async Task SheDoesNotWriteBeforeTheWarlordOfTheMarchesFalls_WhateverTheHeroesLevels()
     {
-        var (instance, _) = await SeedAsync(pathDone, level);
+        var (instance, _) = await SeedAsync(marchesWon: false, level: 30);
         Assert.Null(await Envoy.CheckAsync(instance, TestIds.Player));
         Assert.Null(await EnvoyQuestAsync(instance));
     }
@@ -275,7 +272,7 @@ public class EnvoyTests : IDisposable
     [Fact]
     public async Task TheDebugCallWritesWhateverThePath()
     {
-        var (instance, _) = await SeedAsync(pathDone: false, level: 1);
+        var (instance, _) = await SeedAsync(marchesWon: false, level: 1);
         Assert.NotNull(await Envoy.CheckAsync(instance, TestIds.Player, force: true));
         Assert.True(await Envoy.DebugForgetAsync(instance, TestIds.Player));
         Assert.Null(await EnvoyQuestAsync(instance));

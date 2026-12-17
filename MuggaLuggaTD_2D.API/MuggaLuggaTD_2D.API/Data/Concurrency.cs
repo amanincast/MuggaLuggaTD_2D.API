@@ -90,6 +90,27 @@ public static class Concurrency
         await RetryAsync(context, async () => { await attempt(); return true; });
 
     /// <summary>
+    /// Runs a whole transaction again, from a clean context, when it was undone by a lost race, up to <see cref="Tries"/>
+    /// times. The caller must hold nothing unsaved, and <paramref name="transaction"/> must read all it needs itself. Within
+    /// somebody else's transaction it runs once: that one is what is undone.
+    /// </summary>
+    public static async Task<T> AgainAsync<T>(DbContext context, Func<Task<T>> transaction)
+    {
+        bool whole = context.Database.IsRelational() && context.Database.CurrentTransaction == null;
+        for (int tries = 1; ; tries++)
+        {
+            try
+            {
+                return await transaction();
+            }
+            catch (Exception lost) when (whole && tries < Tries && lost is not SeasonTurnedException && IsLostRace(lost))
+            {
+                context.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    /// <summary>
     /// Runs <paramref name="work"/> in one database transaction (Hardening 3): a trade that spends
     /// gold, moves goods and updates a listing either happens whole or not at all. Joins a transaction
     /// already open, and is a plain call where the provider has none (the tests' in-memory store).

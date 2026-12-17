@@ -227,6 +227,11 @@ public partial class WorldPveService
         int chestLevel = Math.Max(1, resolved.Region.Horde!.BaseLevel) + HordeRules.LairLevelsAbove;
         var rarity = HordeRules.CleansingChest(encounter.Tier);
         var sharers = HordeRules.Stakeholders(resolved.Region);
+        // It counts on each one's long road, though a fresh horde may grow there and take their stakes with it. Saved before
+        // anything is granted: a grant that ran again would lose it.
+        foreach (var sharer in sharers)
+            await RoadRecord.NoteAsync(_context, gameInstanceId, sharer, RoadRules.LandKey(resolved.Region.RegionId));
+        await _context.SaveChangesAsync();
         var mine = new List<StateManagement.Models.ItemSaveData>();
         foreach (var sharer in sharers)
         {

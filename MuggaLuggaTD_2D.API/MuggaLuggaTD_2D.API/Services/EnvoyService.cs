@@ -8,8 +8,8 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): once the Guided Path is done and a hero has reached
-/// <see cref="EnvoyRules.HeroLevel"/>, she writes (<see cref="LetterKind.EnvoyCalls"/>) and her <see cref="QuestKind.Seek"/>
+/// The Deep Envoy (design earth-kingdom §4, queue earth-kingdom #2): once the long road's chapter V is done
+/// (<see cref="EnvoyRules.Due"/>), she writes (<see cref="LetterKind.EnvoyCalls"/>) and her <see cref="QuestKind.Seek"/>
 /// quest goes in the log, waiting in a region at least <see cref="EnvoyRules.MinHexes"/> hexes from the capital. It is
 /// handed in through <see cref="QuestService.HandInAsync"/> (a company at rest in her region), which writes the unlock.
 ///
@@ -44,7 +44,7 @@ public class EnvoyService
     /// <summary>
     /// Where the Envoy waits for this player, writing her letter and quest first if she is due now. Null when the Earth
     /// Kingdom is already open, she is not due yet, or there is nowhere for her to wait. <paramref name="force"/> skips the
-    /// Path and level (Combat Debug, Development only).
+    /// road (Combat Debug, Development only).
     /// </summary>
     public async Task<string?> CheckAsync(Guid gameInstanceId, string userId, bool force = false)
     {
@@ -69,11 +69,9 @@ public class EnvoyService
             }
             if (taken != null) return taken.Offer.RegionId;
 
-            // The Path first: it is a cheap read, and reading the heroes' levels parses the whole save, which every
-            // worlds or quests read would otherwise do until the Path is walked.
-            if (!force && !await PathDoneAsync(gameInstanceId, userId)) return null;
-            int level = await TopHeroLevelAsync(gameInstanceId, userId);
-            if (!force && !EnvoyRules.Due(pathDone: true, level)) return null;
+            // The road first: it is a cheap read, and the heroes' levels parse the whole save. Her quest pays by them.
+            if (!force && !await DueAsync(gameInstanceId, userId)) return null;
+            int level = await MarchingArmy.HighestHeroLevelAsync(_context, gameInstanceId, userId, _logger);
 
             var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
             if (row == null) return null;
@@ -123,18 +121,11 @@ public class EnvoyService
         return true;
     }
 
-    /// <summary>Whether the Guided Path is done: every step recorded (the client's read of the path writes what it shows).</summary>
-    private async Task<bool> PathDoneAsync(Guid gameInstanceId, string userId)
+    /// <summary>Whether she is due: the steps recorded say so (reading the path writes down what the realm shows).</summary>
+    private async Task<bool> DueAsync(Guid gameInstanceId, string userId)
     {
         var progress = await _context.FirstStepsProgress.AsNoTracking()
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        return progress != null && GuidedPathRules.Current(progress.DoneSteps.ToList()) == null;
-    }
-
-    private async Task<int> TopHeroLevelAsync(Guid gameInstanceId, string userId)
-    {
-        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, userId);
-        var levels = save?.Characters?.Where(c => c != null).Select(c => (int)Math.Max(1, c.Level)).ToList();
-        return levels == null || levels.Count == 0 ? 1 : levels.Max();
+        return progress != null && EnvoyRules.Due(progress.RoadKeys.ToList());
     }
 }

@@ -21,8 +21,8 @@ public partial class PartyService
 
     /// <summary>
     /// Why a march to <paramref name="toSiteId"/> can't be for <paramref name="purpose"/>, or null if it can (or there is
-    /// none). Allowed: the destination itself; a rift in its region; a map of this player's that points into it; a wanted
-    /// champion. A champion walks from region to region, so where it stands now says nothing of where it will be on
+    /// none). Allowed: the destination itself; a rift in its region; a map of this player's that points into it; the
+    /// Warlord of the Marches, camped there; a wanted champion. A champion walks from region to region, so where it stands now says nothing of where it will be on
     /// arrival: the client offers the fight only if it is there. A horde fight is its site's, and so goes by the site.
     /// </summary>
     private async Task<string?> WhyNotPurposeAsync(Guid gameInstanceId, string userId, string? purpose, string toSiteId)
@@ -46,6 +46,11 @@ public partial class PartyService
         if (TreasureMapRules.TryParseSiteId(purpose, out var mapId))
             return Exactly(TreasureMapRules.SiteId(mapId)) && await _context.TreasureMaps.AsNoTracking().AnyAsync(m =>
                 m.Id == mapId && m.GameInstanceId == gameInstanceId && m.UserId == userId && m.OpenedAt == null && m.RegionId == regionId)
+                ? null : nothing;
+        // The player's own warlord, while he is camped where the march ends.
+        if (MarchesRules.IsSiteId(purpose))
+            return regionId != null && Exactly(MarchesRules.SiteId(regionId)) && await _context.FirstStepsProgress.AsNoTracking().AnyAsync(p =>
+                p.GameInstanceId == gameInstanceId && p.UserId == userId && p.MarchesRegionId == regionId)
                 ? null : nothing;
         if (BountyRules.TryParseSiteId(purpose, out var slot) && slot >= 0
             && Exactly(BountyRules.SitePrefix + slot.ToString(CultureInfo.InvariantCulture)))

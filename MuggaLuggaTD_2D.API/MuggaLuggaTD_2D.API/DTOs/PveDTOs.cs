@@ -42,7 +42,21 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// What a win would pay (testers 2026-12-07): the fight shows it as it goes, scaled by its kills against
     /// <see cref="PvePayDto.PlannedEnemies"/>. Priced as the claim prices it; the claim still decides.
     /// </summary>
-    PvePayDto? Pay = null);
+    PvePayDto? Pay = null,
+    /// <summary>The Warlord of the Marches (long-road §5.2): the fight at his camp.</summary>
+    MarchesEncounterDto? Marches = null);
+
+/// <summary>
+/// The Warlord of the Marches' fight: the region his camp is in, the level he is fought at, how far he has eased, and the key his
+/// kind, name and field are drawn from (<see cref="MuggaLuggaTD.Shared.Gameplay.MarchesRules.Draw"/>).
+/// </summary>
+public record MarchesEncounterDto(string RegionId, int Level, int Tier, int Eased, string SeedKey);
+
+/// <summary>
+/// The Warlord of the Marches has fallen. Chapter V's reward is among the claim's items and materials: which piece it is, and the
+/// lure's name. Both null for someone paid before they left this realm and came back.
+/// </summary>
+public record MarchesWinDto(string RegionId, string? RewardItemId, string? Lure);
 
 /// <summary>
 /// A full win's pay, as the claim would price it now: the clear's experience (before each hero's share), its gold, and
@@ -292,7 +306,9 @@ public record PveClaimResponse(
     MuggaLuggaTD_2D.API.Services.TreasureMapView? FoundMap = null,
     /// <summary>A site freed from the horde (Reclaiming); null for any other run.</summary>
     HordeWinDto? Horde = null,
-    DelveWinDto? Delve = null
+    DelveWinDto? Delve = null,
+    /// <summary>The Warlord of the Marches' fall (long-road §5.2); null for any other run.</summary>
+    MarchesWinDto? Marches = null
 );
 
 /// <summary>

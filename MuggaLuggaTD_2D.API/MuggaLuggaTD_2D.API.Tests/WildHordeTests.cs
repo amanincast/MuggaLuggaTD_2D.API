@@ -343,7 +343,9 @@ public class WildHordeTests : IDisposable
         Assert.Contains(TestIds.Rival, win.Sharers);
         Assert.True(win.Shared);
         Assert.Equal(Enums.ItemRarityTypes.Rare, win.ChestRarity);
-
+        // It counts on the long road of everyone who shared, whatever becomes of the land.
+        foreach (var sharer in win.Sharers!)
+            Assert.Contains(RoadRules.LandKey(region.RegionId), (await _db.FirstStepsProgress.AsNoTracking().SingleAsync(p => p.UserId == sharer)).RoadKeys);
 
         // Cleansed land is open: its dungeon is an ordinary fight again, and its keep may be claimed.
         var dungeon = TestWorld.DungeonIn(region);

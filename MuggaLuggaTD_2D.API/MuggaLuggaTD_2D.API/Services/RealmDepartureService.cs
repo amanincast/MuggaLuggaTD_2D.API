@@ -43,7 +43,7 @@ public enum RealmLeaveOutcome
 /// <item><b>Leave</b> is a joiner's, and it is full: their land goes back to the wild (no owner, no seat, its garrisons
 /// and steward gone, anyone it held prisoner freed), their Bazaar listings and buy orders are deleted (forfeit, not
 /// refunded: they gave up everything in the realm), raids and sieges on or by them end, and every row they had in the
-/// realm goes. Their past seasons' results stay: they are the leaderboards' history, not the realm's.</item>
+/// realm goes, but for what their path has paid them, kept until the season ends so that joining again is not paid twice. Their past seasons' results stay: they are the leaderboards' history, not the realm's.</item>
 /// </list>
 /// </summary>
 public class RealmDepartureService
@@ -163,7 +163,7 @@ public class RealmDepartureService
         _context.TavernRecruits.RemoveRange(_context.TavernRecruits.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.TavernLures.RemoveRange(_context.TavernLures.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.TavernStates.RemoveRange(_context.TavernStates.Where(r => r.GameInstanceId == id && r.UserId == userId));
-        _context.FirstStepsProgress.RemoveRange(_context.FirstStepsProgress.Where(r => r.GameInstanceId == id && r.UserId == userId));
+        await RoadRecord.StripAsync(_context, id, userId);
         _context.QuestBoardStates.RemoveRange(_context.QuestBoardStates.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerQuests.RemoveRange(_context.PlayerQuests.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.HiringCandidates.RemoveRange(_context.HiringCandidates.Where(r => r.GameInstanceId == id && r.UserId == userId));
