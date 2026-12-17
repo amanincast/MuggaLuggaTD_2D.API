@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
@@ -569,6 +570,8 @@ public class SeasonScoreService
             var depths = await _context.PlayerDelves.AsNoTracking()
                 .Where(d => d.GameInstanceId == instance.Id)
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
+            // What each player is remembered by is read before a full reset takes it (D13).
+            var saves = await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToDictionaryAsync(p => p.UserId);
             // Everyone ranked, factions too: the rank counts them, so "3rd of 3" must as well.
             int ranked = scores.Count + factions.Count;
             // Contested: anyone else in the table, player or faction. A lone first is not a crown.
@@ -620,7 +623,7 @@ public class SeasonScoreService
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
                 result.FullReset = inFull;
-                (result.BestHero, result.BestPiece) = await KeepsakeAsync(instance.Id, score.UserId);
+                (result.BestHero, result.BestPiece) = Keepsake(saves.GetValueOrDefault(score.UserId));
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
@@ -702,31 +705,48 @@ public class SeasonScoreService
     }
 
     /// <summary>
-    /// What the player is remembered by, read before a full reset takes it (D13). A save that cannot be read leaves none:
-    /// words must not keep a season from closing.
+    /// What the player is remembered by: their strongest hero, by the name the game shows, and their strongest piece. A save
+    /// that cannot be read leaves none: words must not keep a season from closing.
     /// </summary>
-    private async Task<(string? Hero, string? Piece)> KeepsakeAsync(Guid realm, string userId)
+    private (string? Hero, string? Piece) Keepsake(PlayerGameData? row)
     {
-        // Outside the try: a lost race with the database is the close's to start over.
-        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, userId);
+        if (row == null) return (null, null);
         try
         {
-            var hero = save?.Characters?.Where(c => c != null && !string.IsNullOrWhiteSpace(c.CharacterName))
+            var save = MarchingArmy.ReadSave(row, _logger);
+            var hero = save?.Characters?.Where(c => c != null)
                 .MaxBy(c => PartyPowerCalculator.CalculateCharacterPower(c, save.InventoryItems, _content?.AbilityTemplates, _content?.Signatures));
             var piece = save?.InventoryItems?.Where(i => i != null && ForgeRules.IsForgeable(i) && !string.IsNullOrWhiteSpace(i.ItemName))
                 .MaxBy(PartyPowerCalculator.CalculateItemPower);
-            return (hero == null ? null : Named(hero.CharacterName, $", level {hero.Level}"),
+            var name = hero == null ? null : Naming.ForCharacter(hero.CharacterName, hero.LinkName, hero.Id, hero.TypeName);
+            return (name == null ? null : Named(name, $", level {hero!.Level}"),
                 piece == null ? null : Named($"{piece.Rarity} {piece.ItemName}", $", tier {(int)piece.PowerTier}"));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "No keepsake for {User} in {Realm}: their save could not be read.", userId, realm);
+            _logger.LogWarning(ex, "No keepsake for {User} in {Realm}: their save could not be read.", row.UserId, row.GameInstanceId);
             return (null, null);
         }
     }
 
     /// <summary>A long name is cut, never the level or tier after it.</summary>
-    private static string Named(string name, string after) => (name.Length + after.Length <= 64 ? name : name[..(64 - after.Length)]) + after;
+    private static string Named(string name, string after) => Cut(name, 64 - after.Length) + after;
+
+    /// <summary>
+    /// At most <paramref name="room"/> characters of a name a player typed, cut between whole characters: the database refuses
+    /// half an emoji, and one refused name would keep the whole realm's season from closing.
+    /// </summary>
+    internal static string Cut(string text, int room)
+    {
+        var kept = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.IsControl(rune)) continue;
+            if (kept.Length + rune.Utf16SequenceLength > room) break;
+            kept.Append(rune.ToString());
+        }
+        return kept.ToString();
+    }
 
     private async Task BroadcastSeasonEndedAsync(GameInstance instance, int closedSeason, WorldViewGameData world)
     {
@@ -1020,7 +1040,7 @@ public class SeasonScoreService
         return users.ToDictionary(u => u.Id, u => PlayerNames.Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
     }
 
-    private static string? Trim64(string? text) => text == null ? null : text.Length <= 64 ? text : text[..64];
+    private static string? Trim64(string? text) => text == null ? null : Cut(text, 64);
 
     /// <summary>For the player's own eyes: the final table everyone gets names nobody's heroes or gear.</summary>
     private static SeasonResultEntry WithKeepsake(SeasonResultEntry entry, SeasonResult result) =>

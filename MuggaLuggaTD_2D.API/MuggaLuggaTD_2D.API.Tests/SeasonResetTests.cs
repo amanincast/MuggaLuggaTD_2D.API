@@ -4,6 +4,7 @@ using Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
@@ -428,6 +429,44 @@ public class SeasonResetTests : IDisposable
         Assert.Equal($"{(ItemRarityTypes)4} Cinder Helm, tier 7", page.Mine.BestPiece);
         Assert.All(page.FinalTable, row => Assert.Null(row.BestHero ?? row.BestPiece));
         Assert.Equal(page.Mine.BestPiece, (await seasons.HistoryForUserAsync(Player)).Single().BestPiece);
+    }
+
+    /// <summary>The game names a hero who was never named, or only by their class; the page must use the same name.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("Mage")]
+    public async Task AHeroNobodyNamed_IsRememberedByTheNameTheGameShows(string stored)
+    {
+        var strong = Hero("m1", "Mage_1", 30);
+        strong["CharacterName"] = stored;
+        strong["TypeName"] = "Mage";
+        var realm = await OverdueAsync(_db, save: new JsonObject { ["Characters"] = new JsonArray(Hero("w1", "Warrior_1", 3), strong) }.ToJsonString());
+        Assert.True(await Seasons(_db).EnsureSeasonCurrentAsync(realm));
+        var result = await _db.SeasonResults.AsNoTracking().FirstAsync(r => r.UserId == Player);
+        Assert.Equal($"{Naming.ForCharacter(stored, "Mage_1", "m1", "Mage")}, level 30", result.BestHero);
+        Assert.DoesNotContain("Mage, level", result.BestHero);
+        Assert.Null(result.BestPiece);   // heroes and no inventory at all
+    }
+
+    /// <summary>The database refuses half an emoji, and a refused name would keep the whole realm's season from closing.</summary>
+    [PostgresFact]
+    public async Task ANameCutInsideAnEmoji_DoesNotKeepTheSeasonFromClosing()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var strong = Hero("m1", "Mage_1", 30);
+        strong["CharacterName"] = new string('R', 53) + "\U0001F600 and more";
+        Guid realm;
+        await using (var seed = scratch.Context())
+        {
+            realm = await OverdueAsync(seed, save: new JsonObject { ["Characters"] = new JsonArray(strong) }.ToJsonString());
+            (await seed.GameInstances.SingleAsync()).Name = new string('W', 63) + "\U0001F600";
+            await seed.SaveChangesAsync();
+        }
+        await using (var db = scratch.Context()) Assert.True(await Seasons(db).EnsureSeasonCurrentAsync(realm));
+        await using var check = scratch.Context();
+        var result = await check.SeasonResults.SingleAsync(r => r.UserId == Player);
+        Assert.Equal(new string('R', 53) + ", level 30", result.BestHero);
+        Assert.Equal(new string('W', 63), result.RealmName);
     }
 
     [Fact]

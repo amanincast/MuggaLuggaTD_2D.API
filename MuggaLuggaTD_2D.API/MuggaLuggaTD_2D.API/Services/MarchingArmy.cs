@@ -118,9 +118,12 @@ public static class MarchingArmy
         var row = await context.PlayerGameData
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
 
-        if (row == null)
-            return null;
+        return row == null ? null : ReadSave(row, logger);
+    }
 
+    /// <summary>The roster and inventory in a stored save, or null when it cannot be read.</summary>
+    public static UserSaveData? ReadSave(PlayerGameData row, ILogger? logger)
+    {
         try
         {
             // Parsed with Newtonsoft because the client wrote it with Newtonsoft: System.Text.Json
@@ -129,7 +132,7 @@ public static class MarchingArmy
         }
         catch (Newtonsoft.Json.JsonException ex)
         {
-            logger?.LogWarning(ex, "Could not read player save for {UserId} in instance {Instance}.", userId, gameInstanceId);
+            logger?.LogWarning(ex, "Could not read player save for {UserId} in instance {Instance}.", row.UserId, row.GameInstanceId);
             return null;
         }
     }
