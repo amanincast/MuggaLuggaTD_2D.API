@@ -71,10 +71,11 @@ public class PveController : ControllerBase
         // run and open one apiece, every one claimable.
         // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), so it holds the realm, and that comes before the player's own turn.
         var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => BeginByKindAsync(gameInstanceId, userId, request));
-        var (outcome, runId, rift, bounty, cache, horde, delve) = HordeRules.IsSiteId(request.SiteId)
+        // The Marches' warlord counts his tries on the player's path, which a read of it writes in its turn for the realm.
+        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
-            : RiftbornWorldRules.IsGateSite(request.SiteId)
+            : RiftbornWorldRules.IsGateSite(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
                 ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
                 : await begin();
         if (!outcome.Succeeded)
@@ -88,7 +89,8 @@ public class PveController : ControllerBase
             (bounty == null ? "" : $" bounty={bounty.Name} region={bounty.RegionId} tier={bounty.Tier} mutators={string.Join("+", bounty.Mutators)}") +
             (cache == null ? "" : $" cache={cache.MapId} region={cache.RegionId} tier={cache.Tier} level={cache.Level}") +
             (horde == null ? "" : $" horde={horde.SiteId} level={horde.Level} lair={horde.IsLair}") +
-            (delve == null ? "" : $" delve depth={delve.Depth} level={delve.Level} tier={delve.Tier} boss={delve.Boss} mutators={string.Join("+", delve.Mutators)}"));
+            (delve == null ? "" : $" delve depth={delve.Depth} level={delve.Level} tier={delve.Tier} boss={delve.Boss} mutators={string.Join("+", delve.Mutators)}") +
+            (marches == null ? "" : $" marches={marches.RegionId} level={marches.Level} eased={marches.Eased}"));
         // What the fight drops (ClickUp 32): rolled with the run, sent so the client drops exactly these.
         var drops = await _pve.DropsOfAsync(runId);
         if (drops != null)
@@ -96,51 +98,56 @@ public class PveController : ControllerBase
                 $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
         // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
-        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve);
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay));
+        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches);
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches));
     }
 
     /// <summary>Opens the run its site's kind calls for. A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.</summary>
     private async Task<(PveOutcome Outcome, Guid RunId, RiftEncounterDto? Rift, BountyEncounterDto? Bounty, CacheEncounterDto? Cache,
-        HordeEncounterDto? Horde, DelveEncounterDto? Delve)> BeginByKindAsync(Guid gameInstanceId, string userId, PveBeginRequest request)
+        HordeEncounterDto? Horde, DelveEncounterDto? Delve, MarchesEncounterDto? Marches)> BeginByKindAsync(Guid gameInstanceId, string userId, PveBeginRequest request)
     {
         if (RiftRules.IsSiteId(request.SiteId))
         {
             var (outcome, runId, rift) = await _pve.BeginRiftAsync(gameInstanceId, userId, request);
-            return (outcome, runId, rift, null, null, null, null);
+            return (outcome, runId, rift, null, null, null, null, null);
         }
         if (RiftbornWorldRules.IsGateSite(request.SiteId))
         {
             var (outcome, runId, gate) = await _pve.BeginGateAsync(gameInstanceId, userId, request);
-            return (outcome, runId, gate, null, null, null, null);
+            return (outcome, runId, gate, null, null, null, null, null);
         }
         if (BountyRules.IsSiteId(request.SiteId))
         {
             var (outcome, runId, bounty) = await _pve.BeginBountyAsync(gameInstanceId, userId, request);
-            return (outcome, runId, null, bounty, null, null, null);
+            return (outcome, runId, null, bounty, null, null, null, null);
         }
         if (TreasureMapRules.IsSiteId(request.SiteId))
         {
             var (outcome, runId, cache) = await _pve.BeginCacheAsync(gameInstanceId, userId, request);
-            return (outcome, runId, null, null, cache, null, null);
+            return (outcome, runId, null, null, cache, null, null, null);
         }
         if (HordeRules.IsSiteId(request.SiteId))
         {
             var (outcome, runId, horde) = await _pve.BeginHordeAsync(gameInstanceId, userId, request);
-            return (outcome, runId, null, null, null, horde, null);
+            return (outcome, runId, null, null, null, horde, null, null);
         }
         if (HordeRules.IsPackSiteId(request.SiteId))
         {
             var (outcome, runId, horde) = await _pve.BeginPackAsync(gameInstanceId, userId, request);
-            return (outcome, runId, null, null, null, horde, null);
+            return (outcome, runId, null, null, null, horde, null, null);
         }
         if (DelveRules.IsSiteId(request.SiteId))
         {
             var (outcome, runId, delve) = await _pve.BeginDelveAsync(gameInstanceId, userId, request);
-            return (outcome, runId, null, null, null, null, delve);
+            return (outcome, runId, null, null, null, null, delve, null);
+        }
+        if (MarchesRules.IsSiteId(request.SiteId))
+        {
+            var (outcome, runId, marches) = await _pve.BeginMarchesAsync(gameInstanceId, userId, request);
+            return (outcome, runId, null, null, null, null, null, marches);
         }
         var (siteOutcome, siteRunId) = await _pve.BeginAsync(gameInstanceId, userId, request);
-        return (siteOutcome, siteRunId, null, null, null, null, null);
+        return (siteOutcome, siteRunId, null, null, null, null, null, null);
     }
 
     /// <summary>
@@ -208,6 +215,14 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} delve={response.Delve.Depth} " +
                 $"deepest={response.Delve.Deepest} new={response.Delve.NewDeepest} xp={response.Experience} items={response.Items.Count}" +
                 $" influence={response.Delve.InfluenceItemId ?? "-"} points={response.Delve.FirstDefeatPoints:F0}");
+            return Ok(response);
+        }
+
+        // Nor does the Warlord of the Marches, and the deeds before him have scored already (long-road §5.3).
+        if (response?.Marches != null)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} marches={response.Marches.RegionId} xp={response.Experience} " +
+                $"items={response.Items.Count} reward={response.Marches.RewardItemId ?? "-"} lure={response.Marches.Lure ?? "-"}");
             return Ok(response);
         }
 

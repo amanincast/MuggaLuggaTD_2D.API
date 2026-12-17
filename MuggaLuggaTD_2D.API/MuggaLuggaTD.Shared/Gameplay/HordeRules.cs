@@ -47,6 +47,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             // A wild warlord eases for each player separately (row P2-5): it is shared land.
             int tries = Math.Max(0, IsWild(region) ? StakeOf(region, userId)?.LairTries ?? 0 : region?.Horde?.LairTries ?? 0);
+            return EaseAfter(tries, nextFight);
+        }
+
+        /// <summary>The levels any warlord eases after so many tries (<see cref="LairEase"/>; the Marches', <see cref="MarchesRules"/>).</summary>
+        public static int EaseAfter(int tries, bool nextFight = false)
+        {
             int losses = nextFight ? tries : Math.Max(0, tries - 1);
             return Math.Min(LairEaseMost, Math.Max(0, losses - (LairEasesAfter - 1)));
         }

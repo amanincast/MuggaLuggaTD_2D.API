@@ -242,6 +242,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("RoadWalked")
+                        .HasColumnType("integer");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
@@ -711,6 +714,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<int>("ChaptersBefore")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("ChestOpenedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -722,9 +728,23 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("KeepsAll")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MarchesRegionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("MarchesTries")
+                        .HasColumnType("integer");
+
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
+
+                    b.Property<string>("Road")
+                        .IsRequired()
+                        .HasColumnType("text");
 
                     b.Property<string>("TargetRegionId")
                         .HasMaxLength(64)
@@ -2632,6 +2652,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasColumnType("character varying(64)");
 
                     b.Property<int>("RegionsHeld")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("RoadChapter")
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("SeasonEndedAt")

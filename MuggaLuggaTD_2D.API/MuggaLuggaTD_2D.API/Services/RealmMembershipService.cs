@@ -85,10 +85,19 @@ public class RealmMembershipService
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         });
+        await RoadRecord.StartAgainAsync(_context, gameInstanceId, userId);
 
         try
         {
             await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Two joins at once by someone who had left: the other changed their road's row first. Is it in?
+            _context.ChangeTracker.Clear();
+            if (await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId))
+                return JoinOutcome.AlreadyMember;
+            throw;
         }
         catch (DbUpdateException)
         {

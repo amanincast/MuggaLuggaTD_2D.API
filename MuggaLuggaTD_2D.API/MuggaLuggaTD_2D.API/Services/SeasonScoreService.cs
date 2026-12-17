@@ -597,6 +597,12 @@ public class SeasonScoreService
             var depths = await _context.PlayerDelves.AsNoTracking()
                 .Where(d => d.GameInstanceId == instance.Id)
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
+            var chapters = await RoadRecord.FinishedAsync(_context, instance.Id, closing, regions.ToList());
+            // Read first: nearly everyone's number was raised when they finished the chapter.
+            var walkers = chapters.Keys.ToList();
+            var walked = await _context.Users.AsNoTracking().Where(u => walkers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.RoadWalked);
+            foreach (var (user, chapter) in chapters)
+                if (chapter > walked.GetValueOrDefault(user)) await RoadRecord.RaiseAsync(_context, user, chapter);
             // What each player is remembered by is read before a full reset takes it (D13).
             var saves = await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToDictionaryAsync(p => p.UserId);
             // Everyone ranked, factions too: the rank counts them, so "3rd of 3" must as well.
@@ -652,6 +658,7 @@ public class SeasonScoreService
                 result.FullReset = inFull;
                 (result.BestHero, result.BestPiece) = Keepsake(saves.GetValueOrDefault(score.UserId));
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
+                result.RoadChapter = chapters.GetValueOrDefault(score.UserId);
 
                 written.Add(result);
                 _context.SeasonResults.Add(result);

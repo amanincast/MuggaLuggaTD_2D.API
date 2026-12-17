@@ -20,7 +20,8 @@ public partial class WorldPveService
     /// and the enemies it plans, for the client to scale by kills made. Null when it cannot be priced.
     /// </summary>
     public async Task<PvePayDto?> PayOfAsync(Guid gameInstanceId, string siteId, RiftEncounterDto? rift,
-        BountyEncounterDto? bounty, CacheEncounterDto? cache, HordeEncounterDto? horde, DelveEncounterDto? delve)
+        BountyEncounterDto? bounty, CacheEncounterDto? cache, HordeEncounterDto? horde, DelveEncounterDto? delve,
+        MarchesEncounterDto? marches = null)
     {
         var tuning = _content.RunTuning;
         if (tuning == null) return null;
@@ -56,6 +57,11 @@ public partial class WorldPveService
         {
             var r = Price(delve.Level, delve.Tier, DelveRules.SiteType);
             return new PvePayDto(r.Experience, r.Gold, RunRewardCalculator.PlannedEnemies(delve.Tier, tuning, DelveRules.SiteType));
+        }
+        if (marches != null)
+        {
+            var r = Price(marches.Level, marches.Tier, MarchesRules.SiteType);
+            return new PvePayDto(r.Experience, r.Gold, RunRewardCalculator.PlannedEnemies(marches.Tier, tuning, MarchesRules.SiteType));
         }
 
         // A site of the world: as ClaimAsync prices it, from the world as it stands now.

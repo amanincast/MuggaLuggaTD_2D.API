@@ -91,6 +91,9 @@ public class AutoFightServiceTests : IDisposable
         Assert.True(on.Succeeded, on.Message);
         var ordered = await Auto.OrderAsync(instance, TestIds.Player, company.Id, new AutoOrderRequest(order, regionId, Contract));
         Assert.True(ordered.Succeeded, ordered.Message);
+        // A patrol is a step of the long road, kept with the order.
+        if (order == AutoOrder.Patrol)
+            Assert.Contains(RoadRules.Patrol, (await _db.FirstStepsProgress.AsNoTracking().SingleAsync(p => p.UserId == TestIds.Player)).RoadKeys);
     }
 
     private async Task<List<AutoFightReport>> ReportsAsync(Guid instance) =>

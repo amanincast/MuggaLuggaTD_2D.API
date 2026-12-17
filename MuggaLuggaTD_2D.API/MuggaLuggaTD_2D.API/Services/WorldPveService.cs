@@ -272,9 +272,11 @@ public partial class WorldPveService
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
 
-        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game. Nor does
-        // one at the Riftborn's gate: losing costs only the try (riftborn-world §4.3).
-        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId) || RiftbornWorldRules.IsGateSite(run.LocationId))
+        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game.
+        // Nor does the Warlord of the Marches, the one gate nobody can go round (long-road §5.2), nor a fight at the
+        // Riftborn's gate: losing costs only the try (riftborn-world §4.3).
+        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId) || MarchesRules.IsSiteId(run.LocationId)
+            || RiftbornWorldRules.IsGateSite(run.LocationId))
         {
             await _context.SaveChangesAsync();
             return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
@@ -380,6 +382,13 @@ public partial class WorldPveService
         {
             var (cacheOutcome, cacheResponse) = await ClaimCacheAsync(gameInstanceId, userId, run, request);
             return (cacheOutcome, cacheResponse, null);
+        }
+
+        // Nor does the Warlord of the Marches: his camp is on land that is the player's already.
+        if (MarchesRules.IsSiteId(run.LocationId))
+        {
+            var (marchesOutcome, marchesResponse) = await ClaimMarchesAsync(gameInstanceId, userId, run, request);
+            return (marchesOutcome, marchesResponse, null);
         }
 
         if (HordeRules.IsSiteId(run.LocationId))

@@ -103,6 +103,7 @@ public class BossFightRecordService
         : BountyRules.IsSiteId(locationId) ? "bounty"
         : TreasureMapRules.IsSiteId(locationId) ? "cache"
         : HordeRules.IsSiteId(locationId) ? "horde"
+        : MarchesRules.IsSiteId(locationId) ? "marches"
         : RiftbornWorldRules.IsGateSite(locationId) ? "gate"
         : DelveRules.IsSiteId(locationId) ? "delve"
         : OtherWorldRules.IsOtherWorld(locationId) ? null

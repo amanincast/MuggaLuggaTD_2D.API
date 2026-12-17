@@ -45,6 +45,28 @@ public class FirstStepsProgress : IRevisioned
     [MaxLength(64)]
     public string? TargetRegionId { get; set; }
 
+    /// <summary>
+    /// The long road's record, comma-separated (<see cref="RoadRules"/>): steps done, chapters paid, and the regions that count
+    /// though they are lost. As long as it needs to be, since a column too short would lose a step without a word.
+    /// </summary>
+    public string Road { get; set; } = string.Empty;
+
+    /// <summary>The chapters finished before this player began here (<see cref="GuidedPathRules.Facts.ChaptersBefore"/>), settled when the row is made.</summary>
+    public int ChaptersBefore { get; set; }
+
+    /// <summary>
+    /// They played before the long road came: nothing is hidden from them (<see cref="RoadRules.IsHidden"/>). The database's own
+    /// default is true, for the rows that stood then and those an older server makes; this code always writes it.
+    /// </summary>
+    public bool KeepsAll { get; set; }
+
+    /// <summary>Where the Warlord of the Marches is camped (<see cref="MarchesRules"/>); null before he comes and once he has fallen.</summary>
+    [MaxLength(64)]
+    public string? MarchesRegionId { get; set; }
+
+    /// <summary>The fights begun against him. Every one before the win was lost or given up, and from the third he eases.</summary>
+    public int MarchesTries { get; set; }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>
@@ -57,4 +79,8 @@ public class FirstStepsProgress : IRevisioned
     [NotMapped]
     public IReadOnlyList<string> DoneSteps =>
         Done.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    [NotMapped]
+    public IReadOnlyList<string> RoadKeys =>
+        Road.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

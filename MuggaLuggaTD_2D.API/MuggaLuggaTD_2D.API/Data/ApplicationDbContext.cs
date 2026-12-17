@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Data;
@@ -149,6 +150,11 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        // Identity writes back the whole account as it was read, which would put an older number back over a newer one.
+        // Only RoadRecord.RaiseAsync writes it, in SQL. (The tests' in-memory store has none, and no logins.)
+        if (Database.IsRelational())
+            builder.Entity<ApplicationUser>().Property(u => u.RoadWalked).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
 
         // Invite codes are looked up by the code a tester types.
         builder.Entity<InviteCode>(entity =>

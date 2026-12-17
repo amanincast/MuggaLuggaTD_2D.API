@@ -585,6 +585,7 @@ public class ForgeTests : IDisposable
         await Give("Flawless Topaz", 1);
         await Gold.GrantAsync(_realm, Me, 1000, "test");
         Assert.True((await Forge.SetGemAsync(_realm, Me, "blade", "Garnet")).Succeeded);
+        Assert.Equal(new[] { RoadRules.Gem }, (await _db.FirstStepsProgress.AsNoTracking().SingleAsync()).RoadKeys);
 
         var swap = await Forge.SetGemAsync(_realm, Me, "blade", "Flawless Topaz");
         Assert.True(swap.Succeeded, swap.Message);
@@ -634,6 +635,7 @@ public class ForgeTests : IDisposable
         var gained = outcome.Response!.Gained;
         Assert.InRange(gained.Where(g => g.MaterialName.EndsWith("Crystal")).Sum(g => g.Quantity), 2, 4);
         foreach (var g in gained) Assert.Equal(g.Quantity, await Held(g.MaterialName));
+        Assert.Equal(new[] { RoadRules.Geode }, (await _db.FirstStepsProgress.AsNoTracking().SingleAsync()).RoadKeys);
 
         var none = await Forge.CrackAsync(_realm, Me, GemRules.Geode);
         Assert.Equal(ForgeError.NotEnough, none.Error);

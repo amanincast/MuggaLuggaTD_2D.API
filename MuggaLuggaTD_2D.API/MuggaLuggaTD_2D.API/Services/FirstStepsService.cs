@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 using StateManagement.Models;
 
@@ -51,111 +52,171 @@ public class FirstStepsService
 
     /// <summary>
     /// The path as it stands: the steps done (in order), the current one, chapter 3's region, the chest, and whether the
-    /// player has raided or besieged before (so the path never hides what they already use: row 8).
+    /// player has raided or besieged before (so the path never hides what they already use: row 8). <paramref name="Road"/>: the
+    /// long road after it (<see cref="RoadRules"/>), its steps done in order, the current one (null until the path is done, and at
+    /// the road's end) and the regions that count for its first.
     /// </summary>
-    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran = false,
-        bool GiftTaken = false);
+    public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
+        bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
+        MarchesCampDto? Marches);
+
+    /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
+    private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
+        int ChaptersBefore, int Walked, int Season, string? Camp)
+    {
+        public int Finished => RoadRules.Finished(Path, Road);
+
+        public List<string> FreshPath => GuidedPathRules.Steps.Select(s => s.Key)
+            .Where(k => Path.Contains(k) && Row?.DoneSteps.Contains(k) != true).ToList();
+        public List<string> FreshRoad => RoadRules.Steps.Select(s => s.Key)
+            .Where(k => Road.Contains(k) && Row?.RoadKeys.Contains(k) != true).ToList();
+
+        /// <summary>The chapters to pay. Each in its turn, once every chapter before it is done too.</summary>
+        public List<int> Due => GuidedPathRules.RewardedChapters.Where(c => Row?.DoneSteps.Contains(GuidedPathRules.RewardKey(c)) != true)
+            .Concat(RoadRules.RewardedChapters.Where(c => Row?.RoadKeys.Contains(RoadRules.RewardKey(c)) != true))
+            .Where(c => c <= Finished).ToList();
+
+        public bool NamesAnotherTarget => Target != null && Row?.TargetRegionId != Target;
+
+        /// <summary>The Warlord of the Marches is all that is left of his chapter, so he is camped on the player's land.</summary>
+        public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadRules.Current(Road) == RoadRules.Marches;
+        public bool CampMoves => MarchesDue && Row?.MarchesRegionId != Camp;
+    }
 
     /// <summary>
-    /// The path: the steps recorded, those the realm's state shows (<see cref="GuidedPathRules.Derived"/>), and those
-    /// a later step implies. What the state shows and the named region are written down, so they stay. The write never
-    /// fails the read: a lost write is worked out again next time.
+    /// The path: the steps recorded, those the realm's state shows (<see cref="GuidedPathRules.Derived"/>,
+    /// <see cref="RoadRules.Derived"/>), and those a later step implies. What is new is written down, so it stays, and a
+    /// chapter finished is paid. A write that fails never fails the read: it is all worked out again next time.
     /// </summary>
+    /// <exception cref="SeasonTurnedException">The season ended while this waited to write.</exception>
     public async Task<PathState> PathAsync(Guid gameInstanceId, string userId)
     {
-        var progress = await _context.FirstStepsProgress
-            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        var facts = await FactsAsync(gameInstanceId, userId, progress);
-        var done = GuidedPathRules.Done(progress?.DoneSteps, facts);
-        string? target = facts.Target?.RegionId;
-        bool current = progress != null;
-
-        try
+        var found = await FindAsync(gameInstanceId, userId);
+        if (AnythingNew(found))
         {
-            var recorded = progress?.DoneSteps.ToList() ?? new List<string>();
-            var fresh = GuidedPathRules.Steps.Select(s => s.Key).Where(k => done.Contains(k) && !recorded.Contains(k)).ToList();
-            if (fresh.Count > 0 || (progress?.TargetRegionId != target && target != null))
+            try
             {
-                if (progress == null)
+                // Among the realm's changes, in one transaction, and of this season: the facts are read again inside, so a
+                // step of last season's map can't be written into the next one, nor a chapter paid by two reads at once.
+                await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
                 {
-                    progress = new FirstStepsProgress { GameInstanceId = gameInstanceId, UserId = userId };
-                    _context.FirstStepsProgress.Add(progress);
-                }
-                progress.Done = string.Join(',', recorded.Concat(fresh).Distinct());
-                if (target != null) progress.TargetRegionId = target;
-                progress.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
-                current = true;
-                if (fresh.Count > 0)
-                    _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} seen={string.Join(",", fresh)}");
+                    var now = await FindAsync(gameInstanceId, userId);
+                    if (AnythingNew(now)) await WriteAsync(gameInstanceId, userId, now);
+                    return true;
+                }, ofThisSeason: true);
+                found = await FindAsync(gameInstanceId, userId);
+            }
+            catch (Exception ex) when (ex is not SeasonTurnedException)
+            {
+                // Undone whole, and nothing of it may be saved by whatever this request does next.
+                _context.ChangeTracker.Clear();
+                _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} not written: {ex.Message}");
             }
         }
-        catch (Exception ex)
-        {
-            current = false;
-            foreach (var entry in _context.ChangeTracker.Entries<FirstStepsProgress>().ToList())
-                entry.State = EntityState.Detached;
-            _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} not written: {ex.Message}");
-        }
-
-        // Only from a row this read holds as the database does. A lost save leaves it detached: writing a reward's key on it
-        // saves nothing and raises no conflict, so it would be paid beside the read that won. The next read pays it.
-        if (current && progress != null) await GrantChapterRewardsAsync(gameInstanceId, userId, progress, done);
 
         bool veteran = await _context.RegionRaids.AnyAsync(r => r.GameInstanceId == gameInstanceId && r.UserId == userId)
                        || await _context.Sieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.AttackerUserId == userId);
-        var ordered = GuidedPathRules.Steps.Select(s => s.Key).Where(done.Contains).ToList();
-        return new PathState(ordered, GuidedPathRules.Current(done), target, progress?.ChestOpenedAt != null, veteran,
-            progress?.DoneSteps.Contains(GuidedPathRules.GiftKey) == true);
+        string? current = GuidedPathRules.Current(found.Path);
+        return new PathState(
+            GuidedPathRules.Steps.Select(s => s.Key).Where(found.Path.Contains).ToList(), current, found.Target,
+            found.Row?.ChestOpenedAt != null, veteran, found.Row?.DoneSteps.Contains(GuidedPathRules.GiftKey) == true,
+            RoadRules.Steps.Select(s => s.Key).Where(found.Road.Contains).ToList(), current != null ? null : RoadRules.Current(found.Road),
+            found.RoadLand, found.ChaptersBefore, found.Row?.KeepsAll == true,
+            // As it is written down, which is what a fight's begin goes by.
+            found.MarchesDue && found.Row?.MarchesRegionId is { } camp && camp == found.Camp
+                ? new MarchesCampDto(camp, found.Row.MarchesTries, MarchesRules.SeedKey(gameInstanceId.ToString(), found.Season, userId))
+                : null);
     }
 
     /// <summary>
-    /// A chapter done pays its reward once (row 6): chapter II 30 Grain, chapter III a Minor lure crystal. The reward is
-    /// written down first and granted after, so a read that loses the race (<see cref="FirstStepsProgress.Revision"/>)
-    /// grants nothing. Never fails the read.
+    /// Whether a march to <paramref name="regionId"/> is chapter 3's march out. A march asks inside its own transaction, so this
+    /// only reads: nothing is written down or paid here.
     /// </summary>
-    private async Task GrantChapterRewardsAsync(Guid gameInstanceId, string userId, FirstStepsProgress progress, ICollection<string> done)
+    public async Task<bool> IsMarchOutAsync(Guid gameInstanceId, string userId, string? regionId)
     {
-        if (_wallet == null) return;
-        foreach (int chapter in GuidedPathRules.RewardedChapters)
-        {
-            string key = GuidedPathRules.RewardKey(chapter);
-            if (!GuidedPathRules.ChapterDone(chapter, done) || progress.DoneSteps.Contains(key)) continue;
-            try
-            {
-                progress.Done = string.Join(',', progress.DoneSteps.Append(key).Distinct());
-                progress.UpdatedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                // Another read wrote it first: that one grants.
-                _context.Entry(progress).State = EntityState.Detached;
-                return;
-            }
-
-            var grant = ChapterReward(chapter, gameInstanceId, userId);
-            await _wallet.GrantAsync(gameInstanceId, userId, new[] { grant }, $"guided path chapter {chapter}");
-            _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} chapter={chapter} {grant.MaterialName}x{grant.Quantity}");
-        }
+        var found = await FindAsync(gameInstanceId, userId, road: false);
+        return GuidedPathRules.IsMarchOut(GuidedPathRules.Current(found.Path), found.Target, regionId);
     }
 
-    /// <summary>What a chapter pays (<see cref="GuidedPathRules.RewardedChapters"/>).</summary>
-    public static MaterialGrant ChapterReward(int chapter, Guid gameInstanceId, string userId) => chapter == 2
-        ? new MaterialGrant { MaterialName = ResourceNodeRules.Grain, Quantity = GuidedPathRules.ChapterTwoGrain }
-        : new MaterialGrant
-        {
-            MaterialName = TavernRules.CrystalName(GuidedPathRules.LureAffinity(userId, gameInstanceId.ToString()), GuidedPathRules.ChapterThreeLure),
-            Quantity = 1
-        };
+    private bool AnythingNew(Found found) =>
+        found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.CampMoves || found.Finished > found.Walked
+        || (_wallet != null && found.Due.Count > 0);
 
-    /// <summary>What the realm shows of this player's path. Each read is one query; the world is parsed once.</summary>
-    private async Task<GuidedPathRules.Facts> FactsAsync(Guid gameInstanceId, string userId, FirstStepsProgress? progress)
+    private async Task<Found> FindAsync(Guid gameInstanceId, string userId, bool road = true)
     {
-        var facts = new GuidedPathRules.Facts { UserId = userId, ChestOpened = progress?.ChestOpenedAt != null };
+        var row = await ReadAsync(gameInstanceId, userId);
+        int walked = await RoadRecord.WalkedAsync(_context, userId);
+        // As the row will say once it is made (RoadRecord.RowAsync).
+        int before = row?.ChaptersBefore ?? walked;
+        var world = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var regions = world == null ? new List<WorldRegionData>() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(world.GameData)).ToList();
 
-        var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        var regions = row == null ? new List<WorldRegionData>() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(row.GameData)).ToList();
+        var facts = await FactsAsync(gameInstanceId, userId, row, before, regions);
+        var path = GuidedPathRules.Done(row?.DoneSteps, facts);
+        // The road begins at the path's end. What was recorded of it before then is kept, and counts when its turn comes.
+        RoadRules.Facts? shown = null;
+        int season = 0;
+        if (road && GuidedPathRules.Current(path) == null && RoadRules.Current(row?.RoadKeys.ToList()) != null)
+        {
+            season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
+            shown = await RoadRecord.FactsAsync(_context, gameInstanceId, userId, season, row?.RoadKeys ?? Array.Empty<string>(), regions);
+        }
+        var done = RoadRules.Done(row?.RoadKeys, shown);
+        return new Found(row, facts.Target?.RegionId, path, done, done.Contains(RoadRules.Land) ? RoadRules.LandNeeded : shown?.Land.Count ?? 0,
+            before, walked, season, MarchesRules.PickRegion(regions, userId, row?.MarchesRegionId));
+    }
+
+    /// <summary>
+    /// Writes down what is new, then pays what is due. The steps and the rewards' keys are saved first and alone: a grant that
+    /// ran again (<see cref="Concurrency.RetryAsync{T}"/>) would otherwise lose them and pay twice.
+    /// </summary>
+    private async Task WriteAsync(Guid gameInstanceId, string userId, Found found)
+    {
+        var due = _wallet == null ? new List<int>() : found.Due;
+        var path = found.FreshPath.Concat(due.Where(GuidedPathRules.RewardedChapters.Contains).Select(GuidedPathRules.RewardKey)).ToList();
+        var road = found.FreshRoad.Concat(due.Where(RoadRules.RewardedChapters.Contains).Select(RoadRules.RewardKey)).ToArray();
+
+        var row = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
+        row.Done = string.Join(',', row.DoneSteps.Concat(path).Distinct());
+        if (found.Target != null) row.TargetRegionId = found.Target;
+        if (found.MarchesDue) row.MarchesRegionId = found.Camp;
+        row.UpdatedAt = DateTime.UtcNow;
+        await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
+        await _context.SaveChangesAsync();
+        if (path.Count + road.Length > 0)
+            _sessionLog.Log("PATH-STEP", $"user={userId} realm={gameInstanceId} seen={string.Join(",", path.Concat(road))}");
+
+        foreach (int chapter in due)
+        {
+            var grants = ChapterReward(chapter, gameInstanceId, userId);
+            await _wallet!.GrantAsync(gameInstanceId, userId, grants, $"guided path chapter {chapter}");
+            _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} chapter={chapter} " +
+                                           string.Join(" ", grants.Select(g => $"{g.MaterialName}x{g.Quantity}")));
+        }
+        if (found.Finished > found.Walked) await RoadRecord.RaiseAsync(_context, userId, found.Finished);
+    }
+
+    /// <summary>What a chapter pays: <see cref="GuidedPathRules.RewardedChapters"/>, then <see cref="RoadRules.RewardedChapters"/>.</summary>
+    public static List<MaterialGrant> ChapterReward(int chapter, Guid gameInstanceId, string userId) => chapter switch
+    {
+        2 => new() { new MaterialGrant { MaterialName = ResourceNodeRules.Grain, Quantity = GuidedPathRules.ChapterTwoGrain } },
+        3 => new()
+        {
+            new MaterialGrant
+            {
+                MaterialName = TavernRules.CrystalName(GuidedPathRules.LureAffinity(userId, gameInstanceId.ToString()), GuidedPathRules.ChapterThreeLure),
+                Quantity = 1
+            }
+        },
+        _ => RoadRules.Reward(chapter)
+    };
+
+    /// <summary>What the realm shows of this player's path. Each read is one query.</summary>
+    private async Task<GuidedPathRules.Facts> FactsAsync(Guid gameInstanceId, string userId, FirstStepsProgress? progress, int chaptersBefore,
+        List<WorldRegionData> regions)
+    {
+        var facts = new GuidedPathRules.Facts { UserId = userId, ChestOpened = progress?.ChestOpenedAt != null, ChaptersBefore = chaptersBefore };
+
         facts.Seat = regions.FirstOrDefault(r => r.IsCapital && r.IsOwnedByPlayer(userId));
         facts.SeatLayout = facts.Seat == null ? null : RegionGenerator.Generate(facts.Seat);
         facts.RegionsHeld = RosterCapRules.RegionsHeldBy(userId, regions);
@@ -205,17 +266,8 @@ public class FirstStepsService
         if (!(GuidedPathRules.IsStep(step) || FirstStepsRules.IsStep(step)) || string.IsNullOrEmpty(userId)) return;
         try
         {
-            var progress = await _context.FirstStepsProgress
-                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-            if (progress == null)
-            {
-                progress = new FirstStepsProgress { GameInstanceId = gameInstanceId, UserId = userId };
-                _context.FirstStepsProgress.Add(progress);
-            }
-            else if (progress.DoneSteps.Contains(step))
-            {
-                return;
-            }
+            var progress = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
+            if (progress.DoneSteps.Contains(step)) return;
 
             progress.Done = string.Join(',', progress.DoneSteps.Append(step).Distinct());
             progress.UpdatedAt = DateTime.UtcNow;
@@ -235,24 +287,27 @@ public class FirstStepsService
     public async Task<(FirstStepsError Error, ItemSaveData? Item)> OpenChestAsync(Guid gameInstanceId, string userId)
     {
         var path = await PathAsync(gameInstanceId, userId);
-        var progress = await _context.FirstStepsProgress
-            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        if (progress == null || !GuidedPathRules.ReadyForChest(path.Done))
-            return (FirstStepsError.NotFinished, null);
-        if (progress.ChestOpenedAt != null)
-            return (FirstStepsError.AlreadyOpened, null);
+        return await RealmLock.QueueAsync<(FirstStepsError, ItemSaveData?)>(_context, gameInstanceId, async () =>
+        {
+            var progress = await _context.FirstStepsProgress
+                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            if (progress == null || !GuidedPathRules.ReadyForChest(path.Done))
+                return (FirstStepsError.NotFinished, null);
+            if (progress.ChestOpenedAt != null)
+                return (FirstStepsError.AlreadyOpened, null);
 
-        var item = FirstStepsRules.RollChest(_content.DroppableItems.ToList(), Dice);
-        if (item == null) return (FirstStepsError.NothingToGive, null);
+            var item = FirstStepsRules.RollChest(_content.DroppableItems.ToList(), Dice);
+            if (item == null) return (FirstStepsError.NothingToGive, null);
 
-        // Marked opened before the grant, so a second request cannot open it again meanwhile.
-        progress.ChestOpenedAt = DateTime.UtcNow;
-        progress.UpdatedAt = progress.ChestOpenedAt.Value;
-        await _context.SaveChangesAsync();
-        await _items.GrantAsync(gameInstanceId, userId, new[] { item }, "first-steps chest");
+            // Marked opened before the grant, in one transaction with it.
+            progress.ChestOpenedAt = DateTime.UtcNow;
+            progress.UpdatedAt = progress.ChestOpenedAt.Value;
+            await _context.SaveChangesAsync();
+            await _items.GrantAsync(gameInstanceId, userId, new[] { item }, "first-steps chest");
 
-        _sessionLog.Log("FIRST-STEPS-CHEST", $"user={userId} realm={gameInstanceId} item={item.ItemName} rarity={item.Rarity}");
-        return (FirstStepsError.None, item);
+            _sessionLog.Log("FIRST-STEPS-CHEST", $"user={userId} realm={gameInstanceId} item={item.ItemName} rarity={item.Rarity}");
+            return (FirstStepsError.None, item);
+        }, ofThisSeason: true);
     }
 
     /// <summary>
@@ -269,36 +324,44 @@ public class FirstStepsService
         var template = GuidedPathRules.GiftTemplate(_content.DroppableItems.ToList(), userId, gameInstanceId.ToString());
         if (template == null || _wallet == null || _gold == null) return (FirstStepsError.NothingToGive, new List<ItemSaveData>(), null);
 
-        var progress = await _context.FirstStepsProgress
-            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        if (progress == null) return (FirstStepsError.NotFinished, new List<ItemSaveData>(), null);
-        // Asked again of the row itself: the path above may have been read before another request took the gift.
-        if (progress.DoneSteps.Contains(GuidedPathRules.GiftKey)) return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
-        try
+        return await RealmLock.QueueAsync<(FirstStepsError, List<ItemSaveData>, ForgeCost?)>(_context, gameInstanceId, async () =>
         {
+            var progress = await _context.FirstStepsProgress
+                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            if (progress == null) return (FirstStepsError.NotFinished, new List<ItemSaveData>(), null);
+            // Asked again of the row itself: the path above may have been read before another request took the gift.
+            if (progress.DoneSteps.Contains(GuidedPathRules.GiftKey)) return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
             progress.Done = string.Join(',', progress.DoneSteps.Append(GuidedPathRules.GiftKey).Distinct());
             progress.UpdatedAt = DateTime.UtcNow;
             await _context.SaveChangesAsync();
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            _context.Entry(progress).State = EntityState.Detached;
-            return (FirstStepsError.AlreadyOpened, new List<ItemSaveData>(), null);
-        }
 
-        var (pieces, cost) = GuidedPathRules.Gift(template, Dice);
-        await _items.GrantAsync(gameInstanceId, userId, pieces, "guided path forge gift");
-        if (cost.Materials.Count > 0) await _wallet.GrantAsync(gameInstanceId, userId, cost.Materials, "guided path forge gift");
-        if (cost.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, cost.Gold, "guided path forge gift");
+            var (pieces, cost) = GuidedPathRules.Gift(template, Dice);
+            await _items.GrantAsync(gameInstanceId, userId, pieces, "guided path forge gift");
+            if (cost.Materials.Count > 0) await _wallet.GrantAsync(gameInstanceId, userId, cost.Materials, "guided path forge gift");
+            if (cost.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, cost.Gold, "guided path forge gift");
 
-        _sessionLog.Log("PATH-GIFT", $"user={userId} realm={gameInstanceId} item={template.ItemName}x2 gold={cost.Gold} " +
-                                     string.Join(" ", cost.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}")));
-        return (FirstStepsError.None, pieces, cost);
+            _sessionLog.Log("PATH-GIFT", $"user={userId} realm={gameInstanceId} item={template.ItemName}x2 gold={cost.Gold} " +
+                                         string.Join(" ", cost.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}")));
+            return (FirstStepsError.None, pieces, cost);
+        }, ofThisSeason: true);
     }
 
-    /// <summary>Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump).</summary>
+    /// <summary>
+    /// Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump). A step of the long
+    /// road takes the whole path with it, the chest opened and its piece not given.
+    /// </summary>
     public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step)
     {
+        if (RoadRules.IsStep(step))
+        {
+            var row = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
+            row.Done = string.Join(',', row.DoneSteps.Concat(GuidedPathRules.Steps.Select(s => s.Key)).Distinct());
+            row.ChestOpenedAt ??= DateTime.UtcNow;
+            var road = RoadRules.Steps.Select(s => s.Key).TakeWhile(k => k != step).Append(step).ToArray();
+            await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
+            await _context.SaveChangesAsync();
+            return road.Length;
+        }
         if (!GuidedPathRules.IsStep(step) || step == GuidedPathRules.Chest) return 0;
         int count = 0;
         foreach (var (key, _) in GuidedPathRules.Steps)
@@ -310,11 +373,19 @@ public class FirstStepsService
         return count;
     }
 
-    /// <summary>Debug: forgets this player's path on this world, chest and named region included.</summary>
-    public async Task DebugResetAsync(Guid gameInstanceId, string userId)
+    /// <summary>
+    /// Debug: forgets this player's path on this world, chest and named region included, and begins it as someone who has
+    /// finished <paramref name="chaptersBefore"/> chapters elsewhere (0: a newcomer).
+    /// </summary>
+    public async Task DebugResetAsync(Guid gameInstanceId, string userId, int chaptersBefore = 0)
     {
+        if (_context.Database.IsRelational())
+            await _context.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(u => u.RoadWalked, chaptersBefore));
         var rows = await _context.FirstStepsProgress.Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).ToListAsync();
         _context.FirstStepsProgress.RemoveRange(rows);
+        // His drops are kept in his tries (WorldPveService.ReplaceMarchesRunsAsync): another warlord settles his own.
+        _context.PveRuns.RemoveRange(_context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
+                                                                 && r.LocationId.EndsWith(MarchesRules.Suffix)));
         await _context.SaveChangesAsync();
     }
 

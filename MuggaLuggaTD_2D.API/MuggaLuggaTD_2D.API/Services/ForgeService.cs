@@ -190,6 +190,7 @@ public class ForgeService
                 returned.Add(new MaterialGrant { MaterialName = was, Quantity = 1 });
                 await _wallet.GrantAsync(realm, userId, returned, $"forge-set-gem {item.Id} returned");
             }
+            await NoteAsync(realm, userId, RoadRules.Gem);
             return await DoneAsync(realm, userId, item, null, cost, returned,
                 $"Set: {item.ItemName} holds a {gem}." + (was != null ? $" The {was} is back in your Vault." : ""));
         });
@@ -199,7 +200,7 @@ public class ForgeService
     /// it runs in its own transaction rather than the piece's frame.
     /// </summary>
     public Task<ForgeOutcome> CrackAsync(Guid realm, string userId, string? geode) =>
-        Concurrency.TransactionAsync(_context, async () =>
+        Concurrency.AgainAsync(_context, () => Concurrency.TransactionAsync(_context, async () =>
         {
             if (string.IsNullOrEmpty(geode) || !GemRules.IsGeode(geode))
                 return new ForgeOutcome(ForgeError.Refused, "Choose a Geode to crack.");
@@ -209,10 +210,11 @@ public class ForgeService
 
             var gained = GemRules.Crack(geode, Dice, CrystalOf, CrystalAffinities());
             await _wallet.GrantAsync(realm, userId, gained, $"forge-crack {geode}");
+            await NoteAsync(realm, userId, RoadRules.Geode);
             string message = $"Cracked: the {geode} gave {string.Join(", ", gained.Select(g => $"{g.Quantity} {g.MaterialName}"))}.";
             _sessionLog.Log("FORGE", $"realm={realm} user={userId} {message}");
             return await DoneAsync(realm, userId, null, null, cost, gained, message);
-        });
+        }));
 
     /// <summary>Re-rolls a piece's ordinary explicit attributes: the gamble a player asks for.</summary>
     public Task<ForgeOutcome> ReforgeAsync(Guid realm, string userId, string? itemId) =>
@@ -289,7 +291,7 @@ public class ForgeService
 
     /// <summary>The common frame: a trade (its turn, then one transaction), the piece read from the ledger.</summary>
     private Task<ForgeOutcome> RunAsync(Guid realm, string userId, string? itemId, Func<ItemSaveData, Task<ForgeOutcome>> act) =>
-        BazaarService.TradeAsync(_context, async () =>
+        Concurrency.AgainAsync(_context, () => BazaarService.TradeAsync(_context, async () =>
         {
             var held = await _items.FindAsync(realm, userId, itemId);
             if (held == null) return new ForgeOutcome(ForgeError.NoSuchItem, "You do not hold that piece.");
@@ -298,7 +300,17 @@ public class ForgeService
             var outcome = await act(held.Value.Item);
             if (outcome.Succeeded) _sessionLog.Log("FORGE", $"realm={realm} user={userId} item={itemId} {outcome.Response?.Message}");
             return outcome;
-        });
+        }));
+
+    /// <summary>
+    /// A step of the long road, kept with the work that did it. Last, once it is paid for. It takes the player's progress after
+    /// their purse, where a read of the path takes them the other way round: whichever is undone for it runs again.
+    /// </summary>
+    private async Task NoteAsync(Guid realm, string userId, string step)
+    {
+        await RoadRecord.NoteAsync(_context, realm, userId, step);
+        await _context.SaveChangesAsync();
+    }
 
     /// <summary>Takes the cost, all or none. Null when paid; the refusal otherwise.</summary>
     private async Task<ForgeOutcome?> PayAsync(Guid realm, string userId, ForgeCost cost, string reason)
