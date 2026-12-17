@@ -76,6 +76,9 @@ public partial class WorldPveService
     /// plan of the latest try, open, lost or given up, so that no way of starting again can fish for better. Unlike
     /// <see cref="ReplaceOpenRunsAsync"/> it looks past the runs still open and never grows old: a realm's runs go when its
     /// season closes or the player leaves, and he is only ever beaten once. Null at the first try.
+    ///
+    /// <para>Only the latest settled try is kept: giving up is free, so tries kept for ever could be piled up until every begin,
+    /// which holds the realm, had thousands to read.</para>
     /// </summary>
     private async Task<List<RunDrop>?> ReplaceMarchesRunsAsync(Guid gameInstanceId, string userId)
     {
@@ -84,7 +87,8 @@ public partial class WorldPveService
             .OrderByDescending(r => r.StartedAt)
             .ToListAsync();
         var plan = tries.Select(DropsOf).FirstOrDefault(p => p != null);
-        _context.PveRuns.RemoveRange(tries.Where(r => r.ClaimedAt == null));
+        var keep = tries.FirstOrDefault(r => r.ClaimedAt != null);
+        _context.PveRuns.RemoveRange(tries.Where(r => r != keep));
         return plan;
     }
 

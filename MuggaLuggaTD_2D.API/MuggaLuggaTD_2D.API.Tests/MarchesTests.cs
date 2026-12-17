@@ -248,6 +248,26 @@ public class MarchesTests
         Assert.Equal(plan, await PlanOf((await BeginAsync(db, realm, company, "r1")).RunId));
     }
 
+    /// <summary>Giving up is free, and a begin holds the realm: tries must not pile up for it to read.</summary>
+    [Fact]
+    public async Task StartingOver_LeavesOnlyTheLatestTriesBehind()
+    {
+        await using var db = TestDb.Create();
+        var (realm, company) = await RealmAsync(db);
+        await Steps(db).PathAsync(realm, Player);
+
+        string? plan = null;
+        for (int i = 0; i < 5; i++)
+        {
+            var begun = await BeginAsync(db, realm, company);
+            Assert.True((await Service(db).AbandonAsync(realm, Player, new PveAbandonRequest(begun.RunId, SharedContract.Version))).Outcome.Succeeded);
+            string? drops = (await db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == begun.RunId)).DropsJson;
+            Assert.Equal(plan ?? drops, drops);
+            plan = drops;
+        }
+        Assert.Equal(2, await db.PveRuns.CountAsync());
+    }
+
     [Fact]
     public async Task HisFall_IsPaidOnce_WithTheChaptersReward()
     {
