@@ -60,6 +60,13 @@ public class SeasonScoreService
     /// <summary>The realm's fights of two, closed with its season; optional so tests can build this without it.</summary>
     private readonly CoopRooms? _coop;
 
+    /// <summary>The players' reset; optional so tests can build this without it, and then no season resets in full.</summary>
+    private readonly SeasonResetService? _reset;
+    private readonly SeasonSettings _settings;
+
+    /// <summary>Debug: how the next close is done, whatever the date says. Null asks the settings.</summary>
+    private bool? _inFull;
+
     private static readonly Random Dice = new();
 
     public SeasonScoreService(
@@ -73,8 +80,12 @@ public class SeasonScoreService
         IGameContentProvider? content = null,
         ItemLedgerService? items = null,
         LetterService? letters = null,
-        CoopRooms? coop = null)
+        CoopRooms? coop = null,
+        SeasonResetService? reset = null,
+        SeasonSettings? settings = null)
     {
+        _reset = reset;
+        _settings = settings ?? new SeasonSettings();
         _letters = letters;
         _coop = coop;
         _hiring = hiring;
@@ -431,6 +442,9 @@ public class SeasonScoreService
                             // Written between the two, a march would keep whatever of it the reset saw no need to clear.
                             await _context.Database.ExecuteSqlInterpolatedAsync(
                                 $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
+                            // A save landing between the read and the write of one would be lost, as a full reset edits what it read.
+                            await _context.Database.ExecuteSqlInterpolatedAsync(
+                                $"SELECT 1 FROM \"PlayerGameData\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
                         }
                         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
                         return instance == null || !instance.SeasonHasExpired(DateTime.UtcNow) ? null : await CloseSeasonAsync(instance);
@@ -484,6 +498,8 @@ public class SeasonScoreService
         int closing = instance.SeasonNumber;
         var startedAt = instance.SeasonStartedAt;
         var endedAt = instance.SeasonEndsAt;
+        // By when this season ended: below, the realm's dates are already the next one's.
+        bool inFull = _reset != null && (_inFull ?? _settings.ResetsInFull(endedAt));
 
         // Settle everyone to the exact closing moment, so the final table is the one anybody would
         // have computed at the bell rather than the one whoever happened to arrive first sees.
@@ -605,7 +621,7 @@ public class SeasonScoreService
         await QuestService.ResetRealmAsync(_context, instance.Id);
 
         // Workers, the board and the goods go with the map (Mike, 2026-10-01): hire again.
-        await HiringService.ResetRealmAsync(_context, instance.Id);
+        await HiringService.ResetRealmAsync(_context, instance.Id, inFull);
         await FortifyService.ResetRealmAsync(_context, instance.Id);
         // The new map seats its factions anew, at full strength.
         await FactionService.ResetRealmAsync(_context, instance.Id);
@@ -624,6 +640,9 @@ public class SeasonScoreService
         await BazaarService.ExpireRealmAsync(_context, _gold, _sessionLog, instance.Id);
         // So does a Rift contract: the gold the server held for it goes back (Invasions R7).
         await RiftService.ExpireContractsAsync(_context, _gold, _sessionLog, instance.Id);
+
+        // Everything owed is paid: now the players begin again too. Before the map, which reads their heroes' levels.
+        if (inFull) await _reset!.ResetPlayersAsync(instance);
 
         var fresh = await _worlds.RegenerateWorldAsync(instance.Id);
 
@@ -722,7 +741,10 @@ public class SeasonScoreService
         if (_content == null || _items == null) return (ChestError.NothingToRoll, null);
 
         var rarity = mine.ChestRarity.Value;
-        var item = FirstStepsRules.RollPiece(_content.DroppableItems.ToList(), Dice, SeasonEndRules.ChestLevel, rarity);
+        // Older seasons' chests too: they never expire, and a pile of them would carry gear over a reset.
+        bool reset = await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0);
+        var item = FirstStepsRules.RollPiece(_content.DroppableItems.ToList(), Dice,
+            reset ? SeasonResetRules.ChestLevel : SeasonEndRules.ChestLevel, rarity);
         if (item == null) return (ChestError.NothingToRoll, null);
 
         mine.ChestOpenedAt = DateTime.UtcNow;
@@ -740,10 +762,12 @@ public class SeasonScoreService
 
     /// <summary>
     /// Debug (Development only): rings the bell now. The season is made to have started its full length
-    /// ago, and then closed exactly as the first request after a real bell closes it.
+    /// ago, and then closed exactly as the first request after a real bell closes it. <paramref name="inFull"/> says
+    /// whether the players are reset with the map; null leaves it to the settings.
     /// </summary>
-    public async Task<bool> DebugRingBellAsync(Guid gameInstanceId)
+    public async Task<bool> DebugRingBellAsync(Guid gameInstanceId, bool? inFull = null)
     {
+        _inFull = inFull;
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return false;
 

@@ -24,11 +24,14 @@ public class PlayerGameDataController : ControllerBase
     private readonly ItemLedgerService _itemLedger;
     private readonly IGameContentProvider? _content;
     private readonly LetterService? _letters;
+    private readonly SeasonSettings _seasonSettings;
 
     public PlayerGameDataController(
         ApplicationDbContext context, PlayerSaveValidator saveValidator, TavernService tavern, ISessionLog sessionLog,
-        ItemLedgerService itemLedger, IGameContentProvider? content = null, LetterService? letters = null)
+        ItemLedgerService itemLedger, IGameContentProvider? content = null, LetterService? letters = null,
+        SeasonSettings? seasonSettings = null)
     {
+        _seasonSettings = seasonSettings ?? new SeasonSettings();
         _content = content;
         _letters = letters;
         _itemLedger = itemLedger;
@@ -135,6 +138,12 @@ public class PlayerGameDataController : ControllerBase
         if (existingData != null && SeasonBellFilter.Named(Request) is int named && named < existingData.Season)
             return SeasonBellFilter.Turned(existingData.Season);
 
+        // A save that names no season is an old game's, and it may hold last season's heroes. Read after the row above: a
+        // close in between has then either set the mark already, or turned the row under this save.
+        if (existingData != null && SeasonBellFilter.Named(Request) == null
+            && await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0))
+            return SeasonBellFilter.Turned(null);
+
         // Merge rather than replace: the roster save and fog discovery each send only their own
         // fields, and replacing the blob let either one erase the other (see PlayerDataMerger).
         var saveNode = PlayerDataMerger.Merge(existingData?.GameData,
@@ -183,6 +192,22 @@ public class PlayerGameDataController : ControllerBase
                 $"max={MuggaLuggaTD.Shared.Gameplay.CharacterProgression.MaxLevel}");
         }
 
+        // After a full reset, no hero may hold more experience than the server has paid its player since.
+        var lowered = new List<LoweredHero>();
+        if (_seasonSettings.CheckLevels != LevelCheck.Off && await _context.PlayerGold.AsNoTracking()
+                .Where(g => g.GameInstanceId == gameInstanceId && g.UserId == userId)
+                .Select(g => g.ExperienceEarned).FirstOrDefaultAsync() is { } earned)
+        {
+            bool enforce = _seasonSettings.CheckLevels == LevelCheck.Enforce;
+            lowered = HeroLevels.HoldTo(saveNode, earned, _content?.HeroTemplates, enforce);
+            if (lowered.Count > 0)
+                // Everything needed to put a hero back by hand, should the count ever be wrong.
+                _sessionLog.Log("SAVE-LEVEL-UNPAID",
+                    $"user={userId} instance={gameInstanceId} earned={earned} {(enforce ? "lowered" : "left alone")} " +
+                    $"[{string.Join(", ", lowered.Select(h => $"{h.Id}: lv {h.Level} +{h.Experience} -> lv {h.ToLevel} +{h.ToExperience}"))}]");
+            if (!enforce) lowered.Clear();
+        }
+
         // The identity roll drives the kit and PvP power is computed from it, so a roll the server
         // did not hand out is a character the player awarded themselves. Every roster is written back
         // to what the hire records say - design doc 05 §5.2.
@@ -201,6 +226,8 @@ public class PlayerGameDataController : ControllerBase
         int talents = TalentService.ReconcileTalents(saveNode, existingData?.GameData);
         if (talents > 0)
             _sessionLog.Log("SAVE-TALENTS", $"user={userId} corrected={talents}");
+
+        HeroLevels.DropUnpaidTalents(saveNode, lowered);
 
         // The redesigned trees (design 19): talents an old tree gave are unlearnt and their points handed
         // back, with one letter a realm saying so.

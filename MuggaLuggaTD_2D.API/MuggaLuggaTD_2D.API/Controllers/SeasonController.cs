@@ -130,7 +130,7 @@ public class SeasonController : ControllerBase
     /// Combat Debug window's "End the season now".
     /// </summary>
     [HttpPost("debug/bell")]
-    public async Task<IActionResult> DebugBell(Guid gameInstanceId)
+    public async Task<IActionResult> DebugBell(Guid gameInstanceId, [FromQuery] bool? full = null)
     {
         if (!_environment.IsDevelopment()) return NotFound();
 
@@ -138,8 +138,22 @@ public class SeasonController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        bool closed = await _seasons.DebugRingBellAsync(gameInstanceId);
+        bool closed = await _seasons.DebugRingBellAsync(gameInstanceId, full);
         return Ok(new { closed });
+    }
+
+    /// <summary>Debug, Development only: counts experience as paid, for a debug tool that has given it to a hero.</summary>
+    [HttpPost("debug/experience")]
+    public async Task<IActionResult> DebugExperience(Guid gameInstanceId, [FromQuery] long amount, [FromServices] GoldService gold)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        await gold.AddExperienceAsync(gameInstanceId, userId, amount);
+        return Ok(new { });
     }
 
     private async Task<bool> HasAccessToGameInstance(Guid gameInstanceId, string userId)

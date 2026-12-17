@@ -56,6 +56,9 @@ public interface IGameContentProvider
     /// </summary>
     IReadOnlyList<RecruitSheet> RecruitSheets { get; }
 
+    /// <summary>Each hero template's class, health and growth, by link name: what a hero's health at a level comes from.</summary>
+    IReadOnlyDictionary<string, HeroTemplate> HeroTemplates { get; }
+
     /// <summary>
     /// The NPC factions' temperament, from the <b>server-only</b> <c>GameContent/Server/FactionData.json</c>
     /// (docs/design/npc-factions.md). Not one of <see cref="Documents"/>: the client never decides for a
@@ -81,6 +84,12 @@ public interface IGameContentProvider
     /// validated against these so an upgrade outside the pool can't be persisted.
     /// </summary>
     IReadOnlyDictionary<string, List<AbilityUpgrade>> AbilityUpgradePools { get; }
+}
+
+/// <summary>A hero template as the server needs it. <paramref name="BaseHealth"/> is its health at level 1.</summary>
+public sealed record HeroTemplate(string Class, long BaseHealth, float HealthGrowthPerLevel)
+{
+    public long HealthAt(long level) => ClassProgression.ScaledHealth(BaseHealth, level, HealthGrowthPerLevel);
 }
 
 public class GameContentProvider : IGameContentProvider
@@ -179,6 +188,8 @@ public class GameContentProvider : IGameContentProvider
     public IReadOnlyList<SignatureDefinition> Signatures => _snapshot.Signatures;
 
     public IReadOnlyList<RecruitSheet> RecruitSheets => _snapshot.RecruitSheets;
+
+    public IReadOnlyDictionary<string, HeroTemplate> HeroTemplates => _snapshot.HeroTemplates;
 
     public IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples => _snapshot.EnemyPeoples;
 
@@ -426,6 +437,23 @@ public class GameContentProvider : IGameContentProvider
         }
     }
 
+    /// <summary>The same numbers the client works a hero's health out from (GameCharacter.ApplyClassHealthForLevel).</summary>
+    private static IReadOnlyDictionary<string, HeroTemplate> ParseHeroTemplates(JsonNode characterData)
+    {
+        var growth = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in characterData["Classes"] as JsonArray ?? new JsonArray())
+            if ((string?)c?["ClassName"] is { } name && (float?)c["HealthGrowthPerLevel"] is { } rate) growth[name] = rate;
+
+        var templates = new Dictionary<string, HeroTemplate>(StringComparer.Ordinal);
+        foreach (var ally in characterData["Allies"] as JsonArray ?? new JsonArray())
+        {
+            if ((string?)ally?["LinkName"] is not { } link || (long?)ally["MaxHealth"]?["BaseValue"] is not { } health) continue;
+            string className = (string?)ally["Class"] ?? "";
+            templates.TryAdd(link, new HeroTemplate(className, health, growth.GetValueOrDefault(className, ClassProgression.DefaultHealthGrowthPerLevel)));
+        }
+        return templates;
+    }
+
     /// <summary>The peoples of each biome's enemies, in the order they first appear in CharacterData.</summary>
     private IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> ParseEnemyPeoples(string rawCharacterData)
     {
@@ -540,7 +568,8 @@ public class GameContentProvider : IGameContentProvider
         return new Snapshot(version, documents, ParseAbilityTemplates(rawAbilityData),
             ParseRunTuning(rawSurvivalData), ParseDroppableItems(rawItemData),
             ParseUpgradePools(rawUpgradeData), ParseMaterials(rawMaterialData),
-            ParseSignatures(rawSignatureData), ParseRecruitSheets(rawCharacterData), ParseEnemyPeoples(rawCharacterData), ParseFoeKeys(rawCharacterData));
+            ParseSignatures(rawSignatureData), ParseRecruitSheets(rawCharacterData), ParseEnemyPeoples(rawCharacterData), ParseFoeKeys(rawCharacterData),
+            ParseHeroTemplates(documents["CharacterData"]));
     }
 
     private sealed record Snapshot(
@@ -554,5 +583,6 @@ public class GameContentProvider : IGameContentProvider
         IReadOnlyList<SignatureDefinition> Signatures,
         IReadOnlyList<RecruitSheet> RecruitSheets,
         IReadOnlyDictionary<BiomeType, IReadOnlyList<string>> EnemyPeoples,
-        IReadOnlySet<string> FoeKeys);
+        IReadOnlySet<string> FoeKeys,
+        IReadOnlyDictionary<string, HeroTemplate> HeroTemplates);
 }

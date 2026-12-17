@@ -801,6 +801,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("FullResetSeason")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1635,6 +1638,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<long?>("ExperienceEarned")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");

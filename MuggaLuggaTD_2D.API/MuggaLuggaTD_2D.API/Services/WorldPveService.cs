@@ -303,8 +303,13 @@ public partial class WorldPveService
     {
         try
         {
-            var claimed = await Concurrency.TransactionAsync(_context,
-                () => ClaimCoreAsync(gameInstanceId, userId, displayName, request));
+            var claimed = await Concurrency.TransactionAsync(_context, async () =>
+            {
+                var paid = await ClaimCoreAsync(gameInstanceId, userId, displayName, request);
+                // Here and nowhere else: every kind of run is claimed through this.
+                await _gold.AddExperienceAsync(gameInstanceId, userId, paid.Response?.Experience ?? 0);
+                return paid;
+            });
             // Only now can anyone else read what the win did to the rift.
             if (_rifts != null && claimed.Item2?.Rift is { } rift) await _rifts.AnnounceAsync(rift.RiftId);
             return claimed;

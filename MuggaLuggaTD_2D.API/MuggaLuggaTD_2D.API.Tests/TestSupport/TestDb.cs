@@ -42,6 +42,14 @@ public static class TestDb
         return instance;
     }
 
+    /// <summary>Makes the realm one that has had a full reset, so the experience its players are paid is counted from 0.</summary>
+    public static async Task CountExperienceAsync(this ApplicationDbContext context, Guid gameInstanceId)
+    {
+        (await context.GameInstances.SingleAsync(g => g.Id == gameInstanceId)).FullResetSeason = 1;
+        foreach (var purse in await context.PlayerGold.Where(g => g.GameInstanceId == gameInstanceId).ToListAsync()) purse.ExperienceEarned = 0;
+        await context.SaveChangesAsync();
+    }
+
     /// <summary>Stores <paramref name="world"/> as the instance's shared world blob.</summary>
     public static async Task<WorldViewGameData> AddWorldAsync(
         this ApplicationDbContext context, Guid gameInstanceId, System.Text.Json.Nodes.JsonNode world)
