@@ -11,7 +11,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         NotYours,
         AtMaximum,
         AlreadyUnderWay,
-        UnderSiege
+        UnderSiege,
+
+        /// <summary>A horde holds the land. Only refused in a bases realm, where nothing else may be built on it either.</summary>
+        Overrun
     }
 
     /// <summary>
@@ -28,6 +31,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The works for one level take this long (Mike, 2026-10-01: "fortifying takes time").</summary>
         public static readonly TimeSpan Duration = TimeSpan.FromHours(2);
+
+        /// <summary>
+        /// How long the works on this region take. In a bases realm this is raising the Keep (docs/design/bases.md §5, Unity
+        /// repo): minutes for the first levels, <see cref="Duration"/> for the last. Everywhere else always <see cref="Duration"/>.
+        /// </summary>
+        public static TimeSpan DurationFor(WorldRegionData region, int toLevel)
+        {
+            if (!WorldRuleSets.IsBases(region)) return Duration;
+            switch (toLevel)
+            {
+                case 0: case 1: case 2: return TimeSpan.FromMinutes(10);
+                case 3: return TimeSpan.FromMinutes(30);
+                case 4: return TimeSpan.FromHours(1);
+                default: return Duration;
+            }
+        }
 
         /// <summary>Stone and timber for level I at tier 1 (tune).</summary>
         public const int BaseStoneAndTimber = 150;
@@ -73,6 +92,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static FortifyRefusal Check(WorldRegionData region, string userId, bool besieged)
         {
             if (region == null || !region.IsOwnedByPlayer(userId)) return FortifyRefusal.NotYours;
+            if (WorldRuleSets.IsBases(region) && HordeRules.IsOverrun(region)) return FortifyRefusal.Overrun;
             if (IsUnderWay(region)) return FortifyRefusal.AlreadyUnderWay;
             if (region.Entrenchment >= MaxLevel) return FortifyRefusal.AtMaximum;
             if (besieged) return FortifyRefusal.UnderSiege;
@@ -87,6 +107,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case FortifyRefusal.AtMaximum: return "Its walls are as strong as walls get.";
                 case FortifyRefusal.AlreadyUnderWay: return "Works are already under way there.";
                 case FortifyRefusal.UnderSiege: return "Nobody builds with an army at the gate. Fortify once the siege ends.";
+                case FortifyRefusal.Overrun: return "Take the land back from the horde first.";
                 default: return "";
             }
         }

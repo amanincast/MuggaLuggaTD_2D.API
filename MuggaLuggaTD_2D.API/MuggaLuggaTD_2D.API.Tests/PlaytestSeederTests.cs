@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
@@ -49,6 +50,20 @@ public class PlaytestSeederTests : IDisposable
         _db.Users.Add(user);
         await _db.SaveChangesAsync();
         return user;
+    }
+
+    [Fact]
+    public async Task ABasesRealm_CanComeWithABase()
+    {
+        await AddUserAsync();
+        var result = await Seeder().SeedAsync("tester", "Playtest", WorldRuleSets.Bases);
+        var builds = new RegionBuildService(_db, new MaterialWalletService(_db, _log, NullLogger<MaterialWalletService>.Instance), new FakeHubContext(), _log);
+
+        string said = await Seeder().BuildSampleBaseAsync(result.RealmId, builds);
+        Assert.Contains("to its defence", said);
+        // How much of it fits round the Keep is the land's doing; all that fits is built.
+        int standing = RegionBuildDocument.Read((await _db.RegionBuilds.SingleAsync()).Document).Pieces.Count;
+        Assert.True(standing >= 10, said);
     }
 
     [Fact]

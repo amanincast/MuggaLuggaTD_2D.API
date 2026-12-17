@@ -468,6 +468,8 @@ namespace MuggaLuggaTD.Shared
         //   SeasonResetRules.Notice (three days) before a season that ends in a full reset.
         // 2.29.0 - The Bazaar sells gear only up to the tier the buyer's best hero could temper to (next-direction #54; Mike
         //   2026-12-16): BazaarAssay.TooStrongFor. Selling and materials are not limited.
-        public const string Version = "2.29.0";
+        // 2.31.0 - Buildings on the server (bases B4, next-direction #34): BuildGrid, BuildingRules, DefenceRules,
+        //   WorldRegionData.Built in the hold, FortifyRules.DurationFor. Only in a bases realm; every other is unchanged.
+        public const string Version = "2.31.0";
     }
 }

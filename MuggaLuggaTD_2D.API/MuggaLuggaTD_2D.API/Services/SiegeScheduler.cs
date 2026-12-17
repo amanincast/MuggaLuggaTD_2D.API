@@ -39,6 +39,9 @@ public class SiegeScheduler : BackgroundService
 
         do
         {
+            // Before the sieges, which freeze a region's hold: a tower done since the last sweep belongs in it (bases B4).
+            await SweepAsync("Buildings", "{Count} region(s) shown", s => s.GetRequiredService<RegionBuildService>().ShowAllDueAsync(_logger));
+
             await SweepAsync("Siege", "{Count} siege(s) advanced", s => s.GetRequiredService<WorldSiegeService>().AdvanceAllDueAsync(_logger));
 
             // Fortification works finish on the same sweep, so a region's walls rise within a

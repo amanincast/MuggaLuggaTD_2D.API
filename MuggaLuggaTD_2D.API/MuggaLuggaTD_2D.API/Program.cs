@@ -104,6 +104,7 @@ builder.Services.AddScoped<FirstStepsService>();
 builder.Services.AddScoped<QuestService>();
 builder.Services.AddScoped<HiringService>();
 builder.Services.AddScoped<FortifyService>();
+builder.Services.AddScoped<RegionBuildService>();
 builder.Services.AddScoped<TalentService>();
 builder.Services.AddScoped<PartyService>();
 builder.Services.AddScoped<OtherWorldService>();

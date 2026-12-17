@@ -103,13 +103,19 @@ public partial class FactionService
         siege.DefenderFaction == FactionId.None ? null : TemperamentOf(siege.DefenderFaction).Name;
 
     /// <summary>Regions under any live siege, a player's or a faction's: one siege per region.</summary>
-    private async Task<HashSet<string>> BesiegedRegionsAsync(Guid gameInstanceId)
+    private Task<HashSet<string>> BesiegedRegionsAsync(Guid gameInstanceId) => BesiegedRegionsAsync(_context, gameInstanceId);
+
+    /// <summary>Whether a player's or a faction's army stands at this region.</summary>
+    public static async Task<bool> IsBesiegedAsync(ApplicationDbContext context, Guid gameInstanceId, string regionId) =>
+        (await BesiegedRegionsAsync(context, gameInstanceId)).Contains(regionId);
+
+    private static async Task<HashSet<string>> BesiegedRegionsAsync(ApplicationDbContext context, Guid gameInstanceId)
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
-        set.UnionWith(await _context.Sieges
+        set.UnionWith(await context.Sieges
             .Where(s => s.GameInstanceId == gameInstanceId && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault))
             .Select(s => s.RegionId).ToListAsync());
-        set.UnionWith(await _context.FactionSieges
+        set.UnionWith(await context.FactionSieges
             .Where(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering)
             .Select(s => s.RegionId).ToListAsync());
         return set;

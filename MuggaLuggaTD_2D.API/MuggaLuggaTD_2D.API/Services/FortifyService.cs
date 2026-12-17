@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Hubs;
@@ -75,6 +76,8 @@ public class FortifyService
         bool besieged = await _context.Sieges.AnyAsync(s =>
             s.GameInstanceId == gameInstanceId && s.RegionId == regionId
             && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault));
+        // In a bases realm this raises the Keep, which waits for a faction's army too, like everything built there.
+        if (WorldRuleSets.IsBases(region)) besieged = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
 
         var refusal = FortifyRules.Check(region, userId, besieged);
         if (refusal != FortifyRefusal.None)
@@ -91,7 +94,7 @@ public class FortifyService
         if (!paid.Succeeded) return new FortifyOutcome(FortifyError.CannotAfford, Message: paid.Message);
 
         var now = Clock();
-        var endsAt = now + FortifyRules.Duration;
+        var endsAt = now + FortifyRules.DurationFor(region, toLevel);
         WorldRegionBlob.SetFortifying(node, toLevel, endsAt);
 
         _context.RegionFortifications.Add(new RegionFortification
