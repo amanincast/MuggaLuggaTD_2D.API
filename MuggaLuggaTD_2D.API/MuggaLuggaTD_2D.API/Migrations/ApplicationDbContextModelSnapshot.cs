@@ -2501,6 +2501,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<int>("EndedMonth")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("FullReset")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("GameInstanceId")
                         .HasColumnType("uuid");
 

@@ -171,6 +171,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls ||
             kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
 
+        /// <summary>Kinds that need the player only until they are read: there is nothing else to do about them.</summary>
+        public static bool FlagEndsWhenRead(LetterKind kind) => kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
+
         public static LetterCategory CategoryOf(LetterKind kind)
         {
             switch (kind)

@@ -99,4 +99,7 @@ public class SeasonResult
 
     /// <summary>The deepest checkpoint reached in the Earth Kingdom's delve that season (earth-kingdom #6); 0 for none.</summary>
     public int DelveDepth { get; set; }
+
+    /// <summary>The season's close reset its players (season-reset.md): its page must not say their gear came with them.</summary>
+    public bool FullReset { get; set; }
 }

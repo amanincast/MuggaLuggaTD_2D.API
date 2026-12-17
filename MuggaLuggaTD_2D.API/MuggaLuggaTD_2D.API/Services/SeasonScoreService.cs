@@ -428,8 +428,10 @@ public class SeasonScoreService
     {
         var now = DateTime.UtcNow;
         if (_letters == null || !EndsInFull(realm.SeasonEndsAt) || realm.SeasonEndsAt - now > SeasonResetRules.Notice) return;
-        if (NextNotice.TryGetValue(realm.Id, out var next) && now < next) return;
-        NextNotice[realm.Id] = now + NoticeEvery;
+        // One request of those that arrive together does it.
+        if (NextNotice.TryGetValue(realm.Id, out var next)
+                ? now < next || !NextNotice.TryUpdate(realm.Id, now + NoticeEvery, next)
+                : !NextNotice.TryAdd(realm.Id, now + NoticeEvery)) return;
 
         string key = NoticeKey(realm.SeasonNumber);
         var untold = await _context.PlayerGameData.Where(p => p.GameInstanceId == realm.Id).Select(p => p.UserId)
@@ -617,6 +619,7 @@ public class SeasonScoreService
                 result.HoursInSeason = Math.Round(LeaderboardRules.HoursIn(score.JoinedAt, startedAt, endedAt), 2);
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
+                result.FullReset = inFull;
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
@@ -732,8 +735,6 @@ public class SeasonScoreService
         if (mine == null) return null;
 
         var table = await ResultsAsync(gameInstanceId, mine.SeasonNumber);
-        int began = mine.SeasonNumber + 1;
-        bool reset = await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.SeasonNumber == began && g.FullResetSeason == began);
         return new SeasonEndedResponse(
             gameInstanceId,
             mine.SeasonNumber,
@@ -745,7 +746,7 @@ public class SeasonScoreService
             mine.ChestOpenedAt != null,
             mine.ChestItemName,
             mine.SeenAt != null,
-            reset);
+            mine.FullReset);
     }
 
     /// <summary>Records that the player has seen a season's end page, so it is not shown on return again.</summary>

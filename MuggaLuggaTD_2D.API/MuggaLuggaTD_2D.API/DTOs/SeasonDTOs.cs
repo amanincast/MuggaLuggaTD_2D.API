@@ -108,7 +108,7 @@ public record SeasonEndedResponse(
     string? ChestItemName,
     /// <summary>Whether they had already seen this page before this reply.</summary>
     bool Seen,
-    /// <summary>Its close reset the players, and the season it began is the one being played: the page has a second leaf.</summary>
+    /// <summary>Its close reset the players: the page has a second leaf while the season it began is played.</summary>
     bool FullReset = false
 );
 

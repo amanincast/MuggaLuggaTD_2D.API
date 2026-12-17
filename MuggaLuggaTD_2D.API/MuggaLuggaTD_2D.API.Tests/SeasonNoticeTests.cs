@@ -106,20 +106,20 @@ public class SeasonNoticeTests : IDisposable
         Assert.False((await Seasons(realm.SeasonEndsAt.AddMinutes(1)).StandingsAsync(realm.Id)).FullReset);
     }
 
-    /// <summary>The page's second leaf tells of the season being played: none for an ordinary end, none once another follows.</summary>
+    /// <summary>It is kept with the result: an old season's page, opened seasons later, still says what its end took.</summary>
     [Theory]
-    [InlineData(2, 2, true)]
-    [InlineData(2, 0, false)]
-    [InlineData(3, 2, false)]
-    [InlineData(3, 3, false)]
-    public async Task ThePage_HasItsSecondLeaf_OnlyForTheResetThatBeganThisSeason(int playing, int reset, bool expected)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASeasonsPage_SaysForGood_WhetherItsEndWasAReset(bool inFull)
     {
-        var realm = await RealmAsync(TimeSpan.FromDays(5));
-        realm.SeasonNumber = playing;
-        realm.FullResetSeason = reset;
-        _db.SeasonResults.Add(new SeasonResult { GameInstanceId = realm.Id, UserId = TestIds.Player, SeasonNumber = 1, Rank = 1 });
-        await _db.SaveChangesAsync();
+        var realm = await RealmAsync(TimeSpan.FromHours(-1));
+        await Seasons(inFull ? LongAgo : null).EnsureSeasonCurrentAsync(realm.Id);
+        Assert.Equal(2, (await _db.GameInstances.AsNoTracking().SingleAsync()).SeasonNumber);
 
-        Assert.Equal(expected, (await Seasons(null).EndedForAsync(realm.Id, TestIds.Player, unseenOnly: false, 1))!.FullReset);
+        var live = await _db.GameInstances.SingleAsync();
+        live.SeasonNumber = 5;
+        live.FullResetSeason = inFull ? 0 : 5;
+        await _db.SaveChangesAsync();
+        Assert.Equal(inFull, (await Seasons(null).EndedForAsync(realm.Id, TestIds.Player, unseenOnly: false, 1))!.FullReset);
     }
 }
