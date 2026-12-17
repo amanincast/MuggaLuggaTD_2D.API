@@ -32,7 +32,9 @@ public record SeasonStandingsResponse(
     DateTime SeasonStartedAt,
     DateTime SeasonEndsAt,
     int SeasonLengthDays,
-    IReadOnlyList<SeasonStandingEntry> Standings
+    IReadOnlyList<SeasonStandingEntry> Standings,
+    /// <summary>This season ends in a full reset: what the game says will last depends on it.</summary>
+    bool FullReset = false
 );
 
 /// <summary>
@@ -105,7 +107,9 @@ public record SeasonEndedResponse(
     /// <summary>What the chest held, once opened.</summary>
     string? ChestItemName,
     /// <summary>Whether they had already seen this page before this reply.</summary>
-    bool Seen
+    bool Seen,
+    /// <summary>Its close reset the players, and the season it began is the one being played: the page has a second leaf.</summary>
+    bool FullReset = false
 );
 
 /// <summary>A season chest, opened: the piece it held, already granted.</summary>
