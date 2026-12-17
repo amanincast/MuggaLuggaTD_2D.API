@@ -312,7 +312,8 @@ public class SeasonScoreService
             instance.SeasonStartedAt,
             instance.SeasonEndsAt,
             instance.SeasonLengthDays,
-            entries);
+            entries,
+            EndsInFull(instance.SeasonEndsAt));
     }
 
     private record StandingRow(
@@ -379,7 +380,12 @@ public class SeasonScoreService
     /// </summary>
     public async Task<bool> EnsureSeasonCurrentAsync(Guid gameInstanceId)
     {
-        if (!await HasExpiredAsync(gameInstanceId)) return false;
+        var realm = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        if (realm == null || !HasExpired(realm))
+        {
+            if (realm is { DeletedAt: null }) await WarnOfResetAsync(realm);
+            return false;
+        }
 
         var gate = ClosingLocks.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
@@ -401,11 +407,42 @@ public class SeasonScoreService
         }
     }
 
-    private async Task<bool> HasExpiredAsync(Guid gameInstanceId)
+    private async Task<bool> HasExpiredAsync(Guid gameInstanceId) =>
+        await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId) is { } instance && HasExpired(instance);
+
+    private static bool HasExpired(GameInstance instance) => instance.DeletedAt == null && instance.SeasonHasExpired(DateTime.UtcNow);
+
+    /// <summary>Whether a season that ends at <paramref name="endsAt"/> resets its players too.</summary>
+    private bool EndsInFull(DateTime endsAt) => _reset != null && _settings.ResetsInFull(endsAt);
+
+    /// <summary>When each realm's members are next looked through for whoever has not been told.</summary>
+    private static readonly ConcurrentDictionary<Guid, DateTime> NextNotice = new();
+    private static readonly TimeSpan NoticeEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The letter three days before a season that ends in a full reset (season-reset.md D15), sent by whichever request comes
+    /// first in those days; a letter's key makes it one each. Looked at again every ten minutes rather than once: someone may
+    /// join in the last days, and a letter that could not be written is tried again.
+    /// </summary>
+    private async Task WarnOfResetAsync(GameInstance realm)
     {
-        var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        return instance is { DeletedAt: null } && instance.SeasonHasExpired(DateTime.UtcNow);
+        var now = DateTime.UtcNow;
+        if (_letters == null || !EndsInFull(realm.SeasonEndsAt) || realm.SeasonEndsAt - now > SeasonResetRules.Notice) return;
+        // One request of those that arrive together does it.
+        if (NextNotice.TryGetValue(realm.Id, out var next)
+                ? now < next || !NextNotice.TryUpdate(realm.Id, now + NoticeEvery, next)
+                : !NextNotice.TryAdd(realm.Id, now + NoticeEvery)) return;
+
+        string key = NoticeKey(realm.SeasonNumber);
+        var untold = await _context.PlayerGameData.Where(p => p.GameInstanceId == realm.Id).Select(p => p.UserId)
+            .Except(_context.Letters.Where(l => l.GameInstanceId == realm.Id && l.DedupKey == key).Select(l => l.UserId))
+            .ToListAsync();
+        foreach (var user in untold)
+            await _letters.SendAsync(realm.Id, user, LetterKind.SeasonEnding, now, key,
+                subjectId: realm.SeasonNumber.ToString(), detail: realm.SeasonEndsAt.ToUniversalTime().ToString("O"));
     }
+
+    public static string NoticeKey(int season) => $"season:{season}:ending";
 
     /// <summary>What a close did, for those to be told once it is committed.</summary>
     private sealed record Closed(GameInstance Instance, int Season, WorldViewGameData World, List<Letter> Letters);
@@ -499,7 +536,7 @@ public class SeasonScoreService
         var startedAt = instance.SeasonStartedAt;
         var endedAt = instance.SeasonEndsAt;
         // By when this season ended: below, the realm's dates are already the next one's.
-        bool inFull = _reset != null && (_inFull ?? _settings.ResetsInFull(endedAt));
+        bool inFull = _inFull is { } chosen ? chosen && _reset != null : EndsInFull(endedAt);
 
         // Settle everyone to the exact closing moment, so the final table is the one anybody would
         // have computed at the bell rather than the one whoever happened to arrive first sees.
@@ -582,6 +619,7 @@ public class SeasonScoreService
                 result.HoursInSeason = Math.Round(LeaderboardRules.HoursIn(score.JoinedAt, startedAt, endedAt), 2);
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
+                result.FullReset = inFull;
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
@@ -707,7 +745,8 @@ public class SeasonScoreService
             mine.ChestRarity?.ToString(),
             mine.ChestOpenedAt != null,
             mine.ChestItemName,
-            mine.SeenAt != null);
+            mine.SeenAt != null,
+            mine.FullReset);
     }
 
     /// <summary>Records that the player has seen a season's end page, so it is not shown on return again.</summary>

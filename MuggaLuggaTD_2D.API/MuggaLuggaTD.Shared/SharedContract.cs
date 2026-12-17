@@ -464,6 +464,8 @@ namespace MuggaLuggaTD.Shared
         // 2.27.0 - The full season reset (next-direction #52; Mike 2026-12-16): SeasonResetRules (a Common weapon for four heroes,
         //   chests at tier 1, veterans at level 1) and CharacterProgression.LevelFor, which holds heroes to the experience the
         //   server paid. Nothing changes before Season:FullResetFrom.
-        public const string Version = "2.27.0";
+        // 2.28.0 - What the player sees of the reset (next-direction #53; Mike 2026-12-16): LetterKind.SeasonEnding, sent
+        //   SeasonResetRules.Notice (three days) before a season that ends in a full reset.
+        public const string Version = "2.28.0";
     }
 }

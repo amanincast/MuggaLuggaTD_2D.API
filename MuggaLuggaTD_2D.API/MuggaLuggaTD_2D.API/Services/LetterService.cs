@@ -362,6 +362,14 @@ public class LetterService
         // Gear taken off needs the player until they have read that it was.
         foreach (var letter in candidates.Where(l => l.Kind == nameof(LetterKind.GearTakenOff) && l.ReadAt == null)) flagged.Add(letter.Id);
 
+        // So does word of the season's end, until it has ended.
+        var endings = candidates.Where(l => l.Kind == nameof(LetterKind.SeasonEnding) && l.ReadAt == null).ToList();
+        if (endings.Count > 0)
+        {
+            string now = (await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync()).ToString();
+            foreach (var letter in endings.Where(l => l.SubjectId == now)) flagged.Add(letter.Id);
+        }
+
         var sieged = candidates.Where(l => l.Kind == nameof(LetterKind.SiegeDeclaredOnYou)).ToList();
         if (sieged.Count > 0)
         {
