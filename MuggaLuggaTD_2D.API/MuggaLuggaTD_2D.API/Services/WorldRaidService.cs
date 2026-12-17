@@ -69,10 +69,14 @@ public class WorldRaidService
     /// Resolves a raid and, on success, returns the mutated world for the caller to persist and
     /// broadcast — so persistence stays in one place, as it does for PvE.
     /// </summary>
-    public async Task<(RaidOutcome Outcome, JsonNode? UpdatedWorld)> RaidAsync(
+    public Task<(RaidOutcome Outcome, JsonNode? UpdatedWorld)> RaidAsync(
         Guid gameInstanceId,
         string attackerUserId,
-        RegionRaidRequest request)
+        RegionRaidRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => RaidCoreAsync(realm, gameInstanceId, attackerUserId, request));
+
+    private async Task<(RaidOutcome Outcome, JsonNode? UpdatedWorld)> RaidCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string attackerUserId, RegionRaidRequest request)
     {
         if (!string.Equals(request.SharedContractVersion, MuggaLuggaTD.Shared.SharedContract.Version, StringComparison.Ordinal))
         {
@@ -81,13 +85,10 @@ public class WorldRaidService
                 $"v{MuggaLuggaTD.Shared.SharedContract.Version}. Update the game to raid."), null);
         }
 
-        var worldRow = await _context.WorldViewGameData
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-
-        if (worldRow == null)
+        var world = await realm.LoadMapAsync();
+        if (world == null)
             return (Refuse(RaidError.WorldNotFound, "World view data not found."), null);
 
-        var world = JsonNode.Parse(worldRow.GameData);
         var regionNode = WorldRegionBlob.FindRegion(world, request.RegionId);
         if (regionNode == null)
             return (Refuse(RaidError.RegionNotFound, "Region not found in this world."), null);

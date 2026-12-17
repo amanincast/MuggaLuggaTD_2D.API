@@ -201,7 +201,7 @@ public class SeasonResetTests : IDisposable
         for (int step = 1; ; step++)
         {
             Assert.True(step < 80, "the close never got through");
-            await using var db = scratch.Context(new SeasonCloseTests.FailsAt(step));
+            await using var db = scratch.Context(new FailsAt(step));
             try
             {
                 Assert.True(await Seasons(db).EnsureSeasonCurrentAsync(realm));

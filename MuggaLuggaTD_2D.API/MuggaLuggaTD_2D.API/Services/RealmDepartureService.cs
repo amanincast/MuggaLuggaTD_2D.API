@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
@@ -81,7 +79,10 @@ public class RealmDepartureService
         return RealmDeleteOutcome.Deleted;
     }
 
-    public async Task<RealmLeaveOutcome> LeaveAsync(Guid gameInstanceId, string userId, DateTime? utcNow = null)
+    public Task<RealmLeaveOutcome> LeaveAsync(Guid gameInstanceId, string userId, DateTime? utcNow = null) =>
+        RealmLock.RunAsync(_context, gameInstanceId, held => LeaveCoreAsync(held, gameInstanceId, userId, utcNow));
+
+    private async Task<RealmLeaveOutcome> LeaveCoreAsync(RealmLock held, Guid gameInstanceId, string userId, DateTime? utcNow)
     {
         var now = utcNow ?? DateTime.UtcNow;
         var realm = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId && g.DeletedAt == null);
@@ -93,11 +94,10 @@ public class RealmDepartureService
         var id = gameInstanceId;
 
         // 1. The world: their land goes back to the wild, and their stakes in wild hordes go.
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == id);
+        var world = await held.LoadMapAsync();
         int abandoned = 0;
-        if (worldRow != null && !string.IsNullOrEmpty(worldRow.GameData))
+        if (world != null)
         {
-            var world = JsonNode.Parse(worldRow.GameData);
             foreach (var region in WorldRegionBlob.ReadAllRegions(world))
             {
                 var node = WorldRegionBlob.FindRegion(world, region.RegionId);
@@ -112,8 +112,7 @@ public class RealmDepartureService
                     WorldRegionBlob.DropStake(node, userId);
                 }
             }
-            worldRow.GameData = world!.ToJsonString();
-            worldRow.UpdatedAt = now;
+            await held.SaveMapAsync(_hub);
         }
 
         // 2. Rift contracts they posted or hold end; the other party's gold goes back to them.
@@ -185,13 +184,6 @@ public class RealmDepartureService
         }
 
         _sessionLog.Log("REALM-LEAVE", $"instance={id} user={userId} regions-to-wild={abandoned} contract-refunds={refunds.Count}");
-
-        if (worldRow != null && _hub != null)
-        {
-            var payload = JsonSerializer.Deserialize<object>(worldRow.GameData) ?? new { };
-            await _hub.Clients.Group(id.ToString())
-                .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(id, payload, worldRow.UpdatedAt));
-        }
 
         return RealmLeaveOutcome.Left;
     }

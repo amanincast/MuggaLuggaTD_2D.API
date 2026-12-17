@@ -309,12 +309,33 @@ public class HiringService
     /// what they have gathered up to <paramref name="until"/>, then sends home anyone whose site is in
     /// a region their employer no longer holds. Never claws anything back.
     /// </summary>
-    public async Task SettleAllAsync(Guid gameInstanceId, IReadOnlyList<WorldRegionData> regions, DateTime until, string? onlyUserId = null)
+    /// <param name="regions">The map to pay them by, or null for the realm's as it is once their rows are held.</param>
+    public async Task SettleAllAsync(Guid gameInstanceId, IReadOnlyList<WorldRegionData>? regions, DateTime until, string? onlyUserId = null)
     {
         var query = _context.HiredWorkers.Where(w => w.GameInstanceId == gameInstanceId && w.SiteId != null);
         if (onlyUserId != null) query = query.Where(w => w.UserId == onlyUserId);
-        var workers = await query.ToListAsync();
-        if (workers.Count == 0) return;
+        if (!await query.AnyAsync()) return;
+
+        // Of two that settle at once, the second waits here and finds the hours paid. On its own this ends before the goods
+        // are handed over: holding the workers while waiting for the goods, it could meet a claim that holds the goods.
+        var pay = await Concurrency.TransactionAsync(_context, async () =>
+        {
+            if (_context.Database.IsRelational())
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"HiredWorkers\" WHERE \"GameInstanceId\" = {gameInstanceId} AND ({onlyUserId}::text IS NULL OR \"UserId\" = {onlyUserId}) ORDER BY \"Id\" FOR UPDATE");
+            await Concurrency.RefreshAsync<HiredWorker>(_context, w => w.GameInstanceId == gameInstanceId);
+            return await WorkAsync(gameInstanceId, await query.ToListAsync(), regions ?? await RegionsAsync(gameInstanceId), until, onlyUserId);
+        });
+
+        foreach (var (userId, goods) in pay.Where(p => p.Value.Count > 0))
+            await _wallet.GrantAsync(gameInstanceId, userId,
+                goods.Select(g => new MaterialGrant { MaterialName = g.Key, Quantity = g.Value }).ToList(), "hiring-output");
+    }
+
+    /// <summary>Works <paramref name="workers"/> up to <paramref name="until"/> and saves them; returns the goods each player is owed.</summary>
+    private async Task<Dictionary<string, Dictionary<string, int>>> WorkAsync(Guid gameInstanceId, List<HiredWorker> workers,
+        IReadOnlyList<WorldRegionData> regions, DateTime until, string? onlyUserId)
+    {
 
         var byId = regions.ToDictionary(r => r.RegionId ?? "", r => r);
         var touched = new HashSet<string?>();
@@ -408,12 +429,8 @@ public class HiringService
                 goods.Remove(key);
 
         await _context.SaveChangesAsync();
-
-        foreach (var (userId, goods) in pay.Where(p => p.Value.Count > 0))
-            await _wallet.GrantAsync(gameInstanceId, userId,
-                goods.Select(g => new MaterialGrant { MaterialName = g.Key, Quantity = g.Value }).ToList(), "hiring-output");
-
         if (touched.Count > 0) await RerateAsync(gameInstanceId, regions, touched);
+        return pay;
     }
 
     /// <summary>
@@ -433,7 +450,7 @@ public class HiringService
 
     /// <summary>Settles one player's workers against the realm's current world. Before their goods are read or spent.</summary>
     public async Task SettlePlayerAsync(Guid gameInstanceId, string userId)
-        => await SettleAllAsync(gameInstanceId, await RegionsAsync(gameInstanceId), Clock(), userId);
+        => await SettleAllAsync(gameInstanceId, null, Clock(), userId);
 
     // -----------------------------------------------------------------
     // Veterancy (Workers spec)

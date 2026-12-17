@@ -190,18 +190,7 @@ public class ConcurrencyTests
             return opened;
         });
         // Commit the other only once the hand-in's insert is waiting on its row, so the race is the one we mean.
-        await using (var watch = scratch.Context())
-        {
-            var waitingSince = DateTime.UtcNow;
-            while (await watch.Database.SqlQuery<int>(
-                       $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
-                       .SingleAsync() == 0)
-            {
-                Assert.True(DateTime.UtcNow - waitingSince < TimeSpan.FromSeconds(15), "the hand-in never waited on the other's row");
-                Assert.False(paying.IsCompleted, "the hand-in finished without inserting (it saw the row already)");
-                await Task.Delay(50);
-            }
-        }
+        await scratch.WaitsForALockAsync(paying);
         await otherTransaction.CommitAsync();
 
         Assert.False(await paying);   // the other unlock opened it
@@ -302,6 +291,20 @@ public sealed class ScratchPostgres : IAsyncDisposable
     public ApplicationDbContext Context(int connections) =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(new NpgsqlConnectionStringBuilder(_connection) { MaxPoolSize = connections, Timeout = 4 }.ConnectionString).Options);
+
+    /// <summary>Waits until <paramref name="waiter"/> is held up by a row somebody else has.</summary>
+    public async Task WaitsForALockAsync(Task waiter)
+    {
+        await using var watch = Context();
+        var since = DateTime.UtcNow;
+        while (await watch.Database.SqlQuery<int>(
+                   $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() == 0)
+        {
+            Assert.True(DateTime.UtcNow - since < TimeSpan.FromSeconds(15), "it never waited");
+            Assert.False(waiter.IsCompleted, "it went ahead without waiting");
+            await Task.Delay(25);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

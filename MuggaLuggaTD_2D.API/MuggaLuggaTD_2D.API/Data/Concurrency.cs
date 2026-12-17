@@ -38,6 +38,14 @@ public static class Concurrency
         return false;
     }
 
+    /// <summary>
+    /// Whether a failure must reach the holder of the realm (<see cref="RealmLock"/>), even from work that otherwise never
+    /// throws: it lost a race, so the whole change is undone and run again. Swallowed here, the rest would be committed
+    /// without this part. Outside the lock nobody would run it again, and the caller's work goes on without it.
+    /// </summary>
+    public static bool UndoesTheWhole(ApplicationDbContext context, Exception failure) =>
+        context.HeldRealm != null && context.Database.IsRelational() && IsLostRace(failure);
+
     public const int Tries = 3;
 
     /// <summary>

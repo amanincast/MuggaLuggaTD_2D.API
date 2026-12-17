@@ -60,7 +60,7 @@ public class SiegeController : ControllerBase
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
         // A declaration after the bell would be for a season that has already been settled.
-        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+        await _seasons.RefuseAfterTheBellAsync(gameInstanceId);
 
         var outcome = await _sieges.DeclareAsync(gameInstanceId, userId, request);
         if (!outcome.Succeeded)
@@ -96,7 +96,7 @@ public class SiegeController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+        await _seasons.RefuseAfterTheBellAsync(gameInstanceId);
 
         var (outcome, assault) = await _sieges.BeginAssaultAsync(
             gameInstanceId, userId, siegeId, request.SharedContractVersion);

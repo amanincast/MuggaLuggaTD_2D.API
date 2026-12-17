@@ -222,7 +222,7 @@ public class FirstStepsService
             await _context.SaveChangesAsync();
             _sessionLog.Log("FIRST-STEP", $"user={userId} realm={gameInstanceId} step={step}");
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             // A step lost to a race is a step the player takes again; the action itself stands.
             foreach (var entry in _context.ChangeTracker.Entries<FirstStepsProgress>().ToList())

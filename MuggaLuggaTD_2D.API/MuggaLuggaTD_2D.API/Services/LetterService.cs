@@ -88,7 +88,7 @@ public class LetterService
             await TrimAsync(gameInstanceId, userId);
             await PushAsync(letter);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             // Do not leave a failed letter tracked, or the next unrelated save would retry - and fail - it.
             if (letter != null) _context.Entry(letter).State = EntityState.Detached;
@@ -164,7 +164,7 @@ public class LetterService
             await _context.SaveChangesAsync();
             await PushAsync(letter);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             _logger.LogWarning(ex, "Could not change letter {Key} for {User}.", dedupKey, userId);
         }
@@ -289,7 +289,9 @@ public class LetterService
         await _context.SaveChangesAsync();
     }
 
-    private async Task PushAsync(Letter letter)
+    private Task PushAsync(Letter letter) => _context.TellAsync(() => PushNowAsync(letter));
+
+    private async Task PushNowAsync(Letter letter)
     {
         if (_hub == null) return;
         try

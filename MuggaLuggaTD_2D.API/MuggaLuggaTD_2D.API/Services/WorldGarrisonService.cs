@@ -90,8 +90,12 @@ public class WorldGarrisonService
     /// The site's own current garrison is cleared <i>before</i> the muster, so re-submitting a list that
     /// includes who is already standing there is an ordinary edit rather than a conflict.</para>
     /// </summary>
-    public async Task<(GarrisonOutcome Outcome, GarrisonResponse? Response, JsonNode? UpdatedWorld)> SetAsync(
-        Guid gameInstanceId, string userId, GarrisonRequest request)
+    public Task<(GarrisonOutcome Outcome, GarrisonResponse? Response, JsonNode? UpdatedWorld)> SetAsync(
+        Guid gameInstanceId, string userId, GarrisonRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => SetCoreAsync(realm, gameInstanceId, userId, request));
+
+    private async Task<(GarrisonOutcome Outcome, GarrisonResponse? Response, JsonNode? UpdatedWorld)> SetCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string userId, GarrisonRequest request)
     {
         if (request.SharedContractVersion != MuggaLuggaTD.Shared.SharedContract.Version)
         {
@@ -99,7 +103,7 @@ public class WorldGarrisonService
                 "Your game is running different rules from the server."), null, null);
         }
 
-        var world = await LoadWorldAsync(gameInstanceId);
+        var world = await realm.LoadMapAsync();
         if (world == null)
             return (new GarrisonOutcome(GarrisonError.WorldNotFound, "This realm has no world yet."), null, null);
 
@@ -190,8 +194,12 @@ public class WorldGarrisonService
     /// it as strength</b> (Mike, 2026-10-06; <see cref="FactionStrengthRules.BankRansom"/>).
     /// The war log records it, so the captor learns they were paid.</para>
     /// </summary>
-    public async Task<(GarrisonOutcome Outcome, RansomResponse? Response, JsonNode? UpdatedWorld)> RansomAsync(
-        Guid gameInstanceId, string userId, RansomRequest request)
+    public Task<(GarrisonOutcome Outcome, RansomResponse? Response, JsonNode? UpdatedWorld)> RansomAsync(
+        Guid gameInstanceId, string userId, RansomRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => RansomCoreAsync(realm, gameInstanceId, userId, request));
+
+    private async Task<(GarrisonOutcome Outcome, RansomResponse? Response, JsonNode? UpdatedWorld)> RansomCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string userId, RansomRequest request)
     {
         if (request.SharedContractVersion != MuggaLuggaTD.Shared.SharedContract.Version)
         {
@@ -199,7 +207,7 @@ public class WorldGarrisonService
                 "Your game is running different rules from the server."), null, null);
         }
 
-        var world = await LoadWorldAsync(gameInstanceId);
+        var world = await realm.LoadMapAsync();
         if (world == null)
             return (new GarrisonOutcome(GarrisonError.WorldNotFound, "This realm has no world yet."), null, null);
 
@@ -290,14 +298,5 @@ public class WorldGarrisonService
         return ids.Where(id => !string.IsNullOrEmpty(id) && owned.Contains(id))
                   .Distinct(StringComparer.Ordinal)
                   .ToList();
-    }
-
-    private async Task<JsonNode?> LoadWorldAsync(Guid gameInstanceId)
-    {
-        var row = await _context.WorldViewGameData
-            .AsNoTracking()
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-
-        return row == null ? null : JsonNode.Parse(row.GameData);
     }
 }

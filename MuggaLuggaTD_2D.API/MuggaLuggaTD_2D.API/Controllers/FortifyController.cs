@@ -41,7 +41,7 @@ public class FortifyController : ControllerBase
             return Conflict(new { error = "Shared contract version mismatch.", expected = SharedContract.Version, received = request.SharedContractVersion });
 
         // Building after the bell would raise walls on a map that is about to be replaced.
-        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+        await _seasons.RefuseAfterTheBellAsync(gameInstanceId);
 
         var outcome = await _fortify.BeginAsync(gameInstanceId, userId, request.RegionId);
         if (outcome.Succeeded) return Ok(outcome.Response);

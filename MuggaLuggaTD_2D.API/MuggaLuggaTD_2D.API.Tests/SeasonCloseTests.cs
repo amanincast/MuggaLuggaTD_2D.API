@@ -81,15 +81,6 @@ public class SeasonCloseTests
     // Whole, or not at all
     // -----------------------------------------------------------------
 
-    /// <summary>Counts saves, and makes one of them fail: the server stopping there.</summary>
-    internal sealed class FailsAt(int save, Func<Exception>? with = null) : SaveChangesInterceptor
-    {
-        public int Saves { get; private set; }
-
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData data, InterceptionResult<int> result, CancellationToken token = default) =>
-            ++Saves == save ? throw (with?.Invoke() ?? new InvalidOperationException("the server stopped")) : new(result);
-    }
-
     [PostgresFact]
     public async Task AServerThatStops_AtAnyStep_LeavesTheOldSeasonWhole()
     {
@@ -189,7 +180,7 @@ public class SeasonCloseTests
 
         await using var db = scratch.Context();
         var ours = Seasons(db).EnsureSeasonCurrentAsync(realm);
-        await WaitingForALockAsync(scratch, ours);
+        await scratch.WaitsForALockAsync(ours);
         await theirs.CommitAsync();
 
         Assert.False(await ours);
@@ -273,7 +264,7 @@ public class SeasonCloseTests
 
         await using var closing = scratch.Context();
         var close = Seasons(closing).EnsureSeasonCurrentAsync(realm);
-        await WaitingForALockAsync(scratch, close);
+        await scratch.WaitsForALockAsync(close);
         await ordering.CommitAsync();
         Assert.True(await close.WaitAsync(TimeSpan.FromSeconds(20)));
 
@@ -302,24 +293,21 @@ public class SeasonCloseTests
 
         await using var closing = scratch.Context();
         var close = Seasons(closing).EnsureSeasonCurrentAsync(realm);
-        await WaitingForALockAsync(scratch, close);
+        await scratch.WaitsForALockAsync(close);
         await hiring.CommitAsync();
 
         Assert.True(await close.WaitAsync(TimeSpan.FromSeconds(20)));
         Assert.Equal(90, (long)(await scratch.Context().PlayerGold.SingleAsync(g => g.UserId == Player)).SettledGold);
     }
 
-    private static async Task WaitingForALockAsync(ScratchPostgres scratch, Task waits)
+    [Fact]
+    public async Task AnOrderThatFindsTheSeasonOver_IsRefused_AndTheNextIsNot()
     {
-        await using var watch = scratch.Context();
-        var since = DateTime.UtcNow;
-        while (await watch.Database.SqlQuery<int>(
-                   $"SELECT count(*)::int AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").SingleAsync() == 0)
-        {
-            Assert.True(DateTime.UtcNow - since < TimeSpan.FromSeconds(15), "it never waited");
-            Assert.False(waits.IsCompleted, "it finished without waiting");
-            await Task.Delay(50);
-        }
+        await using var db = TestDb.Create();
+        var realm = await OverdueAsync(db);
+
+        await Assert.ThrowsAsync<SeasonTurnedException>(() => Seasons(db).RefuseAfterTheBellAsync(realm));
+        await Seasons(db).RefuseAfterTheBellAsync(realm);
     }
 
     // -----------------------------------------------------------------
@@ -641,6 +629,7 @@ public class SeasonCloseTests
 
         Assert.Equal(2, (await db.GameInstances.AsNoTracking().SingleAsync()).SeasonNumber);
         Assert.Equal(runs, ran);
+        Assert.Equal(runs ? (realm, 2) : null, db.AskedIn);
         if (runs) return;
         var answer = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(Assert.IsType<ConflictObjectResult>(refused).Value))!;
         Assert.Equal(SeasonBellFilter.Code, answer["code"]!.GetValue<string>());

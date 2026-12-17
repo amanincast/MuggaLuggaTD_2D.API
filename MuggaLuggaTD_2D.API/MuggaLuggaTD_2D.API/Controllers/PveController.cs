@@ -1,6 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -64,15 +62,18 @@ public class PveController : ControllerBase
 
         // A run opened after the bell would be claimed into a season that no longer exists,
         // so the closing happens here too rather than only when the map is opened.
-        await _seasons.EnsureSeasonCurrentAsync(gameInstanceId);
+        await _seasons.RefuseAfterTheBellAsync(gameInstanceId);
 
         // Not under a fight with a friend: that one is left first, so the friend is told and settled.
         if (_coop?.IsFighting(userId) == true) return ToError(new PveOutcome(PveError.CoopFight, CoopService.InAFight));
 
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.
-        var (outcome, runId, rift, bounty, cache, horde, delve) = await _pve.OneBeginAtATimeAsync(gameInstanceId, userId,
-            () => BeginByKindAsync(gameInstanceId, userId, request));
+        // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), so it holds the realm, and that comes before the player's own turn.
+        var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => BeginByKindAsync(gameInstanceId, userId, request));
+        var (outcome, runId, rift, bounty, cache, horde, delve) = HordeRules.IsSiteId(request.SiteId)
+            ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
+            : await begin();
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-BEGIN-DENY", $"user={userId} site={request.SiteId} {outcome.Error}: {outcome.Message}");
@@ -159,6 +160,13 @@ public class PveController : ControllerBase
         var user = await _context.Users.FirstOrDefaultAsync(u => u.Id == userId);
         var displayName = user?.DisplayName ?? user?.UserName;
 
+        // What it pays, what it does to the land and the points it scores are one change: all of it happens, or none.
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => ClaimCoreAsync(realm, gameInstanceId, userId, displayName, request));
+    }
+
+    private async Task<ActionResult<PveClaimResponse>> ClaimCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string? displayName,
+        PveClaimRequest request)
+    {
         var (outcome, response, updatedWorld) = await _pve.ClaimAsync(gameInstanceId, userId, displayName, request);
         if (!outcome.Succeeded)
         {
@@ -214,7 +222,7 @@ public class PveController : ControllerBase
         // A site freed from the horde changes the land: everyone sees the region's count, and its hex lights when reclaimed.
         if (response?.Horde != null && updatedWorld != null)
         {
-            await PersistAndBroadcastAsync(gameInstanceId, updatedWorld);
+            await realm.SaveMapAsync(_hubContext);
             // Reclaimed land starts earning: the rates are worked out again from the changed world.
             if (response.Horde.Reclaimed) await _seasons.SettleAllAsync(gameInstanceId);
             // A wild region cleansed (phase 2): every sharer gets the season points, and the others a letter (their
@@ -245,7 +253,7 @@ public class PveController : ControllerBase
                 new { message = "Conquest resolved without producing world state." });
         }
 
-        await PersistAndBroadcastAsync(gameInstanceId, updatedWorld);
+        await realm.SaveMapAsync(_hubContext);
 
         // Scored after the world is written, so the settle is rated against what the claim changed.
         // Clearing a site pays a lump - it is the bounce-back lever, available to a player with no
@@ -311,24 +319,6 @@ public class PveController : ControllerBase
             => Conflict(new { message = outcome.Message }),
         _ => BadRequest(new { message = outcome.Message })
     };
-
-    /// <summary>
-    /// Writes the server-mutated world back and notifies everyone in the instance, so other players
-    /// see the capture or the cleared location without polling.
-    /// </summary>
-    private async Task PersistAndBroadcastAsync(Guid gameInstanceId, JsonNode world)
-    {
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return;
-
-        row.GameData = world.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
-
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hubContext.Clients.Group(gameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(gameInstanceId, payload, row.UpdatedAt));
-    }
 
     private async Task<bool> HasAccessToGameInstance(Guid gameInstanceId, string userId)
     {

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -226,15 +225,18 @@ public partial class FactionService
     /// <paramref name="force"/> makes that one act now with <paramref name="forceAction"/> (a raid by
     /// default), whatever its readiness. Returns a line for each thing done.
     /// </summary>
-    public async Task<List<string>> ActAsync(Guid gameInstanceId, DateTime utcNow, FactionId? force = null,
-        FactionAction forceAction = FactionAction.Raid)
+    public Task<List<string>> ActAsync(Guid gameInstanceId, DateTime utcNow, FactionId? force = null,
+        FactionAction forceAction = FactionAction.Raid) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => ActCoreAsync(realm, gameInstanceId, utcNow, force, forceAction));
+
+    private async Task<List<string>> ActCoreAsync(RealmLock realm, Guid gameInstanceId, DateTime utcNow, FactionId? force,
+        FactionAction forceAction)
     {
         var done = await SettleDueSiegesAsync(gameInstanceId, utcNow);
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (instance == null || worldRow == null || string.IsNullOrEmpty(worldRow.GameData)) return done;
+        var world = await realm.LoadMapAsync();
+        if (instance == null || world == null) return done;
 
-        var world = JsonNode.Parse(worldRow.GameData);
         var regions = WorldRegionBlob.ReadAllRegions(world);
         if (regions.Count == 0) return done;
 
@@ -371,24 +373,13 @@ public partial class FactionService
             }
         }
 
-        if (worldChanged)
-        {
-            worldRow.GameData = world!.ToJsonString();
-            worldRow.UpdatedAt = DateTime.UtcNow;
-        }
-        await _context.SaveChangesAsync();
+        if (worldChanged) await realm.SaveMapAsync(_hub);
+        else await _context.SaveChangesAsync();
 
         // Land that changed hands, or walls raised, change what everyone earns: settle the scoreboard (and
         // gold) at the old rates first, as every other land change does. Without it a player away from the
         // game went on earning for a region a faction had taken until they next looked.
         if (worldChanged && _seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, utcNow);
-
-        if (worldChanged && _hub != null)
-        {
-            var payload = JsonSerializer.Deserialize<object>(worldRow.GameData) ?? new { };
-            await _hub.Clients.Group(gameInstanceId.ToString())
-                .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(gameInstanceId, payload, worldRow.UpdatedAt));
-        }
 
         foreach (var siege in declared)
             await AnnounceDeclaredAsync(siege);

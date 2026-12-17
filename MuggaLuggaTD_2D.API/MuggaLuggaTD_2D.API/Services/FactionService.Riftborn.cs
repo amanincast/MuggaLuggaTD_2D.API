@@ -1,6 +1,6 @@
-using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.SignalR;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Models;
@@ -27,13 +27,15 @@ public partial class FactionService
     /// <paramref name="landErupted"/> is how many eruptions this season already handed the Riftborn land. Saves,
     /// broadcasts and records what it did; returns it.
     /// </summary>
-    public async Task<RiftEruption> EruptAsync(Guid gameInstanceId, string regionId, int landErupted, DateTime at)
+    public Task<RiftEruption> EruptAsync(Guid gameInstanceId, string regionId, int landErupted, DateTime at) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => EruptCoreAsync(realm, gameInstanceId, regionId, landErupted, at));
+
+    private async Task<RiftEruption> EruptCoreAsync(RealmLock realm, Guid gameInstanceId, string regionId, int landErupted, DateTime at)
     {
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (instance == null || worldRow == null || string.IsNullOrEmpty(worldRow.GameData)) return RiftEruption.None;
+        var world = await realm.LoadMapAsync();
+        if (instance == null || world == null) return RiftEruption.None;
 
-        var world = JsonNode.Parse(worldRow.GameData);
         _cast = WorldRegionBlob.ReadCast(world);
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var region = regions.FirstOrDefault(r => r.RegionId == regionId);
@@ -108,19 +110,11 @@ public partial class FactionService
             }
         }
 
-        if (worldChanged)
-        {
-            worldRow.GameData = world!.ToJsonString();
-            worldRow.UpdatedAt = DateTime.UtcNow;
-        }
-        await _context.SaveChangesAsync();
+        if (worldChanged) await realm.SaveMapAsync(_hub);
+        else await _context.SaveChangesAsync();
 
-        if (worldChanged)
-        {
-            // Land changed hands: settle what everyone earned at the old rates first (see ActAsync).
-            if (_seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, at);
-            await BroadcastWorldAsync(worldRow);
-        }
+        // Land changed hands: settle what everyone earned at the old rates first (see ActAsync).
+        if (worldChanged && _seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, at);
         if (siege != null) await AnnounceDeclaredAsync(siege);
 
         _sessionLog.Log("RIFTBORN-ERUPT",

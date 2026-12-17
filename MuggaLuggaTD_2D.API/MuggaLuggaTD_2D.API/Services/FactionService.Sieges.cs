@@ -1,8 +1,8 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.DTOs;
@@ -146,6 +146,15 @@ public partial class FactionService
     /// </summary>
     public async Task<List<string>> SettleDueSiegesAsync(Guid gameInstanceId, DateTime utcNow, FactionId? force = null)
     {
+        // Asked on every read of the sieges: the realm is held only when there is something to settle.
+        if (!await _context.FactionSieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering
+                                                        && (s.MusterEndsAt <= utcNow || s.Faction == force)))
+            return new List<string>();
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => SettleDueSiegesCoreAsync(realm, gameInstanceId, utcNow, force));
+    }
+
+    private async Task<List<string>> SettleDueSiegesCoreAsync(RealmLock realm, Guid gameInstanceId, DateTime utcNow, FactionId? force)
+    {
         var done = new List<string>();
         var live = await _context.FactionSieges
             .Where(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering)
@@ -154,9 +163,8 @@ public partial class FactionService
         var due = live.Where(s => (s.MusterEndsAt <= utcNow || s.Faction == force) && !SortiePending(s, utcNow)).ToList();
         if (due.Count == 0) return done;
 
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (worldRow == null || string.IsNullOrEmpty(worldRow.GameData)) return done;
-        var world = JsonNode.Parse(worldRow.GameData);
+        var world = await realm.LoadMapAsync();
+        if (world == null) return done;
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var rows = await SettleAsync(gameInstanceId, regions, utcNow);
 
@@ -232,15 +240,10 @@ public partial class FactionService
             regions = WorldRegionBlob.ReadAllRegions(world);
         }
 
-        if (worldChanged)
-        {
-            worldRow.GameData = world!.ToJsonString();
-            worldRow.UpdatedAt = DateTime.UtcNow;
-        }
-        await _context.SaveChangesAsync();
+        if (worldChanged) await realm.SaveMapAsync(_hub);
+        else await _context.SaveChangesAsync();
         // A fallen region changes what its old and new holders earn (see ActAsync).
         if (worldChanged && _seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, utcNow);
-        if (worldChanged) await BroadcastWorldAsync(worldRow);
 
         foreach (var (faction, flooded, before, after, at) in floods)
         {
@@ -379,8 +382,12 @@ public partial class FactionService
     /// Bloodied, and the region's resolve rises as for any siege held. Lost, the party comes home
     /// Bloodied and the siege goes on to its muster's close.
     /// </summary>
-    public async Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimSortieAsync(
-        Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request, DateTime? utcNow = null)
+    public Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimSortieAsync(
+        Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request, DateTime? utcNow = null) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => ClaimSortieCoreAsync(realm, gameInstanceId, userId, siegeId, request, utcNow));
+
+    private async Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimSortieCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request, DateTime? utcNow)
     {
         if (!string.Equals(request.SharedContractVersion, MuggaLuggaTD.Shared.SharedContract.Version, StringComparison.Ordinal))
             return (new SiegeOutcome(SiegeError.ContractMismatch, Message: "Update the game to report a sortie."), null);
@@ -416,8 +423,8 @@ public partial class FactionService
                 new SiegeAssaultResult(siege.Id, siege.RegionId, "Held", 0, 0));
         }
 
-        var worldRow = await _context.WorldViewGameData.FirstAsync(w => w.GameInstanceId == gameInstanceId);
-        var world = JsonNode.Parse(worldRow.GameData);
+        var world = await realm.LoadMapAsync();
+        if (world == null) return (new SiegeOutcome(SiegeError.WorldNotFound, Message: "World view data not found."), null);
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var rows = await SettleAsync(gameInstanceId, regions, now);
         var row = rows.First(r => r.Faction == siege.Faction);
@@ -435,11 +442,9 @@ public partial class FactionService
             int before = WorldRegionBlob.ReadRegion(node).Resolve;
             int after = WorldRegionBlob.SetResolve(node, before + SiegeAssaultRules.RepelResolveBonus);
             detail = $"resolve {before} → {after}";
-            worldRow.GameData = world!.ToJsonString();
-            worldRow.UpdatedAt = DateTime.UtcNow;
         }
-        await _context.SaveChangesAsync();
-        if (node != null) await BroadcastWorldAsync(worldRow);
+        if (node != null) await realm.SaveMapAsync(_hub);
+        else await _context.SaveChangesAsync();
         await BroadcastSiegeAsync(siege);
 
         _sessionLog.Log("FACTION-SORTIE-WON",
@@ -497,14 +502,7 @@ public partial class FactionService
     private async Task BroadcastSiegeAsync(FactionSiege siege)
     {
         if (_hub == null) return;
-        await _hub.Clients.Group(siege.GameInstanceId.ToString()).SendAsync("SiegeUpdated", ToSiegeResponse(siege));
-    }
-
-    private async Task BroadcastWorldAsync(WorldViewGameData worldRow)
-    {
-        if (_hub == null) return;
-        var payload = JsonSerializer.Deserialize<object>(worldRow.GameData) ?? new { };
-        await _hub.Clients.Group(worldRow.GameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(worldRow.GameInstanceId, payload, worldRow.UpdatedAt));
+        var told = ToSiegeResponse(siege);
+        await _context.TellAsync(() => _hub.Clients.Group(siege.GameInstanceId.ToString()).SendAsync("SiegeUpdated", told));
     }
 }

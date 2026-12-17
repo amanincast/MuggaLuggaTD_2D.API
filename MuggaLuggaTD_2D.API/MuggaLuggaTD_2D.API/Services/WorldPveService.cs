@@ -301,25 +301,15 @@ public partial class WorldPveService
     public async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? UpdatedWorld)> ClaimAsync(
         Guid gameInstanceId, string userId, string? displayName, PveClaimRequest request)
     {
-        try
+        return await RealmLock.RunAsync(_context, gameInstanceId, async realm =>
         {
-            var claimed = await Concurrency.TransactionAsync(_context, async () =>
-            {
-                var paid = await ClaimCoreAsync(gameInstanceId, userId, displayName, request);
-                // Here and nowhere else: every kind of run is claimed through this.
-                await _gold.AddExperienceAsync(gameInstanceId, userId, paid.Response?.Experience ?? 0);
-                return paid;
-            });
-            // Only now can anyone else read what the win did to the rift.
-            if (_rifts != null && claimed.Item2?.Rift is { } rift) await _rifts.AnnounceAsync(rift.RiftId);
+            var claimed = await ClaimCoreAsync(realm, gameInstanceId, userId, displayName, request);
+            // Here and nowhere else: every kind of run is claimed through this.
+            await _gold.AddExperienceAsync(gameInstanceId, userId, claimed.Item2?.Experience ?? 0);
+            // Only once it is committed can anyone else read what the win did to the rift.
+            if (_rifts != null && claimed.Item2?.Rift is { } rift) realm.After(() => _rifts.AnnounceAsync(rift.RiftId));
             return claimed;
-        }
-        catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
-        {
-            _context.ChangeTracker.Clear();
-            if (await Seasons.TurnedSinceAsync(_context, gameInstanceId, lost.StartedAt)) throw new SeasonTurnedException(gameInstanceId, race);
-            return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been claimed."), null, null);
-        }
+        });
     }
 
     /// <summary>
@@ -335,8 +325,12 @@ public partial class WorldPveService
     }
 
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? UpdatedWorld)> ClaimCoreAsync(
-        Guid gameInstanceId, string userId, string? displayName, PveClaimRequest request)
+        RealmLock realm, Guid gameInstanceId, string userId, string? displayName, PveClaimRequest request)
     {
+        // The player's companies first, as their own settling takes them: two that each hold what the other wants next
+        // (a purse, the goods) would have to be picked apart by the database.
+        await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, null, null);
 
@@ -382,16 +376,14 @@ public partial class WorldPveService
         }
 
         if (HordeRules.IsSiteId(run.LocationId))
-            return await ClaimHordeAsync(gameInstanceId, userId, run, request);
+            return await ClaimHordeAsync(realm, gameInstanceId, userId, run, request);
         if (HordeRules.IsPackSiteId(run.LocationId))
-            return await ClaimPackAsync(gameInstanceId, userId, run, request);
+            return await ClaimPackAsync(realm, gameInstanceId, userId, run, request);
 
-        var worldRow = await _context.WorldViewGameData
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (worldRow == null)
+        var world = await realm.LoadMapAsync();
+        if (world == null)
             return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null, null);
 
-        var world = JsonNode.Parse(worldRow.GameData);
         var resolved = WorldRegionBlob.ResolveSite(world, run.LocationId);
         if (resolved == null)
         {

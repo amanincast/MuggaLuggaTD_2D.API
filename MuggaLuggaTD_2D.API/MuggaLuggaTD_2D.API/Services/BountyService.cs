@@ -260,7 +260,7 @@ public class BountyService
         }
 
         if (_hub != null)
-            await _hub.Clients.Group(gameInstanceId.ToString()).SendAsync("BountyClaimed", claimed);
+            await _context.TellAsync(() => _hub.Clients.Group(gameInstanceId.ToString()).SendAsync("BountyClaimed", claimed));
     }
 
     // -----------------------------------------------------------------
