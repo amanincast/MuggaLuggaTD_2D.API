@@ -127,11 +127,10 @@ public class RegionBuildService
 
     /// <summary>Builds every piece of the order, or none. A wall takes the place of another kind of wall, which comes down for it.</summary>
     public Task<RegionBuildOutcome> PlaceAsync(Guid gameInstanceId, string userId, string regionId, IReadOnlyList<PlacePiece>? places) =>
-        OrderAsync(gameInstanceId, userId, regionId, "PLACE", (site, order) =>
+        places == null || places.Count == 0 ? Refused("Nothing was named to build.")
+        : places.Count > BuildingRules.MostInOneOrder ? Refused($"At most {BuildingRules.MostInOneOrder} pieces can be built at once.")
+        : OrderAsync(gameInstanceId, userId, regionId, "PLACE", (site, order) =>
         {
-            if (places == null || places.Count == 0) return "Nothing was named to build.";
-            if (places.Count > BuildingRules.MostInOneOrder) return $"At most {BuildingRules.MostInOneOrder} pieces can be built at once.";
-
             var pieces = site.Document.Pieces;
             var standing = BuildingRules.Standing(pieces);
             foreach (var place in places)
@@ -194,9 +193,11 @@ public class RegionBuildService
     /// breaking and mending would make it worth more taken down.
     /// </summary>
     public Task<RegionBuildOutcome> MendAsync(Guid gameInstanceId, string userId, string regionId, IReadOnlyCollection<int>? pieceIds) =>
-        OrderAsync(gameInstanceId, userId, regionId, "MEND", (site, order) =>
+        pieceIds?.Count > BuildingRules.MostPieces ? Refused(TooMany)
+        : OrderAsync(gameInstanceId, userId, regionId, "MEND", (site, order) =>
         {
-            var broken = site.Document.Pieces.Where(p => p.IsBroken && (pieceIds == null || pieceIds.Contains(p.Id))).ToList();
+            var named = pieceIds?.ToHashSet();
+            var broken = site.Document.Pieces.Where(p => p.IsBroken && named?.Contains(p.Id) != false).ToList();
             if (broken.Count == 0) return "Nothing there is broken.";
             foreach (var piece in broken)
             {
@@ -208,7 +209,8 @@ public class RegionBuildService
 
     /// <summary>Takes pieces down for half of what was really paid for them.</summary>
     public Task<RegionBuildOutcome> TakeDownAsync(Guid gameInstanceId, string userId, string regionId, IReadOnlyCollection<int>? pieceIds) =>
-        OrderAsync(gameInstanceId, userId, regionId, "TAKEDOWN", (site, order) =>
+        pieceIds?.Count > BuildingRules.MostPieces ? Refused(TooMany)
+        : OrderAsync(gameInstanceId, userId, regionId, "TAKEDOWN", (site, order) =>
         {
             if (BuildingRules.HoldsWhatStands(site.Region)) return "Nothing is taken down while a horde gathers.";
             var ids = (pieceIds ?? Array.Empty<int>()).ToHashSet();
@@ -220,6 +222,10 @@ public class RegionBuildService
         });
 
     private const string Gone = "That no longer stands.";
+    private static readonly string TooMany = $"No more than {BuildingRules.MostPieces} pieces can be named at once.";
+
+    /// <summary>Refused before the realm is held for it.</summary>
+    private static Task<RegionBuildOutcome> Refused(string why) => Task.FromResult(Fail(RegionBuildError.Refused, why));
 
     /// <summary>The goods an order costs and gives back.</summary>
     private sealed class Bill
@@ -345,7 +351,7 @@ public class RegionBuildService
     public async Task<int> ShowAllDueAsync(ILogger? logger = null)
     {
         var now = Clock();
-        var realms = await _context.RegionBuilds.Where(b => b.ShowAt <= now).Select(b => b.GameInstanceId).Distinct().ToListAsync();
+        var realms = await _context.RegionBuilds.Where(b => b.ShowAt <= now && b.GameInstance.DeletedAt == null).Select(b => b.GameInstanceId).Distinct().ToListAsync();
         int total = 0;
         foreach (var id in realms)
         {
@@ -370,14 +376,32 @@ public class RegionBuildService
         {
             row.ShowAt = null;
             if (WorldRegionBlob.FindRegion(world, row.RegionId) is not { } node) continue;
-            var region = WorldRegionBlob.ReadRegion(node);
-            var pieces = PiecesOn(region, row, now).Pieces;
-            WorldRegionBlob.SetBuilt(node, DefenceRules.Built(pieces, region.Tier, now));
-            row.ShowAt = BuildingRules.NextDone(pieces, now);
+            row.ShowAt = BuildingRules.NextDone(Rate(node, row, now), now);
         }
         if (world != null) await realm.SaveMapAsync(_hub);
         else await _context.SaveChangesAsync();
         return due.Count;
+    }
+
+    /// <summary>Writes what stands in a region down as its rating, and returns the pieces.</summary>
+    private static List<BuiltPiece> Rate(JsonNode node, RegionBuild row, DateTime now)
+    {
+        var region = WorldRegionBlob.ReadRegion(node);
+        var pieces = PiecesOn(region, row, now).Pieces;
+        WorldRegionBlob.SetBuilt(node, DefenceRules.Built(pieces, region.Tier, now));
+        return pieces;
+    }
+
+    /// <summary>
+    /// Puts the ratings the sweep has not got to yet on a map just read (<see cref="RealmMap.LoadMapAsync"/>): a siege may
+    /// freeze a hold in that minute, for good. The rows stay due, so the realm is still shown.
+    /// </summary>
+    public static async Task BringUpToDateAsync(ApplicationDbContext context, Guid realm, JsonNode world)
+    {
+        if (!WorldRegionBlob.IsBasesWorld(world)) return;
+        var now = DateTime.UtcNow;
+        foreach (var row in await context.RegionBuilds.AsNoTracking().Where(b => b.GameInstanceId == realm && b.ShowAt <= now).ToListAsync())
+            if (WorldRegionBlob.FindRegion(world, row.RegionId) is { } node) Rate(node, row, now);
     }
 
     // -----------------------------------------------------------------

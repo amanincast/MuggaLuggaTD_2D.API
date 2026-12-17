@@ -73,11 +73,12 @@ public class FortifyService
         if (node == null) return new FortifyOutcome(FortifyError.RegionNotFound, Message: "Region not found in this world.");
         var region = WorldRegionBlob.ReadRegion(node);
 
-        bool besieged = await _context.Sieges.AnyAsync(s =>
-            s.GameInstanceId == gameInstanceId && s.RegionId == regionId
-            && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault));
         // In a bases realm this raises the Keep, which waits for a faction's army too, like everything built there.
-        if (WorldRuleSets.IsBases(region)) besieged = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
+        bool besieged = WorldRuleSets.IsBases(region)
+            ? await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId)
+            : await _context.Sieges.AnyAsync(s =>
+                s.GameInstanceId == gameInstanceId && s.RegionId == regionId
+                && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault));
 
         var refusal = FortifyRules.Check(region, userId, besieged);
         if (refusal != FortifyRefusal.None)

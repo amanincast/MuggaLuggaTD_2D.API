@@ -171,6 +171,17 @@ public class RegionBuildServiceTests : IDisposable
         await PlaceAsync(At(BuildKind.Palisade, 0));
     }
 
+    [Fact]
+    public async Task AnOrderTooBig_IsRefused()
+    {
+        await RealmAsync();
+        var many = Enumerable.Repeat(At(BuildKind.Palisade, 0), BuildingRules.MostInOneOrder + 1).ToList();
+        Assert.Equal(RegionBuildError.Refused, (await Builds.PlaceAsync(_realm, Player, "r1", many)).Error);
+        var ids = Enumerable.Range(1, BuildingRules.MostPieces + 1).ToList();
+        Assert.Contains("named at once", (await Builds.TakeDownAsync(_realm, Player, "r1", ids)).Message);
+        Assert.Contains("named at once", (await Builds.MendAsync(_realm, Player, "r1", ids)).Message);
+    }
+
     // ------------------------------------------------ what stands
 
     [Fact]
@@ -192,6 +203,23 @@ public class RegionBuildServiceTests : IDisposable
         Assert.Equal(1, await Builds.ShowAllDueAsync());
         Assert.Equal(135, (await RegionAsync()).Built);
         Assert.Equal(0, await Builds.ShowAllDueAsync());
+    }
+
+    [Fact]
+    public async Task ATowerDoneSinceTheLastSweep_CountsForWhateverIsJudgedNow()
+    {
+        await RealmAsync();
+        _now = DateTime.UtcNow.AddHours(-1);
+        await PlaceAsync(At(BuildKind.ArcherTower, 0));
+        await Builds.ShowAllDueAsync();
+        await Builds.RaiseAsync(_realm, Player, "r1", 1);
+        Assert.Equal(75, (await RegionAsync()).Built);
+
+        int judged = await RealmLock.RunAsync(_db, _realm, async realm => TestWorld.ReadRegion(await realm.LoadMapAsync(), "r1").Built);
+        Assert.Equal(135, judged);
+        _now = DateTime.UtcNow;
+        Assert.Equal(1, await Builds.ShowAllDueAsync());
+        Assert.Equal(135, (await RegionAsync()).Built);
     }
 
     [Fact]

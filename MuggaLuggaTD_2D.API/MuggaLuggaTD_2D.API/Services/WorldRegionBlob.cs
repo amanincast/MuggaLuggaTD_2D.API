@@ -789,6 +789,9 @@ public static class WorldRegionBlob
     public static void SetEntrenchment(JsonNode regionNode, int entrenchment) =>
         regionNode["Entrenchment"] = Math.Clamp(entrenchment, 0, FortifyRules.MaxLevel);
 
+    /// <summary>Whether a map is a bases realm's: all its regions are on one rule set.</summary>
+    public static bool IsBasesWorld(JsonNode world) => GetRegions(world)?.FirstOrDefault() is { } first && IsBases(first);
+
     private static bool IsBases(JsonNode regionNode) => WorldRuleSets.Read(regionNode["RuleSet"]?.GetValue<int>() ?? 0) == WorldRuleSets.Bases;
 
     /// <summary>What is built there adds this to its defence (<see cref="RegionBuildService"/>). None is not written, as in every other realm.</summary>

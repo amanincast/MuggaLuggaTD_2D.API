@@ -86,7 +86,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 for (int x = -2; x <= 2; x++) yield return new GridCell(door.X + x, door.Y + y);
         }
 
-        public static bool Has(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
+        private static bool Has(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
 
         public BuildGround GroundAt(int x, int y) => Has(x, y) ? _ground[(y * Width) + x] : BuildGround.Blocked;
 

@@ -1,9 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared;
-using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Services;
 
@@ -13,16 +11,17 @@ namespace MuggaLuggaTD_2D.API.Controllers;
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/regions/{regionId}/base")]
 [Authorize]
+[RequestSizeLimit(32 * 1024)]
 public class RegionBaseController : ControllerBase
 {
-    private readonly ApplicationDbContext _context;
+    private readonly RealmMembershipService _membership;
     private readonly RegionBuildService _builds;
     private readonly SeasonScoreService _seasons;
     private readonly ISessionLog _sessionLog;
 
-    public RegionBaseController(ApplicationDbContext context, RegionBuildService builds, SeasonScoreService seasons, ISessionLog sessionLog)
+    public RegionBaseController(RealmMembershipService membership, RegionBuildService builds, SeasonScoreService seasons, ISessionLog sessionLog)
     {
-        _context = context;
+        _membership = membership;
         _builds = builds;
         _seasons = seasons;
         _sessionLog = sessionLog;
@@ -32,7 +31,7 @@ public class RegionBaseController : ControllerBase
     public async Task<ActionResult<RegionBaseResponse>> Read(Guid gameInstanceId, string regionId)
     {
         if (UserId is not { } userId) return Unauthorized();
-        if (!await IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
         return Answer(await _builds.ReadAsync(gameInstanceId, userId, regionId));
     }
 
@@ -59,14 +58,11 @@ public class RegionBaseController : ControllerBase
 
     private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
 
-    private Task<bool> IsMemberAsync(Guid gameInstanceId, string userId) =>
-        _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && (g.OwnerId == userId || g.PlayerGameData.Any(p => p.UserId == userId)));
-
     private async Task<ActionResult<RegionBaseResponse>> OrderAsync(Guid gameInstanceId, string regionId, string contract,
         Func<string, Task<RegionBuildOutcome>> order)
     {
         if (UserId is not { } userId) return Unauthorized();
-        if (!await IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
         if (contract != SharedContract.Version)
             return Conflict(new { error = "Shared contract version mismatch.", expected = SharedContract.Version, received = contract });
 

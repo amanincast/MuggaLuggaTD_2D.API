@@ -147,7 +147,8 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = RateLimits.Create(
         builder.Configuration.GetValue("RateLimits:General", RateLimits.GeneralTokens),
-        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens));
+        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens),
+        builder.Configuration.GetValue("RateLimits:Build", RateLimits.BuildTokens));
     options.OnRejected = async (rejected, token) =>
     {
         var http = rejected.HttpContext;
