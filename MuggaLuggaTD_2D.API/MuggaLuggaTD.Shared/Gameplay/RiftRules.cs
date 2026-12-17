@@ -313,17 +313,38 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Where a Lesser Rift may open: a region a player holds who has been online lately and has no
-        /// live rift already, never a capital (Q3, "for now").
+        /// live rift already, never a capital (Q3, "for now"). <paramref name="spared"/>: players passed over
+        /// (<see cref="SparesNewcomer"/>); only looked up, never used to order anything.
         /// </summary>
         public static List<WorldRegionData> LesserCandidates(
-            IReadOnlyList<WorldRegionData> regions, ICollection<string> onlineUserIds, ICollection<string> usersWithRift)
+            IReadOnlyList<WorldRegionData> regions, ICollection<string> onlineUserIds, ICollection<string> usersWithRift,
+            ICollection<string> spared = null)
         {
             return regions
                 .Where(r => IsPlayerHeld(r) && !r.IsCapital
                     && onlineUserIds.Contains(r.OwnerUserId)
-                    && !usersWithRift.Contains(r.OwnerUserId))
+                    && !usersWithRift.Contains(r.OwnerUserId)
+                    && (spared == null || !spared.Contains(r.OwnerUserId)))
                 .ToList();
         }
+
+        /// <summary>Regions held from which a newcomer is no longer spared Lesser Rifts (long road §6).</summary>
+        public const int SparedBelowRegions = 4;
+
+        /// <summary>How long a newcomer is spared Lesser Rifts, counted from their first arrival in the realm.</summary>
+        public static readonly TimeSpan SparedFor = TimeSpan.FromDays(7);
+
+        /// <summary>
+        /// Whether Lesser Rifts pass over this player (long road §6): until chapter V is done, four regions are held or a
+        /// week has gone by since they first came to the realm, whichever comes first. A player from before the road
+        /// (<paramref name="keepsAll"/>), or one who has finished chapter V in an earlier season, is never spared, and nor is
+        /// one whose arrival is unknown: nobody who gets rifts today loses them.
+        /// </summary>
+        public static bool SparesNewcomer(bool keepsAll, int chaptersBefore, bool chapterFiveDone, int regionsHeld,
+            DateTime? firstArrived, DateTime now) =>
+            RoadRules.IsHidden(RoadRules.LesserRifts, chapterFiveDone ? RoadRules.FirstChapter : 0, chaptersBefore, keepsAll)
+            && regionsHeld < SparedBelowRegions
+            && firstArrived is DateTime since && now - since < SparedFor;
 
         /// <summary>
         /// The region Lesser Rift number <paramref name="eventNumber"/> opens in; null if none qualifies.
@@ -343,7 +364,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return theirs[random.Next(theirs.Count)];
         }
 
-        private static bool IsPlayerHeld(WorldRegionData region) =>
+        /// <summary>A region a player holds (not a faction, not wild).</summary>
+        public static bool IsPlayerHeld(WorldRegionData region) =>
             region.Ownership == LocationOwnership.Player && !string.IsNullOrEmpty(region.OwnerUserId);
 
         // -----------------------------------------------------------------
