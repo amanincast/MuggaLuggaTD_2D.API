@@ -258,6 +258,15 @@ public sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+/// <summary>As <see cref="PostgresFactAttribute"/>, for a test run over several cases.</summary>
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (!ScratchPostgres.Available) Skip = "No local Postgres to run against.";
+    }
+}
+
 /// <summary>A throwaway database on the local Postgres, made from the model and dropped afterwards.</summary>
 public sealed class ScratchPostgres : IAsyncDisposable
 {
@@ -284,6 +293,15 @@ public sealed class ScratchPostgres : IAsyncDisposable
 
     public ApplicationDbContext Context() =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_connection).Options);
+
+    /// <summary>A context something can be made to happen to, a save that fails say.</summary>
+    public ApplicationDbContext Context(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor interceptor) =>
+        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(_connection).AddInterceptors(interceptor).Options);
+
+    /// <summary>A context among others that share only this many connections, as a busy server's requests do.</summary>
+    public ApplicationDbContext Context(int connections) =>
+        new(new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(new NpgsqlConnectionStringBuilder(_connection) { MaxPoolSize = connections, Timeout = 4 }.ConnectionString).Options);
 
     public async ValueTask DisposeAsync()
     {

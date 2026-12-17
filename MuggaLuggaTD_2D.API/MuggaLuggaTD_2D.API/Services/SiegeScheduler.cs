@@ -39,69 +39,58 @@ public class SiegeScheduler : BackgroundService
 
         do
         {
-            try
+            await SweepAsync("Siege", "{Count} siege(s) advanced", s => s.GetRequiredService<WorldSiegeService>().AdvanceAllDueAsync(_logger));
+
+            // Fortification works finish on the same sweep, so a region's walls rise within a
+            // minute of their time even if nobody opens the map.
+            await SweepAsync("Fortify", "{Count} work(s) finished", s => s.GetRequiredService<FortifyService>().CompleteAllDueAsync(_logger));
+
+            // A faction's siege is settled at its muster's close, so it is swept every minute as a
+            // player's muster is (npc-factions.md phase 3).
+            await SweepAsync("Faction siege", "{Count} settled",
+                s => s.GetRequiredService<FactionService>().SettleAllDueSiegesAsync(DateTime.UtcNow, _logger));
+
+            // Rate-limit refusals counted since the last sweep are written down (Hardening 8).
+            await SweepAsync("Rate limit", "{Count} request(s) refused in the last minute",
+                s => s.GetRequiredService<RateLimitTally>().FlushAsync(s.GetRequiredService<MuggaLuggaTD_2D.API.Data.ApplicationDbContext>()),
+                LogLevel.Warning);
+
+            // Bazaar listings and buy orders whose 72 hours are up go back (Marketplace row 5).
+            await SweepAsync("Bazaar", "{Count} listing(s) or order(s) went back", s => s.GetRequiredService<BazaarService>().SweepAsync());
+
+            // Rifts are announced, opened and run out on the same sweep (Invasions spec §5.2).
+            await SweepAsync("Rift", "{Count} rift(s) announced or moved on", s => s.GetRequiredService<RiftService>().AdvanceAllAsync());
+
+            // The horde returns to neglected land (Reclaiming phase 3): gatherings start, scatter, strike and lapse.
+            await SweepAsync("Horde", "{Count} thing(s) done", s => s.GetRequiredService<HordeReturnService>().SweepAllAsync());
+
+            // The NPC factions take their turn every quarter hour, not every minute
+            // (docs/design/npc-factions.md §4).
+            var now = DateTime.UtcNow;
+            if (now - _lastFactionTurn >= FactionDecisionRules.SweepInterval)
             {
-                // A fresh scope per sweep: the DbContext is scoped, and a long-lived one would keep
-                // every siege it ever loaded tracked forever.
-                using var scope = _scopes.CreateScope();
-                var sieges = scope.ServiceProvider.GetRequiredService<WorldSiegeService>();
-
-                int advanced = await sieges.AdvanceAllDueAsync();
-                if (advanced > 0)
-                    _logger.LogInformation("Siege sweep advanced {Count} siege(s).", advanced);
-
-                // Fortification works finish on the same sweep, so a region's walls rise within a
-                // minute of their time even if nobody opens the map.
-                var fortify = scope.ServiceProvider.GetRequiredService<FortifyService>();
-                int raised = await fortify.CompleteAllDueAsync();
-                if (raised > 0)
-                    _logger.LogInformation("Fortify sweep finished {Count} work(s).", raised);
-
-                // A faction's siege is settled at its muster's close, so it is swept every minute as a
-                // player's muster is (npc-factions.md phase 3).
-                var factions = scope.ServiceProvider.GetRequiredService<FactionService>();
-                int settled = await factions.SettleAllDueSiegesAsync(DateTime.UtcNow, _logger);
-                if (settled > 0)
-                    _logger.LogInformation("Faction sieges settled: {Count}.", settled);
-
-                // Rate-limit refusals counted since the last sweep are written down (Hardening 8).
-                int refused = await scope.ServiceProvider.GetRequiredService<RateLimitTally>()
-                    .FlushAsync(scope.ServiceProvider.GetRequiredService<MuggaLuggaTD_2D.API.Data.ApplicationDbContext>());
-                if (refused > 0)
-                    _logger.LogWarning("Rate limits refused {Count} request(s) in the last minute.", refused);
-
-                // Bazaar listings and buy orders whose 72 hours are up go back (Marketplace row 5).
-                int returned = await scope.ServiceProvider.GetRequiredService<BazaarService>().SweepAsync();
-                if (returned > 0)
-                    _logger.LogInformation("Bazaar sweep: {Count} listing(s) or order(s) went back.", returned);
-
-                // Rifts are announced, opened and run out on the same sweep (Invasions spec §5.2).
-                var rifts = scope.ServiceProvider.GetRequiredService<RiftService>();
-                int moved = await rifts.AdvanceAllAsync();
-                if (moved > 0)
-                    _logger.LogInformation("Rift sweep: {Count} rift(s) announced or moved on.", moved);
-
-                // The horde returns to neglected land (Reclaiming phase 3): gatherings start, scatter, strike and lapse.
-                int horde = await scope.ServiceProvider.GetRequiredService<HordeReturnService>().SweepAllAsync();
-                if (horde > 0)
-                    _logger.LogInformation("Horde sweep: {Count} thing(s) done.", horde);
-
-                // The NPC factions take their turn every quarter hour, not every minute
-                // (docs/design/npc-factions.md §4).
-                var now = DateTime.UtcNow;
-                if (now - _lastFactionTurn >= FactionDecisionRules.SweepInterval)
-                {
-                    _lastFactionTurn = now;
-                    int acted = await factions.ActAllAsync(now, _logger);
-                    if (acted > 0)
-                        _logger.LogInformation("Faction turn: {Count} thing(s) done.", acted);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogError(ex, "Siege sweep failed; the next one will try again.");
+                _lastFactionTurn = now;
+                await SweepAsync("Faction turn", "{Count} thing(s) done", s => s.GetRequiredService<FactionService>().ActAllAsync(now, _logger));
             }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>
+    /// One sweep, in a scope of its own: the DbContext is scoped, so nothing one sweep left unsaved (a season that closed
+    /// under it, say) is written or tripped over by the next, and one that fails does not cost the others their turn.
+    /// </summary>
+    private async Task SweepAsync(string name, string did, Func<IServiceProvider, Task<int>> sweep, LogLevel level = LogLevel.Information)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            int count = await sweep(scope.ServiceProvider);
+            if (count > 0) _logger.Log(level, "{Sweep} sweep: " + did + ".", name, count);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "{Sweep} sweep failed; the next one will try again.", name);
+        }
     }
 }

@@ -1609,6 +1609,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Season")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1844,6 +1848,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<string>("RouteJson")
                         .HasColumnType("text");
+
+                    b.Property<int>("Season")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.Property<double?>("SecondAmbushAt")
                         .HasColumnType("double precision");
@@ -3098,6 +3106,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("Season")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");

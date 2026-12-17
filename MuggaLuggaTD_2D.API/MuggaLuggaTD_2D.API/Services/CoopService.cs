@@ -213,7 +213,10 @@ public class CoopService
             if (!room.Seats.All(s => CoopRoom.IsReady(s, Now))) return CoopAnswer<CoopRoomDto>.No("Both players must be ready.");
 
             // As for a leg begun alone: a run opened after the bell would be claimed into a season that no longer exists.
-            await _seasons.EnsureSeasonCurrentAsync(realm);
+            // Closing it closes the realm's rooms, this one too.
+            // Or someone else's request closed it while this one waited, so the room is looked at again.
+            if (await _seasons.EnsureSeasonCurrentAsync(realm) || room.State == CoopRoomState.Closed)
+                return CoopAnswer<CoopRoomDto>.No(SeasonBellFilter.Message);
 
             var fight = Guid.NewGuid();
             Dictionary<CoopSeat, Guid> runs;

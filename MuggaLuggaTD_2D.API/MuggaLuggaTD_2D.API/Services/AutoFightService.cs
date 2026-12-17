@@ -297,17 +297,20 @@ public class AutoFightService
     {
         context.BloodiedCharacters.RemoveRange(context.BloodiedCharacters.Where(b => b.GameInstanceId == realmId));
         var auto = await context.PlayerParties.Where(p => p.GameInstanceId == realmId && p.AutoMode).ToListAsync();
-        foreach (var party in auto)
-        {
-            party.AutoMode = false;
-            party.AutoOrder = AutoOrder.None;
-            party.AutoRegionId = null;
-            party.AutoStatus = AutoStatus.Ready;
-            party.AutoStepEndsAt = null;
-            party.AutoTargetSiteId = null;
-            party.AutoSettledAt = null;
-            party.AutoRecentJson = "[]";
-        }
+        foreach (var party in auto) StandDown(party);
+    }
+
+    /// <summary>Takes a company out of auto mode: its order and its day were on a map that is gone.</summary>
+    internal static void StandDown(PlayerParty party)
+    {
+        party.AutoMode = false;
+        party.AutoOrder = AutoOrder.None;
+        party.AutoRegionId = null;
+        party.AutoStatus = AutoStatus.Ready;
+        party.AutoStepEndsAt = null;
+        party.AutoTargetSiteId = null;
+        party.AutoSettledAt = null;
+        party.AutoRecentJson = "[]";
     }
 
     // -----------------------------------------------------------------

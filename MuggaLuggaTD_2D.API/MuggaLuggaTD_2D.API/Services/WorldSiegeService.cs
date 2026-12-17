@@ -657,7 +657,7 @@ public class WorldSiegeService
     }
 
     /// <summary>The scheduler's sweep: advance every realm with a siege whose window has closed.</summary>
-    public async Task<int> AdvanceAllDueAsync()
+    public async Task<int> AdvanceAllDueAsync(ILogger? logger = null)
     {
         var now = Now;
         var graceCutoff = now - SiegeAssaultRules.ClaimGrace;
@@ -672,7 +672,15 @@ public class WorldSiegeService
 
         int total = 0;
         foreach (var instanceId in instances)
-            total += await AdvanceAsync(instanceId);
+        {
+            // One realm failing (its season closed under this sweep, say) does not stop the rest.
+            try { total += await AdvanceAsync(instanceId); }
+            catch (Exception ex)
+            {
+                logger?.LogError(ex, "The siege sweep failed in realm {Realm}.", instanceId);
+                _context.ChangeTracker.Clear();
+            }
+        }
 
         return total;
     }

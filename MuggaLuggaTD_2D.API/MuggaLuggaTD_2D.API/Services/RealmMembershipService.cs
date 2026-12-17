@@ -81,6 +81,7 @@ public class RealmMembershipService
             GameInstanceId = gameInstanceId,
             UserId = userId,
             GameData = NoSaveYet,
+            Season = realm.SeasonNumber,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         });
