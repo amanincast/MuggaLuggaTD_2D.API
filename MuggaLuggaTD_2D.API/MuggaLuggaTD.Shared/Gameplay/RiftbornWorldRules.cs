@@ -7,7 +7,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
     /// The Riftborn's home world (design riftborn-world, Unity repo): how hard each of its tiers is, and the Sovereign
-    /// Beyond's clock. So far only Combat Debug asks (step 1, "is it fun and fair?"): no real fight reads this yet, so
+    /// Beyond's clock, and its roads (step 3a). So far only Combat Debug asks: no real fight reads this yet, so
     /// nothing a player does changes with it.
     ///
     /// <list type="bullet">
@@ -76,6 +76,111 @@ namespace MuggaLuggaTD.Shared.Gameplay
             random.Shuffle(pool);
             return pool.Take(StrengthOf(tier).Modifiers).ToList();
         }
+
+        // -----------------------------------------------------------------
+        // The roads (design §5, §6.1)
+        // -----------------------------------------------------------------
+
+        /// <summary>Six roads of six regions, from the rim (1) in to the centre.</summary>
+        public const int Roads = 6, RegionsPerRoad = 6;
+
+        /// <summary>The lord's seat is a road region's first place; the rest are the Riftborn's held places.</summary>
+        public const int SeatIndex = 0, HeldPlaces = 3, Places = HeldPlaces + 1;
+
+        /// <summary>The kinds the held places are drawn from, no two alike in a region: open field, cave, ruin, gauntlet.</summary>
+        private static readonly LocationType[] HeldKinds =
+            { LocationType.Camp, LocationType.Dungeon, LocationType.Ruin, LocationType.Outpost };
+
+        /// <summary>The ground a road region may have. A list of its own: a biome added to the game must not move these.</summary>
+        private static readonly BiomeType[] Grounds =
+        {
+            BiomeType.Grassland, BiomeType.Forest, BiomeType.Highland, BiomeType.Lakeland, BiomeType.Swamp, BiomeType.Volcanic,
+            BiomeType.Desert,
+        };
+
+        private static readonly string RegionPrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
+
+        /// <summary>"world:riftborn:r2-5": the fifth region of road 2. Its places add ":n", so <see cref="SiteSpec.RegionIdOf"/> finds it.</summary>
+        public static string RegionId(int road, int region)
+        {
+            if (road < 1 || road > Roads) throw new ArgumentOutOfRangeException(nameof(road));
+            if (region < 1 || region > RegionsPerRoad) throw new ArgumentOutOfRangeException(nameof(region));
+            return $"{RegionPrefix}{road}-{region}";
+        }
+
+        /// <summary>The road and region an id names, or false. Only the exact form <see cref="RegionId"/> writes.</summary>
+        public static bool TryParseRegion(string regionId, out int road, out int region)
+        {
+            road = region = 0;
+            int at = RegionPrefix.Length;
+            if (regionId == null || regionId.Length != at + 3 || regionId[at + 1] != '-'
+                || !regionId.StartsWith(RegionPrefix, StringComparison.Ordinal)) return false;
+            int r = regionId[at] - '0', n = regionId[at + 2] - '0';
+            if (r < 1 || r > Roads || n < 1 || n > RegionsPerRoad) return false;
+            (road, region) = (r, n);
+            return true;
+        }
+
+        public static bool IsRoadRegion(string regionId) => TryParseRegion(regionId, out _, out _);
+
+        /// <summary>Whether a site id is a place in a road region ("world:riftborn:r2-5:0"). The gate's and the Sovereign's are not.</summary>
+        public static bool IsRoadPlace(string siteId) => IsRoadRegion(SiteSpec.RegionIdOf(siteId));
+
+        /// <summary>Whether a road region's place is its lord's seat.</summary>
+        public static bool IsSeat(string siteId) => IsRoadPlace(siteId) && OtherWorldRules.PlaceOf(siteId) == SeatIndex;
+
+        /// <summary>A road region's tier: V, V, VI, VI, VII, VII from the rim in.</summary>
+        public static int TierOf(int region) => LowestTier + (Math.Max(1, Math.Min(RegionsPerRoad, region)) - 1) / 2;
+
+        /// <summary>
+        /// A road region as the world's own data, for whatever draws or walks one. Made from the realm, the season and where it
+        /// lies, so every player on a road walks the same land. It is nobody's, and never stored or put in a realm's world.
+        /// </summary>
+        public static WorldRegionData RoadRegion(string realmId, int season, int road, int region)
+        {
+            string id = RegionId(road, region);
+            var random = DeterministicRandom.ForSubject(Naming.Hash((realmId ?? "").ToLowerInvariant()),
+                Naming.Hash($"riftborn-road:{season}:{road}:{region}"));
+            return new WorldRegionData
+            {
+                RegionId = id,
+                Seed = random.Next(int.MaxValue),
+                Biome = Grounds[random.Next(Grounds.Length)],
+                Tier = TierOf(region),
+            };
+        }
+
+        /// <summary>What a road region's people and modifiers are drawn from: its seed, as its id is the same in every realm and season.</summary>
+        public static string FightKey(WorldRegionData region) => "riftborn-road:" + region.Seed;
+
+        /// <summary>The kinds of a region's held places, in the order of their indexes (1 to 3).</summary>
+        internal static List<LocationType> KindsOf(ref DeterministicRandom random)
+        {
+            var kinds = HeldKinds.ToList();
+            random.Shuffle(kinds);
+            return kinds.Take(HeldPlaces).ToList();
+        }
+
+        /// <summary>
+        /// Whether the Riftborn still hold a place. <paramref name="freed"/> is the region's record: bit n is set once place n
+        /// is free.
+        /// </summary>
+        public static bool IsHeld(int freed, int index) => index >= 0 && index < Places && (freed & (1 << index)) == 0;
+
+        /// <summary>How many of the region's places are free, the seat with them.</summary>
+        public static int FreedCount(int freed)
+        {
+            int free = 0;
+            for (int i = 0; i < Places; i++)
+                if (!IsHeld(freed, i)) free++;
+            return free;
+        }
+
+        /// <summary>How many places still stand before the lord's seat.</summary>
+        public static int LeftBeforeSeat(int freed) => Places - FreedCount(freed) - (IsHeld(freed, SeatIndex) ? 1 : 0);
+
+        /// <summary>The seat opens once every other place is free.</summary>
+        public static bool SeatOpen(int freed) => LeftBeforeSeat(freed) == 0;
 
         // -----------------------------------------------------------------
         // The Sovereign Beyond (design §9.2)

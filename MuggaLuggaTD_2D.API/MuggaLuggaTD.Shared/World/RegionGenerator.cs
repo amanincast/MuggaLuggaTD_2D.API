@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using MuggaLuggaTD.Shared.Gameplay;
 
 namespace MuggaLuggaTD.Shared.World
 {
@@ -40,6 +42,7 @@ namespace MuggaLuggaTD.Shared.World
         public static RegionLayout Generate(string regionId, int seed, BiomeType biome, int tier, int ruleSet = WorldRuleSets.Today)
         {
             var terrain = GenerateTerrain(seed, biome);
+            if (RiftbornWorldRules.IsRoadRegion(regionId)) return GenerateRoad(regionId, seed, tier, terrain);
             var sites = PlaceSites(regionId, seed, biome, tier, terrain, ruleSet);
             return new RegionLayout(Width, Height, terrain, sites, ruleSet);
         }
@@ -420,6 +423,125 @@ namespace MuggaLuggaTD.Shared.World
             }
 
             return sites;
+        }
+
+        // -----------------------------------------------------------------
+        // A road region of the Riftborn's world (design riftborn-world §6.1)
+        // -----------------------------------------------------------------
+
+        /// <summary>The least cells between two places of a road region while there is room: four have far more than a home's dozen.</summary>
+        private const int RoadSpacing = 9;
+
+        /// <summary>The least ground a road region may stand on. A wetter or rockier one gets a band of open land across its middle.</summary>
+        private const int LeastRoadGround = 60;
+
+        /// <summary>
+        /// The same ground as a home's with four places of its own: the lord's seat toward the far (east) side, three held
+        /// places, and the way in from the west. Always all four, since the seat opens on the other three, and all on one body
+        /// of ground that is nowhere a single cell wide: the client rounds the land's edges, and a one-cell neck could close
+        /// on foot. Its random stream is its own, so nothing here moves a home region.
+        /// </summary>
+        private static RegionLayout GenerateRoad(string regionId, int seed, int tier, TerrainClass[] terrain)
+        {
+            var random = DeterministicRandom.ForSubject((ulong)(uint)seed, 0x21F7B0);
+            var ground = WidestGround(terrain);
+            if (ground.Count < LeastRoadGround)
+            {
+                for (int y = Height / 2 - 2; y <= Height / 2 + 1; y++)
+                    for (int x = 0; x < Width; x++)
+                        terrain[(y * Width) + x] = TerrainClass.Land;
+                ground = WidestGround(terrain);
+            }
+
+            // In from the west: the westernmost cell, the one nearest the middle of that side.
+            var entrance = ground[0];
+            int farthest = 0;
+            foreach (var cell in ground)
+            {
+                farthest = Math.Max(farthest, cell.X);
+                if (cell.X < entrance.X || (cell.X == entrance.X && FromMiddle(cell) < FromMiddle(entrance))) entrance = cell;
+            }
+            ground.Remove(entrance);
+            random.Shuffle(ground);
+
+            var kinds = RiftbornWorldRules.KindsOf(ref random);
+            // The seat stands on the far third of the ground, the rest as far apart as the ground lets them.
+            var seat = ground.Find(c => (c.X - entrance.X) * 3 >= (farthest - entrance.X) * 2);
+            var cells = new List<GridCell>();
+            for (int spacing = RoadSpacing; cells.Count < RiftbornWorldRules.Places && spacing >= 1; spacing--)
+            {
+                cells.Clear();
+                cells.Add(seat);
+                foreach (var cell in ground)
+                {
+                    if (cells.Count == RiftbornWorldRules.Places) break;
+                    if (DistanceSquared(cell, entrance) * 2 < spacing * spacing) continue;
+                    if (cells.TrueForAll(c => DistanceSquared(c, cell) >= spacing * spacing)) cells.Add(cell);
+                }
+            }
+
+            var sites = new List<SiteSpec>();
+            int level = RiftbornWorldRules.StrengthOf(tier).Level;
+            for (int i = 0; i < cells.Count; i++)
+                sites.Add(new SiteSpec
+                {
+                    SiteId = $"{regionId}:{i}",
+                    Type = i == RiftbornWorldRules.SeatIndex ? LocationType.Portal : kinds[i - 1],
+                    Cell = cells[i],
+                    // What the waves are asked for, as no table knows a tier above IV. The land's own tier is the region's.
+                    Tier = RiftbornWorldRules.WaveTier,
+                    Level = level,
+                });
+            return new RegionLayout(Width, Height, terrain, sites, entrance: entrance);
+        }
+
+        private static int FromMiddle(GridCell cell) => Math.Abs(cell.Y - Height / 2);
+
+        private static int DistanceSquared(GridCell a, GridCell b) =>
+            (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+
+        /// <summary>
+        /// The buildable cells of the largest body of dry ground that is two cells wide throughout: squares of 2x2 dry cells,
+        /// each sharing a side with the next. In reading order.
+        /// </summary>
+        private static List<GridCell> WidestGround(TerrainClass[] terrain)
+        {
+            var seen = new bool[terrain.Length];   // a square is named by its lower-left cell
+
+            bool Dry(int at) => terrain[at] == TerrainClass.Land || terrain[at] == TerrainClass.Forest;
+
+            void Reach(int x, int y, List<int> body)
+            {
+                if (x < 0 || y < 0 || x >= Width - 1 || y >= Height - 1) return;
+                int at = (y * Width) + x;
+                if (seen[at] || !Dry(at) || !Dry(at + 1) || !Dry(at + Width) || !Dry(at + Width + 1)) return;
+                seen[at] = true;
+                body.Add(at);
+            }
+
+            var best = new List<int>();
+            for (int start = 0; start < terrain.Length; start++)
+            {
+                var body = new List<int>();
+                Reach(start % Width, start / Width, body);
+                for (int i = 0; i < body.Count; i++)
+                {
+                    int x = body[i] % Width, y = body[i] / Width;
+                    Reach(x - 1, y, body);
+                    Reach(x + 1, y, body);
+                    Reach(x, y - 1, body);
+                    Reach(x, y + 1, body);
+                }
+                if (body.Count > best.Count) best = body;
+            }
+
+            var inside = new bool[terrain.Length];
+            foreach (int at in best)
+                inside[at] = inside[at + 1] = inside[at + Width] = inside[at + Width + 1] = true;
+            var cells = new List<GridCell>();
+            for (int at = 0; at < inside.Length; at++)
+                if (inside[at] && RegionLayout.IsBuildable(terrain[at])) cells.Add(new GridCell(at % Width, at / Width));
+            return cells;
         }
 
         private static readonly LocationType[] PlacementOrder =
