@@ -11,6 +11,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     public enum OtherWorld
     {
         Earth = 0,
+
+        /// <summary>The Riftborn's home (design riftborn-world, Unity repo): known by its ids, not yet offered to anyone.</summary>
+        Riftborn = 1,
     }
 
     /// <summary>What a player does in an other world. Each world has one.</summary>
@@ -18,6 +21,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         /// <summary>An endless descent, leg by leg, checkpoint to checkpoint (the Earth Kingdom's mine, §5).</summary>
         Delve = 0,
+
+        /// <summary>Roads of regions walked in from the rim, each player's own progress (<see cref="RiftbornWorldRules"/>).</summary>
+        Road = 1,
     }
 
     /// <summary>One other world as both sides describe it.</summary>
@@ -83,12 +89,30 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 BiomeType.Highland, "An endless delve toward the heart of the world."),
         };
 
-        /// <summary>Every other world, in order.</summary>
+        /// <summary>
+        /// Worlds whose ids both sides know but which nobody can be shown, sent to or given yet. The Riftborn's moves to
+        /// <see cref="Worlds"/> when its gate is built (riftborn-world step 2). Its name is a working one.
+        /// </summary>
+        private static readonly OtherWorldInfo[] Unoffered =
+        {
+            new OtherWorldInfo(OtherWorld.Riftborn, "riftborn", "The Riftborn's World", Enums.AffinityTypes.Dark, OtherWorldStyle.Road,
+                BiomeType.Volcanic, "Six roads to one centre, and everything on them hostile."),
+        };
+
+        /// <summary>Every other world a player can be shown or sent to, in order.</summary>
         public static IReadOnlyList<OtherWorldInfo> All => Worlds;
+
+        /// <summary>
+        /// The offered world a key names (<see cref="All"/>). Whatever opens, seals or enters a world on a client's word asks
+        /// this, not <see cref="TryParseKey"/>, which also knows worlds that are not out yet.
+        /// </summary>
+        public static bool TryParseOffered(string key, out OtherWorld world) => TryFind(Worlds, key, out world);
 
         public static OtherWorldInfo Info(OtherWorld world)
         {
             foreach (var info in Worlds)
+                if (info.World == world) return info;
+            foreach (var info in Unoffered)
                 if (info.World == world) return info;
             throw new ArgumentOutOfRangeException(nameof(world), world, "No such other world.");
         }
@@ -116,12 +140,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return TryParseKey(colon < 0 ? rest : rest.Substring(0, colon), out world);
         }
 
-        /// <summary>The world a key ("earth") names.</summary>
-        public static bool TryParseKey(string key, out OtherWorld world)
+        /// <summary>The world a key ("earth") names, offered or not.</summary>
+        public static bool TryParseKey(string key, out OtherWorld world) =>
+            TryFind(Worlds, key, out world) || TryFind(Unoffered, key, out world);
+
+        private static bool TryFind(OtherWorldInfo[] among, string key, out OtherWorld world)
         {
             world = default;
             if (string.IsNullOrEmpty(key)) return false;
-            foreach (var info in Worlds)
+            foreach (var info in among)
             {
                 if (!string.Equals(info.Key, key, StringComparison.Ordinal)) continue;
                 world = info.World;
