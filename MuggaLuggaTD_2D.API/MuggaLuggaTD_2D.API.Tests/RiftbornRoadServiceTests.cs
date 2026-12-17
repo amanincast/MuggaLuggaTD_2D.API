@@ -116,6 +116,13 @@ public class RiftbornRoadServiceTests : IDisposable
         return response;
     }
 
+    /// <summary>Every open run began <paramref name="minutes"/> ago: fought long enough for its end to count.</summary>
+    private async Task AgeOpenAsync(double minutes = 5)
+    {
+        foreach (var run in await _db.PveRuns.Where(r => r.ClaimedAt == null).ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-minutes);
+        await _db.SaveChangesAsync();
+    }
+
     private async Task<RiftbornRegion> RowAsync(int region)
     {
         _db.ChangeTracker.Clear();
@@ -207,12 +214,15 @@ public class RiftbornRoadServiceTests : IDisposable
         int road = await RoadAsync();
         await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 2, false));
         var (_, before) = await BeginAsync(Place(road, 1, 1));
+        await AgeOpenAsync();
         await BeginAsync(Place(road, 1, 1));   // the first was never won
         var row = await RowAsync(1);
         Assert.Equal(1, row.Step);
         Assert.Equal(1, RiftbornWorldRules.LossesAt(row.Losses, 1));
 
+        await AgeOpenAsync();
         await BeginAsync(Place(road, 1, 1));
+        await AgeOpenAsync();
         var (_, eased) = await BeginAsync(Place(road, 1, 1));   // three lost now
         Assert.Equal(3, RiftbornWorldRules.LossesAt((await RowAsync(1)).Losses, 1));
         Assert.Equal(RiftbornWorldRules.RoadLevel(5, 0, 1), eased.Level);
@@ -228,6 +238,7 @@ public class RiftbornRoadServiceTests : IDisposable
         int road = await RoadAsync();
         await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
         var (run, _) = await BeginAsync(Place(road, 1, 2));
+        await AgeOpenAsync();
         var (outcome, response) = await Pve.LoseRoadAsync(_realm, TestIds.Player, run);
         Assert.True(outcome.Succeeded, outcome.Message);
         Assert.Empty(response!.Bloodied);
@@ -235,6 +246,67 @@ public class RiftbornRoadServiceTests : IDisposable
         Assert.Equal(2, row.Step);
         Assert.Equal(1, RiftbornWorldRules.LossesAt(row.Losses, 2));
         Assert.Empty(await _db.BloodiedCharacters.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AFightGivenUpAtOnce_IsNoLoss_AndEasesNothing()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
+        for (int i = 0; i < 4; i++)
+        {
+            var (run, _) = await BeginAsync(Place(road, 1, 1));
+            var (outcome, _) = await Pve.LoseRoadAsync(_realm, TestIds.Player, run);
+            Assert.True(outcome.Succeeded, outcome.Message);
+        }
+        await BeginAsync(Place(road, 1, 1));
+        await BeginAsync(Place(road, 1, 1));   // the one before left open, but not fought
+        var row = await RowAsync(1);
+        Assert.Equal(3, row.Step);
+        Assert.Equal(0, row.Losses);
+    }
+
+    [Fact]
+    public async Task ALossThatWeakensTheRegion_RollsItsPlacesDropsAgain()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
+        await BeginAsync(Place(road, 1, 2));
+        await BeginAsync(Place(road, 1, 1));   // place 2's plan kept, as nothing was lost: it was left at once
+        Assert.NotNull((await RowAsync(1)).DropsJson);
+        await AgeOpenAsync();
+        await BeginAsync(Place(road, 1, 3));   // place 1 lost: a step down
+        var row = await RowAsync(1);
+        Assert.Equal(2, row.Step);
+        Assert.DoesNotContain("\"2\"", row.DropsJson ?? "");   // rolled at step 3: gone
+    }
+
+    [Fact]
+    public async Task AFightOfAnEarlierRefill_CountsNoLoss()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
+        await BeginAsync(Place(road, 1, 1));
+        var row = await _db.RiftbornRegions.SingleAsync(r => r.Region == 1);
+        row.Refill = 1;   // it filled again since that fight began
+        await _db.SaveChangesAsync();
+        await AgeOpenAsync();
+        await BeginAsync(Place(road, 1, 2));
+        var after = await RowAsync(1);
+        Assert.Equal(3, after.Step);
+        Assert.Equal(0, after.Losses);
+    }
+
+    [Fact]
+    public async Task ARegionNotYetOpen_GetsNoRow()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        Assert.Contains("open to you yet", await RefusedAsync(Place(road, 4, 1)));
+        Assert.Empty(await _db.RiftbornRegions.Where(r => r.Region == 4).ToListAsync());
     }
 
     [Fact]

@@ -129,18 +129,19 @@ public partial class WorldPveService
         foreach (var lost in open)
         {
             if (RoadRunData.Read(lost.RiftbornJson) is { } data && data.Road == road)
-                await CountRoadLossAsync(traveller, rows, data, days);
+                await CountRoadLossAsync(traveller, rows, data, days, lost.StartedAt, now);
             _context.PveRuns.Remove(lost);
         }
 
-        var here = await RiftbornWorldService.RegionRowAsync(_context, traveller, region, days);
-        rows[region] = here;
-        var why = RiftbornWorldRules.WhyNotRoadPlace(
-            RiftbornWorldRules.IsRegionOpen(region, RiftbornWorldService.FirstFreedMask(rows.Values)), here.Freed, place);
-        if (why != null)
+        // A region not yet open gets no row: only what the player could fight is written.
+        bool regionOpen = RiftbornWorldRules.IsRegionOpen(region, RiftbornWorldService.FirstFreedMask(rows.Values));
+        var here = regionOpen ? await RiftbornWorldService.RegionRowAsync(_context, traveller, region, days) : null;
+        if (here != null) rows[region] = here;
+        var why = RiftbornWorldRules.WhyNotRoadPlace(regionOpen, here?.Freed ?? 0, place);
+        if (why != null || here == null)
         {
             await _context.SaveChangesAsync();   // the losses found stand, whatever is refused now
-            return (new PveOutcome(PveError.NotPveTarget, why), Guid.Empty, null);
+            return (new PveOutcome(PveError.NotPveTarget, why ?? "That land is not open to you yet."), Guid.Empty, null);
         }
 
         int eased = RiftbornWorldService.EasedAt(here, place);
@@ -180,8 +181,11 @@ public partial class WorldPveService
     private static readonly string RoadPlacePrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
 
     /// <summary>A road fight lost: its region a step weaker, and its place a loss nearer easing while the region was never freed.</summary>
-    private async Task CountRoadLossAsync(RiftbornTraveller traveller, Dictionary<int, RiftbornRegion> rows, RoadRunData lost, int days)
+    private async Task CountRoadLossAsync(RiftbornTraveller traveller, Dictionary<int, RiftbornRegion> rows, RoadRunData lost, int days,
+        DateTime startedAt, DateTime endedAt)
     {
+        // Given up before it was fought is no loss (Gate B): else begin-and-quit would ease a place and weaken its region for nothing.
+        if ((endedAt - startedAt).TotalSeconds < LeastLossSeconds) return;
         if (!rows.TryGetValue(lost.Region, out var row))
         {
             row = await RiftbornWorldService.RegionRowAsync(_context, traveller, lost.Region, days);
@@ -189,9 +193,15 @@ public partial class WorldPveService
         }
         // A fight of an earlier refill says nothing about this one.
         if (row.Refill != lost.Refill) return;
+        int before = row.Step;
         row.Step = RiftbornWorldRules.StepAfterLoss(row.Step);
         if (row.FirstFreedAt == null) row.Losses = RiftbornWorldRules.WithLoss(row.Losses, lost.Place);
+        // Plans rolled at a stronger step are not kept for a weaker fight: the places roll again at their next begin.
+        if (row.Step != before) row.DropsJson = null;
     }
+
+    /// <summary>How long a road fight must have gone on for its end to count as a loss.</summary>
+    public const int LeastLossSeconds = 60;
 
     private static Dictionary<int, List<RunDrop>> RoadPlansOf(RiftbornRegion row)
     {
@@ -230,7 +240,7 @@ public partial class WorldPveService
             var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
             var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
             foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, run.ClaimedAt.Value);
-            await CountRoadLossAsync(traveller, rows, data, days);
+            await CountRoadLossAsync(traveller, rows, data, days, run.StartedAt, run.ClaimedAt.Value);
         }
         await _context.SaveChangesAsync();
         _logger.LogInformation("Road fight at {Site} lost by {User} (run {RunId}).", run.LocationId, userId, run.Id);
