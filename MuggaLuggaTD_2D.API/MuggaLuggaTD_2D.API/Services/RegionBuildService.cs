@@ -93,21 +93,32 @@ public class RegionBuildService
     // Reading
     // -----------------------------------------------------------------
 
-    /// <summary>What stands in a region. Anyone in the realm may look (D17), but only its holder sees the traps.</summary>
+    /// <summary>What stands in a region. Others may look (D17) where the fog is lifted for them, but only its holder sees the traps.</summary>
     public async Task<RegionBuildOutcome> ReadAsync(Guid gameInstanceId, string userId, string regionId)
     {
         var map = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         if (map == null) return Fail(RegionBuildError.WorldNotFound);
-        var node = WorldRegionBlob.FindRegion(JsonNode.Parse(map.GameData), regionId);
+        var world = JsonNode.Parse(map.GameData)!;
+        var node = WorldRegionBlob.FindRegion(world, regionId);
         if (node == null) return Fail(RegionBuildError.RegionNotFound);
 
         var region = WorldRegionBlob.ReadRegion(node);
+        if (!await SeesAsync(gameInstanceId, userId, region, world)) return Fail(RegionBuildError.Refused, "The fog hides this land.");
         var row = await _context.RegionBuilds.AsNoTracking()
             .FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
         var now = Clock();
         var pieces = row == null ? new List<BuiltPiece>() : PiecesOn(region, row, now).Pieces;
         return Done(region, pieces, now, region.IsOwnedByPlayer(userId));
     }
+
+    /// <summary>
+    /// Whether a player sees a region now: land they hold, the ring round it, and where a company of theirs stands, as they
+    /// see rival companies (<see cref="PartyService.OthersAsync"/>). What they only remember is not enough: a base is live news.
+    /// </summary>
+    private async Task<bool> SeesAsync(Guid gameInstanceId, string userId, WorldRegionData region, JsonNode world) =>
+        region.IsOwnedByPlayer(userId)
+        || RegionSight.Lit(WorldRegionBlob.ReadAllRegions(world), userId).Contains(region.RegionId)
+        || await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.RegionId == region.RegionId);
 
     /// <summary>
     /// A row's pieces as they stand on this region. A server that doesn't know the table may have changed the map since: what

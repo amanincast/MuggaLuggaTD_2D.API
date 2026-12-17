@@ -274,10 +274,30 @@ public class RegionBuildServiceTests : IDisposable
         await Builds.RaiseAsync(_realm, Player, "r1", 2);
 
         Assert.Equal(2, (await Builds.ReadAsync(_realm, Player, "r1")).Response!.Pieces.Count);
+        // Far off, the fog hides it; with a company there, it doesn't.
+        Assert.Contains("fog", (await Builds.ReadAsync(_realm, Rival, "r1")).Message);
+        _db.PlayerParties.Add(new PlayerParty { GameInstanceId = _realm, UserId = Rival, RegionId = "r1" });
+        await _db.SaveChangesAsync();
         var seen = Assert.Single((await Builds.ReadAsync(_realm, Rival, "r1")).Response!.Pieces);
         Assert.Equal((BuildKind.ArcherTower, 0, 0), (seen.Kind, seen.Id, seen.RaisingTo));
         Assert.Null(seen.Paid);
         Assert.Null(seen.DoneAt);
+    }
+
+    [Fact]
+    public async Task ANeighbour_SeesOverTheBorder_AndNobodyFurther()
+    {
+        _realm = (await _db.AddInstanceAsync()).Id;
+        WorldRegionData At(string id, int q, string owner)
+        {
+            var region = Land(owner);
+            (region.RegionId, region.Hex) = (id, new HexCoord(q, 0));
+            return region;
+        }
+        await _db.AddWorldAsync(_realm, TestWorld.Blob(At("r1", 0, Player), At("r2", 1, Rival), At("r3", 3, "far-off")));
+
+        Assert.True((await Builds.ReadAsync(_realm, Rival, "r1")).Succeeded);
+        Assert.Equal(RegionBuildError.Refused, (await Builds.ReadAsync(_realm, "far-off", "r1")).Error);
     }
 
     // ------------------------------------------------ where it ends
