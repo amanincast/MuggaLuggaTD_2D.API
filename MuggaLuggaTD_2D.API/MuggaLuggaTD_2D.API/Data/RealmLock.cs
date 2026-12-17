@@ -23,14 +23,18 @@ public sealed class RealmLock
 
     private readonly List<Func<Task>> _after = new();
 
-    private RealmLock(ApplicationDbContext context, Guid realm)
+    private RealmLock(ApplicationDbContext context, Guid realm, bool mayChangeTheMap)
     {
+        MayChangeTheMap = mayChangeTheMap;
         Context = context;
         Realm = realm;
     }
 
     public ApplicationDbContext Context { get; }
     public Guid Realm { get; }
+
+    /// <summary>False for what only waits its turn (<see cref="QueueAsync{T}"/>): the map it read may be older than the lock.</summary>
+    internal bool MayChangeTheMap { get; }
 
     /// <summary>What the holder keeps for as long as it holds the lock: the one parsed map (<c>RealmMap</c>).</summary>
     internal object? Kept { get; set; }
@@ -45,7 +49,7 @@ public sealed class RealmLock
     /// <exception cref="SeasonTurnedException">The season ended while this waited: what was asked was about the old map.</exception>
     public static async Task<T> RunAsync<T>(ApplicationDbContext context, Guid realm, Func<RealmLock, Task<T>> work)
     {
-        if (context.HeldRealm is { } held)
+        if (context.HeldRealm is { MayChangeTheMap: true } held)
         {
             if (held.Realm != realm) throw new InvalidOperationException($"Realm {held.Realm} is held; {realm} can't be taken as well.");
             return await work(held);
@@ -57,7 +61,7 @@ public sealed class RealmLock
         if (context.ChangeTracker.HasChanges())
             throw new InvalidOperationException("Save or drop what was changed before taking the realm's lock: it starts from a clean context.");
 
-        int? season = await SeasonAsync(context, realm);
+        int? season = await AskedInAsync(context, realm);
 
         // The queue in this process comes first, so that those waiting hold no database connection (as a trade's turn).
         var gate = Gates.GetOrAdd(realm, _ => new SemaphoreSlim(1, 1));
@@ -73,17 +77,22 @@ public sealed class RealmLock
             gate.Release();
         }
 
-        foreach (var tell in mine._after)
+        await mine.TellAsync();
+        return result;
+    }
+
+    private async Task TellAsync()
+    {
+        foreach (var tell in _after)
         {
             // It is committed: nothing here can undo it, so nothing here fails the request.
             try { await tell(); }
             catch (Exception ex)
             {
-                context.GetService<ILoggerFactory>().CreateLogger<RealmLock>()
-                    .LogWarning(ex, "Realm {Realm} was changed, but not everyone could be told.", realm);
+                Context.GetService<ILoggerFactory>().CreateLogger<RealmLock>()
+                    .LogWarning(ex, "Realm {Realm} was changed, but not everyone could be told.", Realm);
             }
         }
-        return result;
     }
 
     public static Task RunAsync(ApplicationDbContext context, Guid realm, Func<RealmLock, Task> work) =>
@@ -92,7 +101,9 @@ public sealed class RealmLock
     /// <summary>
     /// For work that reads the map and writes what follows from it (everyone's points and gold, a hand-in that may pay the
     /// realm), but not the map: it waits its turn among the changes, and keeps the rows the context already has. It is one
-    /// transaction, or part of the one that is open. Its own transaction is run again if it loses a race.
+    /// transaction, or part of the one that is open. Its own transaction is run again if it loses a race, and
+    /// what it tells and logs waits for the commit. The caller's rows are read again for that, but not the lists they hold:
+    /// don't keep a row with its children loaded across this.
     /// </summary>
     /// <param name="ofThisSeason">It is a player's claim on this season: refused if the season ended while it waited.</param>
     /// <exception cref="SeasonTurnedException">Only when <paramref name="ofThisSeason"/>.</exception>
@@ -105,32 +116,48 @@ public sealed class RealmLock
             return await work();
         }
 
-        int? season = ofThisSeason ? await SeasonAsync(context, realm) : null;
+        int? season = ofThisSeason ? await AskedInAsync(context, realm) : null;
         // Run again only over what is saved: a change the caller had not saved yet could not be told from this one's.
         bool repeatable = !context.ChangeTracker.HasChanges();
         var had = context.ChangeTracker.Entries().Select(e => e.Entity).ToHashSet(ReferenceEqualityComparer.Instance);
 
         var gate = Gates.GetOrAdd(realm, _ => new SemaphoreSlim(1, 1));
+        RealmLock mine;
+        T result;
         await gate.WaitAsync();
         try
         {
             for (int attempt = 1; ; attempt++)
             {
+                mine = new RealmLock(context, realm, mayChangeTheMap: false);
+                var lines = HeldLines.Begin();
+                context.HeldRealm = mine;
                 try
                 {
-                    return await Concurrency.TransactionAsync(context, async () =>
+                    result = await Concurrency.TransactionAsync(context, async () =>
                     {
                         await HoldRowPatientlyAsync(context, realm);
                         if (ofThisSeason && await SeasonAsync(context, realm) != season) throw new SeasonTurnedException(realm);
                         return await work();
                     });
+                    lines.Write();
+                    break;
                 }
                 catch (Exception lost) when (repeatable && attempt < Concurrency.Tries && lost is not SeasonTurnedException && Concurrency.IsLostRace(lost))
                 {
-                    // Undone whole. The caller's rows are read again, and what this try added is let go.
-                    foreach (var entry in context.ChangeTracker.Entries().ToList())
-                        if (had.Contains(entry.Entity)) await entry.ReloadAsync();
-                        else entry.State = EntityState.Detached;
+                    await ForgetAsync(context, had);
+                }
+                catch when (repeatable)
+                {
+                    // Nothing of it may be written by whatever the request does next.
+                    try { await ForgetAsync(context, had); }
+                    catch { context.ChangeTracker.Clear(); }
+                    throw;
+                }
+                finally
+                {
+                    context.HeldRealm = null;
+                    lines.End();
                 }
             }
         }
@@ -138,6 +165,17 @@ public sealed class RealmLock
         {
             gate.Release();
         }
+
+        await mine.TellAsync();
+        return result;
+    }
+
+    /// <summary>After an undone try: the caller's rows are read again, and what the try added is let go.</summary>
+    private static async Task ForgetAsync(ApplicationDbContext context, HashSet<object> had)
+    {
+        foreach (var entry in context.ChangeTracker.Entries().ToList())
+            if (had.Contains(entry.Entity)) await entry.ReloadAsync();
+            else entry.State = EntityState.Detached;
     }
 
     /// <summary>
@@ -160,7 +198,7 @@ public sealed class RealmLock
         for (int attempt = 1; ; attempt++)
         {
             context.ChangeTracker.Clear();
-            var mine = new RealmLock(context, realm);
+            var mine = new RealmLock(context, realm, mayChangeTheMap: true);
             var lines = HeldLines.Begin();
             context.HeldRealm = mine;
             try
@@ -194,6 +232,10 @@ public sealed class RealmLock
             }
         }
     }
+
+    /// <summary>The season the work was asked for in: the request's, if it came in through the bell, or else the one now running.</summary>
+    private static async Task<int?> AskedInAsync(ApplicationDbContext context, Guid realm) =>
+        context.AskedIn is { } asked && asked.Realm == realm ? asked.Season : await SeasonAsync(context, realm);
 
     private static Task<int?> SeasonAsync(ApplicationDbContext context, Guid realm) =>
         context.GameInstances.AsNoTracking().Where(g => g.Id == realm).Select(g => (int?)g.SeasonNumber).FirstOrDefaultAsync();

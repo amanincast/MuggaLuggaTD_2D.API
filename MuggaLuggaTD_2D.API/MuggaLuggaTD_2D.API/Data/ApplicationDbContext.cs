@@ -73,6 +73,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     /// <summary>The realm this context holds (<see cref="RealmLock"/>), or null.</summary>
     internal RealmLock? HeldRealm { get; set; }
 
+    /// <summary>
+    /// The season a request that changes a realm came in with (SeasonBellFilter), or null. One that closes before the
+    /// request gets its turn, whoever closed it, takes the map the request is about with it.
+    /// </summary>
+    public (Guid Realm, int Season)? AskedIn { get; set; }
+
     // Hardening 4: every update to a revisioned row raises its revision, which is the row's
     // concurrency token, so the second of two racing writes is refused instead of overwriting.
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -116,7 +122,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 throw new SeasonTurnedException(entry.Entity.GameInstanceId);
             // A map changed without the realm's lock could write over somebody else's change. The season's close holds the
             // same row and brings a new map, with its season.
-            if (HeldRealm == null && entry.State == EntityState.Modified && Database.IsRelational()
+            if (HeldRealm is not { MayChangeTheMap: true } && entry.State == EntityState.Modified && Database.IsRelational()
                 && entry.Property(w => w.GameData).IsModified && !entry.Property(w => w.Season).IsModified)
                 throw new InvalidOperationException("A realm's map is changed through RealmLock and RealmMap only.");
         }

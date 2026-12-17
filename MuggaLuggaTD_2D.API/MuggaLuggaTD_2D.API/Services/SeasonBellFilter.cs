@@ -52,6 +52,7 @@ public sealed class SeasonBellFilter : IAsyncActionFilter, IExceptionFilter
                 context.Result = Turned(season.Value.Number);
                 return;
             }
+            if (writes && season != null) db.AskedIn = (realm, season.Value.Number);
         }
         await next();
     }

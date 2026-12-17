@@ -75,7 +75,7 @@ public static class RealmMap
         }
     }
 
-    /// <summary>Tells the game now, or after the commit while this context holds a realm.</summary>
+    /// <summary>Tells the game now, or after the commit while this context holds a realm or waits its turn in it.</summary>
     public static Task TellAsync(this ApplicationDbContext context, Func<Task> tell)
     {
         if (context.HeldRealm is not { } held) return tell();

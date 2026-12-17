@@ -142,9 +142,7 @@ public class WorldViewGameDataController : ControllerBase
 
         if (existingData != null)
         {
-            await _hubContext.Clients.Group(gameInstanceId.ToString())
-                .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
-                    gameInstanceId, request.GameData, existingData.UpdatedAt));
+            await RealmMap.ShowAsync(_hubContext, existingData);
 
             return Ok(new WorldViewGameDataResponse(
                 existingData.Id,
@@ -165,9 +163,7 @@ public class WorldViewGameDataController : ControllerBase
         _context.WorldViewGameData.Add(worldData);
         await _context.SaveChangesAsync();
 
-        await _hubContext.Clients.Group(gameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
-                gameInstanceId, request.GameData, worldData.UpdatedAt));
+        await RealmMap.ShowAsync(_hubContext, worldData);
 
         return CreatedAtAction(
             nameof(GetWorldViewGameData),

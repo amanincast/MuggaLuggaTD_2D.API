@@ -409,11 +409,17 @@ public class SeasonScoreService
         }
     }
 
-    /// <summary>For an order about the map: one that finds the season over closes it, and is refused, since the map it names is gone.</summary>
-    /// <exception cref="SeasonTurnedException">The season ended on this order.</exception>
+    /// <summary>
+    /// For an order about the map: one that meets the bell is refused, since the map it names is gone. Either it closes the
+    /// season itself, or somebody else's request did while this one waited.
+    /// </summary>
+    /// <exception cref="SeasonTurnedException">The season this order was given in is over.</exception>
     public async Task RefuseAfterTheBellAsync(Guid gameInstanceId)
     {
         if (await EnsureSeasonCurrentAsync(gameInstanceId)) throw new SeasonTurnedException(gameInstanceId);
+        if (_context.AskedIn is { } asked && asked.Realm == gameInstanceId
+            && !await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.SeasonNumber == asked.Season))
+            throw new SeasonTurnedException(gameInstanceId);
     }
 
     private async Task<bool> HasExpiredAsync(Guid gameInstanceId)

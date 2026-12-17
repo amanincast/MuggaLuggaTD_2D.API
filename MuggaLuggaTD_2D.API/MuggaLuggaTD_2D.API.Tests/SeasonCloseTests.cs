@@ -629,6 +629,7 @@ public class SeasonCloseTests
 
         Assert.Equal(2, (await db.GameInstances.AsNoTracking().SingleAsync()).SeasonNumber);
         Assert.Equal(runs, ran);
+        Assert.Equal(runs ? (realm, 2) : null, db.AskedIn);
         if (runs) return;
         var answer = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(Assert.IsType<ConflictObjectResult>(refused).Value))!;
         Assert.Equal(SeasonBellFilter.Code, answer["code"]!.GetValue<string>());

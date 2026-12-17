@@ -78,7 +78,7 @@ public class WarLogService
             await _context.TellAsync(() => _hubContext.Clients.Group(gameInstanceId.ToString())
                 .SendAsync("WarLogEntryAdded", told));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             // Do not leave a failed line tracked, or the next unrelated save would retry - and fail - it.
             if (entry != null) _context.Entry(entry).State = EntityState.Detached;

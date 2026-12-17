@@ -386,13 +386,13 @@ public class AutoFightService
     /// Holds a player's companies until the transaction ends, before anything else of theirs: their settling takes them
     /// first too, so a claim that pays them and settles the realm can't cross it. Without a player, the whole realm's.
     /// </summary>
-    public static async Task HoldCompaniesAsync(ApplicationDbContext context, Guid gameInstanceId, string userId = "", bool autoOnly = false)
+    public static async Task HoldCompaniesAsync(ApplicationDbContext context, Guid gameInstanceId, string? userId = null, bool autoOnly = false)
     {
         if (context.Database.IsRelational())
             await context.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                  SELECT 1 FROM "PlayerParties" WHERE "GameInstanceId" = {gameInstanceId}
-                 AND ({userId} = '' OR "UserId" = {userId}) AND ("AutoMode" OR NOT {autoOnly}) ORDER BY "Id" FOR UPDATE
+                 AND ({userId}::text IS NULL OR "UserId" = {userId}) AND ("AutoMode" OR NOT {autoOnly}) ORDER BY "Id" FOR UPDATE
                  """);
     }
 
