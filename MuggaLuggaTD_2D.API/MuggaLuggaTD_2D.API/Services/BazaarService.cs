@@ -28,7 +28,10 @@ public enum BazaarError
     Locked,
 
     /// <summary>At the cap of listings or orders from this realm (Marketplace M2).</summary>
-    TooMany
+    TooMany,
+
+    /// <summary>Gear above the tier the buyer's best hero could temper to (<see cref="BazaarAssay.TooStrongFor"/>).</summary>
+    TooStrong
 }
 
 public record BazaarOutcome(BazaarError Error, string? Message = null)
@@ -537,6 +540,10 @@ public class BazaarService
         var item = ReadItem(listing.ItemData);
         if (item == null)
             return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "That item cannot be read."));
+
+        // Before the price: short of both, the level is the one that gold will not mend.
+        if (BazaarAssay.TooStrongFor(item, await MarchingArmy.HighestHeroLevelAsync(_context, buyerRealm, buyerId)) is { } tooStrong)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.TooStrong, tooStrong));
 
         long price = BazaarAssay.PriceOf(item);
         if (quotedPrice.HasValue && quotedPrice.Value != price)

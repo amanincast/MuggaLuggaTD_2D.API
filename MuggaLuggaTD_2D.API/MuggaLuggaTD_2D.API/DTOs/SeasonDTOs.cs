@@ -87,6 +87,12 @@ public record SeasonResultEntry(
 
     /// <summary>The deepest checkpoint of the delve that season (earth-kingdom #6), kept by the Chronicles; 0 for none.</summary>
     public int DelveDepth { get; init; }
+
+    /// <summary>The keepsake: the player's strongest hero at the close, in words. Only ever sent to that player.</summary>
+    public string? BestHero { get; init; }
+
+    /// <summary>And their best piece of gear.</summary>
+    public string? BestPiece { get; init; }
 }
 
 /// <summary>

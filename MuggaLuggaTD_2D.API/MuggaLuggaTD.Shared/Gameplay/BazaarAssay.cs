@@ -50,6 +50,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
+        // Who may buy gear (season-reset.md §6, Mike 2026-12-16): realms end their seasons on different days and share one
+        // Bazaar, so without this a fresh player saves for one piece of last season's best from next door.
+
+        /// <summary>The level one of the buyer's heroes must have for the Bazaar to sell them <paramref name="item"/>: the Forge's own rule.</summary>
+        public static int HeroLevelFor(IItemData item) => ForgeRules.IsForgeable(item) ? ForgeRules.LevelForTier((int)item.PowerTier) : 1;
+
+        /// <summary>
+        /// Why <paramref name="item"/> is not sold to a player whose best hero is at <paramref name="highestHeroLevel"/>, or null
+        /// if it is. One sentence for the server's refusal and the game's card, so that it is never taken for a lack of gold.
+        /// </summary>
+        public static string TooStrongFor(IItemData item, int highestHeroLevel)
+        {
+            int best = Math.Max(1, highestHeroLevel), needed = HeroLevelFor(item);
+            return best >= needed ? null
+                : $"The Bazaar sells tier {(int)item.PowerTier} gear once one of your heroes is level {needed}. Your best is level {best}.";
+        }
+
         /// <summary>The price of one piece of equipment.</summary>
         public static long PriceOf(IItemData item)
         {
