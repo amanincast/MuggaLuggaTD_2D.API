@@ -94,6 +94,7 @@ public partial class FactionService
                     continue;
 
                 await realm.SaveMapAsync(_hub);
+                if (_seasons != null) await _seasons.SettleAllAsync(realm.Realm, world, now);
                 return region.RegionId;
             }
         }

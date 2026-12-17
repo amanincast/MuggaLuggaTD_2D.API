@@ -194,6 +194,79 @@ public class FortifyTests : IDisposable
         Assert.True(await _db.WarLog.AnyAsync(e => e.Kind == WarLogKind.Fortified.ToString() && e.RegionId == "r1"));
     }
 
+    private async Task ChangeAsync(Action<System.Text.Json.Nodes.JsonNode> change) => await RealmLock.RunAsync(_db, _realm, async held =>
+    {
+        change(WorldRegionBlob.FindRegion(await held.LoadMapAsync(), "r1")!);
+        await held.SaveMapAsync(_hub);
+    });
+
+    private async Task BeginAsync()
+    {
+        await GiveAsync(Stone, 300);
+        await GiveAsync(Timber, 300);
+        var outcome = await Fortify.BeginAsync(_realm, Player, "r1");
+        Assert.True(outcome.Succeeded, outcome.Message);
+    }
+
+    [Theory]
+    [InlineData("siege")]
+    [InlineData("faction")]
+    [InlineData("lapse")]
+    [InlineData("left")]
+    [InlineData("horde")]
+    public async Task HoweverLandIsLost_ItsWorksStopAtOnce(string how)
+    {
+        await WorldAsync(entrenchment: 1);
+        await BeginAsync();
+
+        await ChangeAsync(node =>
+        {
+            switch (how)
+            {
+                case "siege": WorldRegionBlob.CaptureWrecked(node, TestIds.Rival, "Rival", _now); break;
+                case "faction": WorldRegionBlob.CaptureWreckedForFaction(node, FactionId.Grimjaw, "Grimjaw", _now); break;
+                case "lapse": WorldRegionBlob.Lapse(node, 1); break;
+                case "left": WorldRegionBlob.Abandon(node, 1); break;
+                case "horde": WorldRegionBlob.Fall(node, 1, _now); break;
+            }
+        });
+
+        Assert.Equal(FortificationState.Cancelled, (await _db.RegionFortifications.AsNoTracking().SingleAsync()).State);
+        Assert.Equal(0, (await RegionAsync()).FortifyingTo);
+    }
+
+    [Fact]
+    public async Task WorksBegunAgain_OnLandWonBack_TakeTheirOwnTime()
+    {
+        await WorldAsync(entrenchment: 1);
+        await BeginAsync();
+        await ChangeAsync(node => WorldRegionBlob.Fall(node, 1, _now));
+        await ChangeAsync(node => WorldRegionBlob.Reclaim(node, _now, Player));
+
+        var first = _now;
+        _now += FortifyRules.Duration / 2;
+        await BeginAsync();
+
+        _now = first + FortifyRules.Duration;
+        await Fortify.CompleteDueAsync(_realm);
+        Assert.Equal(1, (await RegionAsync()).Entrenchment);
+
+        _now += FortifyRules.Duration / 2;
+        await Fortify.CompleteDueAsync(_realm);
+        Assert.Equal(2, (await RegionAsync()).Entrenchment);
+    }
+
+    [Fact]
+    public async Task AChangeThatLeavesTheLandAlone_LeavesItsWorksAlone()
+    {
+        await WorldAsync(entrenchment: 1);
+        await BeginAsync();
+        await ChangeAsync(node => WorldRegionBlob.SetResolve(node, 50));
+
+        Assert.Equal(FortificationState.UnderWay, (await _db.RegionFortifications.AsNoTracking().SingleAsync()).State);
+        Assert.Equal(2, (await RegionAsync()).FortifyingTo);
+    }
+
     [Fact]
     public async Task WorksOnLandThatChangedHandsAreCancelled()
     {

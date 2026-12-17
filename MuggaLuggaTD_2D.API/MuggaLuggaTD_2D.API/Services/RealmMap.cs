@@ -21,6 +21,9 @@ public static class RealmMap
         public WorldViewGameData Row { get; } = row;
         public JsonNode World { get; } = world;
         public bool Told { get; set; }
+
+        /// <summary>The players' land as it was when last read or written.</summary>
+        public IReadOnlyDictionary<string, LandEndings.Holding> Land { get; set; } = LandEndings.PlayersLand(world);
     }
 
     /// <summary>The realm's map as it is now, to read and change; null when it has none yet.</summary>
@@ -34,12 +37,15 @@ public static class RealmMap
     }
 
     /// <summary>
-    /// Writes the map <see cref="LoadMapAsync"/> gave, with whatever else is unsaved, and shows it to the realm after the
+    /// Writes the map <see cref="LoadMapAsync"/> gave, with whatever else is unsaved and what ends with any land a player
+    /// lost (<see cref="LandEndings"/>), and shows it to the realm after the
     /// commit: once, as it ended, however often it was written.
     /// </summary>
     public static async Task SaveMapAsync(this RealmLock realm, IHubContext<GameHub>? hub)
     {
         if (realm.Kept is not Held held) throw new InvalidOperationException("The map is read under the lock before it is written.");
+        await LandEndings.ApplyAsync(realm.Context, realm.Realm, held.Land, held.World);
+        held.Land = LandEndings.PlayersLand(held.World);
         held.Row.GameData = held.World.ToJsonString();
         held.Row.UpdatedAt = DateTime.UtcNow;
         await realm.Context.SaveChangesAsync();

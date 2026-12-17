@@ -27,10 +27,12 @@ public class HordeController : ControllerBase
     private readonly RealmMembershipService _membership;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<HordeController> _logger;
+    private readonly SeasonScoreService _seasons;
 
     public HordeController(ApplicationDbContext context, IHubContext<GameHub> hub, RealmMembershipService membership,
-        IWebHostEnvironment environment, ILogger<HordeController> logger)
+        IWebHostEnvironment environment, ILogger<HordeController> logger, SeasonScoreService seasons)
     {
+        _seasons = seasons;
         _context = context;
         _hub = hub;
         _membership = membership;
@@ -170,6 +172,7 @@ public class HordeController : ControllerBase
                 return BadRequest(new { message = "all, overrun, lair, guard, lost, clear, cleanse or claim." });
         }
         await realm.SaveMapAsync(_hub);
+        if (what == "claim") await _seasons.SettleAllAsync(realm.Realm, world);
         return Ok(new { message = $"Wild {target.RegionId}: {what}." });
     }
 
