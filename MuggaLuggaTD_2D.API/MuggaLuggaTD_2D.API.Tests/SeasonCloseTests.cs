@@ -82,7 +82,7 @@ public class SeasonCloseTests
     // -----------------------------------------------------------------
 
     /// <summary>Counts saves, and makes one of them fail: the server stopping there.</summary>
-    private sealed class FailsAt(int save, Func<Exception>? with = null) : SaveChangesInterceptor
+    internal sealed class FailsAt(int save, Func<Exception>? with = null) : SaveChangesInterceptor
     {
         public int Saves { get; private set; }
 

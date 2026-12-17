@@ -1650,6 +1650,7 @@ public class PartyServiceTests : IDisposable
     public async Task WinningAnAmbushPays_AndTheCompanyMarchesOnWithoutBeingStoppedTwice()
     {
         var (instance, _, company) = await AmbushedAsync();
+        await _db.CountExperienceAsync(instance);
         var (fought, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
         Assert.True(fought.Succeeded, fought.Message);
         await BackdateAmbushRunAsync(opened!.RunId);
@@ -1661,6 +1662,7 @@ public class PartyServiceTests : IDisposable
         Assert.True(claim!.Won);
         Assert.True(claim.Experience > 0);
         Assert.Equal(GoldRules.GoldForClear(claim.Experience), claim.Gold);
+        Assert.Equal(claim.Experience, (await _db.PlayerGold.SingleAsync(g => g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.Equal(CompanyState.Travelling, claim.Parties.Parties[0].State);
 
         var stored = await _db.PlayerParties.SingleAsync(p => p.Id == company.Id);

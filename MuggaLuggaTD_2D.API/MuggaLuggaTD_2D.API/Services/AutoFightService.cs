@@ -292,7 +292,7 @@ public class AutoFightService
         }
     }
 
-    /// <summary>A season reset: every company comes out of auto mode and every wound heals. Uncollected reports stay; their gear is the player's.</summary>
+    /// <summary>A season reset: every company comes out of auto mode and every wound heals. Uncollected reports stay, as their gear is the player's, until a full reset (<see cref="SeasonResetService"/>).</summary>
     public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
     {
         context.BloodiedCharacters.RemoveRange(context.BloodiedCharacters.Where(b => b.GameInstanceId == realmId));
@@ -460,6 +460,8 @@ public class AutoFightService
                 day.Materials.Select(m => new MaterialGrant { MaterialName = m.Key, Quantity = m.Value }).ToList(), source);
         if (day.Items.Count > 0) await _items.GrantAsync(gameInstanceId, userId, day.Items, source);
         if (day.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, day.Gold, source);
+        // Counted now, though the heroes get it when the reports are collected.
+        await _gold.AddExperienceAsync(gameInstanceId, userId, day.Reports.Sum(r => r.Experience));
 
         if (transaction != null) await transaction.CommitAsync();
 

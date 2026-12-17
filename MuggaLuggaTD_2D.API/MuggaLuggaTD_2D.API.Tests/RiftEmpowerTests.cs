@@ -336,6 +336,7 @@ public class RiftEmpowerTests : IDisposable
     public async Task AHeartWonAtTen_PaysMore_AndItsChestIsLegendary()
     {
         var rift = await RealmWithRiftAsync();
+        await _db.CountExperienceAsync(_realm);
         await GiveAsync(0, 0, 4);
         var (_, run, _) = await BeginAsync(rift, 2, 10);
         await TestDrops.PlanAsync(_db, run, TestDrops.Stuff(1), TestDrops.Stuff(1));
@@ -350,6 +351,7 @@ public class RiftEmpowerTests : IDisposable
         var plain = RunRewardCalculator.Calculate(RiftRules.SiteLevel(RiftKind.Great, 4, 2), RiftRules.SiteTier(RiftKind.Great, 4, 2),
             _content.RunTuning, null, new Random(1), site: RiftRules.SiteType);
         Assert.Equal(RiftEmpowerRules.Paid(plain.Experience, 10), won.Experience);
+        Assert.Equal(won.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == _realm && g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.Equal(RiftEmpowerRules.Paid(plain.Gold, 10), won.Gold);
         Assert.Equal((won.Experience, won.Gold), (preview!.Experience, preview.Gold));
         Assert.Equal((int)RiftEmpowerRules.Paid(2, 10), Assert.Single(won.Materials!).Quantity);

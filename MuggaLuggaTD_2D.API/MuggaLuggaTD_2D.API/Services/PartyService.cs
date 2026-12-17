@@ -1211,6 +1211,7 @@ public partial class PartyService
             await _wallet.GrantAsync(gameInstanceId, userId, materials, $"ambush run={run.Id}");
             await _items.GrantAsync(gameInstanceId, userId, items, $"ambush run={run.Id}");
             balance = await _gold.GrantAsync(gameInstanceId, userId, gold, $"ambush run={run.Id}");
+            await _gold.AddExperienceAsync(gameInstanceId, userId, experience);
 
             // On it goes, from where it stood. It will not be stopped twice on one road - unless it is a caravan's
             // long road, whose second ambush comes later (Active Content F).

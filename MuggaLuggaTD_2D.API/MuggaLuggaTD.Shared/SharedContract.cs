@@ -461,6 +461,9 @@ namespace MuggaLuggaTD.Shared
         //   Before its release it also gained RiftRules.MinimumFightSeconds (#56): the server refuses a rift win faster than that.
         // 2.26.0 - A region's rule set (bases B1): WorldRegionData.RuleSet and RegionGenerator's second set, one village and no
         //   resource sites. No world has it outside Development, and every layout of set 1 is unchanged.
-        public const string Version = "2.26.0";
+        // 2.27.0 - The full season reset (next-direction #52; Mike 2026-12-16): SeasonResetRules (a Common weapon for four heroes,
+        //   chests at tier 1, veterans at level 1) and CharacterProgression.LevelFor, which holds heroes to the experience the
+        //   server paid. Nothing changes before Season:FullResetFrom.
+        public const string Version = "2.27.0";
     }
 }

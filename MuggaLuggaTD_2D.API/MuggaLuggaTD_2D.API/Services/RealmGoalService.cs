@@ -182,6 +182,8 @@ public class RealmGoalService
         var shares = await _context.RealmGoalShares.Where(s => s.GoalId == goal.Id).ToListAsync();
         string parts = Parts(goal);
         int paid = 0;
+        // The season is in the letter's key: a full reset on the day a goal was reached starts that day's goal again.
+        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
 
         foreach (var share in shares)
         {
@@ -199,7 +201,7 @@ public class RealmGoalService
 
             if (_letters != null)
                 await _letters.SendAsync(gameInstanceId, share.UserId, LetterKind.RealmGoalReached, goal.ReachedAt ?? Clock(),
-                    $"goal:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}", itemIds: pieces.Select(p => p.Id));
+                    $"goal:{season}:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}", itemIds: pieces.Select(p => p.Id));
         }
         await Concurrency.RetryAsync(_context, () => _context.SaveChangesAsync());
 
