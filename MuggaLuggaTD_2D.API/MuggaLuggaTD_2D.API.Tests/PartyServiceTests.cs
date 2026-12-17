@@ -687,6 +687,9 @@ public class PartyServiceTests : IDisposable
         var theirs = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Rival, RegionId = "r1" };
         var mine = new TreasureMap { GameInstanceId = instance, SeasonNumber = 1, UserId = TestIds.Player, RegionId = "r1" };
         _db.TreasureMaps.AddRange(theirs, mine);
+        // A warlord of the Marches is camped where the march ends, for this player alone.
+        _db.FirstStepsProgress.Add(new FirstStepsProgress { GameInstanceId = instance, UserId = TestIds.Player, MarchesRegionId = "r1" });
+        _db.FirstStepsProgress.Add(new FirstStepsProgress { GameInstanceId = instance, UserId = TestIds.Rival, MarchesRegionId = "r2" });
         await _db.SaveChangesAsync();
         string to = TestWorld.DungeonIn(regions[1]);
 
@@ -697,7 +700,7 @@ public class PartyServiceTests : IDisposable
                      $"rift:{there.Id.ToString().ToUpperInvariant()}:0", $"rift:{there.Id}: +0", $"rift:{there.Id}:0\0", $"rift:{there.Id}:99",
                      TreasureMapRules.SiteId(mine.Id).Replace(mine.Id.ToString("N"), mine.Id.ToString("N").ToUpperInvariant()),
                      TreasureMapRules.SiteId(theirs.Id), "bounty:-1", "bounty:+5", "bounty:x", HordeRules.SiteId(to),
-                     TestWorld.DungeonIn(regions[2]), "anything", new string('x', 500),
+                     TestWorld.DungeonIn(regions[2]), MarchesRules.SiteId("r2"), "anything", new string('x', 500),
                  })
         {
             var (refused, _) = await Service.TravelAsync(instance, TestIds.Player, first.Id, For(to, wrong));
@@ -705,7 +708,7 @@ public class PartyServiceTests : IDisposable
         }
         Assert.Equal(CompanyState.Idle, (await _db.PlayerParties.AsNoTracking().SingleAsync(p => p.Id == first.Id)).State);
 
-        foreach (string right in new[] { to, TreasureMapRules.SiteId(mine.Id), BountyRules.SiteId(5) })
+        foreach (string right in new[] { to, TreasureMapRules.SiteId(mine.Id), BountyRules.SiteId(5), MarchesRules.SiteId("r1") })
         {
             var (sent, response) = await Service.TravelAsync(instance, TestIds.Player, first.Id, For(to, right));
             Assert.True(sent.Succeeded, sent.Message);

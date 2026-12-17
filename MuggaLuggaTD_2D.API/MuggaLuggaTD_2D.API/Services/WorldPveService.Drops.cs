@@ -72,6 +72,23 @@ public partial class WorldPveService
     }
 
     /// <summary>
+    /// Closes this player's open tries at the Warlord of the Marches, wherever his camp stood, and returns what he drops: the
+    /// plan of the latest try, open, lost or given up, so that no way of starting again can fish for better. Unlike
+    /// <see cref="ReplaceOpenRunsAsync"/> it looks past the runs still open and never grows old: a realm's runs go when its
+    /// season closes or the player leaves, and he is only ever beaten once. Null at the first try.
+    /// </summary>
+    private async Task<List<RunDrop>?> ReplaceMarchesRunsAsync(Guid gameInstanceId, string userId)
+    {
+        var tries = await _context.PveRuns
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId.EndsWith(MarchesRules.Suffix))
+            .OrderByDescending(r => r.StartedAt)
+            .ToListAsync();
+        var plan = tries.Select(DropsOf).FirstOrDefault(p => p != null);
+        _context.PveRuns.RemoveRange(tries.Where(r => r.ClaimedAt == null));
+        return plan;
+    }
+
+    /// <summary>
     /// Runs one begin for this player at a time (epic review, 2026-12-10). Begins sent at once would each read the
     /// player's open runs before the others had saved theirs, so none replaced the rest: N runs at one site, each with
     /// its own plan, every one claimable. In a transaction holding a lock on (realm, player), a second begin waits for

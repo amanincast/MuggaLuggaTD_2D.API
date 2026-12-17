@@ -60,9 +60,11 @@ public class FirstStepsProgress : IRevisioned
     /// </summary>
     public bool KeepsAll { get; set; }
 
-    /// <summary>Where the Warlord of the Marches is camped, and the tries lost to him (next-direction #25).</summary>
+    /// <summary>Where the Warlord of the Marches is camped (<see cref="MarchesRules"/>); null before he comes and once he has fallen.</summary>
     [MaxLength(64)]
     public string? MarchesRegionId { get; set; }
+
+    /// <summary>The fights begun against him. Every one before the win was lost or given up, and from the third he eases.</summary>
     public int MarchesTries { get; set; }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

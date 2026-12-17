@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 using StateManagement.Models;
 
@@ -56,11 +57,12 @@ public class FirstStepsService
     /// the road's end) and the regions that count for its first.
     /// </summary>
     public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
-        bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll);
+        bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
+        MarchesCampDto? Marches);
 
     /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
-        int ChaptersBefore, int Walked)
+        int ChaptersBefore, int Walked, int Season, string? Camp)
     {
         public int Finished => RoadRules.Finished(Path, Road);
 
@@ -75,6 +77,10 @@ public class FirstStepsService
             .Where(c => c <= Finished).ToList();
 
         public bool NamesAnotherTarget => Target != null && Row?.TargetRegionId != Target;
+
+        /// <summary>The Warlord of the Marches is all that is left of his chapter, so he is camped on the player's land.</summary>
+        public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadRules.Current(Road) == RoadRules.Marches;
+        public bool CampMoves => MarchesDue && Row?.MarchesRegionId != Camp;
     }
 
     /// <summary>
@@ -115,7 +121,11 @@ public class FirstStepsService
             GuidedPathRules.Steps.Select(s => s.Key).Where(found.Path.Contains).ToList(), current, found.Target,
             found.Row?.ChestOpenedAt != null, veteran, found.Row?.DoneSteps.Contains(GuidedPathRules.GiftKey) == true,
             RoadRules.Steps.Select(s => s.Key).Where(found.Road.Contains).ToList(), current != null ? null : RoadRules.Current(found.Road),
-            found.RoadLand, found.ChaptersBefore, found.Row?.KeepsAll == true);
+            found.RoadLand, found.ChaptersBefore, found.Row?.KeepsAll == true,
+            // As it is written down, which is what a fight's begin goes by.
+            found.MarchesDue && found.Row?.MarchesRegionId is { } camp && camp == found.Camp
+                ? new MarchesCampDto(camp, found.Row.MarchesTries, MarchesRules.SeedKey(gameInstanceId.ToString(), found.Season, userId))
+                : null);
     }
 
     /// <summary>
@@ -129,7 +139,7 @@ public class FirstStepsService
     }
 
     private bool AnythingNew(Found found) =>
-        found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.Finished > found.Walked
+        found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.CampMoves || found.Finished > found.Walked
         || (_wallet != null && found.Due.Count > 0);
 
     private async Task<Found> FindAsync(Guid gameInstanceId, string userId, bool road = true)
@@ -145,14 +155,15 @@ public class FirstStepsService
         var path = GuidedPathRules.Done(row?.DoneSteps, facts);
         // The road begins at the path's end. What was recorded of it before then is kept, and counts when its turn comes.
         RoadRules.Facts? shown = null;
+        int season = 0;
         if (road && GuidedPathRules.Current(path) == null && RoadRules.Current(row?.RoadKeys.ToList()) != null)
         {
-            int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
+            season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
             shown = await RoadRecord.FactsAsync(_context, gameInstanceId, userId, season, row?.RoadKeys ?? Array.Empty<string>(), regions);
         }
         var done = RoadRules.Done(row?.RoadKeys, shown);
         return new Found(row, facts.Target?.RegionId, path, done, done.Contains(RoadRules.Land) ? RoadRules.LandNeeded : shown?.Land.Count ?? 0,
-            before, walked);
+            before, walked, season, MarchesRules.PickRegion(regions, userId, row?.MarchesRegionId));
     }
 
     /// <summary>
@@ -168,6 +179,7 @@ public class FirstStepsService
         var row = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
         row.Done = string.Join(',', row.DoneSteps.Concat(path).Distinct());
         if (found.Target != null) row.TargetRegionId = found.Target;
+        if (found.MarchesDue) row.MarchesRegionId = found.Camp;
         row.UpdatedAt = DateTime.UtcNow;
         await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
         await _context.SaveChangesAsync();
@@ -371,6 +383,9 @@ public class FirstStepsService
             await _context.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(set => set.SetProperty(u => u.RoadWalked, chaptersBefore));
         var rows = await _context.FirstStepsProgress.Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId).ToListAsync();
         _context.FirstStepsProgress.RemoveRange(rows);
+        // His drops are kept in his tries (WorldPveService.ReplaceMarchesRunsAsync): another warlord settles his own.
+        _context.PveRuns.RemoveRange(_context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
+                                                                 && r.LocationId.EndsWith(MarchesRules.Suffix)));
         await _context.SaveChangesAsync();
     }
 

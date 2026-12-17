@@ -103,6 +103,7 @@ public class BossFightRecordService
         : BountyRules.IsSiteId(locationId) ? "bounty"
         : TreasureMapRules.IsSiteId(locationId) ? "cache"
         : HordeRules.IsSiteId(locationId) ? "horde"
+        : MarchesRules.IsSiteId(locationId) ? "marches"
         : locationId.StartsWith(OtherWorldRules.Prefix, StringComparison.Ordinal) ? "delve"
         : HordeRules.IsPackSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
         : "site";
