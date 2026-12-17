@@ -12,6 +12,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static class SeasonResetRules
     {
+        /// <summary>How long before a season's end everyone is told that they start again (D15).</summary>
+        public static readonly TimeSpan Notice = TimeSpan.FromDays(3);
+
         /// <summary>How many heroes are given a weapon: a full company's worth (D11).</summary>
         public const int KitHeroes = 4;
 

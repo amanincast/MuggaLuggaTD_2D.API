@@ -2479,6 +2479,14 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<double>("AverageRate")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("BestHero")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("BestPiece")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("ChestItemName")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
@@ -2500,6 +2508,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<int>("EndedMonth")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("FullReset")
+                        .HasColumnType("boolean");
 
                     b.Property<Guid?>("GameInstanceId")
                         .HasColumnType("uuid");
