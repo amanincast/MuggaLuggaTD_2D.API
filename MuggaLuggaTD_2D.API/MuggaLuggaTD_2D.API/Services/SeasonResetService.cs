@@ -19,8 +19,6 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// </summary>
 public class SeasonResetService
 {
-    private static readonly Random Dice = new();
-
     private readonly ApplicationDbContext _context;
     private readonly IGameContentProvider _content;
     private readonly ItemLedgerService _items;
@@ -38,6 +36,9 @@ public class SeasonResetService
         _sessionLog = sessionLog;
         _logger = logger;
     }
+
+    /// <summary>How much of a save that cannot be read is logged: all of any real one.</summary>
+    private const int LoggedSave = 200_000;
 
     /// <summary>A player as they enter the new season. <see cref="Save"/> is null for one who has none (or none that can be read).</summary>
     private sealed record Starter(PlayerGameData Row, JsonObject? Save);
@@ -121,11 +122,10 @@ public class SeasonResetService
         try
         {
             if (JsonNode.Parse(row.GameData) is not JsonObject save) throw new JsonException("not an object");
-            if (save["Characters"] is { } heroes)
-            {
-                if (heroes is not JsonArray list) throw new JsonException("Characters is not a list");
-                foreach (var hero in list.OfType<JsonObject>()) ResetHero(hero, _content.HeroTemplates);
-            }
+            // A second roster under another spelling would come through with its levels.
+            SaveShape.Tidy(save);
+            foreach (var hero in (save["Characters"] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+                ResetHero(hero, _content.HeroTemplates);
             foreach (var gone in new[] { "InventoryItems", "CapturedCharacters", "DiscoveredLocationIds" })
                 if (save.ContainsKey(gone)) save[gone] = new JsonArray();
             if (save["ItemInventory"] is JsonObject old && old.ContainsKey("Items")) old["Items"] = new JsonArray();
@@ -134,10 +134,10 @@ public class SeasonResetService
             row.UpdatedAt = DateTime.UtcNow;
             return save["Characters"] is JsonArray { Count: > 0 } ? save : null;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        catch (Exception ex)   // whatever it is: nothing here touches the database, and one player's save must not hold up a realm
         {
-            _logger.LogError(ex, "The save of {User} in {Realm} could not be read at the reset; they begin from their hire records. It was: {Save}",
-                row.UserId, row.GameInstanceId, row.GameData);
+            _logger.LogError(ex, "The save of {User} in {Realm} could not be read at the reset; they begin from their hire records. It was {Length} characters: {Save}",
+                row.UserId, row.GameInstanceId, row.GameData.Length, row.GameData.Length > LoggedSave ? row.GameData[..LoggedSave] : row.GameData);
             row.GameData = RealmMembershipService.NoSaveYet;
             row.UpdatedAt = DateTime.UtcNow;
             return null;
@@ -170,7 +170,7 @@ public class SeasonResetService
         {
             if (hired.Count == 0) return;
             // Their heroes are handed over again when they come (ClaimStartersAsync), with the piece granted as the starter's.
-            if (SeasonResetRules.RollWeapon(templates, Dice, hired[0].CharacterClass) is { } piece)
+            if (SeasonResetRules.RollWeapon(templates, Random.Shared, hired[0].CharacterClass) is { } piece)
                 await _items.GrantAsync(realm, user, new[] { piece }, TavernService.StarterGearSource);
         }
         else
@@ -179,10 +179,10 @@ public class SeasonResetService
             var classes = hired.GroupBy(h => h.CharacterId).ToDictionary(g => g.Key, g => g.First().CharacterClass, StringComparer.Ordinal);
             foreach (var hero in KitHeroes(player.Save, MarchingArmy.ReadIds(first?.CharacterIdsJson)))
             {
-                string id = Text(hero["Id"])!;
+                string id = HeroLevels.Text(hero["Id"])!;
                 string? heroClass = classes.GetValueOrDefault(id)
-                    ?? (Text(hero["LinkName"]) is { } link ? _content.HeroTemplates.GetValueOrDefault(link)?.Class : null);
-                if (SeasonResetRules.RollWeapon(templates, Dice, heroClass ?? "") is not { } weapon) continue;
+                    ?? (HeroLevels.Text(hero["LinkName"]) is { } link ? _content.HeroTemplates.GetValueOrDefault(link)?.Class : null);
+                if (SeasonResetRules.RollWeapon(templates, Random.Shared, heroClass ?? "") is not { } weapon) continue;
                 weapon.EquippedByCharacterId = id;
                 hero["Equipment"] = new JsonObject { [nameof(EquipmentSaveData.WeaponSlotItemId)] = weapon.Id };
                 weapons.Add(weapon);
@@ -200,12 +200,10 @@ public class SeasonResetService
     /// </summary>
     private static IEnumerable<JsonObject> KitHeroes(JsonObject save, IReadOnlyList<string> company)
     {
-        var roster = ((JsonArray)save["Characters"]!).OfType<JsonObject>().Where(h => !string.IsNullOrEmpty(Text(h["Id"])))
-            .GroupBy(h => Text(h["Id"])!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        var led = (save["ActiveCharacterIds"] as JsonArray)?.Select(Text).OfType<string>() ?? Enumerable.Empty<string>();
+        var roster = ((JsonArray)save["Characters"]!).OfType<JsonObject>().Where(h => !string.IsNullOrEmpty(HeroLevels.Text(h["Id"])))
+            .GroupBy(h => HeroLevels.Text(h["Id"])!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var led = (save["ActiveCharacterIds"] as JsonArray)?.Select(HeroLevels.Text).OfType<string>() ?? Enumerable.Empty<string>();
         return company.Concat(led).Concat(roster.Keys).Distinct(StringComparer.Ordinal)
             .Where(roster.ContainsKey).Take(SeasonResetRules.KitHeroes).Select(id => roster[id]).ToList();
     }
-
-    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

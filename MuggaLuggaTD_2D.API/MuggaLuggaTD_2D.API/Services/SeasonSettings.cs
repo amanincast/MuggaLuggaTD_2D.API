@@ -20,6 +20,10 @@ public enum LevelCheck
 /// before it, or with no date set, only raises a new map.</param>
 public sealed record SeasonSettings(DateTime? FullResetFrom = null, LevelCheck CheckLevels = LevelCheck.Enforce)
 {
+    /// <summary>Year first and nothing else: 01/02/2027 is two different days, and a time alone would be today.</summary>
+    private static readonly string[] Formats = { "yyyy-MM-dd", "yyyy-MM-dd'T'HH:mm'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'" };
+
+    /// <summary>Every season from the date on, not only the first: a new season is a full reset (D1).</summary>
     public bool ResetsInFull(DateTime seasonEndedAt) => FullResetFrom is { } from && seasonEndedAt >= from;
 
     /// <summary>Throws on a date or a word it cannot read: guessing at either would clear progress, or not, against what was meant.</summary>
@@ -28,11 +32,12 @@ public sealed record SeasonSettings(DateTime? FullResetFrom = null, LevelCheck C
         string? date = configuration["Season:FullResetFrom"], check = configuration["Season:CheckLevels"];
         DateTime? from = null;
         if (!string.IsNullOrWhiteSpace(date))
-            from = DateTime.TryParse(date, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
+            from = DateTime.TryParseExact(date.Trim(), Formats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var at)
                 ? at
                 : throw new InvalidOperationException($"Season:FullResetFrom is not a date: '{date}'. Use 2027-01-31 or 2027-01-31T18:00Z.");
         var level = LevelCheck.Enforce;
-        if (!string.IsNullOrWhiteSpace(check) && !(Enum.TryParse(check, true, out level) && Enum.IsDefined(level)))
+        if (!string.IsNullOrWhiteSpace(check)
+            && !(Enum.GetNames<LevelCheck>().Contains(check.Trim(), StringComparer.OrdinalIgnoreCase) && Enum.TryParse(check, true, out level)))
             throw new InvalidOperationException($"Season:CheckLevels is '{check}'. Use Enforce, LogOnly or Off.");
         return new SeasonSettings(from, level);
     }

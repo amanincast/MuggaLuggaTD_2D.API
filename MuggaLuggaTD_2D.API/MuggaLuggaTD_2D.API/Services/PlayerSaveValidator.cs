@@ -148,7 +148,7 @@ public class PlayerSaveValidator
         {
             if (character is not JsonObject characterObject) continue;
 
-            var level = ReadLong(characterObject["Level"]);
+            var level = HeroLevels.Number(characterObject["Level"]);
             if (level == null) continue;
 
             if (level > highest) highest = level.Value;
@@ -289,8 +289,6 @@ public class PlayerSaveValidator
     /// <summary>Materials are ItemTypes.Material (14), whatever else the client wrote on them.</summary>
     private static bool IsMaterial(JsonObject item)
         => ReadInt(item["ItemType"]) == (int)Enums.ItemTypes.Material;
-
-    private static long? ReadLong(JsonNode? node) => HeroLevels.Number(node);
 
     private static int? ReadInt(JsonNode? node)
         => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;

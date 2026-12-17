@@ -106,7 +106,8 @@ public class HeroLevelsTests : IDisposable
         Assert.Equal(CharacterProgression.RequiredExperienceFor(3), (long)hero["RequiredExperienceToLevel"]!);
         Assert.Equal(120, (long)hero["MaxHealth"]!["BaseValue"]!);
         Assert.Equal(120, (long)hero["MaxHealth"]!["AdjustedBaseValue"]!);
-        Assert.Equal(340, (int)save["Characters"]![1]!["MaxHealth"]!["BaseValue"]!);   // not touched
+        // One within its means has its own level's too, whatever the save said.
+        Assert.Equal(120, (long)save["Characters"]![1]!["MaxHealth"]!["AdjustedBaseValue"]!);
     }
 
     [Fact]
@@ -176,17 +177,18 @@ public class HeroLevelsTests : IDisposable
     // The save
     // -----------------------------------------------------------------
 
-    private PlayerGameDataController Controller(string? season, SeasonSettings? settings = null)
+    private PlayerGameDataController Controller(string? season, SeasonSettings? settings = null, ApplicationDbContext? db = null)
     {
-        var wallet = new MaterialWalletService(_db, _log, NullLogger<MaterialWalletService>.Instance);
+        db ??= _db;
+        var wallet = new MaterialWalletService(db, _log, NullLogger<MaterialWalletService>.Instance);
         var http = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Player) }, "test")),
         };
         if (season != null) http.Request.Headers[SeasonBellFilter.Header] = season;
-        return new PlayerGameDataController(_db, new PlayerSaveValidator(_content),
-            new TavernService(_db, _content, wallet, Gold, _log, NullLogger<TavernService>.Instance), _log,
-            new ItemLedgerService(_db, _log, NullLogger<ItemLedgerService>.Instance), _content, seasonSettings: settings)
+        return new PlayerGameDataController(db, new PlayerSaveValidator(_content),
+            new TavernService(db, _content, wallet, new GoldService(db, _log, NullLogger<GoldService>.Instance), _log, NullLogger<TavernService>.Instance), _log,
+            new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance), _content, seasonSettings: settings)
         { ControllerContext = new ControllerContext { HttpContext = http } };
     }
 
@@ -212,8 +214,8 @@ public class HeroLevelsTests : IDisposable
     [Fact]
     public async Task ASave_KeepsWhatWasPaidFor_AndLosesWhatWasNot()
     {
-        long paid = CharacterProgression.CumulativeExperienceFor(9);
-        var realm = await ResetRealmAsync(paid);
+        var realm = await ResetRealmAsync(0);
+        await Gold.AddExperienceAsync(realm, Player, CharacterProgression.CumulativeExperienceFor(9));
         Assert.Equal(9, await LevelAfterAsync(realm, "2", Save(Hero("a", 9L, 0L))));
         Assert.DoesNotContain(_log.Lines, e => e.Category == "SAVE-LEVEL-UNPAID");
 
@@ -247,6 +249,74 @@ public class HeroLevelsTests : IDisposable
     }
 
     // -----------------------------------------------------------------
+    // A save that reads as one thing and fights as another
+    // -----------------------------------------------------------------
+
+    private const string Strong = """ "Id":"a","LinkName":"TestHero","MaxHealth":{"BaseValue":9000000,"AdjustedBaseValue":9000000} """;
+
+    /// <summary>Asked of the reader that prices power, after the database has had it: jsonb puts the names in its own order.</summary>
+    [PostgresTheory]
+    [InlineData("{\"Characters\":[{\"Level\":\"30\",HERO}]}")]
+    [InlineData("{\"Characters\":[{\"Level\":1,\"level\":30,HERO}]}")]
+    [InlineData("{\"Characters\":[{\"LEVEL\":30,\"Level\":1,HERO}]}")]
+    [InlineData("{\"Characters\":[{\"level\":30,HERO}]}")]
+    [InlineData("{\"Characters\":[{\"Level\":1,HERO}],\"characters\":[{\"Level\":30,HERO}]}")]
+    [InlineData("{\"Characters\":[{\"Level\":1,HERO,\"maxHealth\":{\"AdjustedBaseValue\":9000000}}]}")]
+    [InlineData("{\"Characters\":[{\"Level\":1,HERO,\"talents\":{\"thick-skin\":3}}]}")]
+    [InlineData("{\"Characters\":[{\"Level\":30,HERO},{\"Level\":30,HERO}]}")]
+    public async Task NoSpelling_GetsPowerPastTheCheck(string save)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        await using var db = scratch.Context();
+        var realm = await db.AddInstanceAsync();
+        realm.FullResetSeason = 1;   // and no purse: a newcomer who has not opened the map
+        db.Users.Add(new ApplicationUser { Id = Player, UserName = "Player" });
+        db.PlayerGameData.Add(new PlayerGameData { GameInstanceId = realm.Id, UserId = Player, Season = 1, GameData = RealmMembershipService.NoSaveYet });
+        await db.SaveChangesAsync();
+
+        var posted = System.Text.Json.JsonSerializer.Deserialize<object>(save.Replace("HERO", Strong))!;
+        Assert.IsType<OkObjectResult>((await Controller("1", db: db).SaveMyPlayerData(realm.Id, new SavePlayerGameDataRequest(posted))).Result);
+
+        await using var later = scratch.Context();
+        var read = await MarchingArmy.LoadPlayerSaveAsync(later, NullLogger.Instance, realm.Id, Player);
+        Assert.NotEmpty(read!.Characters);
+        Assert.All(read.Characters, h => Assert.True(h.Level <= 1, $"level {h.Level}"));
+        Assert.All(read.Characters, h => Assert.Equal(100, h.MaxHealth.AdjustedBaseValue));
+        Assert.All(read.Characters, h => Assert.True(h.Talents == null || h.Talents.Count == 0));
+    }
+
+    [Theory]
+    [InlineData("{\"Characters\":{\"$values\":[{\"Id\":\"a\",\"Level\":30}]}}")]
+    [InlineData("{\"Characters\":[{\"Id\":\"a\",\"Id\":\"b\"}]}")]
+    [InlineData("{\"Characters\":[{\"Id\":\"a\",\"Level\":{}}],\"InventoryItems\":\"x\"}")]
+    public async Task ASaveThatIsNotOne_IsRefused_AndTheOldOneStays(string save)
+    {
+        var realm = await ResetRealmAsync(0);
+        var posted = System.Text.Json.JsonSerializer.Deserialize<object>(save)!;
+        Assert.IsType<BadRequestObjectResult>((await Controller("2").SaveMyPlayerData(realm, new SavePlayerGameDataRequest(posted))).Result);
+        Assert.Contains("\"a\"", (await _db.PlayerGameData.AsNoTracking().SingleAsync()).GameData);
+    }
+
+    /// <summary>What the game itself writes passes unchanged, with whatever other systems keep in it.</summary>
+    [Fact]
+    public void AnHonestSave_IsLeftExactlyAsItIs()
+    {
+        var hero = TestSave.Character("a", 12);
+        hero.Talents = new Dictionary<string, int> { ["thick-skin"] = 2 };
+        hero.Abilities.Add(new StateManagement.Models.AbilitySaveData { AbilityLinkName = "x", Level = 2 });
+        hero.Equipment = new StateManagement.Models.EquipmentSaveData { WeaponSlotItemId = "w" };
+        var roster = TestSave.Roster(hero);
+        roster.InventoryItems.Add(new StateManagement.Models.ItemSaveData { Id = "w", ItemName = "Sword" });
+        roster.CapturedCharacters.Add(new StateManagement.Models.CapturedCharacterSaveData { CharacterId = "b" });
+        var save = (JsonObject)TestSave.AsNode(roster);
+        save["Discoveries"] = new JsonArray("wolf");
+        save["DiscoveredLocationIds"] = new JsonArray("r1");
+        string before = save.ToJsonString();
+        SaveShape.Tidy(save);
+        Assert.Equal(before, save.ToJsonString());
+    }
+
+    // -----------------------------------------------------------------
     // The settings
     // -----------------------------------------------------------------
 
@@ -266,5 +336,9 @@ public class HeroLevelsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => From("next Thursday"));
         Assert.Throws<InvalidOperationException>(() => From(null, "sometimes"));
         Assert.Throws<InvalidOperationException>(() => From(null, "7"));
+        Assert.Throws<InvalidOperationException>(() => From(null, "Enforce,LogOnly"));
+        Assert.Throws<InvalidOperationException>(() => From("01/02/2027"));
+        Assert.Throws<InvalidOperationException>(() => From("18:00"));
+        Assert.Equal(new DateTime(2027, 1, 31, 0, 0, 0, DateTimeKind.Utc), From("2027-01-31").FullResetFrom);
     }
 }

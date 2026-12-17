@@ -308,6 +308,7 @@ public class SeasonResetTests : IDisposable
     [InlineData("[]")]
     [InlineData("{\"Characters\":{\"a\":1}}")]
     [InlineData("{}")]
+    [InlineData("{\"Characters\":[{\"Id\":\"a\"}],\"InventoryItems\":[],\"ItemInventory\":{\"a\":1,\"a\":2}}")]   // .NET throws another kind for a name given twice
     public async Task WhoeverHasNoSaveThatCanBeRead_BeginsFromTheirHires_WithAWeaponWaiting(string save)
     {
         var realm = await OverdueAsync(_db, save: save);
@@ -319,6 +320,21 @@ public class SeasonResetTests : IDisposable
         var (_, heroes, gear) = await tavern.ClaimStartersAsync(realm, Player);
         Assert.Equal("m1", Assert.Single(heroes).CharacterId);
         Assert.Equal("Staff", gear!.ItemName);
+    }
+
+    [Fact]
+    public async Task ASecondRosterUnderAnotherSpelling_DoesNotComeThrough()
+    {
+        var old = new JsonObject
+        {
+            ["Characters"] = new JsonArray(Hero("m1", "Mage_1", 30)), ["characters"] = new JsonArray(Hero("m1", "Mage_1", 30)),
+            ["inventoryItems"] = new JsonArray(new JsonObject { ["Id"] = "old-helm" }),
+        };
+        var realm = await OverdueAsync(_db, save: old.ToJsonString());
+        Assert.True(await Seasons(_db).EnsureSeasonCurrentAsync(realm));
+        var read = await MarchingArmy.LoadPlayerSaveAsync(_db, NullLogger.Instance, realm, Player);
+        Assert.Equal(1, Assert.Single(read!.Characters).Level);
+        Assert.Equal("Staff", Assert.Single(read.InventoryItems).ItemName);
     }
 
     [Fact]

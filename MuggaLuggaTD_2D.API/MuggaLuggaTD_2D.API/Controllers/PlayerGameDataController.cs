@@ -146,8 +146,18 @@ public class PlayerGameDataController : ControllerBase
 
         // Merge rather than replace: the roster save and fog discovery each send only their own
         // fields, and replacing the blob let either one erase the other (see PlayerDataMerger).
-        var saveNode = PlayerDataMerger.Merge(existingData?.GameData,
-            JsonSerializer.SerializeToNode(request.GameData));
+        JsonNode? saveNode;
+        try
+        {
+            saveNode = PlayerDataMerger.Merge(existingData?.GameData, JsonSerializer.SerializeToNode(request.GameData));
+            // First, so that every check below sees what the server will read later.
+            SaveShape.Tidy(saveNode);
+        }
+        catch (Exception ex) when (SaveShape.IsUnreadable(ex))
+        {
+            _sessionLog.Log("SAVE-UNREADABLE", $"user={userId} instance={gameInstanceId} {ex.GetType().Name}");
+            return BadRequest(new { message = "The save could not be read." });
+        }
 
         // A save carries no ability upgrades: a run's picks end with the run. Any it holds is an old
         // build or a forgery, and upgrades raise the PvP power priced from this roster, so they go.
@@ -192,22 +202,6 @@ public class PlayerGameDataController : ControllerBase
                 $"max={MuggaLuggaTD.Shared.Gameplay.CharacterProgression.MaxLevel}");
         }
 
-        // After a full reset, no hero may hold more experience than the server has paid its player since.
-        var lowered = new List<LoweredHero>();
-        if (_seasonSettings.CheckLevels != LevelCheck.Off && await _context.PlayerGold.AsNoTracking()
-                .Where(g => g.GameInstanceId == gameInstanceId && g.UserId == userId)
-                .Select(g => g.ExperienceEarned).FirstOrDefaultAsync() is { } earned)
-        {
-            bool enforce = _seasonSettings.CheckLevels == LevelCheck.Enforce;
-            lowered = HeroLevels.HoldTo(saveNode, earned, _content?.HeroTemplates, enforce);
-            if (lowered.Count > 0)
-                // Everything needed to put a hero back by hand, should the count ever be wrong.
-                _sessionLog.Log("SAVE-LEVEL-UNPAID",
-                    $"user={userId} instance={gameInstanceId} earned={earned} {(enforce ? "lowered" : "left alone")} " +
-                    $"[{string.Join(", ", lowered.Select(h => $"{h.Id}: lv {h.Level} +{h.Experience} -> lv {h.ToLevel} +{h.ToExperience}"))}]");
-            if (!enforce) lowered.Clear();
-        }
-
         // The identity roll drives the kit and PvP power is computed from it, so a roll the server
         // did not hand out is a character the player awarded themselves. Every roster is written back
         // to what the hire records say - design doc 05 §5.2.
@@ -219,6 +213,21 @@ public class PlayerGameDataController : ControllerBase
             _sessionLog.Log("SAVE-ROSTER",
                 $"user={userId} corrected={roster.Corrected} stripped={roster.Stripped} " +
                 $"[{string.Join(", ", roster.Details)}]");
+        }
+
+        // After a full reset, no hero may hold more experience than the server has paid its player since. After the roster is
+        // put right, as a hero's health is worked out from its sheet.
+        var lowered = new List<LoweredHero>();
+        if (_seasonSettings.CheckLevels != LevelCheck.Off && await EarnedAsync(gameInstanceId, userId) is { } earned)
+        {
+            bool enforce = _seasonSettings.CheckLevels == LevelCheck.Enforce;
+            lowered = HeroLevels.HoldTo(saveNode, earned, _content?.HeroTemplates, enforce);
+            if (lowered.Count > 0)
+                // Everything needed to put a hero back by hand, should the count ever be wrong.
+                _sessionLog.Log("SAVE-LEVEL-UNPAID",
+                    $"user={userId} instance={gameInstanceId} earned={earned} heroes={lowered.Count} {(enforce ? "lowered" : "left alone")} " +
+                    $"[{string.Join(", ", lowered.Take(60).Select(h => $"{(h.Id.Length > 40 ? h.Id[..40] : h.Id)}: lv {h.Level} +{h.Experience} -> lv {h.ToLevel} +{h.ToExperience}"))}]");
+            if (!enforce) lowered.Clear();
         }
 
         // Talents are the Trainer's to write (TalentService): each character keeps what the stored
@@ -289,6 +298,19 @@ public class PlayerGameDataController : ControllerBase
                 playerData.CreatedAt,
                 playerData.UpdatedAt,
                 gameInstance.SeasonNumber));
+    }
+
+    /// <summary>
+    /// The hero experience this player has been paid since the realm's last full reset, or null where there was none. A
+    /// player with no purse yet has been paid nothing.
+    /// </summary>
+    private async Task<long?> EarnedAsync(Guid gameInstanceId, string userId)
+    {
+        var purse = await _context.PlayerGold.AsNoTracking()
+            .Where(g => g.GameInstanceId == gameInstanceId && g.UserId == userId)
+            .Select(g => new { g.ExperienceEarned }).FirstOrDefaultAsync();
+        if (purse != null) return purse.ExperienceEarned;
+        return await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0) ? 0 : null;
     }
 
     [HttpDelete("me")]

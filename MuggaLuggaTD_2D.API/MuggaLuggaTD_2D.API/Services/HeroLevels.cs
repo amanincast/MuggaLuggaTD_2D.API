@@ -18,7 +18,8 @@ public static class HeroLevels
 {
     /// <summary>
     /// The heroes in <paramref name="save"/> that hold more than <paramref name="earned"/>; with
-    /// <paramref name="enforce"/> each is put down to what that buys.
+    /// <paramref name="enforce"/> each is put down to what that buys, and every hero's health is written as its level's:
+    /// the server prices power from the saved health, so the client's word for it would be worth a level.
     /// </summary>
     public static List<LoweredHero> HoldTo(JsonNode? save, long earned, IReadOnlyDictionary<string, HeroTemplate>? templates, bool enforce = true)
     {
@@ -31,7 +32,11 @@ public static class HeroLevels
             long level = Math.Clamp(Number(hero["Level"]) ?? 1, 1, CharacterProgression.MaxLevel);
             // A debt of experience would pay for levels. At the cap there is none to hold.
             long experience = CharacterProgression.IsAtCap(level) ? 0 : Math.Max(0, Number(hero["CurrentExperience"]) ?? 0);
-            if (experience <= earned - CharacterProgression.CumulativeExperienceFor(level)) continue;
+            if (experience <= earned - CharacterProgression.CumulativeExperienceFor(level))
+            {
+                if (enforce) SetHealth(hero, level, templates);
+                continue;
+            }
 
             long to = CharacterProgression.LevelFor(earned, out long left);
             lowered.Add(new LoweredHero(Text(hero["Id"]) ?? "", level, experience, to, left));
@@ -41,8 +46,7 @@ public static class HeroLevels
     }
 
     /// <summary>
-    /// Puts a saved hero at a level. Its health goes with it: the server prices power from the saved health, so a level
-    /// lowered alone would leave the old strength standing in a garrison.
+    /// Puts a saved hero at a level, with the health of it.
     /// </summary>
     public static void SetLevel(JsonObject hero, long level, long experience, IReadOnlyDictionary<string, HeroTemplate>? templates)
     {
@@ -50,9 +54,20 @@ public static class HeroLevels
         hero["CurrentExperience"] = experience;
         hero["RequiredExperienceToLevel"] = CharacterProgression.RequiredExperienceFor(level);
         hero["DamageTaken"] = 0;
-        // Without its template (content that dropped it) the health is unknown; the game works it out again at the next load.
-        if (templates != null && Text(hero["LinkName"]) is { } link && templates.TryGetValue(link, out var template))
-            hero["MaxHealth"] = new JsonObject { ["BaseValue"] = template.HealthAt(level), ["AdjustedBaseValue"] = template.HealthAt(level) };
+        SetHealth(hero, level, templates);
+    }
+
+    /// <summary>
+    /// The health the game gives this hero at <paramref name="level"/> (GameCharacter.ApplyClassHealthForLevel). One whose
+    /// template content no longer has is given the weakest hero's rather than left with what the save says.
+    /// </summary>
+    private static void SetHealth(JsonObject hero, long level, IReadOnlyDictionary<string, HeroTemplate>? templates)
+    {
+        if (templates == null || templates.Count == 0) return;
+        long health = Text(hero["LinkName"]) is { } link && templates.TryGetValue(link, out var template)
+            ? template.HealthAt(level)
+            : templates.Values.Min(t => t.HealthAt(level));
+        hero["MaxHealth"] = new JsonObject { ["BaseValue"] = health, ["AdjustedBaseValue"] = health };
     }
 
     /// <summary>
@@ -62,22 +77,26 @@ public static class HeroLevels
     public static void DropUnpaidTalents(JsonNode? save, IReadOnlyCollection<LoweredHero> lowered)
     {
         if (lowered.Count == 0 || save is not JsonObject root || root["Characters"] is not JsonArray characters) return;
-        var ids = lowered.ToDictionary(h => h.Id, h => h.ToLevel, StringComparer.Ordinal);
+        var ids = lowered.GroupBy(h => h.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Min(h => h.ToLevel), StringComparer.Ordinal);
         foreach (var node in characters)
             if (node is JsonObject hero && Text(hero["Id"]) is { } id && ids.TryGetValue(id, out long level)
                 && TalentRules.Spent(TalentService.ReadTalents(hero)) > TalentRules.PointsFor(level))
                 hero["Talents"] = new JsonObject();
     }
 
-    /// <summary>A whole number, also when it was written as 25.0.</summary>
+    /// <summary>A whole number, also when it was written as 25.0 or "25".</summary>
     internal static long? Number(JsonNode? node)
     {
         if (node is not JsonValue value) return null;
+        if (value.TryGetValue<string>(out var text))
+            return double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var read) ? Whole(read) : null;
         if (value.TryGetValue<long>(out var whole)) return whole;
         if (value.TryGetValue<int>(out var small)) return small;   // a node made in code, not read from text
-        if (!value.TryGetValue<double>(out var real) || double.IsNaN(real)) return null;
-        return real >= long.MaxValue ? long.MaxValue : real <= long.MinValue ? long.MinValue : (long)real;
+        return value.TryGetValue<double>(out var real) ? Whole(real) : null;
     }
 
-    private static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    private static long? Whole(double real) =>
+        double.IsNaN(real) ? null : real >= long.MaxValue ? long.MaxValue : real <= long.MinValue ? long.MinValue : (long)real;
+
+    internal static string? Text(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }
