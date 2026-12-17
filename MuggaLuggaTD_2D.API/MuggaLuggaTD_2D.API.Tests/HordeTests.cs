@@ -186,12 +186,14 @@ public class HordeTests : IDisposable
         var instance = await SeedAsync(region);
         var first = HordeRules.HeldSites(RegionGenerator.Generate(region))[0];
 
+        await _db.CountExperienceAsync(instance);
         var response = await FreeAsync(instance, first.SiteId);
 
         Assert.NotNull(response.Horde);
         Assert.Equal(1, response.Horde!.Freed);
         Assert.False(response.Horde.Reclaimed);
         Assert.True(response.Experience > 0);
+        Assert.Equal(response.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == instance && g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.Contains(first.SiteId, (await StoredAsync(instance, "r1")).Horde!.Freed);
     }
 

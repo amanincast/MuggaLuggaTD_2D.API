@@ -107,49 +107,55 @@ public class RealmGoalService
         try
         {
             var goal = await TodayAsync(gameInstanceId);
-            if (goal == null) return;
-
-            int amount = RealmGoalRules.CountOf(goal.Kind, goal.Subject, deed);
+            int amount = goal == null ? 0 : RealmGoalRules.CountOf(goal.Kind, goal.Subject, deed);
             if (amount <= 0) return;
 
-            bool reachedNow = false;
-            int quarterReached = 0;
-            await Concurrency.RetryAsync(_context, async () =>
+            // Counted one at a time in a realm, and the deed that reaches the goal pays everyone in the same change: part of
+            // the claim that did it, or one of its own for auto mode's, which come after their pay is saved.
+            await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
             {
-                await Concurrency.RefreshAsync<RealmGoal>(_context, g => g.Id == goal.Id);
-                var share = _context.RealmGoalShares.Local.FirstOrDefault(s => s.GoalId == goal.Id && s.UserId == userId)
-                    ?? await _context.RealmGoalShares.FirstOrDefaultAsync(s => s.GoalId == goal.Id && s.UserId == userId);
-                if (share == null)
-                {
-                    share = new RealmGoalShare { GoalId = goal.Id, UserId = userId };
-                    _context.RealmGoalShares.Add(share);
-                }
-
-                // Past the target, deeds still count toward each player's share of the day, not the bar.
-                share.Count += amount;
-                goal.Count += amount;
-
-                reachedNow = goal.ReachedAt == null && goal.Count >= goal.Target;
-                if (reachedNow) goal.ReachedAt = Clock();
-
-                quarterReached = RealmGoalRules.QuarterOf(goal.Count, goal.Target);
-                bool announce = quarterReached > goal.QuartersAnnounced;
-                if (announce) goal.QuartersAnnounced = quarterReached;
-                else quarterReached = 0;
-
-                await _context.SaveChangesAsync();
+                await CountAsync(gameInstanceId, userId, goal!, amount);
+                return true;
             });
-
-            if (quarterReached > 0 && quarterReached < RealmGoalRules.Quarters && _warLog != null)
-                await _warLog.RecordAsync(gameInstanceId, WarLogKind.RealmGoalProgress, null, null, null,
-                    $"{quarterReached * 25}:{Parts(goal)}");
-
-            if (reachedNow) await PayAsync(gameInstanceId, goal, userId);
         }
-        catch (Exception ex)
+        // A race lost inside somebody's claim is theirs to run again whole. Kept here, the claim would be saved with the goal half paid.
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
             _logger.LogWarning(ex, "Could not count a deed toward the realm goal in {Instance}.", gameInstanceId);
         }
+    }
+
+    private async Task CountAsync(Guid gameInstanceId, string userId, RealmGoal goal, int amount)
+    {
+        await Concurrency.RefreshAsync<RealmGoal>(_context, g => g.Id == goal.Id);
+        await Concurrency.RefreshAsync<RealmGoalShare>(_context, s => s.GoalId == goal.Id);
+        var share = _context.RealmGoalShares.Local.FirstOrDefault(s => s.GoalId == goal.Id && s.UserId == userId)
+            ?? await _context.RealmGoalShares.FirstOrDefaultAsync(s => s.GoalId == goal.Id && s.UserId == userId);
+        if (share == null)
+        {
+            share = new RealmGoalShare { GoalId = goal.Id, UserId = userId };
+            _context.RealmGoalShares.Add(share);
+        }
+
+        // Past the target, deeds still count toward each player's share of the day, not the bar.
+        share.Count += amount;
+        goal.Count += amount;
+
+        bool reachedNow = goal.ReachedAt == null && goal.Count >= goal.Target;
+        if (reachedNow) goal.ReachedAt = Clock();
+
+        int quarterReached = RealmGoalRules.QuarterOf(goal.Count, goal.Target);
+        bool announce = quarterReached > goal.QuartersAnnounced;
+        if (announce) goal.QuartersAnnounced = quarterReached;
+        else quarterReached = 0;
+
+        await _context.SaveChangesAsync();
+
+        if (quarterReached > 0 && quarterReached < RealmGoalRules.Quarters && _warLog != null)
+            await _warLog.RecordAsync(gameInstanceId, WarLogKind.RealmGoalProgress, null, null, null,
+                $"{quarterReached * 25}:{Parts(goal)}");
+
+        if (reachedNow) await PayAsync(gameInstanceId, goal, userId);
     }
 
     /// <summary>
@@ -182,6 +188,8 @@ public class RealmGoalService
         var shares = await _context.RealmGoalShares.Where(s => s.GoalId == goal.Id).ToListAsync();
         string parts = Parts(goal);
         int paid = 0;
+        // The season is in the letter's key: a full reset on the day a goal was reached starts that day's goal again.
+        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
 
         foreach (var share in shares)
         {
@@ -199,7 +207,7 @@ public class RealmGoalService
 
             if (_letters != null)
                 await _letters.SendAsync(gameInstanceId, share.UserId, LetterKind.RealmGoalReached, goal.ReachedAt ?? Clock(),
-                    $"goal:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}", itemIds: pieces.Select(p => p.Id));
+                    $"goal:{season}:{goal.Day}", detail: $"{chest.Value}:{share.Count}:{parts}", itemIds: pieces.Select(p => p.Id));
         }
         await Concurrency.RetryAsync(_context, () => _context.SaveChangesAsync());
 

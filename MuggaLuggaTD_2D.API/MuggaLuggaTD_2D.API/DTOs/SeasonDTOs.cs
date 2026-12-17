@@ -32,7 +32,9 @@ public record SeasonStandingsResponse(
     DateTime SeasonStartedAt,
     DateTime SeasonEndsAt,
     int SeasonLengthDays,
-    IReadOnlyList<SeasonStandingEntry> Standings
+    IReadOnlyList<SeasonStandingEntry> Standings,
+    /// <summary>This season ends in a full reset: what the game says will last depends on it.</summary>
+    bool FullReset = false
 );
 
 /// <summary>
@@ -85,6 +87,12 @@ public record SeasonResultEntry(
 
     /// <summary>The deepest checkpoint of the delve that season (earth-kingdom #6), kept by the Chronicles; 0 for none.</summary>
     public int DelveDepth { get; init; }
+
+    /// <summary>The keepsake: the player's strongest hero at the close, in words. Only ever sent to that player.</summary>
+    public string? BestHero { get; init; }
+
+    /// <summary>And their best piece of gear.</summary>
+    public string? BestPiece { get; init; }
 }
 
 /// <summary>
@@ -105,7 +113,9 @@ public record SeasonEndedResponse(
     /// <summary>What the chest held, once opened.</summary>
     string? ChestItemName,
     /// <summary>Whether they had already seen this page before this reply.</summary>
-    bool Seen
+    bool Seen,
+    /// <summary>Its close reset the players: the page has a second leaf while the season it began is played.</summary>
+    bool FullReset = false
 );
 
 /// <summary>A season chest, opened: the piece it held, already granted.</summary>

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,10 +27,12 @@ public class HordeController : ControllerBase
     private readonly RealmMembershipService _membership;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<HordeController> _logger;
+    private readonly SeasonScoreService _seasons;
 
     public HordeController(ApplicationDbContext context, IHubContext<GameHub> hub, RealmMembershipService membership,
-        IWebHostEnvironment environment, ILogger<HordeController> logger)
+        IWebHostEnvironment environment, ILogger<HordeController> logger, SeasonScoreService seasons)
     {
+        _seasons = seasons;
         _context = context;
         _hub = hub;
         _membership = membership;
@@ -50,10 +51,13 @@ public class HordeController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId == null || !await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => DebugCoreAsync(realm, gameInstanceId, userId, what));
+    }
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return NotFound(new { message = "This realm has no world yet." });
-        var world = JsonNode.Parse(row.GameData);
+    private async Task<IActionResult> DebugCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string what)
+    {
+        var world = await realm.LoadMapAsync();
+        if (world == null) return NotFound(new { message = "This realm has no world yet." });
         var regions = WorldRegionBlob.GetRegions(world);
         var node = regions?.FirstOrDefault(r => r?["OwnerUserId"]?.GetValue<string>() == userId && r?["IsCapital"]?.GetValue<bool>() == true);
         if (node == null) return BadRequest(new { message = "You have no seat in this realm." });
@@ -85,7 +89,7 @@ public class HordeController : ControllerBase
                 return BadRequest(new { message = "overrun, lair, guard, lost or clear." });
         }
 
-        await SaveAsync(gameInstanceId, row, world!);
+        await realm.SaveMapAsync(_hub);
         return Ok(new { message = $"Horde: {what}." });
     }
 
@@ -101,10 +105,13 @@ public class HordeController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId == null || !await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => DebugWildCoreAsync(realm, gameInstanceId, userId, what, regionId));
+    }
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return NotFound(new { message = "This realm has no world yet." });
-        var world = JsonNode.Parse(row.GameData);
+    private async Task<IActionResult> DebugWildCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string what, string? regionId)
+    {
+        var world = await realm.LoadMapAsync();
+        if (world == null) return NotFound(new { message = "This realm has no world yet." });
         var regions = WorldRegionBlob.GetRegions(world);
         if (regions == null) return NotFound(new { message = "This realm has no regions." });
 
@@ -119,7 +126,7 @@ public class HordeController : ControllerBase
                 WorldRegionBlob.SetHorde(each, HordeRules.NewWildHorde(region.Tier));
                 overrun++;
             }
-            await SaveAsync(gameInstanceId, row, world!);
+            await realm.SaveMapAsync(_hub);
             return Ok(new { message = $"Wild land: {overrun} region(s) overrun." });
         }
 
@@ -164,7 +171,8 @@ public class HordeController : ControllerBase
             default:
                 return BadRequest(new { message = "all, overrun, lair, guard, lost, clear, cleanse or claim." });
         }
-        await SaveAsync(gameInstanceId, row, world!);
+        await realm.SaveMapAsync(_hub);
+        if (what == "claim") await _seasons.SettleAllAsync(realm.Realm, world);
         return Ok(new { message = $"Wild {target.RegionId}: {what}." });
     }
 
@@ -181,6 +189,11 @@ public class HordeController : ControllerBase
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId == null || !await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => DebugReturnCoreAsync(realm, gameInstanceId, userId, what, regionId, returns));
+    }
+
+    private async Task<IActionResult> DebugReturnCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string what, string? regionId, HordeReturnService returns)
+    {
         var now = DateTime.UtcNow;
 
         if (what == "sweep")
@@ -189,9 +202,8 @@ public class HordeController : ControllerBase
             return Ok(new { message = swept.Done.Count == 0 ? "Horde sweep: nothing to do." : string.Join(" ", swept.Done) });
         }
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return NotFound(new { message = "This realm has no world yet." });
-        var world = JsonNode.Parse(row.GameData);
+        var world = await realm.LoadMapAsync();
+        if (world == null) return NotFound(new { message = "This realm has no world yet." });
         var node = string.IsNullOrEmpty(regionId) ? null : WorldRegionBlob.FindRegion(world, regionId);
         if (node == null) return BadRequest(new { message = "Name a region." });
         var target = WorldRegionBlob.ReadRegion(node);
@@ -216,7 +228,7 @@ public class HordeController : ControllerBase
             if (StewardBonusRules.CallingOf(cls) == StewardCalling.None) return BadRequest(new { message = "warrior, archer, mage or cleric." });
             cls = char.ToUpperInvariant(cls[0]) + cls.Substring(1).ToLowerInvariant();
             WorldRegionBlob.SetSteward(node, target.StewardId, cls, level);
-            await SaveAsync(gameInstanceId, row, world!);
+            await realm.SaveMapAsync(_hub);
             var after = WorldRegionBlob.ReadRegion(node);
             return Ok(new { message = $"{target.RegionId}: steward is a {cls} of lv {level} · {StewardBonusRules.DescribeAt(after)}." });
         }
@@ -229,13 +241,13 @@ public class HordeController : ControllerBase
                 if (!HordeReturnRules.IsGathering(target)) return BadRequest(new { message = "No horde gathers there." });
                 foreach (var pack in HordeReturnRules.GatheringPacks(target).Where(p => !HordeReturnRules.IsChieftain(p.Id)))
                     WorldRegionBlob.BreakGatheringPack(node, pack.Id);
-                await SaveAsync(gameInstanceId, row, world!);
+                await realm.SaveMapAsync(_hub);
                 return Ok(new { message = $"{target.RegionId}: every warband broken but the chieftain's band." });
             }
             case "unruly":
                 if (!StewardRules.IsUnruly(target)) return BadRequest(new { message = "That land is not unruly: it has a steward, or needs none." });
                 WorldRegionBlob.SetUnrulySince(node, (now - HordeReturnRules.CauseLasts).Ticks);
-                await SaveAsync(gameInstanceId, row, world!);
+                await realm.SaveMapAsync(_hub);
                 return Ok(new { message = $"{target.RegionId} has been unruly 12 hours; the next sweep gathers a horde." });
             case "gather":
                 if (!HordeReturnRules.CanBeStruck(target)) return BadRequest(new { message = "A horde can't come to that land: it is your seat, or overrun." });
@@ -254,15 +266,5 @@ public class HordeController : ControllerBase
 
         var outcome = await returns.SweepAsync(gameInstanceId, now, target.RegionId, what);
         return Ok(new { message = outcome.Done.Count == 0 ? $"Horde {what}: nothing happened." : string.Join(" ", outcome.Done) });
-    }
-
-    private async Task SaveAsync(Guid gameInstanceId, Models.WorldViewGameData row, JsonNode world)
-    {
-        row.GameData = world.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hub.Clients.Group(gameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(gameInstanceId, payload, row.UpdatedAt));
     }
 }

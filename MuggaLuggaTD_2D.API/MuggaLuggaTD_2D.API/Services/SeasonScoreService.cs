@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
@@ -60,6 +61,13 @@ public class SeasonScoreService
     /// <summary>The realm's fights of two, closed with its season; optional so tests can build this without it.</summary>
     private readonly CoopRooms? _coop;
 
+    /// <summary>The players' reset; optional so tests can build this without it, and then no season resets in full.</summary>
+    private readonly SeasonResetService? _reset;
+    private readonly SeasonSettings _settings;
+
+    /// <summary>Debug: how the next close is done, whatever the date says. Null asks the settings.</summary>
+    private bool? _inFull;
+
     private static readonly Random Dice = new();
 
     public SeasonScoreService(
@@ -73,8 +81,12 @@ public class SeasonScoreService
         IGameContentProvider? content = null,
         ItemLedgerService? items = null,
         LetterService? letters = null,
-        CoopRooms? coop = null)
+        CoopRooms? coop = null,
+        SeasonResetService? reset = null,
+        SeasonSettings? settings = null)
     {
+        _reset = reset;
+        _settings = settings ?? new SeasonSettings();
         _letters = letters;
         _coop = coop;
         _hiring = hiring;
@@ -102,11 +114,41 @@ public class SeasonScoreService
     /// </summary>
     public async Task SettleAllAsync(Guid gameInstanceId, JsonNode? world = null, DateTime? at = null)
     {
+        // Part of a larger change: all of it lands with that change, or none of it.
+        if (InTransaction)
+        {
+            await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                // The companies on auto settle their own pay (AutoFightService), companies first: taken first here too, the two can't cross.
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, autoOnly: true);
+                if (await SettleScoresAsync(gameInstanceId, world, at) is { } settled && _hiring != null)
+                    await _hiring.SettleAllAsync(gameInstanceId, settled.Regions, settled.Until);
+                return true;
+            });
+            return;
+        }
+
+        // On its own it waits its turn, so a map read before a capture can't write the old rates back after it. The workers
+        // come after, against the map as it is by then: holding every purse while waiting for them, this could meet a
+        // player's companies settling the other way round.
+        var done = await RealmLock.QueueAsync(_context, gameInstanceId, () => SettleScoresAsync(gameInstanceId, world, at));
+        if (done != null && _hiring != null)
+            await _hiring.SettleAllAsync(gameInstanceId, world == null ? null : done.Value.Regions, done.Value.Until);
+    }
+
+    private bool InTransaction =>
+        _context.HeldRealm != null || (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null);
+
+    /// <summary>Everyone's points and gold, and the rates they earn at from here. Null when there is no such realm.</summary>
+    private async Task<(IReadOnlyList<WorldRegionData> Regions, DateTime Until)?> SettleScoresAsync(Guid gameInstanceId, JsonNode? world, DateTime? at)
+    {
+        await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
+        await Concurrency.RefreshAsync<FactionSeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
         var instance = await _context.GameInstances
             .Include(g => g.PlayerGameData)
             .FirstOrDefaultAsync(g => g.Id == gameInstanceId);
 
-        if (instance == null) return;
+        if (instance == null) return null;
 
         world ??= await LoadWorldAsync(gameInstanceId);
         var regions = WorldRegionBlob.ReadAllRegions(world);
@@ -136,9 +178,9 @@ public class SeasonScoreService
         // and a future sixth caller cannot forget to settle one of them.
         await _gold.SettleAllAsync(gameInstanceId, regions, scores.Keys, until);
 
-        // Workers too: what they gathered is paid up to the same instant, and a region that just
+        // Workers too (by the caller): what they gathered is paid up to the same instant, and a region that just
         // changed hands sends the workers of its former holder home.
-        if (_hiring != null) await _hiring.SettleAllAsync(gameInstanceId, regions, until);
+        return (regions, until);
     }
 
     /// <summary>
@@ -153,30 +195,19 @@ public class SeasonScoreService
     {
         if (points <= 0 || string.IsNullOrEmpty(userId)) return;
 
-        // One award at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in
-        // the same second) could write the other's points away. Inside a transaction the caller may already hold rows the
-        // turn's holder wants, so there it goes ahead as before.
-        if (_context.Database.IsRelational() && _context.Database.CurrentTransaction != null)
+        // One at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in the
+        // same second) could write the other's points away.
+        await SettleAllAsync(gameInstanceId, world);
+        await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
         {
-            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
-            return;
-        }
-        var turn = AwardTurns.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
-        await turn.WaitAsync();
-        try
-        {
-            await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
-            await AwardNowAsync(gameInstanceId, userId, deed, points, world);
-        }
-        finally { turn.Release(); }
+            await AwardNowAsync(gameInstanceId, userId, deed, points);
+            return true;
+        });
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> AwardTurns = new();
-
-    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points, JsonNode? world)
+    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points)
     {
-        await SettleAllAsync(gameInstanceId, world);
-
+        await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return;
 
@@ -301,7 +332,8 @@ public class SeasonScoreService
             instance.SeasonStartedAt,
             instance.SeasonEndsAt,
             instance.SeasonLengthDays,
-            entries);
+            entries,
+            EndsInFull(instance.SeasonEndsAt));
     }
 
     private record StandingRow(
@@ -319,7 +351,7 @@ public class SeasonScoreService
             .Take(limit)
             .ToListAsync();
 
-        return results.Select(ToEntry).ToList();
+        return results.Select(r => WithKeepsake(ToEntry(r), r)).ToList();
     }
 
     /// <summary>The final table of a season that has already closed.</summary>
@@ -368,7 +400,12 @@ public class SeasonScoreService
     /// </summary>
     public async Task<bool> EnsureSeasonCurrentAsync(Guid gameInstanceId)
     {
-        if (!await HasExpiredAsync(gameInstanceId)) return false;
+        var realm = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        if (realm == null || !HasExpired(realm))
+        {
+            if (realm is { DeletedAt: null }) await WarnOfResetAsync(realm);
+            return false;
+        }
 
         var gate = ClosingLocks.GetOrAdd(gameInstanceId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
@@ -390,11 +427,55 @@ public class SeasonScoreService
         }
     }
 
-    private async Task<bool> HasExpiredAsync(Guid gameInstanceId)
+    /// <summary>
+    /// For an order about the map: one that meets the bell is refused, since the map it names is gone. Either it closes the
+    /// season itself, or somebody else's request did while this one waited.
+    /// </summary>
+    /// <exception cref="SeasonTurnedException">The season this order was given in is over.</exception>
+    public async Task RefuseAfterTheBellAsync(Guid gameInstanceId)
     {
-        var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        return instance is { DeletedAt: null } && instance.SeasonHasExpired(DateTime.UtcNow);
+        if (await EnsureSeasonCurrentAsync(gameInstanceId)) throw new SeasonTurnedException(gameInstanceId);
+        if (_context.AskedIn is { } asked && asked.Realm == gameInstanceId
+            && !await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.SeasonNumber == asked.Season))
+            throw new SeasonTurnedException(gameInstanceId);
     }
+
+    private async Task<bool> HasExpiredAsync(Guid gameInstanceId) =>
+        await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId) is { } instance && HasExpired(instance);
+
+    private static bool HasExpired(GameInstance instance) => instance.DeletedAt == null && instance.SeasonHasExpired(DateTime.UtcNow);
+
+    /// <summary>Whether a season that ends at <paramref name="endsAt"/> resets its players too.</summary>
+    private bool EndsInFull(DateTime endsAt) => _reset != null && _settings.ResetsInFull(endsAt);
+
+    /// <summary>When each realm's members are next looked through for whoever has not been told.</summary>
+    private static readonly ConcurrentDictionary<Guid, DateTime> NextNotice = new();
+    private static readonly TimeSpan NoticeEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The letter three days before a season that ends in a full reset (season-reset.md D15), sent by whichever request comes
+    /// first in those days; a letter's key makes it one each. Looked at again every ten minutes rather than once: someone may
+    /// join in the last days, and a letter that could not be written is tried again.
+    /// </summary>
+    private async Task WarnOfResetAsync(GameInstance realm)
+    {
+        var now = DateTime.UtcNow;
+        if (_letters == null || !EndsInFull(realm.SeasonEndsAt) || realm.SeasonEndsAt - now > SeasonResetRules.Notice) return;
+        // One request of those that arrive together does it.
+        if (NextNotice.TryGetValue(realm.Id, out var next)
+                ? now < next || !NextNotice.TryUpdate(realm.Id, now + NoticeEvery, next)
+                : !NextNotice.TryAdd(realm.Id, now + NoticeEvery)) return;
+
+        string key = NoticeKey(realm.SeasonNumber);
+        var untold = await _context.PlayerGameData.Where(p => p.GameInstanceId == realm.Id).Select(p => p.UserId)
+            .Except(_context.Letters.Where(l => l.GameInstanceId == realm.Id && l.DedupKey == key).Select(l => l.UserId))
+            .ToListAsync();
+        foreach (var user in untold)
+            await _letters.SendAsync(realm.Id, user, LetterKind.SeasonEnding, now, key,
+                subjectId: realm.SeasonNumber.ToString(), detail: realm.SeasonEndsAt.ToUniversalTime().ToString("O"));
+    }
+
+    public static string NoticeKey(int season) => $"season:{season}:ending";
 
     /// <summary>What a close did, for those to be told once it is committed.</summary>
     private sealed record Closed(GameInstance Instance, int Season, WorldViewGameData World, List<Letter> Letters);
@@ -421,16 +502,14 @@ public class SeasonScoreService
                     {
                         if (_context.Database.IsRelational())
                         {
-                            // A wait this long is a knot the database cannot see: give up, let go and start again.
-                            await _context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '10s'");
-                            // Another server closing this realm waits here, then finds it closed. NO KEY, so that rows
-                            // which only point at the realm (a letter, a run) can still be written meanwhile.
-                            await _context.Database.ExecuteSqlInterpolatedAsync(
-                                $"SELECT 1 FROM \"GameInstances\" WHERE \"Id\" = {gameInstanceId} FOR NO KEY UPDATE");
+                            // Another server closing this realm waits here, then finds it closed. So does any change to its map.
+                            await RealmLock.HoldRowPatientlyAsync(_context, gameInstanceId);
                             // An order under way reaches its company before it is read, or finds the season turned after.
                             // Written between the two, a march would keep whatever of it the reset saw no need to clear.
+                            await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId);
+                            // A save landing between the read and the write of one would be lost, as a full reset edits what it read.
                             await _context.Database.ExecuteSqlInterpolatedAsync(
-                                $"SELECT 1 FROM \"PlayerParties\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
+                                $"SELECT 1 FROM \"PlayerGameData\" WHERE \"GameInstanceId\" = {gameInstanceId} ORDER BY \"Id\" FOR UPDATE");
                         }
                         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
                         return instance == null || !instance.SeasonHasExpired(DateTime.UtcNow) ? null : await CloseSeasonAsync(instance);
@@ -484,6 +563,8 @@ public class SeasonScoreService
         int closing = instance.SeasonNumber;
         var startedAt = instance.SeasonStartedAt;
         var endedAt = instance.SeasonEndsAt;
+        // By when this season ended: below, the realm's dates are already the next one's.
+        bool inFull = _inFull is { } chosen ? chosen && _reset != null : EndsInFull(endedAt);
 
         // Settle everyone to the exact closing moment, so the final table is the one anybody would
         // have computed at the bell rather than the one whoever happened to arrive first sees.
@@ -516,6 +597,8 @@ public class SeasonScoreService
             var depths = await _context.PlayerDelves.AsNoTracking()
                 .Where(d => d.GameInstanceId == instance.Id)
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
+            // What each player is remembered by is read before a full reset takes it (D13).
+            var saves = await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToDictionaryAsync(p => p.UserId);
             // Everyone ranked, factions too: the rank counts them, so "3rd of 3" must as well.
             int ranked = scores.Count + factions.Count;
             // Contested: anyone else in the table, player or faction. A lone first is not a crown.
@@ -566,6 +649,8 @@ public class SeasonScoreService
                 result.HoursInSeason = Math.Round(LeaderboardRules.HoursIn(score.JoinedAt, startedAt, endedAt), 2);
                 result.Qualifies = LeaderboardRules.Qualifies(result.SeasonLengthDays, result.HoursInSeason, result.RegionsHeld);
                 result.EndedMonth = LeaderboardRules.MonthOf(endedAt);
+                result.FullReset = inFull;
+                (result.BestHero, result.BestPiece) = Keepsake(saves.GetValueOrDefault(score.UserId));
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
 
                 written.Add(result);
@@ -605,7 +690,7 @@ public class SeasonScoreService
         await QuestService.ResetRealmAsync(_context, instance.Id);
 
         // Workers, the board and the goods go with the map (Mike, 2026-10-01): hire again.
-        await HiringService.ResetRealmAsync(_context, instance.Id);
+        await HiringService.ResetRealmAsync(_context, instance.Id, inFull);
         await FortifyService.ResetRealmAsync(_context, instance.Id);
         // The new map seats its factions anew, at full strength.
         await FactionService.ResetRealmAsync(_context, instance.Id);
@@ -625,6 +710,9 @@ public class SeasonScoreService
         // So does a Rift contract: the gold the server held for it goes back (Invasions R7).
         await RiftService.ExpireContractsAsync(_context, _gold, _sessionLog, instance.Id);
 
+        // Everything owed is paid: now the players begin again too. Before the map, which reads their heroes' levels.
+        if (inFull) await _reset!.ResetPlayersAsync(instance);
+
         var fresh = await _worlds.RegenerateWorldAsync(instance.Id);
 
         // Everyone starts the new season at zero, rated against the map they were just seated in.
@@ -643,6 +731,50 @@ public class SeasonScoreService
         return new Closed(instance, closing, fresh, letters);
     }
 
+    /// <summary>
+    /// What the player is remembered by: their strongest hero, by the name the game shows, and their strongest piece. A save
+    /// that cannot be read leaves none: words must not keep a season from closing.
+    /// </summary>
+    private (string? Hero, string? Piece) Keepsake(PlayerGameData? row)
+    {
+        if (row == null) return (null, null);
+        try
+        {
+            var save = MarchingArmy.ReadSave(row, _logger);
+            var hero = save?.Characters?.Where(c => c != null)
+                .MaxBy(c => PartyPowerCalculator.CalculateCharacterPower(c, save.InventoryItems, _content?.AbilityTemplates, _content?.Signatures));
+            var piece = save?.InventoryItems?.Where(i => i != null && ForgeRules.IsForgeable(i) && !string.IsNullOrWhiteSpace(i.ItemName))
+                .MaxBy(PartyPowerCalculator.CalculateItemPower);
+            var name = hero == null ? null : Naming.ForCharacter(hero.CharacterName, hero.LinkName, hero.Id, hero.TypeName);
+            return (name == null ? null : Named(name, $", level {hero!.Level}"),
+                piece == null ? null : Named($"{piece.Rarity} {piece.ItemName}", $", tier {(int)piece.PowerTier}"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "No keepsake for {User} in {Realm}: their save could not be read.", row.UserId, row.GameInstanceId);
+            return (null, null);
+        }
+    }
+
+    /// <summary>A long name is cut, never the level or tier after it.</summary>
+    private static string Named(string name, string after) => Cut(name, 64 - after.Length) + after;
+
+    /// <summary>
+    /// At most <paramref name="room"/> characters of a name a player typed, cut between whole characters: the database refuses
+    /// half an emoji, and one refused name would keep the whole realm's season from closing.
+    /// </summary>
+    internal static string Cut(string text, int room)
+    {
+        var kept = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (Rune.IsControl(rune)) continue;
+            if (kept.Length + rune.Utf16SequenceLength > room) break;
+            kept.Append(rune.ToString());
+        }
+        return kept.ToString();
+    }
+
     private async Task BroadcastSeasonEndedAsync(GameInstance instance, int closedSeason, WorldViewGameData world)
     {
         var finalTable = await ResultsAsync(instance.Id, closedSeason);
@@ -652,9 +784,7 @@ public class SeasonScoreService
                 instance.Id, closedSeason, instance.SeasonNumber, instance.SeasonEndsAt, finalTable));
 
         // And the map itself changed under everyone, so the ordinary world broadcast follows.
-        var payload = JsonSerializer.Deserialize<object>(world.GameData) ?? new { };
-        await _hubContext.Clients.Group(instance.Id.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(instance.Id, payload, world.UpdatedAt));
+        await RealmMap.ShowAsync(_hubContext, world);
     }
 
     // -----------------------------------------------------------------
@@ -684,11 +814,12 @@ public class SeasonScoreService
             mine.SeasonStartedAt,
             mine.SeasonEndedAt,
             table,
-            table.FirstOrDefault(e => e.UserId == userId),
+            table.FirstOrDefault(e => e.UserId == userId) is { } row ? WithKeepsake(row, mine) : null,
             mine.ChestRarity?.ToString(),
             mine.ChestOpenedAt != null,
             mine.ChestItemName,
-            mine.SeenAt != null);
+            mine.SeenAt != null,
+            mine.FullReset);
     }
 
     /// <summary>Records that the player has seen a season's end page, so it is not shown on return again.</summary>
@@ -722,7 +853,10 @@ public class SeasonScoreService
         if (_content == null || _items == null) return (ChestError.NothingToRoll, null);
 
         var rarity = mine.ChestRarity.Value;
-        var item = FirstStepsRules.RollPiece(_content.DroppableItems.ToList(), Dice, SeasonEndRules.ChestLevel, rarity);
+        // Older seasons' chests too: they never expire, and a pile of them would carry gear over a reset.
+        bool reset = await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0);
+        var item = FirstStepsRules.RollPiece(_content.DroppableItems.ToList(), Dice,
+            reset ? SeasonResetRules.ChestLevel : SeasonEndRules.ChestLevel, rarity);
         if (item == null) return (ChestError.NothingToRoll, null);
 
         mine.ChestOpenedAt = DateTime.UtcNow;
@@ -740,10 +874,12 @@ public class SeasonScoreService
 
     /// <summary>
     /// Debug (Development only): rings the bell now. The season is made to have started its full length
-    /// ago, and then closed exactly as the first request after a real bell closes it.
+    /// ago, and then closed exactly as the first request after a real bell closes it. <paramref name="inFull"/> says
+    /// whether the players are reset with the map; null leaves it to the settings.
     /// </summary>
-    public async Task<bool> DebugRingBellAsync(Guid gameInstanceId)
+    public async Task<bool> DebugRingBellAsync(Guid gameInstanceId, bool? inFull = null)
     {
+        _inFull = inFull;
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return false;
 
@@ -929,7 +1065,11 @@ public class SeasonScoreService
         return users.ToDictionary(u => u.Id, u => PlayerNames.Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
     }
 
-    private static string? Trim64(string? text) => text == null ? null : text.Length <= 64 ? text : text[..64];
+    private static string? Trim64(string? text) => text == null ? null : Cut(text, 64);
+
+    /// <summary>For the player's own eyes: the final table everyone gets names nobody's heroes or gear.</summary>
+    private static SeasonResultEntry WithKeepsake(SeasonResultEntry entry, SeasonResult result) =>
+        entry with { BestHero = result.BestHero, BestPiece = result.BestPiece };
 
     private static SeasonResultEntry ToEntry(SeasonResult result) => new(
         result.SeasonNumber,

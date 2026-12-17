@@ -47,6 +47,25 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return total;
         }
 
+        /// <summary>
+        /// The level a fresh hero reaches with <paramref name="total"/> experience, and what is left towards the next.
+        ///
+        /// <para>The server holds heroes to what it has paid since a full season reset. Raising the curve above would put
+        /// them down by it: change it only together with a reset, or with the check off (Season:CheckLevels).</para>
+        /// </summary>
+        public static long LevelFor(long total, out long left)
+        {
+            long level = 1;
+            left = Math.Max(0, total);
+            while (!IsAtCap(level) && left >= RequiredExperienceFor(level))
+            {
+                left -= RequiredExperienceFor(level);
+                level++;
+            }
+            if (IsAtCap(level)) left = 0;
+            return level;
+        }
+
         public static bool IsAtCap(long level) => level >= MaxLevel;
     }
 }

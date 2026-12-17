@@ -397,7 +397,7 @@ public class LeaderboardService
                              .Where(e => e.Entity is SlayerTally || e.Entity is SeasonScore).ToList())
                     entry.State = EntityState.Detached;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!Concurrency.UndoesTheWhole(context, ex))
             {
                 logger.LogWarning(ex, "Could not count {Kills} kill(s) for {User} on the Slayers board.", slain, userId);
                 return;

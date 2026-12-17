@@ -50,6 +50,13 @@ public class WorldProvisioningService
     /// <param name="ruleSet">The rules a world made here is played by, or null for the server's setting. A world that exists keeps its own.</param>
     public async Task<WorldViewGameData> EnsureWorldAsync(Guid gameInstanceId, int? ruleSet = null)
     {
+        var ready = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        if (ready != null && WorldRegionBlob.IsRegionWorld(JsonNode.Parse(ready.GameData))) return ready;
+        return await RealmLock.RunAsync(_context, gameInstanceId, _ => EnsureWorldCoreAsync(gameInstanceId, ruleSet));
+    }
+
+    private async Task<WorldViewGameData> EnsureWorldCoreAsync(Guid gameInstanceId, int? ruleSet)
+    {
         var row = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
@@ -61,6 +68,9 @@ public class WorldProvisioningService
 
             staleVersion = WorldRegionBlob.GetFormatVersion(existing);
         }
+
+        // Nothing built on an older map stands on this one.
+        await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
 
         var world = await GenerateWorldAsync(gameInstanceId, ruleSet ?? _ruleSet);
         var json = world.ToJsonString();
@@ -104,6 +114,7 @@ public class WorldProvisioningService
     /// </summary>
     public async Task<WorldViewGameData> RegenerateWorldAsync(Guid gameInstanceId)
     {
+        await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
         var world = await GenerateWorldAsync(gameInstanceId, _ruleSet);
         var json = world.ToJsonString();
         int season = await SeasonOfAsync(gameInstanceId);
@@ -142,16 +153,20 @@ public class WorldProvisioningService
     /// </summary>
     public async Task<bool> EnsureSeatAsync(Guid gameInstanceId, string userId, string? displayName)
     {
+        // Asked on every read of the map, and nearly always seated already: only a newcomer holds the realm.
         var row = await EnsureWorldAsync(gameInstanceId);
-        var world = JsonNode.Parse(row.GameData);
-        var regions = WorldRegionBlob.GetRegions(world);
-        if (regions == null) return false;
+        var seen = WorldRegionBlob.GetRegions(JsonNode.Parse(row.GameData));
+        if (seen == null || IsSeated(seen, userId)) return false;
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => SeatAsync(realm, gameInstanceId, userId, displayName));
+    }
 
-        foreach (var region in regions)
-        {
-            if (region?["OwnerUserId"]?.GetValue<string>() == userId)
-                return false; // Already seated.
-        }
+    private static bool IsSeated(JsonArray regions, string userId) =>
+        regions.Any(region => region?["OwnerUserId"]?.GetValue<string>() == userId);
+
+    private async Task<bool> SeatAsync(RealmLock realm, Guid gameInstanceId, string userId, string? displayName)
+    {
+        var regions = WorldRegionBlob.GetRegions(await realm.LoadMapAsync());
+        if (regions == null || IsSeated(regions, userId)) return false;
 
         var seat = ChooseSeat(regions);
         if (seat == null)
@@ -168,9 +183,7 @@ public class WorldProvisioningService
         // A new seat starts overrun (Reclaiming, Mike 2026-11-10): the land is taken back before the game opens.
         WorldRegionBlob.SetHorde(seat, HordeRules.NewHorde(await RealmGoalService.RosterLevelAsync(_context, _logger, gameInstanceId, userId)));
 
-        row.GameData = world!.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
+        await realm.SaveMapAsync(hub: null);
 
         _logger.LogInformation("Seated {User} at {Region} in instance {Instance}.",
             userId, seat["RegionId"], gameInstanceId);

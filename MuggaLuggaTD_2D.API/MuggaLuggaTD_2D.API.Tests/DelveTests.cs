@@ -335,10 +335,12 @@ public class DelveTests : IDisposable
     public async Task AWin_ReachesTheCheckpoint_AndPays_AndOnlyANewDepthCountsAsNew()
     {
         var (instance, company) = await SeedAsync();
+        await _db.CountExperienceAsync(instance);
 
         var (_, first, _) = await BeginAsync(instance, company, 1);
         var won = await WinAsync(instance, first);
         Assert.Equal(new DelveWinDto(1, 1, true), won.Delve);
+        Assert.Equal(won.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == instance && g.UserId == TestIds.Player)).ExperienceEarned);
         Assert.True(won.Experience > 0);
         Assert.True(won.Gold > 0);
 

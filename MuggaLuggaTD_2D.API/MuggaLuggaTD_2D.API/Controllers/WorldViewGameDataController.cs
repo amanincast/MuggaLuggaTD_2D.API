@@ -74,8 +74,9 @@ public class WorldViewGameDataController : ControllerBase
         // has to earn from day one.
         await _seasons.SettleAllAsync(gameInstanceId);
 
-        // Re-read: seating a late joiner rewrites the blob.
-        worldData = await _context.WorldViewGameData
+        // Re-read: seating a late joiner rewrites the map, and settling may have waited for somebody's change to it. Untracked,
+        // or it would be the map this request first saw.
+        worldData = await _context.WorldViewGameData.AsNoTracking()
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
         if (worldData == null)
@@ -129,18 +130,19 @@ public class WorldViewGameDataController : ControllerBase
         }
 
         var gameDataJson = JsonSerializer.Serialize(request.GameData);
-        var existingData = await _context.WorldViewGameData
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var existingData = await RealmLock.RunAsync(_context, gameInstanceId, async _ =>
+        {
+            var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+            if (row == null) return null;
+            row.GameData = gameDataJson;
+            row.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return row;
+        });
 
         if (existingData != null)
         {
-            existingData.GameData = gameDataJson;
-            existingData.UpdatedAt = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
-
-            await _hubContext.Clients.Group(gameInstanceId.ToString())
-                .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
-                    gameInstanceId, request.GameData, existingData.UpdatedAt));
+            await RealmMap.ShowAsync(_hubContext, existingData);
 
             return Ok(new WorldViewGameDataResponse(
                 existingData.Id,
@@ -161,9 +163,7 @@ public class WorldViewGameDataController : ControllerBase
         _context.WorldViewGameData.Add(worldData);
         await _context.SaveChangesAsync();
 
-        await _hubContext.Clients.Group(gameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(
-                gameInstanceId, request.GameData, worldData.UpdatedAt));
+        await RealmMap.ShowAsync(_hubContext, worldData);
 
         return CreatedAtAction(
             nameof(GetWorldViewGameData),

@@ -461,6 +461,15 @@ namespace MuggaLuggaTD.Shared
         //   Before its release it also gained RiftRules.MinimumFightSeconds (#56): the server refuses a rift win faster than that.
         // 2.26.0 - A region's rule set (bases B1): WorldRegionData.RuleSet and RegionGenerator's second set, one village and no
         //   resource sites. No world has it outside Development, and every layout of set 1 is unchanged.
-        public const string Version = "2.26.0";
+        // 2.27.0 - The full season reset (next-direction #52; Mike 2026-12-16): SeasonResetRules (a Common weapon for four heroes,
+        //   chests at tier 1, veterans at level 1) and CharacterProgression.LevelFor, which holds heroes to the experience the
+        //   server paid. Nothing changes before Season:FullResetFrom.
+        // 2.28.0 - What the player sees of the reset (next-direction #53; Mike 2026-12-16): LetterKind.SeasonEnding, sent
+        //   SeasonResetRules.Notice (three days) before a season that ends in a full reset.
+        // 2.29.0 - The Bazaar sells gear only up to the tier the buyer's best hero could temper to (next-direction #54; Mike
+        //   2026-12-16): BazaarAssay.TooStrongFor. Selling and materials are not limited.
+        // 2.31.0 - Buildings on the server (bases B4, next-direction #34): BuildGrid, BuildingRules, DefenceRules,
+        //   WorldRegionData.Built in the hold, FortifyRules.DurationFor. Only in a bases realm; every other is unchanged.
+        public const string Version = "2.31.0";
     }
 }

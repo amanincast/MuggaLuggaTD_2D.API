@@ -47,6 +47,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<HiredWorker> HiredWorkers => Set<HiredWorker>();
     public DbSet<HiringState> HiringStates => Set<HiringState>();
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
+    public DbSet<RegionBuild> RegionBuilds => Set<RegionBuild>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
@@ -69,6 +70,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RateLimitRefusal> RateLimitRefusals => Set<RateLimitRefusal>();
     public DbSet<RiftContribution> RiftContributions => Set<RiftContribution>();
     public DbSet<RiftContract> RiftContracts => Set<RiftContract>();
+
+    /// <summary>The realm this context holds (<see cref="RealmLock"/>), or null.</summary>
+    internal RealmLock? HeldRealm { get; set; }
+
+    /// <summary>
+    /// The season a request that changes a realm came in with (SeasonBellFilter), or null. One that closes before the
+    /// request gets its turn, whoever closed it, takes the map the request is about with it.
+    /// </summary>
+    public (Guid Realm, int Season)? AskedIn { get; set; }
 
     // Hardening 4: every update to a revisioned row raises its revision, which is the row's
     // concurrency token, so the second of two racing writes is refused instead of overwriting.
@@ -108,8 +118,15 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     private void RefuseAnotherSeasonsMap()
     {
         foreach (var entry in ChangeTracker.Entries<WorldViewGameData>())
+        {
             if (Seasons.IsAnotherSeasonsMap(entry))
                 throw new SeasonTurnedException(entry.Entity.GameInstanceId);
+            // A map changed without the realm's lock could write over somebody else's change. The season's close holds the
+            // same row and brings a new map, with its season.
+            if (HeldRealm is not { MayChangeTheMap: true } && entry.State == EntityState.Modified && Database.IsRelational()
+                && entry.Property(w => w.GameData).IsModified && !entry.Property(w => w.Season).IsModified)
+                throw new InvalidOperationException("A realm's map is changed through RealmLock and RealmMap only.");
+        }
     }
 
     private static EntityEntry? Seasoned(DbUpdateConcurrencyException lost) =>
@@ -511,6 +528,13 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<HiringState>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique();
+        });
+
+        // What stands in a region: one row each, and the sweep looks for what is due to be shown.
+        builder.Entity<RegionBuild>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.RegionId }).IsUnique();
+            entity.HasIndex(e => e.ShowAt).HasFilter("\"ShowAt\" IS NOT NULL");
         });
 
         // Configure RegionFortification (the sweep looks for works under way that are due)

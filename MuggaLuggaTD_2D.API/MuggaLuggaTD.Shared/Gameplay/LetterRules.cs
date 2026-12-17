@@ -129,6 +129,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// "{pieces}:{heroes}". ⚑ until read. Sent once a realm.
         /// </summary>
         GearTakenOff,
+
+        /// <summary>
+        /// The season ends within <see cref="SeasonResetRules.Notice"/> and everyone starts again (season-reset.md D15). Subject: the
+        /// season. Detail: when it ends (UTC, round-trip). ⚑ until read, while it is still the season being played.
+        /// </summary>
+        SeasonEnding,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -163,7 +169,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.RiftOmen || kind == LetterKind.RegionInvaded || kind == LetterKind.RiftSealed ||
             kind == LetterKind.CaravanAmbushed || kind == LetterKind.CaravanDelivered ||
             kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls ||
-            kind == LetterKind.GearTakenOff;
+            kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
+
+        /// <summary>Kinds that need the player only until they are read: there is nothing else to do about them.</summary>
+        public static bool FlagEndsWhenRead(LetterKind kind) => kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
 
         public static LetterCategory CategoryOf(LetterKind kind)
         {
@@ -193,6 +202,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.WildRegrown:
                 case LetterKind.TalentsReset:
                 case LetterKind.GearTakenOff:
+                case LetterKind.SeasonEnding:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

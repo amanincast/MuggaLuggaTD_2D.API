@@ -84,12 +84,14 @@ builder.Services.AddSingleton<IGameContentProvider, GameContentProvider>();
 builder.Services.AddScoped<WorldRaidService>();
 builder.Services.AddScoped<WorldGarrisonService>();
 builder.Services.AddSingleton(RiftSettings.From(builder.Configuration));
+builder.Services.AddSingleton(SeasonSettings.From(builder.Configuration));
 builder.Services.AddScoped<WorldPveService>();
 builder.Services.AddScoped<BossFightRecordService>();
 
 // The server owns world generation now: a region is validated by regenerating it from its seed,
 // which only works if the server is the one that decided the seed.
 builder.Services.AddScoped<WorldProvisioningService>();
+builder.Services.AddScoped<SeasonResetService>();
 builder.Services.AddScoped<SeasonScoreService>();
 builder.Services.AddScoped<WarLogService>();
 builder.Services.AddScoped<LetterService>();
@@ -102,6 +104,7 @@ builder.Services.AddScoped<FirstStepsService>();
 builder.Services.AddScoped<QuestService>();
 builder.Services.AddScoped<HiringService>();
 builder.Services.AddScoped<FortifyService>();
+builder.Services.AddScoped<RegionBuildService>();
 builder.Services.AddScoped<TalentService>();
 builder.Services.AddScoped<PartyService>();
 builder.Services.AddScoped<OtherWorldService>();
@@ -144,7 +147,8 @@ builder.Services.AddRateLimiter(options =>
 {
     options.GlobalLimiter = RateLimits.Create(
         builder.Configuration.GetValue("RateLimits:General", RateLimits.GeneralTokens),
-        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens));
+        builder.Configuration.GetValue("RateLimits:Trade", RateLimits.TradeTokens),
+        builder.Configuration.GetValue("RateLimits:Build", RateLimits.BuildTokens));
     options.OnRejected = async (rejected, token) =>
     {
         var http = rejected.HttpContext;

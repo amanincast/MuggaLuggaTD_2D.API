@@ -1120,8 +1120,12 @@ public partial class PartyService
         // so a grant failing part-way leaves the fight to settle again.
         try
         {
-            return await Concurrency.TransactionAsync(_context,
-                () => ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request));
+            // It may be the deed that reaches the realm's goal (see QuestService.HandInAsync).
+            return await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+                return await ClaimAmbushCoreAsync(gameInstanceId, userId, partyId, request);
+            }, ofThisSeason: true);
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.FirstOrDefault(e => e.Entity is PveRun)?.Entity is PveRun lost)
         {
@@ -1211,6 +1215,7 @@ public partial class PartyService
             await _wallet.GrantAsync(gameInstanceId, userId, materials, $"ambush run={run.Id}");
             await _items.GrantAsync(gameInstanceId, userId, items, $"ambush run={run.Id}");
             balance = await _gold.GrantAsync(gameInstanceId, userId, gold, $"ambush run={run.Id}");
+            await _gold.AddExperienceAsync(gameInstanceId, userId, experience);
 
             // On it goes, from where it stood. It will not be stopped twice on one road - unless it is a caravan's
             // long road, whose second ambush comes later (Active Content F).

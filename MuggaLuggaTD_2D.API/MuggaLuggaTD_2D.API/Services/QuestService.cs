@@ -144,7 +144,12 @@ public class QuestService
     {
         try
         {
-            return await Concurrency.TransactionAsync(_context, () => HandInCoreAsync(gameInstanceId, userId, questId));
+            // It may be the deed that reaches the realm's goal, which pays everyone: it waits its turn before it holds a thing.
+            return await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+            {
+                await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+                return await HandInCoreAsync(gameInstanceId, userId, questId);
+            }, ofThisSeason: true);
         }
         catch (DbUpdateConcurrencyException race) when (race.Entries.Any(e => e.Entity is PlayerQuest))
         {
@@ -246,7 +251,7 @@ public class QuestService
         await LeaderboardService.TallyKillsAsync(_context, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
             gameInstanceId, userId, deed.Kills, Clock());
 
-        // The realm's goal of the day counts the same deeds (Active Content B). It never throws.
+        // The realm's goal of the day counts the same deeds (Active Content B). It throws only to have the whole claim run again.
         if (_goals != null) await _goals.RecordAsync(gameInstanceId, userId, deed);
         try
         {
@@ -285,9 +290,9 @@ public class QuestService
                 }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!Concurrency.UndoesTheWhole(_context, ex))
         {
-            // A deed lost to a race is a deed done again; the action itself stands.
+            // A deed that can't be recorded is a deed done again; the action itself stands.
             foreach (var entry in _context.ChangeTracker.Entries<PlayerQuest>().ToList())
                 entry.State = EntityState.Detached;
             _sessionLog.Log("QUEST-PROGRESS", $"user={userId} realm={gameInstanceId} not recorded: {ex.Message}");

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -131,7 +130,10 @@ public class WorldSiegeService
     // Declaring
     // -----------------------------------------------------------------
 
-    public async Task<SiegeOutcome> DeclareAsync(Guid gameInstanceId, string attackerUserId, SiegeDeclareRequest request)
+    public Task<SiegeOutcome> DeclareAsync(Guid gameInstanceId, string attackerUserId, SiegeDeclareRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => DeclareCoreAsync(realm, gameInstanceId, attackerUserId, request));
+
+    private async Task<SiegeOutcome> DeclareCoreAsync(RealmLock realm, Guid gameInstanceId, string attackerUserId, SiegeDeclareRequest request)
     {
         if (!string.Equals(request.SharedContractVersion, MuggaLuggaTD.Shared.SharedContract.Version, StringComparison.Ordinal))
         {
@@ -141,15 +143,14 @@ public class WorldSiegeService
         }
 
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (instance == null || worldRow == null)
+        var world = await realm.LoadMapAsync();
+        if (instance == null || world == null)
             return new SiegeOutcome(SiegeError.WorldNotFound, Message: "World view data not found.");
 
         // Bring everything up to date first, so a siege that has just lapsed no longer counts
         // against "one per region" or "one per attacker".
         await AdvanceAsync(gameInstanceId);
 
-        var world = JsonNode.Parse(worldRow.GameData);
         var regionNode = WorldRegionBlob.FindRegion(world, request.RegionId);
         if (regionNode == null)
             return new SiegeOutcome(SiegeError.RegionNotFound, Message: "Region not found in this world.");
@@ -253,7 +254,10 @@ public class WorldSiegeService
     /// <para>Not self-harm: it pulls the fight forward to a time the defender is awake for, so they
     /// can see how it goes. The hold is frozen at this moment, with whatever they have mustered.</para>
     /// </summary>
-    public async Task<SiegeOutcome> DeclareReadyAsync(Guid gameInstanceId, string userId, Guid siegeId)
+    public Task<SiegeOutcome> DeclareReadyAsync(Guid gameInstanceId, string userId, Guid siegeId) =>
+        RealmLock.RunAsync(_context, gameInstanceId, _ => DeclareReadyCoreAsync(gameInstanceId, userId, siegeId));
+
+    private async Task<SiegeOutcome> DeclareReadyCoreAsync(Guid gameInstanceId, string userId, Guid siegeId)
     {
         await AdvanceAsync(gameInstanceId);
 
@@ -406,8 +410,12 @@ public class WorldSiegeService
     /// inside the window, and not implausibly fast - the same proof-of-attempt a dungeon claim needs.
     /// What stops a forged win being worth a region is everything before it.</para>
     /// </summary>
-    public async Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimAssaultAsync(
-        Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request)
+    public Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimAssaultAsync(
+        Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => ClaimAssaultCoreAsync(realm, gameInstanceId, userId, siegeId, request));
+
+    private async Task<(SiegeOutcome Outcome, SiegeAssaultResult? Result)> ClaimAssaultCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string userId, Guid siegeId, SiegeAssaultClaimRequest request)
     {
         if (!ContractMatches(request.SharedContractVersion))
             return (ContractMismatch(request.SharedContractVersion), null);
@@ -439,12 +447,11 @@ public class WorldSiegeService
             return (new SiegeOutcome(SiegeError.TooFast, Message: "That assault ended faster than it could be fought."), null);
         }
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        var world = row == null ? null : JsonNode.Parse(row.GameData);
+        var world = await realm.LoadMapAsync();
         var regionNode = WorldRegionBlob.FindRegion(world, siege.RegionId);
 
         // Re-validated against the live world: the region must still be the defender's to take.
-        if (row == null || regionNode == null
+        if (regionNode == null
             || !WorldRegionBlob.ReadRegion(regionNode).IsOwnedByPlayer(siege.DefenderUserId))
         {
             siege.State = SiegeState.Cancelled;
@@ -460,7 +467,7 @@ public class WorldSiegeService
 
         if (!request.Won)
         {
-            await RepelAsync(siege, row, world!, regionNode, now);
+            await RepelAsync(realm, siege, regionNode, now);
             return (new SiegeOutcome(SiegeError.None, await ToResponseAsync(siege, userId)),
                 new SiegeAssaultResult(siege.Id, siege.RegionId, siege.State.ToString(),
                     SeasonScoreRules.PointsFor(SeasonDeed.SiegeRepelled), 0));
@@ -476,7 +483,7 @@ public class WorldSiegeService
 
         siege.State = SiegeState.Won;
         siege.ResolvedAt = now;
-        await PersistWorldAsync(row, world!);
+        await realm.SaveMapAsync(_hubContext);
 
         _sessionLog.Log("SIEGE-WON",
             $"instance={gameInstanceId} siege={siege.Id} attacker={userId} defender={siege.DefenderUserId} " +
@@ -498,7 +505,7 @@ public class WorldSiegeService
     /// The defence held: the region's resolve rises and the defender is paid for it, and the army goes
     /// home Bloodied (BloodiedRules).
     /// </summary>
-    private async Task RepelAsync(Siege siege, WorldViewGameData row, JsonNode world, JsonNode regionNode, DateTime at)
+    private async Task RepelAsync(RealmLock realm, Siege siege, JsonNode regionNode, DateTime at)
     {
         var region = WorldRegionBlob.ReadRegion(regionNode);
         int resolve = WorldRegionBlob.SetResolve(regionNode, region.Resolve + SiegeAssaultRules.RepelResolveBonus);
@@ -507,7 +514,7 @@ public class WorldSiegeService
         siege.ResolvedAt = at;
         await AutoFightService.BloodyAsync(_context, siege.GameInstanceId, siege.AttackerUserId,
             MarchingArmy.ReadIds(siege.ArmyCharacterIdsJson), at);
-        await PersistWorldAsync(row, world);
+        await realm.SaveMapAsync(_hubContext);
 
         _sessionLog.Log("SIEGE-REPELLED",
             $"instance={siege.GameInstanceId} siege={siege.Id} attacker={siege.AttackerUserId} " +
@@ -517,18 +524,6 @@ public class WorldSiegeService
         await _warLog.RecordAsync(siege.GameInstanceId, WarLogKind.SiegeRepelled, siege.AttackerUserId,
             siege.DefenderUserId, siege.RegionId, $"resolve {region.Resolve} → {resolve}", at);
         await _seasons.AwardAsync(siege.GameInstanceId, siege.DefenderUserId, SeasonDeed.SiegeRepelled);
-    }
-
-    /// <summary>Writes the world back and tells the realm, the same way every server-applied change does.</summary>
-    private async Task PersistWorldAsync(WorldViewGameData row, JsonNode world)
-    {
-        row.GameData = world.ToJsonString();
-        row.UpdatedAt = DateTime.UtcNow;
-        await _context.SaveChangesAsync();
-
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hubContext.Clients.Group(row.GameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(row.GameInstanceId, payload, row.UpdatedAt));
     }
 
     private async Task<JsonNode?> LoadWorldAsync(Guid gameInstanceId, bool tracked)
@@ -560,6 +555,15 @@ public class WorldSiegeService
     /// </summary>
     public async Task<int> AdvanceAsync(Guid gameInstanceId)
     {
+        // Asked on every read of the sieges, the letters and the war log: the realm is held only while one is live.
+        if (!await _context.Sieges.AnyAsync(s => s.GameInstanceId == gameInstanceId
+                                                 && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault)))
+            return 0;
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => AdvanceCoreAsync(realm, gameInstanceId));
+    }
+
+    private async Task<int> AdvanceCoreAsync(RealmLock realm, Guid gameInstanceId)
+    {
         var live = await _context.Sieges
             .Where(s => s.GameInstanceId == gameInstanceId
                         && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault))
@@ -567,9 +571,7 @@ public class WorldSiegeService
 
         if (live.Count == 0) return 0;
 
-        var worldRow = await _context.WorldViewGameData.AsNoTracking()
-            .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
+        var world = await realm.LoadMapAsync();
         var allRegions = WorldRegionBlob.ReadAllRegions(world);
         var now = Now;
 
@@ -644,13 +646,10 @@ public class WorldSiegeService
 
         foreach (var siege in repelled)
         {
-            // Read tracked: a repel writes the region's resolve back to the world.
-            var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-            var liveWorld = row == null ? null : JsonNode.Parse(row.GameData);
-            var node = WorldRegionBlob.FindRegion(liveWorld, siege.RegionId);
-            if (row == null || node == null) continue;
+            var node = WorldRegionBlob.FindRegion(world, siege.RegionId);
+            if (node == null) continue;
 
-            await RepelAsync(siege, row, liveWorld!, node, siege.AssaultEndsAt + SiegeAssaultRules.ClaimGrace);
+            await RepelAsync(realm, siege, node, siege.AssaultEndsAt + SiegeAssaultRules.ClaimGrace);
         }
 
         return changed.Count + repelled.Count;
@@ -724,7 +723,7 @@ public class WorldSiegeService
     {
         var response = await ToResponseAsync(siege, requesterUserId: string.Empty);
 
-        await _hubContext.Clients.Group(siege.GameInstanceId.ToString())
-            .SendAsync("SiegeUpdated", response);
+        await _context.TellAsync(() => _hubContext.Clients.Group(siege.GameInstanceId.ToString())
+            .SendAsync("SiegeUpdated", response));
     }
 }

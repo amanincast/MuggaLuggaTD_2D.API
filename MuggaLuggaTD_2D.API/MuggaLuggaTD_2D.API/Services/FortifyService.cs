@@ -1,8 +1,7 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Hubs;
@@ -60,21 +59,26 @@ public class FortifyService
     }
 
     /// <summary>Starts the works: checks the region, pays the bill, marks the region for everyone to see.</summary>
-    public async Task<FortifyOutcome> BeginAsync(Guid gameInstanceId, string userId, string regionId)
+    public Task<FortifyOutcome> BeginAsync(Guid gameInstanceId, string userId, string regionId) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => BeginCoreAsync(realm, gameInstanceId, userId, regionId));
+
+    private async Task<FortifyOutcome> BeginCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string regionId)
     {
         await CompleteDueAsync(gameInstanceId);
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (row == null) return new FortifyOutcome(FortifyError.WorldNotFound, Message: "World view data not found.");
+        var world = await realm.LoadMapAsync();
+        if (world == null) return new FortifyOutcome(FortifyError.WorldNotFound, Message: "World view data not found.");
 
-        var world = JsonNode.Parse(row.GameData);
         var node = WorldRegionBlob.FindRegion(world, regionId);
         if (node == null) return new FortifyOutcome(FortifyError.RegionNotFound, Message: "Region not found in this world.");
         var region = WorldRegionBlob.ReadRegion(node);
 
-        bool besieged = await _context.Sieges.AnyAsync(s =>
-            s.GameInstanceId == gameInstanceId && s.RegionId == regionId
-            && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault));
+        // In a bases realm this raises the Keep, which waits for a faction's army too, like everything built there.
+        bool besieged = WorldRuleSets.IsBases(region)
+            ? await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId)
+            : await _context.Sieges.AnyAsync(s =>
+                s.GameInstanceId == gameInstanceId && s.RegionId == regionId
+                && (s.State == SiegeState.Mustering || s.State == SiegeState.Assault));
 
         var refusal = FortifyRules.Check(region, userId, besieged);
         if (refusal != FortifyRefusal.None)
@@ -91,7 +95,7 @@ public class FortifyService
         if (!paid.Succeeded) return new FortifyOutcome(FortifyError.CannotAfford, Message: paid.Message);
 
         var now = Clock();
-        var endsAt = now + FortifyRules.Duration;
+        var endsAt = now + FortifyRules.DurationFor(region, toLevel);
         WorldRegionBlob.SetFortifying(node, toLevel, endsAt);
 
         _context.RegionFortifications.Add(new RegionFortification
@@ -107,7 +111,7 @@ public class FortifyService
             State = FortificationState.UnderWay
         });
 
-        await PersistAndBroadcastAsync(row, world!);
+        await realm.SaveMapAsync(_hub);
         _sessionLog.Log("FORTIFY-BEGIN", $"user={userId} realm={gameInstanceId} region={regionId} {region.Entrenchment}->{toLevel} ends={endsAt:O}");
 
         return new FortifyOutcome(FortifyError.None, new FortifyResponse(
@@ -121,6 +125,16 @@ public class FortifyService
     /// </summary>
     public async Task<int> CompleteDueAsync(Guid gameInstanceId)
     {
+        // Asked on every read of the map: the realm is held only when something is due.
+        var asked = Clock();
+        if (!await _context.RegionFortifications.AnyAsync(f =>
+                f.GameInstanceId == gameInstanceId && f.State == FortificationState.UnderWay && f.CompletesAt <= asked))
+            return 0;
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => CompleteDueCoreAsync(realm, gameInstanceId));
+    }
+
+    private async Task<int> CompleteDueCoreAsync(RealmLock realm, Guid gameInstanceId)
+    {
         var now = Clock();
         var due = await _context.RegionFortifications
             .Where(f => f.GameInstanceId == gameInstanceId && f.State == FortificationState.UnderWay && f.CompletesAt <= now)
@@ -128,8 +142,7 @@ public class FortifyService
             .ToListAsync();
         if (due.Count == 0) return 0;
 
-        var row = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        var world = row == null ? null : JsonNode.Parse(row.GameData);
+        var world = await realm.LoadMapAsync();
         var finished = new List<RegionFortification>();
 
         foreach (var works in due)
@@ -162,8 +175,8 @@ public class FortifyService
             finished.Add(works);
         }
 
-        if (row != null && world != null && finished.Count > 0)
-            await PersistAndBroadcastAsync(row, world);
+        if (world != null && finished.Count > 0)
+            await realm.SaveMapAsync(_hub);
         else
             await _context.SaveChangesAsync();
 
@@ -204,16 +217,5 @@ public class FortifyService
     {
         context.RegionFortifications.RemoveRange(context.RegionFortifications.Where(f => f.GameInstanceId == realmId));
         return Task.CompletedTask;
-    }
-
-    private async Task PersistAndBroadcastAsync(WorldViewGameData row, JsonNode world)
-    {
-        row.GameData = world.ToJsonString();
-        row.UpdatedAt = Clock();
-        await _context.SaveChangesAsync();
-
-        var payload = JsonSerializer.Deserialize<object>(row.GameData) ?? new { };
-        await _hub.Clients.Group(row.GameInstanceId.ToString())
-            .SendAsync("WorldViewGameDataUpdated", new WorldViewGameDataUpdated(row.GameInstanceId, payload, row.UpdatedAt));
     }
 }

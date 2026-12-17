@@ -83,6 +83,7 @@ public class GoldService
                 .Where(g => g.GameInstanceId == gameInstanceId && members.Contains(g.UserId))
                 .ToListAsync();
 
+            long? counted = members.Count > rows.Count ? await CountFromAsync(gameInstanceId) : null;
             foreach (var userId in members)
             {
                 var row = rows.FirstOrDefault(g => g.UserId == userId);
@@ -92,7 +93,8 @@ public class GoldService
                     {
                         GameInstanceId = gameInstanceId,
                         UserId = userId,
-                        LastSettledAt = until
+                        LastSettledAt = until,
+                        ExperienceEarned = counted
                     };
                     _context.PlayerGold.Add(row);
                     rows.Add(row);
@@ -134,6 +136,31 @@ public class GoldService
 
         return balance;
     }
+
+    /// <summary>
+    /// Counts hero experience the server has just paid, towards what this player's heroes may hold. Call it wherever
+    /// experience is paid, with all of it, before the answer goes out: what is left out here is taken off the heroes at
+    /// their next save. Apart from <see cref="GrantAsync"/>, which does nothing for a fight too small to pay gold.
+    /// </summary>
+    public async Task AddExperienceAsync(Guid gameInstanceId, string userId, long experience)
+    {
+        if (experience <= 0 || string.IsNullOrEmpty(userId)) return;
+
+        await Concurrency.RetryAsync(_context, async () =>
+        {
+            await Concurrency.RefreshAsync<PlayerGold>(_context, g => g.GameInstanceId == gameInstanceId && g.UserId == userId);
+            var row = await FindOrCreateAsync(gameInstanceId, userId);
+            if (row.ExperienceEarned is { } earned) row.ExperienceEarned = earned + experience;
+            else if (_context.Entry(row).State == EntityState.Unchanged) return;   // nothing is counted in this realm
+
+            row.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+        });
+    }
+
+    /// <summary>What a purse made now starts counting experience from: 0 in a realm that has been fully reset, else null.</summary>
+    private async Task<long?> CountFromAsync(Guid gameInstanceId) =>
+        await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0) ? 0 : null;
 
     /// <summary>
     /// Pays gold that changed hands rather than gold the game made: a Bazaar sale collected, or a
@@ -240,7 +267,8 @@ public class GoldService
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LastSettledAt = DateTime.UtcNow
+            LastSettledAt = DateTime.UtcNow,
+            ExperienceEarned = await CountFromAsync(gameInstanceId)
         };
 
         _context.PlayerGold.Add(row);

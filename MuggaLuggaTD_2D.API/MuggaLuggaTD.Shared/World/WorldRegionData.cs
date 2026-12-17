@@ -58,6 +58,12 @@ namespace MuggaLuggaTD.Shared.World
         public int Entrenchment;
 
         /// <summary>
+        /// What the holder's walls, towers and traps add to its defence (<see cref="Gameplay.DefenceRules.Built"/>), written by the
+        /// server from the region's buildings. 0 with none, and always under <see cref="WorldRuleSets.Today"/>.
+        /// </summary>
+        public int Built;
+
+        /// <summary>
         /// The level works under way will raise it to, or 0 when there are none. Written by the server
         /// when the works start and cleared when they finish or the region changes hands, so every
         /// player sees the scaffolding.

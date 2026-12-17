@@ -133,9 +133,8 @@ public class PlayerSaveValidator
     /// rating. There was no bound to check against until the experience curve gained a cap; now there
     /// is one, so the save is held to it.</para>
     ///
-    /// <para>This bounds the <i>ceiling</i>, not the climb - a save can still claim level 30 without
-    /// having earned it, because the server does not yet track how much experience it granted. That
-    /// needs the same grant ledger the equipment gap is waiting on.</para>
+    /// <para>This bounds the <i>ceiling</i>, not the climb. In a realm that has had a full reset the climb is held too
+    /// (<see cref="HeroLevels.HoldTo"/>).</para>
     /// </summary>
     public LevelClampResult ClampLevels(JsonNode? save)
     {
@@ -149,7 +148,7 @@ public class PlayerSaveValidator
         {
             if (character is not JsonObject characterObject) continue;
 
-            var level = ReadLong(characterObject["Level"]);
+            var level = HeroLevels.Number(characterObject["Level"]);
             if (level == null) continue;
 
             if (level > highest) highest = level.Value;
@@ -290,9 +289,6 @@ public class PlayerSaveValidator
     /// <summary>Materials are ItemTypes.Material (14), whatever else the client wrote on them.</summary>
     private static bool IsMaterial(JsonObject item)
         => ReadInt(item["ItemType"]) == (int)Enums.ItemTypes.Material;
-
-    private static long? ReadLong(JsonNode? node)
-        => node is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
 
     private static int? ReadInt(JsonNode? node)
         => node is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;

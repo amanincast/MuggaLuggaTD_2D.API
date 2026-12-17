@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.DTOs;
@@ -18,16 +19,20 @@ public partial class WorldPveService
     /// player's, the site held, and a company of theirs standing at it. The lair waits for the rest. There is no
     /// lockout: a lost fight costs nothing and may be tried again at once (row 6).
     /// </summary>
-    public async Task<(PveOutcome Outcome, Guid RunId, HordeEncounterDto? Encounter)> BeginHordeAsync(
-        Guid gameInstanceId, string userId, PveBeginRequest request)
+    /// <remarks>It counts a try at the lair on the map, so it holds the realm: taken before the player's begin lock.</remarks>
+    public Task<(PveOutcome Outcome, Guid RunId, HordeEncounterDto? Encounter)> BeginHordeAsync(
+        Guid gameInstanceId, string userId, PveBeginRequest request) =>
+        RealmLock.RunAsync(_context, gameInstanceId, realm => BeginHordeCoreAsync(realm, gameInstanceId, userId, request));
+
+    private async Task<(PveOutcome Outcome, Guid RunId, HordeEncounterDto? Encounter)> BeginHordeCoreAsync(
+        RealmLock realm, Guid gameInstanceId, string userId, PveBeginRequest request)
     {
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, Guid.Empty, null);
 
-        var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (worldRow == null)
+        var world = await realm.LoadMapAsync();
+        if (world == null)
             return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), Guid.Empty, null);
-        var world = JsonNode.Parse(worldRow.GameData);
 
         string? target = HordeRules.TargetOf(request.SiteId);
         var resolved = WorldRegionBlob.ResolveSite(world, target);
@@ -72,13 +77,9 @@ public partial class WorldPveService
         // warlord eases (HordeRules.LairEase). Counted here, as a loss is never reported, only a win claimed.
         if (HordeRules.IsLair(resolved.Region, layout, target))
         {
-            var tracked = await _context.WorldViewGameData.FirstAsync(w => w.GameInstanceId == gameInstanceId);
-            var live = JsonNode.Parse(tracked.GameData)!;
-            var liveSite = WorldRegionBlob.ResolveSite(live, target)!;
-            WorldRegionBlob.TryLair(liveSite.RegionNode, userId);
-            tracked.GameData = live.ToJsonString();
-            tracked.UpdatedAt = DateTime.UtcNow;
-            resolved = WorldRegionBlob.ResolveSite(live, target)!;
+            WorldRegionBlob.TryLair(resolved.RegionNode, userId);
+            await realm.SaveMapAsync(hub: null);
+            resolved = WorldRegionBlob.ResolveSite(world, target)!;
         }
         await _context.SaveChangesAsync();
 
@@ -110,18 +111,17 @@ public partial class WorldPveService
     /// broadcast as any change to the land is.
     /// </summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimHordeAsync(
-        Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
+        RealmLock realm, Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         var now = DateTime.UtcNow;
         await TakeRunAsync(run, now);
 
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        if (worldRow == null)
+        var world = await realm.LoadMapAsync();
+        if (world == null)
         {
             await _context.SaveChangesAsync();
             return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null, null);
         }
-        var world = JsonNode.Parse(worldRow.GameData);
         string? target = HordeRules.TargetOf(run.LocationId);
         var resolved = WorldRegionBlob.ResolveSite(world, target);
         if (resolved == null)
@@ -340,13 +340,12 @@ public partial class WorldPveService
     /// goes back for the caller to persist and broadcast.
     /// </summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimPackAsync(
-        Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
+        RealmLock realm, Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         await TakeRunAsync(run, DateTime.UtcNow);
 
-        var worldRow = await _context.WorldViewGameData.FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         string? packId = HordeRules.PackOf(run.LocationId);
-        var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
+        var world = await realm.LoadMapAsync();
         var regionNode = world == null ? null : WorldRegionBlob.FindRegion(world, SiteSpec.RegionIdOf(packId));
         if (regionNode == null || packId == null)
         {
