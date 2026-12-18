@@ -1,0 +1,217 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Enums;
+using MuggaLuggaTD.Shared.World;
+
+namespace MuggaLuggaTD.Shared.Gameplay
+{
+    /// <summary>
+    /// The Sovereign Beyond (design riftborn-world §9, Unity repo; next-direction #22), the realm's own foe at the centre of the
+    /// Riftborn's world: when it wakes, how much the realm must take off it, how often a player may try, and how far the server
+    /// believes what a client says it did. The fight's own numbers (half damage, the pulses) are in <see cref="RiftbornWorldRules"/>.
+    ///
+    /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), measured in step 1 (§7.1): what a level 30
+    /// party in Legendary gear takes off it before it falls. A player's <b>fair share</b> is twenty of them.</para>
+    /// Pure functions: both sides ask here.
+    /// </summary>
+    public static class SovereignRules
+    {
+        public const string Name = "The Sovereign Beyond";
+
+        /// <summary>Where it is fought. Not a place on a road, nor one of the gate's.</summary>
+        public static readonly string SiteId = OtherWorldRules.Id(OtherWorld.Riftborn) + ":sovereign";
+
+        public static bool IsSite(string siteId) => string.Equals(siteId, SiteId, StringComparison.Ordinal);
+
+        /// <summary>What one waking's fight is drawn from: the same for everyone in the realm.</summary>
+        public static string Key(string realmId, int season, int number) =>
+            $"riftborn-sovereign:{(realmId ?? "").ToLowerInvariant()}:{season}:{number}";
+
+        // -----------------------------------------------------------------
+        // The pool (§9.1)
+        // -----------------------------------------------------------------
+
+        /// <summary>The damage of one good attempt, as it lands: after the half it lets through (§7.1).</summary>
+        public const long GoodAttempt = 15_000;
+
+        /// <summary>The good attempts the pool holds for each player counted.</summary>
+        public const int GoodAttemptsEach = 20;
+
+        /// <summary>One player's fair share of a waking.</summary>
+        public const long FairShare = GoodAttempt * GoodAttemptsEach;
+
+        /// <summary>Only a player seen this recently is counted.</summary>
+        public static readonly TimeSpan SeenWithin = TimeSpan.FromDays(3);
+
+        /// <summary>How many players a waking counts: those who finished their road, or half of those past the trial if that is more.</summary>
+        public static int Counted(int finished, int pastTrial) => Math.Max(1, Math.Max(finished, pastTrial / 2));
+
+        public static long Pool(int counted) => FairShare * Math.Max(1, counted);
+
+        /// <summary>The share of the pool still standing, 0 to 1.</summary>
+        public static double Standing(long pool, long left) => pool <= 0 ? 0 : Math.Max(0, Math.Min(1, left / (double)pool));
+
+        /// <summary>What it does now, for the whole realm (§9.2): 1 above two thirds of the pool, 2 below, 3 in the last third.</summary>
+        public static int Phase(long pool, long left) => BossRules.PhaseFor((float)Standing(pool, left));
+
+        // -----------------------------------------------------------------
+        // Its weeks (§9.1, §9.3)
+        // -----------------------------------------------------------------
+
+        /// <summary>From one waking to the next day it may wake.</summary>
+        public static readonly TimeSpan Week = TimeSpan.FromDays(7);
+
+        /// <summary>It does not wake in the last of a season.</summary>
+        public static readonly TimeSpan NoWakingBefore = TimeSpan.FromDays(2);
+
+        /// <summary>Whether it may wake at <paramref name="at"/> in a season that ends at <paramref name="seasonEnds"/>.</summary>
+        public static bool MayWake(DateTime at, DateTime seasonEnds) => at <= seasonEnds - NoWakingBefore;
+
+        /// <summary>The next day to wake: a week after it last woke, or after it last went on. <paramref name="weeks"/>: how often it has.</summary>
+        public static DateTime NextDay(DateTime wokeAt, int weeks) => wokeAt + TimeSpan.FromTicks(Week.Ticks * (Math.Max(0, weeks) + 1));
+
+        /// <summary>
+        /// The pool when it still stands after a week: what is left is cut to what those who have finished their road could do, if
+        /// that is less, so a few finishers in a big realm can bring it down. The pool is cut by as much, so what was taken off it
+        /// stays what was taken. Never to nothing: it falls to a blow.
+        /// </summary>
+        public static (long Pool, long Left) AfterAWeek(long pool, long left, int finished)
+        {
+            long kept = Math.Min(left, Pool(finished));
+            return (pool - (left - kept), kept);
+        }
+
+        /// <summary>
+        /// The pool and what is left of it once fewer players would be counted (one left the realm). It never grows, and what was
+        /// taken off it stays taken.
+        /// </summary>
+        public static (long Pool, long Left) Shrunk(long pool, long left, int counted)
+        {
+            long smaller = Pool(counted);
+            if (smaller >= pool) return (pool, left);
+            if (left <= 0) return (smaller, 0);
+            return (smaller, Math.Max(1, Math.Min(left, smaller - (pool - left))));
+        }
+
+        /// <summary>How strong it stands in its fight: tier VIII's, and a level more (+20% health, +12% damage) each time it has woken.</summary>
+        public static RiftbornWorldRules.Strength StrengthOf(int number)
+        {
+            var first = RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
+            return new RiftbornWorldRules.Strength(first.Level, first.Empower + Math.Max(0, number - 1), first.Modifiers, first.Signatures);
+        }
+
+        /// <summary>
+        /// How much of a blow on waking <paramref name="number"/> counts, beside one on the first. Its health is the realm's pool,
+        /// set afresh each time, so the health it gains shows here: the same blows take less of it.
+        /// </summary>
+        public static double BlowCounts(int number) => StrengthOf(1).HealthFactor / (double)StrengthOf(number).HealthFactor;
+
+        // -----------------------------------------------------------------
+        // Attempts (§9.2)
+        // -----------------------------------------------------------------
+
+        public const int AttemptsPerWindow = 3;
+
+        /// <summary>The window's clock starts with its first attempt. What was not used in it does not add up.</summary>
+        public static readonly TimeSpan Window = TimeSpan.FromHours(8);
+
+        /// <summary>
+        /// How many attempts a player has now, and when they have all of them again (null when none is spent), from when their
+        /// attempts of this waking began.
+        /// </summary>
+        public static (int Left, DateTime? AllAgainAt) Attempts(IEnumerable<DateTime> began, DateTime now)
+        {
+            DateTime? start = null;
+            int used = 0;
+            foreach (var at in (began ?? Enumerable.Empty<DateTime>()).OrderBy(a => a))
+            {
+                if (start == null || at >= start.Value + Window) (start, used) = (at, 0);
+                used++;
+            }
+            if (start == null || now >= start.Value + Window) return (AttemptsPerWindow, null);
+            return (Math.Max(0, AttemptsPerWindow - used), start.Value + Window);
+        }
+
+        /// <summary>How often the client says how far it has come.</summary>
+        public const int ReportEverySeconds = 30;
+
+        /// <summary>The server ends an attempt itself after this, with what it has.</summary>
+        public static readonly TimeSpan AttemptEndsAfter = TimeSpan.FromMinutes(8);
+
+        // -----------------------------------------------------------------
+        // What the server believes (§9.4)
+        // -----------------------------------------------------------------
+
+        /// <summary>One attempt counts for at most this many good attempts...</summary>
+        public const double MostGoodAttempts = 3;
+
+        /// <summary>...and for less when it was shorter than this: about as long as a party stands.</summary>
+        public const double FullAfterSeconds = 90;
+
+        /// <summary>One player counts for at most this many players' shares in a week of a waking.</summary>
+        public const double MostShares = 3;
+
+        /// <summary>The most one attempt can have done <paramref name="seconds"/> after it began.</summary>
+        public static long MostBy(double seconds, double mostGoodAttempts = MostGoodAttempts) =>
+            (long)(GoodAttempt * Math.Max(0, mostGoodAttempts) * Math.Max(0, Math.Min(1, seconds / FullAfterSeconds)));
+
+        /// <summary>The most one player can take off it in a week of a waking.</summary>
+        public static long MostByPlayer(double mostShares = MostShares) => (long)(FairShare * Math.Max(0, mostShares));
+
+        // -----------------------------------------------------------------
+        // What it pays (§9.2, §9.3) <i>(tune)</i>
+        // -----------------------------------------------------------------
+
+        public const int ShardsPerGoodAttempt = 3, MostShards = 9;
+
+        /// <summary>The Rift Shards an attempt pays when it ends: three a good attempt, one at least for a tenth of one.</summary>
+        public static int Shards(long damage)
+        {
+            if (damage < GoodAttempt / 10) return 0;
+            return Math.Max(1, Math.Min(MostShards, (int)Math.Round(ShardsPerGoodAttempt * damage / (double)GoodAttempt)));
+        }
+
+        /// <summary>The best piece of the chest its fall gives whoever hurt it, by their part; null for who did nothing.</summary>
+        public static ItemRarityTypes? ChestRarity(long amount)
+        {
+            if (amount <= 0) return null;
+            if (amount >= FairShare) return ItemRarityTypes.Celestial;
+            if (amount >= FairShare / 2) return ItemRarityTypes.Legendary;
+            return amount >= GoodAttempt ? ItemRarityTypes.Rare : ItemRarityTypes.Magic;
+        }
+
+        /// <summary>The lowest gear tier of every piece in that chest (§8): above its difficulty on purpose.</summary>
+        public const int LowestGearTier = 9;
+
+        public const double MostPoints = 300;
+
+        /// <summary>Season points for a player's part in a waking: all of them for a fair share.</summary>
+        public static double Points(long amount) => Math.Round(MostPoints * Math.Max(0, Math.Min(1, amount / (double)FairShare)), 1);
+
+        /// <summary>The leg armour asks for at least this much of a waking: half a good attempt.</summary>
+        public const long LeastForInfluence = GoodAttempt / 2;
+
+        public const double InfluenceChance = 0.25;
+
+        /// <summary>
+        /// Whether a chest holds its leg armour: always in the first that earns it each season, then when <paramref name="roll"/>
+        /// (0 to 1) falls under the chance. Never for less than half a good attempt.
+        /// </summary>
+        public static bool HoldsInfluence(long amount, bool hadOneThisSeason, double roll) =>
+            amount >= LeastForInfluence && (!hadOneThisSeason || roll < InfluenceChance);
+
+        /// <summary>The leg armour itself: at level 30, Celestial or better, of the chest's lowest gear tier. Null when no template fits.</summary>
+        public static StateManagement.Models.ItemSaveData Piece(IList<ItemTemplate> templates, Random random) =>
+            BossInfluenceRules.MakeWith(BossInfluenceRules.OfRiftbornTier(RiftbornWorldRules.SovereignTier), RiftbornWorldRules.PrizeLevel,
+                templates, BossInfluenceRules.RollFrom(ItemRarityTypes.Celestial, random), random, LowestGearTier);
+
+        // -----------------------------------------------------------------
+        // Its ground
+        // -----------------------------------------------------------------
+
+        public static BiomeType Land(string key) => RiftbornWorldRules.GateLand(key);
+        public static BiomeType Donor(string key) => RiftbornWorldRules.GateDonor(key);
+        public static List<RiftMutator> Modifiers(string key) => RiftbornWorldRules.Modifiers(key, RiftbornWorldRules.SovereignTier);
+    }
+}

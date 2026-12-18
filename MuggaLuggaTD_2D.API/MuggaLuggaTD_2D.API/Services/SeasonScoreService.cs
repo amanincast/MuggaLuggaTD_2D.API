@@ -205,6 +205,19 @@ public class SeasonScoreService
         });
     }
 
+    /// <summary>As above, for one deed of many players: the realm is brought up to date once, not once for each.</summary>
+    public async Task AwardManyAsync(Guid gameInstanceId, IReadOnlyCollection<(string UserId, double Points)> awards, SeasonDeed deed)
+    {
+        var due = awards.Where(a => a.Points > 0 && !string.IsNullOrEmpty(a.UserId)).ToList();
+        if (due.Count == 0) return;
+        await SettleAllAsync(gameInstanceId);
+        await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
+        {
+            foreach (var (user, points) in due) await AwardNowAsync(gameInstanceId, user, deed, points);
+            return true;
+        });
+    }
+
     private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points)
     {
         await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
@@ -220,7 +233,7 @@ public class SeasonScoreService
         score.SettledPoints += points;
         if (deed == SeasonDeed.SiteCleared || deed == SeasonDeed.RiftSealed || deed == SeasonDeed.BountyClaimed
             || deed == SeasonDeed.RealmGoalReached || deed == SeasonDeed.RegionCleansed || deed == SeasonDeed.DelveBossDefeated
-            || deed == SeasonDeed.RiftbornRegionFreed)
+            || deed == SeasonDeed.RiftbornRegionFreed || deed == SeasonDeed.SovereignHurt)
             score.ClearingPoints += points;
         else score.RaidingPoints += points;
 
@@ -594,6 +607,10 @@ public class SeasonScoreService
 
         if (!alreadyRecorded)
         {
+            // A Sovereign still standing pays for what was done to it before anyone is ranked: the usual award refuses anything
+            // after the bell (riftborn-world §9.3).
+            await SovereignService.ScoreStandingAsync(_context, _sessionLog, instance.Id, closing, scores);
+
             // Players and factions are ranked in one table (season-end.md §2): a faction that out-held
             // everyone takes the realm, and nobody is crowned that season.
             var factions = await _context.FactionSeasonScores
@@ -691,6 +708,8 @@ public class SeasonScoreService
         instance.SeasonStartedAt = DateTime.UtcNow;
         instance.UpdatedAt = DateTime.UtcNow;
 
+        // Attempts at the Sovereign still open are owed their shards (their rows go with ResetRealm below).
+        await SovereignService.PayOpenAsync(_context, _sessionLog, instance.Id);
         _context.PveRuns.RemoveRange(_context.PveRuns.Where(r => r.GameInstanceId == instance.Id));
         _context.RegionRaids.RemoveRange(_context.RegionRaids.Where(r => r.GameInstanceId == instance.Id));
         // The new world's site ids would otherwise inherit last season's lockouts and reward windows.

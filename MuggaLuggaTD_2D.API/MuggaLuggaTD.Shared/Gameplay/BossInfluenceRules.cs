@@ -28,7 +28,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The land whose boss leaves it: the Earth Kingdom's delve, or the Riftborn's world (riftborn-world §8).</summary>
         public OtherWorld World { get; }
 
-        /// <summary>For the Riftborn's lords: the road tier whose lords leave it (5 to 7); 0 for the delve's bosses.</summary>
+        /// <summary>For the Riftborn's lords: the tier whose lords leave it (5 to 7, 8 for the Sovereign); 0 for the delve's bosses.</summary>
         public int RiftbornTier { get; }
 
         /// <summary>A delve stratum boss's influence.</summary>
@@ -108,6 +108,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>...for this share of the wearer's last landed hit.</summary>
         public const float EchoShare = 0.60f;
 
+        // The Sovereign's own (riftborn-world §8), on the one slot left but the rings.
+        public const string LongVigil = "long-vigil";
+
+        /// <summary>Long Vigil: for every this many seconds a boss has stood in the fight... <i>(tune)</i></summary>
+        public const float VigilEvery = 4f;
+        /// <summary>...the wearer deals it this much more...</summary>
+        public const float VigilStep = 0.01f;
+        /// <summary>...up to this much.</summary>
+        public const float VigilMost = 0.30f;
+
+        /// <summary>How much more its wearer deals a boss that has stood for <paramref name="seconds"/>: 0 to <see cref="VigilMost"/>.</summary>
+        public static float VigilBonus(float seconds) =>
+            Math.Min(VigilMost, VigilStep * (float)Math.Floor(Math.Max(0f, seconds) / VigilEvery));
+
         /// <summary>Tremor Step: a dodge leaves a ring this wide (world units)...</summary>
         public const float TremorRadius = 2.5f;
         /// <summary>...slowing foes in it by this share...</summary>
@@ -131,9 +145,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 $"A blow that would fell you steps you out of the world for {StepAsideSeconds:0} s instead. Once a fight."),
             new BossInfluence(DodgeEcho, ItemTypes.Cape, 7, "Influence of the Inner Lords",
                 $"Your dodge leaves an echo that strikes where you stood for {Percent(EchoShare)} of your last hit."),
+            new BossInfluence(LongVigil, ItemTypes.LegArmor, 8, "Influence of the Sovereign Beyond",
+                $"You deal a boss {Percent(VigilStep)} more for every {VigilEvery:0} s it has stood, up to {Percent(VigilMost)}."),
         };
 
-        /// <summary>The influence the Riftborn's lords of this road tier leave (5 to 7), or null.</summary>
+        /// <summary>The influence the Riftborn's lords of this road tier leave (5 to 7), or the Sovereign (8); or null.</summary>
         public static BossInfluence OfRiftbornTier(int tier) => All.FirstOrDefault(i => i.World == OtherWorld.Riftborn && i.RiftbornTier == tier);
 
         /// <summary>

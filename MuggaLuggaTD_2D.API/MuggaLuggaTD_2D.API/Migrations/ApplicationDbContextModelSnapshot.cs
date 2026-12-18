@@ -2726,6 +2726,59 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("RiftContributions");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("BeganAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReportedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Shards")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long>("Total")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<Guid>("WakingId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("WakingId", "UserId", "BeganAt");
+
+                    b.ToTable("RiftbornAttempts");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornRegion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2782,6 +2835,66 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("RiftbornRegions");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Amount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.Property<int>("Attempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("ChestOpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short?>("ChestRarity")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("HoldsInfluence")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<Guid>("WakingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Week")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<long>("WeekAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WakingId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("RiftbornShares");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornTraveller", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2828,6 +2941,60 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .IsUnique();
 
                     b.ToTable("RiftbornTravellers");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornWaking", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CountedJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FellAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Left")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PlayersCounted")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Pool")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Weeks")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime>("WokeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "Number")
+                        .IsUnique();
+
+                    b.ToTable("RiftbornWakings");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SeasonResult", b =>
@@ -4081,6 +4248,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornAttempt", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.RiftbornWaking", "Waking")
+                        .WithMany()
+                        .HasForeignKey("WakingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Waking");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornRegion", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.RiftbornTraveller", "Traveller")
@@ -4092,7 +4270,29 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("Traveller");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornShare", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.RiftbornWaking", "Waking")
+                        .WithMany()
+                        .HasForeignKey("WakingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Waking");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornTraveller", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RiftbornWaking", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
                         .WithMany()

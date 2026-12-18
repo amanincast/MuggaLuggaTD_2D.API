@@ -435,6 +435,17 @@ public class LetterService
                     flagged.Add(letter.Id);
         }
 
+        // The Sovereign's fall, until its chest is opened (riftborn-world §9.3). The chest goes with the season.
+        var fallen = candidates.Where(l => l.SubjectId != null && l.Kind == nameof(LetterKind.SovereignFell)).ToList();
+        if (fallen.Count > 0)
+        {
+            var shut = (await _context.RiftbornShares.AsNoTracking()
+                .Where(s => s.UserId == userId && s.Waking.GameInstanceId == gameInstanceId && s.ChestRarity != null && s.ChestOpenedAt == null)
+                .Select(s => s.WakingId).ToListAsync()).Select(w => w.ToString()).ToHashSet();
+            foreach (var letter in fallen)
+                if (shut.Contains(letter.SubjectId!)) flagged.Add(letter.Id);
+        }
+
         // The horde (Reclaiming phase 3): a gathering while it gathers, fallen land while it stays overrun.
         var horde = candidates.Where(l => l.RegionId != null && l.SubjectId != null &&
             (l.Kind == nameof(LetterKind.HordeGathers) || l.Kind == nameof(LetterKind.RegionFell))).ToList();

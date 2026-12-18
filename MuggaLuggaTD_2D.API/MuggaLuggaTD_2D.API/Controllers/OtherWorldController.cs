@@ -25,10 +25,12 @@ public class OtherWorldController : ControllerBase
     private readonly ItemLedgerService _items;
     private readonly IGameContentProvider _content;
     private readonly RiftbornWorldService _riftborn;
+    private readonly SovereignService _sovereign;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
-        DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn)
+        DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn, SovereignService sovereign)
     {
+        _sovereign = sovereign;
         _riftborn = riftborn;
         _worlds = worlds;
         _items = items;
@@ -144,6 +146,61 @@ public class OtherWorldController : ControllerBase
     }
 
     // -----------------------------------------------------------------
+    // The Sovereign Beyond (next-direction #22). An attempt is begun through pve/begin at world:riftborn:sovereign; what it does is
+    // reported here, and it is never claimed.
+    // -----------------------------------------------------------------
+
+    /// <summary>The Sovereign's pool, for any member of the realm, with your own part and attempts.</summary>
+    [HttpGet("riftborn/sovereign")]
+    public async Task<ActionResult<RiftbornSovereignDto>> Sovereign(Guid gameInstanceId)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        return Ok(await _sovereign.ViewAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>
+    /// How far your attempt has come. It names the run its begin gave, which checked the shared rules' version: one already being
+    /// fought when the server is updated is still heard.
+    /// </summary>
+    [HttpPost("riftborn/sovereign/report")]
+    public async Task<ActionResult<SovereignReportResponse>> ReportSovereign(Guid gameInstanceId, [FromBody] SovereignReportRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (request == null) return BadRequest();
+        var (error, response) = await _sovereign.ReportAsync(gameInstanceId, userId, request.RunId, request.Total, request.Final);
+        return error == SovereignError.None ? Ok(response) : NotFound(new { message = "No such attempt of yours." });
+    }
+
+    /// <summary>Opens your chest from the Sovereign's fall, of this season's waking <paramref name="number"/>.</summary>
+    [HttpPost("riftborn/sovereign/chest/{number:int}")]
+    public async Task<ActionResult<SovereignChestResponse>> OpenSovereignChest(Guid gameInstanceId, int number)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        var (error, chest) = await _sovereign.OpenChestAsync(gameInstanceId, userId, number);
+        return error switch
+        {
+            SovereignError.None => Ok(chest),
+            SovereignError.NoChest => NotFound(new { message = "You have no chest from that fall." }),
+            _ => StatusCode(500, new { message = "The chest held nothing." }),
+        };
+    }
+
+    /// <summary>Debug: wakes the Sovereign, sets what is left of it, gives your attempts back, or lets a week pass.</summary>
+    [HttpPost("riftborn/debug/sovereign")]
+    public async Task<ActionResult<RiftbornSovereignDto>> DebugSovereign(Guid gameInstanceId, [FromBody] SovereignDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (request == null) return BadRequest();
+        await _sovereign.DebugAsync(gameInstanceId, userId, request);
+        return Ok(await _sovereign.ViewAsync(gameInstanceId, userId));
+    }
+
+    // -----------------------------------------------------------------
     // The delve (earth-kingdom #3). Its legs are fought through pve/begin and pve/claim at world:earth:{depth}.
     // -----------------------------------------------------------------
 
@@ -198,7 +255,10 @@ public class OtherWorldController : ControllerBase
         var influence = BossInfluenceRules.OfRiftbornTier(request?.Tier ?? 0);
         if (influence == null) return BadRequest("No Riftborn lord leaves an influence at that tier.");
         int tier = influence.RiftbornTier;
-        var piece = RiftbornWorldRules.LordPiece(tier, 1, _content.DroppableItems.ToList(), Random.Shared);
+        var templates = _content.DroppableItems.ToList();
+        var piece = tier == RiftbornWorldRules.SovereignTier
+            ? SovereignRules.Piece(templates, Random.Shared)
+            : RiftbornWorldRules.LordPiece(tier, 1, templates, Random.Shared);
         if (piece == null) return NotFound();
         await _items.GrantAsync(gameInstanceId, userId, new[] { piece }, $"riftborn-debug influence tier={tier}");
         return Ok(piece);

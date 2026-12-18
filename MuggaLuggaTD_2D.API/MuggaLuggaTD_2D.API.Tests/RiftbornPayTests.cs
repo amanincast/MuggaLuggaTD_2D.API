@@ -154,7 +154,7 @@ public class RiftbornPayTests
     {
         for (int look = 0; look < 4; look++)
             Assert.DoesNotContain(BossInfluenceRules.PoolOf(look), i => i.World == OtherWorld.Riftborn);
-        Assert.Null(BossInfluenceRules.OfRiftbornTier(8));   // the Sovereign's is step 5's
+        Assert.Null(BossInfluenceRules.OfRiftbornTier(4));
     }
 
     [Theory]
