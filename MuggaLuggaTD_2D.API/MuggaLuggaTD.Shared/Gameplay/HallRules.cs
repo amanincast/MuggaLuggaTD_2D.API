@@ -104,6 +104,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             !HasFocus(subject) || !FocusesOf(subject).Contains(focus) ? null
             : subject == StudySubject.ClassDamage ? Classes[focus - 1] : ((AffinityTypes)focus).ToString();
 
+        /// <summary>What a subject of one thing strengthens, "Warriors' damage" / "Fire damage"; any other subject's name.</summary>
+        public static string NameOf(StudySubject subject, int focus) =>
+            !(FocusName(subject, focus) is string of) ? NameOf(subject) : subject == StudySubject.ClassDamage ? of + "s' damage" : of + " damage";
+
         /// <summary>The focus a study of <paramref name="subject"/> keeps: <paramref name="focus"/>, or 0 for a subject without one.</summary>
         public static int FocusOf(StudySubject subject, int focus) => HasFocus(subject) ? focus : 0;
 
@@ -143,7 +147,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>"Workers' output +9%" / "Building and mending cost -6%" / "Warriors' damage +6%" / "Fire damage +6%".</summary>
         public static string Describe(StudySubject subject, int level, int focus = -1) =>
             subject == StudySubject.None ? NameOf(subject)
-            : $"{(FocusName(subject, focus) is string of ? subject == StudySubject.ClassDamage ? $"{of}s' damage" : $"{of} damage" : NameOf(subject))} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
+            : $"{NameOf(subject, focus)} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
 
         // ------------------------------------------------ over time
 

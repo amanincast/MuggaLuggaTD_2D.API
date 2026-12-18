@@ -80,9 +80,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (Experience > 0) yield return $"{HallRules.NameOf(StudySubject.Experience)} +{Experience}%";
             if (Luck > 0) yield return $"{HallRules.NameOf(StudySubject.Luck)} +{Luck}%";
             foreach (var one in Classes ?? new List<RunStudyFocus>())
-                yield return $"{HallRules.FocusName(StudySubject.ClassDamage, one.Focus)}s' damage +{one.Percent}%";
+                yield return $"{HallRules.NameOf(StudySubject.ClassDamage, one.Focus)} +{one.Percent}%";
             foreach (var one in Affinities ?? new List<RunStudyFocus>())
-                yield return $"{HallRules.FocusName(StudySubject.AffinityDamage, one.Focus)} damage +{one.Percent}%";
+                yield return $"{HallRules.NameOf(StudySubject.AffinityDamage, one.Focus)} +{one.Percent}%";
         }
     }
 }
