@@ -151,6 +151,8 @@ public class RealmDepartureService
         // Or they would come back as a new player at their old depth.
         _context.PlayerDelves.RemoveRange(_context.PlayerDelves.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Their road with them (the regions cascade from the traveller, but say so: not every store cascades what it hasn't loaded).
+        // A road walked takes its banner off the realm's star map (#20): told once the leaving is saved.
+        bool hadRoad = await _context.RiftbornTravellers.AnyAsync(t => t.GameInstanceId == id && t.UserId == userId && t.Road > 0);
         _context.RiftbornRegions.RemoveRange(_context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == id && r.Traveller.UserId == userId));
         _context.RiftbornTravellers.RemoveRange(_context.RiftbornTravellers.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.AutoFightReports.RemoveRange(_context.AutoFightReports.Where(r => r.GameInstanceId == id && r.UserId == userId));
@@ -182,6 +184,7 @@ public class RealmDepartureService
         _context.PlayerGameData.RemoveRange(_context.PlayerGameData.Where(r => r.GameInstanceId == id && r.UserId == userId));
 
         await _context.SaveChangesAsync();
+        if (hadRoad) await RiftbornWorldService.TellStarAsync(_context, _hub, id, await RiftbornWorldService.SeasonAsync(_context, id));
 
         if (_gold != null)
         {

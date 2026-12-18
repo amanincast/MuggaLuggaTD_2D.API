@@ -215,20 +215,21 @@ public class OtherWorldTests : IDisposable
     }
 
     [Fact]
-    public async Task TheUnlockOutlastsTheSeason_AndSoDoesACompanyAbroad()
+    public async Task TheSeasonsEnd_LocksTheWorldAgain_AndBringsTheCompanyHome()
     {
-        // Mike, 2026-12-06 (Q1): once open, a world stays open. Nothing at the season's end touches the record, which
-        // names no region of the old map; a company abroad stands on no region either, so the new map cannot strand it.
+        // Mike, 2026-12-18 (long-road §8, replacing 2026-12-06 Q1): each season a world is earned again.
         var (instance, _, company) = await SeedAsync();
         await Parties.PortalAsync(instance, TestIds.Player, company, Earth);
 
         await AutoFightService.ResetRealmAsync(_db, instance);
+        await PartyService.ResetRealmAsync(_db, instance, 2);
         await FirstStepsService.ResetRealmAsync(_db, instance);
         await QuestService.ResetRealmAsync(_db, instance);
+        await OtherWorldService.ResetRealmAsync(_db, instance);
         await _db.SaveChangesAsync();
 
-        Assert.True(await Worlds.IsUnlockedAsync(instance, TestIds.Player, OtherWorld.Earth));
-        Assert.Equal("earth", (await _db.PlayerParties.SingleAsync()).WorldId);
+        Assert.False(await Worlds.IsUnlockedAsync(instance, TestIds.Player, OtherWorld.Earth));
+        Assert.Null((await _db.PlayerParties.SingleAsync()).WorldId);
     }
 
     // -----------------------------------------------------------------

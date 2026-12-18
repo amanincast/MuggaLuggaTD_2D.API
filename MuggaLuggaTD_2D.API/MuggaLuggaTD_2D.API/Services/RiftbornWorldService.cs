@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Hubs;
 using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
@@ -17,11 +19,13 @@ public partial class RiftbornWorldService
 {
     private readonly ApplicationDbContext _context;
     private readonly ISessionLog _sessionLog;
+    private readonly IHubContext<GameHub>? _hub;
 
-    public RiftbornWorldService(ApplicationDbContext context, ISessionLog sessionLog)
+    public RiftbornWorldService(ApplicationDbContext context, ISessionLog sessionLog, IHubContext<GameHub>? hub = null)
     {
         _context = context;
         _sessionLog = sessionLog;
+        _hub = hub;
     }
 
     /// <summary>The Great Rift whose sealing opened the realm's gate this season, or null while it is shut.</summary>

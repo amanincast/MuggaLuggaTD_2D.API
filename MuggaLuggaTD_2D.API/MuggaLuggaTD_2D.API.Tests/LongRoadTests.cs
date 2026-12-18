@@ -497,6 +497,68 @@ public class LongRoadTests
     // -----------------------------------------------------------------
 
     [PostgresFact]
+    public async Task TheClose_ReadsTheOpenEarthKingdomForTheRoad_ThenLocksItAgain()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var db = scratch.Context())
+        {
+            // The Envoy talked to, the gate open, and the step never read: the close counts it from the open kingdom.
+            realm = await RealmAsync(db, road: RoadTo(6).Replace("," + RoadRules.Envoy, ""));
+            db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm, UserId = Player, Deepest = 10 });
+            db.PlayerOtherWorlds.Add(new PlayerOtherWorld { GameInstanceId = realm, UserId = Player, World = OtherWorldRules.Key(OtherWorld.Earth) });
+            await db.AddPlayerSaveAsync(realm, Player, """{"Characters":[{"Id":"a","Level":3}]}""");
+            var instance = await db.GameInstances.SingleAsync();
+            instance.SeasonLengthDays = 7;
+            instance.SeasonStartedAt = DateTime.UtcNow.AddDays(-8);
+            db.SeasonScores.Add(new SeasonScore { GameInstanceId = realm, UserId = Player, SeasonNumber = 1, SettledPoints = 10, JoinedAt = instance.SeasonStartedAt });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = scratch.Context())
+            Assert.True(await new SeasonScoreService(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
+                new FakeHubContext(), _log, NullLogger<SeasonScoreService>.Instance).EnsureSeasonCurrentAsync(realm));
+
+        await using var check = scratch.Context();
+        var result = await check.SeasonResults.SingleAsync(r => r.UserId == Player);
+        Assert.False(result.FullReset);
+        Assert.Equal(6, result.RoadChapter);
+        // Even an ordinary close locks it again: each season it is earned again (Mike, 2026-12-18, long-road §8).
+        Assert.Empty(await check.PlayerOtherWorlds.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task TheStandings_ShowHowFarEachPlayerHasCome_ByTheRecord()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var db = scratch.Context())
+        {
+            realm = await RealmAsync(db, road: RoadTo(5));
+            await db.AddPlayerSaveAsync(realm, Player, """{"Characters":[{"Id":"a","Level":3}]}""");
+            db.SeasonScores.Add(new SeasonScore { GameInstanceId = realm, UserId = Player, SeasonNumber = 1, SettledPoints = 10, JoinedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = scratch.Context();
+        var standings = await new SeasonScoreService(read, Gold(read), new WorldProvisioningService(read, NullLogger<WorldProvisioningService>.Instance),
+            new FakeHubContext(), _log, NullLogger<SeasonScoreService>.Instance).StandingsAsync(realm);
+        var mine = Assert.Single(standings.Standings, e => e.UserId == Player);
+        Assert.Equal(5, mine.Chapter);
+        Assert.Null(mine.Title);
+        Assert.All(standings.Standings.Where(e => e.UserId != Player), e => Assert.Equal(0, e.Chapter));
+    }
+
+    [Fact]
+    public void TheTitle_IsForChapterX_ThisSeasonOrTheLast()
+    {
+        Assert.Null(RoadRules.TitleFor(RoadRules.LastChapter, null));
+        Assert.Equal(RoadRules.HeraldTitle, RoadRules.TitleFor(RoadRules.HeraldChapter, null));
+        Assert.Equal(RoadRules.HeraldTitle, RoadRules.TitleFor(0, RoadRules.HeraldChapter));
+        Assert.Null(RoadRules.TitleFor(3, 9));
+    }
+
+    [PostgresFact]
     public async Task TheClose_KeepsHowFarTheRoadWent_ReadOrNot()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
