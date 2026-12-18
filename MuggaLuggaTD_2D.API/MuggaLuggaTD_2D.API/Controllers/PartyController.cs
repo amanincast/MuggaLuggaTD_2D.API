@@ -26,10 +26,14 @@ public class PartyController : ControllerBase
     private readonly ISessionLog _sessionLog;
     private readonly IHubContext<GameHub> _hub;
     private readonly AutoFightService _auto;
+    private readonly GuardService _guards;
+    private readonly RegionTendingService _tending;
 
     public PartyController(ApplicationDbContext context, PartyService parties, ISessionLog sessionLog, IHubContext<GameHub> hub,
-        AutoFightService auto)
+        AutoFightService auto, GuardService guards, RegionTendingService tending)
     {
+        _guards = guards;
+        _tending = tending;
         _context = context;
         _parties = parties;
         _auto = auto;
@@ -254,7 +258,7 @@ public class PartyController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        var outcome = await _auto.SetModeAsync(gameInstanceId, userId, partyId, request);
+        var outcome = await _guards.SetModeAsync(gameInstanceId, userId, partyId, request);
         if (!outcome.Succeeded) return RefuseAuto(outcome, userId, $"auto {partyId} on={request.On}");
         var (listed, response) = await _parties.ListAsync(gameInstanceId, userId);
         return await MovedAsync(gameInstanceId, listed, response, userId, $"auto {partyId}");
@@ -268,7 +272,7 @@ public class PartyController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        var outcome = await _auto.OrderAsync(gameInstanceId, userId, partyId, request);
+        var outcome = await _guards.OrderAsync(gameInstanceId, userId, partyId, request);
         if (!outcome.Succeeded) return RefuseAuto(outcome, userId, $"auto-order {partyId} {request.Order} {request.RegionId}");
         var (listed, response) = await _parties.ListAsync(gameInstanceId, userId);
         return await MovedAsync(gameInstanceId, listed, response, userId, $"auto-order {partyId}");
@@ -282,6 +286,7 @@ public class PartyController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
+        await _tending.SettleIfDueAsync(gameInstanceId, userId);
         return Ok(await _auto.ReportsAsync(gameInstanceId, userId));
     }
 

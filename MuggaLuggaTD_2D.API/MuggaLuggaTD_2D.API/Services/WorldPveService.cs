@@ -154,6 +154,9 @@ public partial class WorldPveService
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, Guid.Empty);
 
+        // A guard may have seen to the trouble here already: its land is settled before the player is let in to fight it (bases B3d).
+        if (_tending != null) await _tending.SettleIfDueAsync(gameInstanceId, userId);
+
         var worldRow = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
@@ -424,6 +427,10 @@ public partial class WorldPveService
         if (world == null)
             return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null, null);
 
+        // The land first, so this claim and a guard are never both paid for one trouble. Saved whatever becomes of the claim.
+        if (_tending != null && WorldRegionBlob.IsBasesWorld(world)
+            && await _tending.SettleOwnerAsync(gameInstanceId, userId, world, _tending.Clock())) await realm.SaveMapAsync(_hub);
+
         var resolved = WorldRegionBlob.ResolveSite(world, run.LocationId);
         if (resolved == null)
         {
@@ -665,10 +672,16 @@ public partial class WorldPveService
         if (StewardRules.WouldNeedSteward(resolved.Region, userId, regions))
         {
             var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, userId);
+            // In a bases realm the steward is one of the company that will guard it: one that guards nothing now (bases B3d).
+            var free = WorldRuleSets.IsBases(resolved.Region)
+                ? (await _context.PlayerParties.AsNoTracking().Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId
+                    && !(p.AutoMode && p.AutoOrder == AutoOrder.Guard)).Select(p => p.CharacterIdsJson).ToListAsync())
+                    .SelectMany(MarchingArmy.ReadIds).ToHashSet(StringComparer.Ordinal)
+                : null;
             var committed = WorldRegionBlob.CollectCommittedCharacterIds(world, userId);
             committed.UnionWith(await MarchingArmy.SiegeLockedIdsAsync(_context, gameInstanceId, userId));
             best = save?.Characters?
-                .Where(c => c?.Id != null && !committed.Contains(c.Id))
+                .Where(c => c?.Id != null && !committed.Contains(c.Id) && (free == null || free.Contains(c.Id)))
                 .Select(c => (int)Math.Max(1, c.Level))
                 .DefaultIfEmpty(0).Max() ?? 0;
         }

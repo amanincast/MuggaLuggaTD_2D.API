@@ -360,7 +360,7 @@ public class HiringService
         var byId = regions.ToDictionary(r => r.RegionId ?? "", r => r);
         var touched = new HashSet<string?>();
         var pay = new Dictionary<string, Dictionary<string, int>>();
-        var guarded = await GuardedAsync(gameInstanceId, onlyUserId);
+        var guarded = await GuardedAsync(gameInstanceId, onlyUserId, regions);
         string realm = gameInstanceId.ToString();
         var invasions = await RiftService.InvasionsAsync(_context, gameInstanceId);
         int season = await SeasonAsync(gameInstanceId);
@@ -462,8 +462,12 @@ public class HiringService
     /// now. A settle covering a long stretch takes the patrol as it is at the end of it: every read of
     /// the player's companies or wallet settles both, so the stretch is short while they play.
     /// </summary>
-    private async Task<HashSet<(string UserId, string RegionId)>> GuardedAsync(Guid gameInstanceId, string? onlyUserId)
+    private async Task<HashSet<(string UserId, string RegionId)>> GuardedAsync(Guid gameInstanceId, string? onlyUserId, IReadOnlyList<WorldRegionData> regions)
     {
+        // In a bases realm the land says who guards it (bases B3d).
+        if (regions.Any(WorldRuleSets.IsBases))
+            return regions.Where(r => GuardRules.IsGuarded(r) && !string.IsNullOrEmpty(r.OwnerUserId)).Select(r => (r.OwnerUserId, r.RegionId)).ToHashSet();
+
         var query = _context.PlayerParties.AsNoTracking()
             .Where(p => p.GameInstanceId == gameInstanceId && p.AutoMode && p.AutoOrder == AutoOrder.Patrol && p.AutoRegionId != null);
         if (onlyUserId != null) query = query.Where(p => p.UserId == onlyUserId);

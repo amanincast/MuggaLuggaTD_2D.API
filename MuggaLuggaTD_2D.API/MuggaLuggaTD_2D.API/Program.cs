@@ -115,6 +115,7 @@ builder.Services.AddScoped<EnvoyService>();
 builder.Services.AddScoped<DelveService>();
 builder.Services.AddScoped<RiftbornWorldService>();
 builder.Services.AddScoped<AutoFightService>();
+builder.Services.AddScoped<GuardService>();
 builder.Services.AddScoped<WorldSiegeService>();
 builder.Services.AddScoped<FactionService>();
 builder.Services.AddSingleton(TimeProvider.System);

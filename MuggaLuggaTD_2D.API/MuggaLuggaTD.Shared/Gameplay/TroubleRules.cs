@@ -163,6 +163,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Takes a region's unrest to <paramref name="at"/> before a trouble is taken away, so the change counts from then.</summary>
         public static void AnchorAt(TendingState state, DateTime at)
         {
+            // Never moved back: the hours since would count twice.
+            if (state.Unrest != null && state.Unrest.AtUtcTicks >= at.Ticks) return;
             state.Unrest = new UnrestAnchor { Value = UnrestAt(state.Unrest, state.Troubles, at), AtUtcTicks = at.Ticks };
         }
 

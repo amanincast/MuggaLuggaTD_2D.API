@@ -107,6 +107,9 @@ public class WorldGarrisonService
         if (world == null)
             return (new GarrisonOutcome(GarrisonError.WorldNotFound, "This realm has no world yet."), null, null);
 
+        if (WorldRegionBlob.IsBasesWorld(world))
+            return (new GarrisonOutcome(GarrisonError.NotGarrisonable, GuardRules.NoGarrisons), null, null);
+
         var resolved = WorldRegionBlob.ResolveSite(world, request.SiteId);
         if (resolved == null)
             return (new GarrisonOutcome(GarrisonError.SiteNotFound, "No such site."), null, null);
@@ -210,6 +213,9 @@ public class WorldGarrisonService
         var world = await realm.LoadMapAsync();
         if (world == null)
             return (new GarrisonOutcome(GarrisonError.WorldNotFound, "This realm has no world yet."), null, null);
+
+        if (WorldRegionBlob.IsBasesWorld(world))
+            return (new GarrisonOutcome(GarrisonError.NotGarrisonable, GuardRules.NoGarrisons), null, null);
 
         var resolved = WorldRegionBlob.ResolveSite(world, request.SiteId);
         if (resolved == null)

@@ -153,6 +153,18 @@ public class PlayerParty : Data.ISeasoned
     [Required]
     public string AutoRecentJson { get; set; } = "[]";
 
+    // Under GUARD only (bases B3d): cleared with the order, and read under no other.
+
+    /// <summary>The hero its player chose as the land's steward; null leaves it to <see cref="GuardRules.StewardOf"/>.</summary>
+    [MaxLength(64)]
+    public string? AutoStewardId { get; set; }
+
+    /// <summary>When it reached the land it guards; null while it is on its way. The first to arrive is the land's guard.</summary>
+    public DateTime? AutoGuardSince { get; set; }
+
+    /// <summary>The trouble it is bound for or fighting (<see cref="TroubleStanding.Id"/>); null when what it goes to is a hunt or the keep.</summary>
+    public int? AutoTargetTroubleId { get; set; }
+
     /// <summary>How far its day has been settled. Nothing ticks: a read replays it from here to now.</summary>
     public DateTime? AutoSettledAt { get; set; }
 

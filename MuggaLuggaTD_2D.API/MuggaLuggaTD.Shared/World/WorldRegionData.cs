@@ -109,7 +109,13 @@ namespace MuggaLuggaTD.Shared.World
         /// </summary>
         public bool StewardNeeded;
 
-        /// <summary>The hero appointed steward when the keep was last garrisoned; it counts while it stands there.</summary>
+        /// <summary>
+        /// The company that guards the region (bases B3d, <see cref="Gameplay.GuardRules"/>), written by the server once it has arrived; null
+        /// with none, and always under <see cref="WorldRuleSets.Today"/>. In a bases realm the steward below is a hero of it.
+        /// </summary>
+        public string GuardId;
+
+        /// <summary>The hero appointed steward when the keep was last garrisoned; it counts while it stands there. In a bases realm, one of the guarding company.</summary>
         public string StewardId;
 
         /// <summary>

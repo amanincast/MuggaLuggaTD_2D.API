@@ -171,10 +171,11 @@ public partial class FactionService
 
         var world = await realm.LoadMapAsync();
         if (world == null) return done;
+        // Only land a player holds has guards to settle first (bases B3d).
+        bool worldChanged = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, due.Select(s => s.DefenderUserId), world, utcNow);
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var rows = await SettleAsync(gameInstanceId, regions, utcNow);
 
-        bool worldChanged = false;
         var settled = new List<(FactionSiege Siege, string? Detail, int ResolveBefore)>();
         var floods = new List<(FactionId Faction, WorldRegionData Region, int Before, int After, DateTime At)>();
 

@@ -30,10 +30,13 @@ public class HordeReturnService
     private readonly SeasonScoreService? _seasons;
     private readonly Random _random;
 
+    private readonly RegionTendingService? _tending;
+
     public HordeReturnService(ApplicationDbContext context, IGameContentProvider content, ISessionLog sessionLog,
         ILogger<HordeReturnService> logger, IHubContext<GameHub>? hub = null, LetterService? letters = null,
-        SeasonScoreService? seasons = null, Random? random = null)
+        SeasonScoreService? seasons = null, Random? random = null, RegionTendingService? tending = null)
     {
+        _tending = tending;
         _context = context;
         _content = content;
         _sessionLog = sessionLog;
@@ -84,10 +87,15 @@ public class HordeReturnService
         var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         if (instance == null) return new Outcome(done, false);
 
+        // Who guards the land, and how hurt they are, is settled to now before a strike is judged by it (bases B3d).
+        bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, WorldRegionBlob.ReadAllRegions(world)
+            .Where(r => HordeReturnRules.IsGathering(r) && (HordeReturnRules.StrikesAt(r) <= now || r.RegionId == forceRegionId))
+            .Select(r => r.OwnerUserId), world, now);
+
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var invaded = await InvadedAsync(gameInstanceId, regions);
         var letters = new List<(string UserId, LetterKind Kind, string RegionId, string Subject, string? Detail)>();
-        bool changed = false, holdings = false;
+        bool changed = settled, holdings = false;
 
         // 1. The unruly stamp (row P3-1): when land lost its steward, kept while it stays so.
         foreach (var region in regions)
@@ -227,7 +235,11 @@ public class HordeReturnService
             changed = true;
         }
 
-        if (!changed) return new Outcome(done, false);
+        if (!changed)
+        {
+            await _context.SaveChangesAsync();
+            return new Outcome(done, false);
+        }
 
         await realm.SaveMapAsync(_hub);
         // Fallen or lapsed land changes what its holder earns (as a siege's fall does).
@@ -273,6 +285,15 @@ public class HordeReturnService
     /// </summary>
     private async Task<double> PatrolPowerAsync(Guid gameInstanceId, string userId, string regionId, JsonNode? world)
     {
+        // In a bases realm the company that guards the land is its garrison (bases B3d), the Bloodied among it worth a quarter less.
+        var guard = WorldRegionBlob.FindRegion(world, regionId)?["GuardId"]?.GetValue<string>();
+        if (Guid.TryParse(guard, out var guardId))
+        {
+            var company = await _context.PlayerParties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == guardId && p.UserId == userId);
+            return company == null ? 0 : (await MarchingArmy.MusterAsync(_context, _content, _logger, gameInstanceId, userId, world,
+                MarchingArmy.ReadIds(company.CharacterIdsJson), onAGarrison: true, bloodiedToo: true)).Power;
+        }
+
         var patrols = await _context.PlayerParties.AsNoTracking()
             .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode
                         && p.AutoOrder == AutoOrder.Patrol && p.AutoRegionId == regionId)

@@ -147,6 +147,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// place. Detail: "{came}:{standing}:{region},{kind},{siteId}|..." (up to five).
         /// </summary>
         TroubleCame,
+
+        /// <summary>
+        /// Trouble too strong for the company that guards the land (bases B3d): it is left to the player. Region and subject: where, and
+        /// its place. Actor: none. Detail: "{kind}:{level}:{company's level}:{company}".
+        /// </summary>
+        TroubleAbove,
+
+        /// <summary>
+        /// The land a company guarded is lost (bases B3d): it walks to the nearest land you hold, Bloodied. Subject: the company. Region: the
+        /// land lost. Detail: "{company}|{region it walks to, or empty}".
+        /// </summary>
+        GuardDriven,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -193,6 +205,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.CompanyArrived:
                 case LetterKind.CompanyAmbushed:
                 case LetterKind.AutoReport:
+                case LetterKind.GuardDriven:
                 case LetterKind.CaravanAmbushed:
                 case LetterKind.CaravanLost:
                     return LetterCategory.Companies;

@@ -326,6 +326,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<bool>("Skirmish")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("Trouble")
+                        .HasColumnType("integer");
+
                     b.Property<string>("UserId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -1830,6 +1833,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<long>("AutoFightCount")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("AutoGuardSince")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<bool>("AutoMode")
                         .HasColumnType("boolean");
 
@@ -1854,9 +1860,16 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime?>("AutoStepEndsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("AutoStewardId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
                     b.Property<string>("AutoTargetSiteId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("AutoTargetTroubleId")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Banner")
                         .IsRequired()

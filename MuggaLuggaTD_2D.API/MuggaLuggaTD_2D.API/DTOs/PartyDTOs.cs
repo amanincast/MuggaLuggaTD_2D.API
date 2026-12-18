@@ -236,7 +236,9 @@ public record AutoModeRequest(
 public record AutoOrderRequest(
     AutoOrder Order,
     [Required] string RegionId,
-    [Required] string SharedContractVersion
+    [Required] string SharedContractVersion,
+    /// <summary>GUARD: the hero of it to be the land's steward; null for its strongest who is high enough.</summary>
+    string? StewardId = null
 );
 
 /// <summary>A company in auto mode, as its card shows it.</summary>
@@ -245,7 +247,12 @@ public record AutoStateDto(
     string? RegionId,
     AutoStatus Status,
     string? TargetSiteId,
-    DateTime? StepEndsAt
+    DateTime? StepEndsAt,
+    string? StewardId = null,
+    /// <summary>GUARD: it has reached its land and keeps it.</summary>
+    bool OnGuard = false,
+    /// <summary>GUARD: the trouble it is bound for or fighting.</summary>
+    int? TroubleId = null
 );
 
 /// <summary>A character barred from fights until they recover (BloodiedRules).</summary>
@@ -270,7 +277,9 @@ public record AutoReportDto(
     List<StateManagement.Models.ItemSaveData> Items,
     List<MaterialGrant> Materials,
     List<MaterialGrant> Provisions,
-    bool Ambush = false
+    bool Ambush = false,
+    /// <summary>The trouble a guard fought; null for any other fight.</summary>
+    MuggaLuggaTD.Shared.Gameplay.TroubleKind? Trouble = null
 );
 
 public record AutoReportsResponse(List<AutoReportDto> Reports, DateTime ServerNow);

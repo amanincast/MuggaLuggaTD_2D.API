@@ -42,9 +42,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A steward stands there: the hero appointed is still in a garrison of the region (a garrison stands only at a
-        /// keep or an outpost, and the appointment is made at the keep).
+        /// keep or an outpost, and the appointment is made at the keep). In a bases realm: a hero of the company that guards the
+        /// region (<see cref="GuardRules"/>), as the server stamped it.
         /// </summary>
         public static bool HasSteward(WorldRegionData region) =>
+            WorldRuleSets.IsBases(region) ? GuardRules.IsGuarded(region) && !string.IsNullOrEmpty(region.StewardId) :
             region != null && !string.IsNullOrEmpty(region.StewardId) && region.SiteOverrides != null &&
             region.SiteOverrides.Values.Any(o => o?.GarrisonCharacterIds != null && o.GarrisonCharacterIds.Contains(region.StewardId));
 
@@ -102,8 +104,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Why this player can't claim the region now, or null when they can (or it is not a wild claim).
-        /// <paramref name="bestFreeHeroLevel"/> is the highest level among their heroes not stationed, held or in a siege;
-        /// null skips the check (a reader who doesn't know the roster).
+        /// <paramref name="bestFreeHeroLevel"/> is the highest level among their heroes not stationed, held or in a siege (in a
+        /// bases realm: among the heroes of their companies that guard nothing); null skips the check (a reader who doesn't know the roster).
         /// </summary>
         public static string WhyNotClaim(WorldRegionData region, string userId, IReadOnlyCollection<WorldRegionData> regions,
             int? bestFreeHeroLevel = null, DateTime? nowUtc = null)
@@ -114,10 +116,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 return FirstClaimTaken(region, nowUtc.Value);
             if (!Borders(region, userId, regions)) return NotBordering;
             var unruly = FirstUnruly(userId, regions);
+            bool bases = WorldRuleSets.IsBases(region);
+            if (unruly != null && bases)
+                return $"{Name(unruly)} has no steward. Set a company with a hero of level {LevelFor(unruly.Tier)} to guard it before you claim more wild land.";
             if (unruly != null)
                 return $"{Name(unruly)} has no steward. Station a hero of level {LevelFor(unruly.Tier)} at its keep before you claim more wild land.";
             if (bestFreeHeroLevel.HasValue && WouldNeedSteward(region, userId, regions) && bestFreeHeroLevel.Value < LevelFor(region.Tier))
-                return $"This land needs a steward: a hero of level {LevelFor(region.Tier)}, free to stand at its keep. You have none.";
+                return bases
+                    ? $"This land needs a steward: a company that guards nothing, with a hero of level {LevelFor(region.Tier)}. You have none."
+                    : $"This land needs a steward: a hero of level {LevelFor(region.Tier)}, free to stand at its keep. You have none.";
             return null;
         }
 

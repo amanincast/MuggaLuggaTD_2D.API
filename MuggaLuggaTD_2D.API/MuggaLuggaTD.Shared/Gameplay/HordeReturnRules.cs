@@ -286,7 +286,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             cause == HordeCause.Invaded ? "out of an open rift" : "for want of a steward";
 
         /// <summary>How to scatter it: what the player can do (row P3-3), or break its warbands on foot (P3-4).</summary>
-        public static string HowToScatter(HordeCause cause) =>
-            (cause == HordeCause.Invaded ? "Seal the rift" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters.";
+        public static string HowToScatter(HordeCause cause, bool bases = false) =>
+            (cause == HordeCause.Invaded ? "Seal the rift" : bases ? "Set a company with a steward to guard it" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters.";
     }
 }

@@ -96,7 +96,7 @@ public class LetterService
         }
     }
 
-    private static Letter Write(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
+    internal static Letter Write(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
         string? regionId, string? subjectId, string? actorName, string? detail, IEnumerable<string>? itemIds) => new()
     {
         GameInstanceId = gameInstanceId,

@@ -493,6 +493,10 @@ namespace MuggaLuggaTD.Shared
         // 2.41.0 - Trouble (bases B3c, next-direction #38): TroubleRules; WorldRegionData.Troubles and Unrest; UnrestRules.IsOpen
         //   with the player and the time opens a settled trouble's place to the land's owner; LetterKind.TroubleCame. Every other
         //   realm is unchanged.
-        public const string Version = "2.41.0";
+        // 2.44.0 - GUARD (bases B3d, next-direction #39; 2.42.0 is #43, 2.43.0 is #22): AutoOrder.Guard and GuardRules, the one order of a
+        //   bases realm in place of ROAM, PATROL and garrisons; WorldRegionData.GuardId; the steward is a hero of the guarding company
+        //   (StewardRules.HasSteward); LetterKind.TroubleAbove and GuardDriven. TroubleTimeline: trouble comes strictly in order of time,
+        //   so a kingdom's hour never goes over its limit. Every other realm is unchanged.
+        public const string Version = "2.44.0";
     }
 }

@@ -112,6 +112,7 @@ public static class WorldRegionBlob
             SiteOverrides = ReadOverrides(region),
             Horde = ReadHorde(region["Horde"]),
             StewardNeeded = region["StewardNeeded"]?.GetValue<bool>() ?? false,
+            GuardId = region["GuardId"]?.GetValue<string>(),
             StewardId = region["StewardId"]?.GetValue<string>(),
             StewardClass = region["StewardClass"]?.GetValue<string>(),
             StewardLevel = region["StewardLevel"]?.GetValue<int>() ?? 0,
@@ -145,6 +146,8 @@ public static class WorldRegionBlob
             obj?.Remove("StewardId");
             obj?.Remove("StewardClass");
             obj?.Remove("StewardLevel");
+            // No steward without a guard, and every ending of a steward ends the guard (SetGuard puts it back).
+            obj?.Remove("GuardId");
             return;
         }
         regionNode["StewardId"] = characterId;
@@ -152,6 +155,19 @@ public static class WorldRegionBlob
         else regionNode["StewardClass"] = className;
         if (level > 0) regionNode["StewardLevel"] = level;
         else obj?.Remove("StewardLevel");
+    }
+
+    /// <summary>
+    /// Stamps the company that guards the region and its steward (bases B3d, <see cref="GuardRules"/>); null: nobody guards it, and it has
+    /// no steward. Returns whether the map changed.
+    /// </summary>
+    public static bool SetGuard(JsonNode regionNode, string? companyId, string? stewardId = null, string? stewardClass = null, int stewardLevel = 0)
+    {
+        string Stamp() => string.Join("|", new[] { "GuardId", "StewardId", "StewardClass", "StewardLevel" }.Select(k => regionNode[k]?.ToString()));
+        string before = Stamp();
+        SetSteward(regionNode, string.IsNullOrEmpty(companyId) ? null : stewardId, stewardClass, stewardLevel);
+        if (!string.IsNullOrEmpty(companyId)) regionNode["GuardId"] = companyId;
+        return Stamp() != before;
     }
 
     // -----------------------------------------------------------------
@@ -623,6 +639,8 @@ public static class WorldRegionBlob
     public static Dictionary<string, (Commitment Why, string SiteId)> CollectCommitments(JsonNode? world, string userId)
     {
         var committed = new Dictionary<string, (Commitment, string)>(StringComparer.Ordinal);
+        // A bases realm has neither garrisons nor prisoners (bases B3d).
+        if (world != null && IsBasesWorld(world)) return committed;
 
         foreach (var region in ReadAllRegions(world))
         {
@@ -958,6 +976,7 @@ public static class WorldRegionBlob
         if (region.Horde != null) node["Horde"] = WriteHorde(region.Horde);
         if (region.StewardNeeded) node["StewardNeeded"] = true;
         if (!string.IsNullOrEmpty(region.StewardId)) SetSteward(node, region.StewardId, region.StewardClass, region.StewardLevel);
+        if (!string.IsNullOrEmpty(region.GuardId)) node["GuardId"] = region.GuardId;
         if (region.UnrulySinceUtcTicks > 0) SetUnrulySince(node, region.UnrulySinceUtcTicks);
         if (region.Gathering != null) StartGathering(node, region.Gathering);
         if (region.HordeSafeUntilUtcTicks > 0) node["HordeSafeUntilUtcTicks"] = region.HordeSafeUntilUtcTicks;

@@ -45,6 +45,9 @@ public class AutoFightReport
     /// <summary>A skirmish forced on it by an ambush on the road (<see cref="SiteId"/> is where it was bound).</summary>
     public bool Ambush { get; set; }
 
+    /// <summary>The trouble a guard fought (bases B3d), its kind; null for any other fight.</summary>
+    public MuggaLuggaTD.Shared.Gameplay.TroubleKind? Trouble { get; set; }
+
     public int Level { get; set; }
 
     /// <summary>When the fight ended, in the company's replayed day.</summary>

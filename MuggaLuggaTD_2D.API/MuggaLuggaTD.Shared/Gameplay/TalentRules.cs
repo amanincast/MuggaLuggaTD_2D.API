@@ -190,7 +190,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private static TalentNode KeenEdge() => new TalentNode("keen-edge", "Keen Edge", TalentKind.Shared, TierI, 3,
             "+3% damage (all abilities)", TalentEffect.Raise(TalentStat.Damage, 0.03));
         private static TalentNode HoldTheLine() => new TalentNode("hold-the-line", "Hold the Line", TalentKind.Shared, TierII, 3,
-            "+5% power while on a garrison", TalentEffect.Raise(TalentStat.GarrisonPower, 0.05));
+            "+5% power while guarding land", TalentEffect.Raise(TalentStat.GarrisonPower, 0.05));
 
         private static TalentNode StatNode(string id, string name, int row, int ranks, string effect, TalentStat stat, double perRank)
             => new TalentNode(id, name, TalentKind.Stat, row, ranks, effect, TalentEffect.Raise(stat, perRank));
