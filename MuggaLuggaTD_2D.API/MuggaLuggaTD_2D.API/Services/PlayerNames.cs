@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD_2D.API.Data;
+
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
@@ -10,4 +13,15 @@ public static class PlayerNames
         !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim()
         : !string.IsNullOrWhiteSpace(userName) ? userName
         : "Unknown";
+
+    /// <summary>The names of these players, by user id. A player with no account row is left out.</summary>
+    public static async Task<Dictionary<string, string>> OfAsync(ApplicationDbContext context, IReadOnlyCollection<string> userIds)
+    {
+        if (userIds.Count == 0) return new Dictionary<string, string>(StringComparer.Ordinal);
+        var users = await context.Users.AsNoTracking()
+            .Where(u => userIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.UserName, u.DisplayName })
+            .ToListAsync();
+        return users.ToDictionary(u => u.Id, u => Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
+    }
 }

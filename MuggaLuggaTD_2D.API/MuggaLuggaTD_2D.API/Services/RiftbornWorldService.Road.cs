@@ -138,6 +138,7 @@ public partial class RiftbornWorldService
             int season = await SeasonAsync(_context, gameInstanceId);
             int road = await RoadOfAsync(_context, gameInstanceId, season, userId, give: true);
             await _context.SaveChangesAsync();
+            if (road != 0) await TellStarAsync(_context, _hub, gameInstanceId, season);   // a new banner at its road's tip
             _sessionLog.Log("RIFTBORN-ROAD", $"user={userId} realm={gameInstanceId} given road {road}");
             return await RoadViewAsync(_context, gameInstanceId, userId);
         }, ofThisSeason: true);
@@ -173,6 +174,7 @@ public partial class RiftbornWorldService
                 earlier.FirstFreedAt ??= now;
             }
             await _context.SaveChangesAsync();
+            await TellStarAsync(_context, _hub, gameInstanceId, season);
             _sessionLog.Log("RIFTBORN-ROAD", $"user={userId} realm={gameInstanceId} road={traveller.Road} region={region} freed={row.Freed} step={row.Step} refillNow={request.RefillNow} (debug)");
             return await RoadViewAsync(_context, gameInstanceId, userId);
         }, ofThisSeason: true);

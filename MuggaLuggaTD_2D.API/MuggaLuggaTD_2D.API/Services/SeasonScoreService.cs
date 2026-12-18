@@ -1075,15 +1075,7 @@ public class SeasonScoreService
         return row == null ? null : JsonNode.Parse(row.GameData);
     }
 
-    private async Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds)
-    {
-        var users = await _context.Users
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.UserName, u.DisplayName })
-            .ToListAsync();
-
-        return users.ToDictionary(u => u.Id, u => PlayerNames.Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
-    }
+    private Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds) => PlayerNames.OfAsync(_context, userIds);
 
     private static string? Trim64(string? text) => text == null ? null : Cut(text, 64);
 

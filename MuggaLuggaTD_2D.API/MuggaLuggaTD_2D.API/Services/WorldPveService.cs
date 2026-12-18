@@ -1,10 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Hubs;
 using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
@@ -98,6 +100,7 @@ public partial class WorldPveService
 
     /// <summary>Treasure maps and their caches (Active Content D). Optional so tests can leave it out.</summary>
     private readonly TreasureMapService? _maps;
+    private readonly IHubContext<GameHub>? _hub;
 
     private readonly RiftSettings _riftSettings;
 
@@ -115,8 +118,10 @@ public partial class WorldPveService
         RiftService? rifts = null,
         BountyService? bounties = null,
         TreasureMapService? maps = null,
-        RiftSettings? riftSettings = null)
+        RiftSettings? riftSettings = null,
+        IHubContext<GameHub>? hub = null)
     {
+        _hub = hub;
         _riftSettings = riftSettings ?? new RiftSettings();
         _maps = maps;
         _bounties = bounties;
