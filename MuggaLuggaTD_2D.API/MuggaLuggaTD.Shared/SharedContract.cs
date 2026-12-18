@@ -487,9 +487,12 @@ namespace MuggaLuggaTD.Shared
         //   faction in the middle, and an eruption there only surges; Great Rifts and champions lean to it; no heartland premium.
         //   Every set-1 world is unchanged. (2.37.0 is bases B6, next-direction #40.) Hunts' places in the middle stay open: it is not cleansed land.
         // 2.39.0 - Works (2.37.0) merged after the new map (2.38.0): both together.
-        // 2.41.0 - Halls (bases B9a, next-direction #43): BuildKind Barracks/Storehouse/Study (BuildGroup.Hall), HallRules (timed, one of
+        // 2.40.0 - What the Riftborn's world pays (riftborn-world step 4, next-direction #21; 2.38.0 on its branch): a lowest gear tier
+        //   through every roller (1, as before, everywhere but here), RiftbornWorldRules.LowestGearTier and DelveRules.LowestGearTier,
+        //   the lords' influences (rift-tear, step-aside, dodge-echo), a region's first freeing (chest, SeasonDeed.RiftbornRegionFreed).
+        // 2.42.0 - Halls (bases B9a, next-direction #43): BuildKind Barracks/Storehouse/Study (BuildGroup.Hall), HallRules (timed, one of
         //   each to a region, to V but never above the Keep), WorldRegionData.Halls, studies of workers' output and building cost (the Keep
-        //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount. (2.40.0 is left to next-direction #21.)
-        public const string Version = "2.41.0";
+        //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount. (2.41.0 is left to next-direction #38.)
+        public const string Version = "2.42.0";
     }
 }

@@ -719,17 +719,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The chest's pieces: one of <paramref name="tier"/>, and <see cref="ChestPieces"/> - 1 more, each one
         /// or more tiers lower and never below Common.
         /// </summary>
-        public static List<ItemSaveData> RollChest(IReadOnlyList<ItemTemplate> templates, Random random, int level, ItemRarityTypes tier)
+        public static List<ItemSaveData> RollChest(IReadOnlyList<ItemTemplate> templates, Random random, int level, ItemRarityTypes tier,
+            int lowestTier = 1)
         {
             var pieces = new List<ItemSaveData>();
-            var best = FirstStepsRules.RollPiece(templates, random, level, tier);
+            var best = FirstStepsRules.RollPiece(templates, random, level, tier, lowestTier);
             if (best == null) return pieces;
             pieces.Add(best);
             for (int i = 1; i < ChestPieces; i++)
             {
                 int below = (int)tier - (1 + random.Next(Math.Max(1, (int)tier)));
                 var rarity = (ItemRarityTypes)Math.Max((int)ItemRarityTypes.Common, below);
-                var piece = FirstStepsRules.RollPiece(templates, random, level, rarity);
+                var piece = FirstStepsRules.RollPiece(templates, random, level, rarity, lowestTier);
                 if (piece != null) pieces.Add(piece);
             }
             return pieces;

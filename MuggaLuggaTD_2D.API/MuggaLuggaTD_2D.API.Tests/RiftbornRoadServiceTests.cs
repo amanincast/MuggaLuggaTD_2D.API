@@ -27,7 +27,13 @@ public class RiftbornRoadServiceTests : IDisposable
     private readonly FakeHubContext _hub = new();
     private readonly FakeGameContent _content = new()
     {
-        DroppableItems = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } }
+        DroppableItems = new[]
+        {
+            new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon },
+            new ItemTemplate { ItemName = "Grips", ItemType = ItemTypes.Gloves },
+            new ItemTemplate { ItemName = "Charm", ItemType = ItemTypes.Amulet },
+            new ItemTemplate { ItemName = "Mantle", ItemType = ItemTypes.Cape },
+        }
     };
     private Guid _realm;
     private Guid _company;
@@ -331,6 +337,64 @@ public class RiftbornRoadServiceTests : IDisposable
         Assert.NotNull(after.FirstFreedAt);   // the next region stays open
         Assert.True((await SeenAsync(2)).Open);
         Assert.Equal(5, (await RowAsync(1)).Step);   // and a second look adds nothing
+    }
+
+    private async Task<PveClaimResponse> FreeAsync(int road, int region)
+    {
+        for (int place = 1; place < RiftbornWorldRules.Places; place++) await WinAsync(Place(road, region, place));
+        return await WinAsync(Place(road, region, Seat));
+    }
+
+    [Fact]
+    public async Task AFirstFreeing_PaysAChest_ItsPoints_AndTheFirstLordOfItsTier_HisInfluence()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        var place = await WinAsync(Place(road, 1, 1));
+        Assert.Null(place.Road!.ChestItemIds);   // a held place frees nothing
+        Assert.Null(place.Road.InfluenceItemId);
+        Assert.Equal(0, place.Road.FirstFreedPoints);
+        for (int p = 2; p < RiftbornWorldRules.Places; p++) await WinAsync(Place(road, 1, p));
+        var lord = await WinAsync(Place(road, 1, Seat));
+
+        Assert.Equal(20, lord.Road!.FirstFreedPoints);
+        Assert.Equal(QuestRules.ChestPieces, lord.Road.ChestItemIds!.Count);
+        var ids = lord.Items.Select(i => i.Id).ToHashSet();
+        Assert.All(lord.Road.ChestItemIds, id => Assert.Contains(id, ids));   // in the claim's items, so the client keeps them
+        var influenced = lord.Items.Single(i => i.Id == lord.Road.InfluenceItemId);   // certain: the first lord of tier V
+        Assert.Equal(BossInfluenceRules.RiftTear, influenced.BossInfluence);
+        Assert.True(influenced.Rarity >= ItemRarityTypes.Magic);
+        Assert.All(lord.Items, i => Assert.True((int)i.PowerTier >= 5, $"{i.ItemName} is tier {i.PowerTier}"));
+        foreach (var id in ids) Assert.True(await _db.ItemGrants.AnyAsync(g => g.ItemId == id), $"{id} was not granted");
+    }
+
+    [Fact]
+    public async Task AFreeingAgain_AfterARefill_PaysNoChestAndNoPoints()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0b1111, 1, false));
+        var row = await _db.RiftbornRegions.SingleAsync(r => r.Region == 1);
+        row.LordFellAt = DateTime.UtcNow.AddHours(-2);
+        await _db.SaveChangesAsync();
+        var lord = await FreeAsync(road, 1);
+        Assert.True(lord.Road!.LordFell);
+        Assert.Null(lord.Road.ChestItemIds);
+        Assert.Equal(0, lord.Road.FirstFreedPoints);
+        Assert.All(lord.Items, i => Assert.True((int)i.PowerTier >= RiftbornWorldRules.LowestGearTier(5, 2)));
+    }
+
+    [Fact]
+    public async Task ARoadPiece_IsOfItsRegionsLowestGearTier_OrBetter()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(5, 0, 5, false));
+        for (int place = 1; place < RiftbornWorldRules.Places; place++)
+        {
+            var won = await WinAsync(Place(road, 5, place));
+            Assert.All(won.Items, i => Assert.True((int)i.PowerTier >= 8, $"{i.ItemName} is tier {i.PowerTier}"));   // VII at step 5
+        }
     }
 
     [Fact]
