@@ -588,7 +588,7 @@ public class SovereignService
                     await TellAsync(waking);
                     break;
                 case "attempts" when waking != null:
-                    foreach (var spent in await _context.RiftbornAttempts.Where(a => a.WakingId == waking.Id && a.UserId == userId).ToListAsync())
+                    foreach (var spent in await _context.RiftbornAttempts.Where(a => a.GameInstanceId == realm && a.UserId == userId).ToListAsync())
                     {
                         await CloseAsync(spent, now);
                         spent.BeganAt = now - SovereignRules.Window - TimeSpan.FromMinutes(1);
