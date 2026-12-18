@@ -31,8 +31,8 @@ public class RiftbornWaking : IRevisioned
     public int PlayersCounted { get; set; }
 
     /// <summary>
-    /// Who they were: those who had finished their road, and those past the trial (<see cref="Services.SovereignService"/>). One of
-    /// them who leaves the realm takes their part of the pool with them; one who was never counted takes nothing.
+    /// Who they were: everyone in the realm when it woke (<see cref="Services.SovereignService"/>). One of them who leaves the realm
+    /// takes their part of the pool with them; one who was never counted takes nothing.
     /// </summary>
     public string CountedJson { get; set; } = "{}";
 

@@ -33,14 +33,18 @@ public class SovereignRulesTests
     }
 
     [Theory]
-    [InlineData(0, 0, 1)]
-    [InlineData(1, 1, 1)]
-    [InlineData(1, 20, 10)]
-    [InlineData(12, 20, 12)]
-    public void ThePool_IsTwentyGoodAttemptsForEachCounted(int finished, int past, int counted)
+    [InlineData(0, 135_000)]
+    [InlineData(1, 135_000)]
+    [InlineData(4, 540_000)]
+    [InlineData(10, 1_350_000)]
+    public void ThePool_IsThreeGoodAttemptsForEachPlayerInTheRealm(int players, long pool) => Assert.Equal(pool, SovereignRules.Pool(players));
+
+    /// <summary>One finisher among ten must be able to bring it down before the week is out, and no honest blow may be cut.</summary>
+    [Fact]
+    public void TheCaps_LeaveRoomForALoneFinisher_AndForAStrongParty()
     {
-        Assert.Equal(counted, SovereignRules.Counted(finished, past));
-        Assert.Equal(counted * 20L * SovereignRules.GoodAttempt, SovereignRules.Pool(counted));
+        Assert.True(SovereignRules.MostByPlayer() >= SovereignRules.Pool(10));
+        Assert.True(SovereignRules.MostBy(112) >= 209_000);   // the bench's best party, in GodLike gear (design §7.2)
     }
 
     [Theory]
@@ -65,13 +69,13 @@ public class SovereignRulesTests
     }
 
     [Fact]
-    public void OneAttempt_CountsForThreeGoodOnes_AndLessIfShort()
+    public void OneAttempt_CountsForFiveGoodOnes_AndLessIfShort()
     {
         Assert.Equal(0, SovereignRules.MostBy(-5));
-        Assert.Equal(SovereignRules.GoodAttempt, SovereignRules.MostBy(30));
-        Assert.Equal(3 * SovereignRules.GoodAttempt, SovereignRules.MostBy(90));
-        Assert.Equal(3 * SovereignRules.GoodAttempt, SovereignRules.MostBy(9000));
-        Assert.Equal(3 * SovereignRules.FairShare, SovereignRules.MostByPlayer());
+        Assert.Equal(5 * SovereignRules.GoodAttempt / 3, SovereignRules.MostBy(30));
+        Assert.Equal(5 * SovereignRules.GoodAttempt, SovereignRules.MostBy(90));
+        Assert.Equal(5 * SovereignRules.GoodAttempt, SovereignRules.MostBy(9000));
+        Assert.Equal(60 * SovereignRules.GoodAttempt, SovereignRules.MostByPlayer());
     }
 
     [Fact]
@@ -290,7 +294,7 @@ public class SovereignTests : IDisposable
         var at = _now.AddHours(-3);
         await FinishAsync(TestIds.Player, at);
         var seen = await SeenAsync(Third);
-        Assert.Equal((1, SovereignRules.Pool(1), SovereignRules.Pool(1)), (seen.Number, seen.Pool, seen.Left));
+        Assert.Equal((1, SovereignRules.Pool(3), SovereignRules.Pool(3)), (seen.Number, seen.Pool, seen.Left));   // the realm, not who finished
         Assert.Equal(at, seen.WokeAt);
         Assert.Equal(at.AddDays(7), seen.NextAt);
         Assert.False(seen.Mine.MayFight);
@@ -304,14 +308,14 @@ public class SovereignTests : IDisposable
     }
 
     [Fact]
-    public async Task ThePool_CountsWhoWasSeenInTheLastThreeDays()
+    public async Task ThePool_CountsEveryoneInTheRealm_SeenLatelyOrNot()
     {
         await RealmAsync();
-        foreach (var user in new[] { TestIds.Player, TestIds.Rival, Third }) await FinishAsync(user);
+        await FinishAsync(TestIds.Player);
         var away = await _db.PlayerGameData.SingleAsync(p => p.UserId == Third);
         away.UpdatedAt = _now.AddDays(-4);
         await _db.SaveChangesAsync();
-        Assert.Equal(SovereignRules.Pool(2), (await SeenAsync()).Pool);
+        Assert.Equal(SovereignRules.Pool(3), (await SeenAsync()).Pool);
     }
 
     [Fact]
@@ -385,7 +389,7 @@ public class SovereignTests : IDisposable
         var (_, _, encounter) = await Pve.BeginSovereignAsync(_realm, TestIds.Player, Ask(TestIds.Player));
         Assert.Equal((SovereignRules.SiteId, RiftRules.HeartIndex, 40), (encounter!.SiteId, encounter.SiteIndex, encounter.Level));
         Assert.Equal(SovereignRules.Key(_realm.ToString(), 1, 1), encounter.Key);
-        Assert.Equal(new SovereignEncounterDto(1, SovereignRules.Pool(1), SovereignRules.Pool(1)), encounter.Sovereign);
+        Assert.Equal(new SovereignEncounterDto(1, SovereignRules.Pool(3), SovereignRules.Pool(3)), encounter.Sovereign);
         Assert.Null(await Pve.PayOfAsync(_realm, SovereignRules.SiteId, encounter, null, null, null, null));
     }
 
@@ -427,7 +431,7 @@ public class SovereignTests : IDisposable
         Assert.Equal(5000, (await ReportAsync(run, 100)).Accepted);
         Assert.Equal(5000, (await ReportAsync(run, -9)).Accepted);
         var last = await ReportAsync(run, Good, final: true);
-        Assert.Equal((Good, true, 3, SovereignRules.Pool(1) - Good), (last.Accepted, last.Closed, last.Shards, last.Left));
+        Assert.Equal((Good, true, 3, SovereignRules.Pool(3) - Good), (last.Accepted, last.Closed, last.Shards, last.Left));
 
         // Its answer was lost: the same again, and no more shards. Nor does anything after the end count.
         var again = await ReportAsync(run, 8 * Good / 3, final: true);
@@ -443,9 +447,9 @@ public class SovereignTests : IDisposable
         await FinishAsync(TestIds.Player);
         var run = await BeginAsync();
         _now = _now.AddSeconds(30);
-        Assert.Equal(SovereignRules.GoodAttempt, (await ReportAsync(run, long.MaxValue)).Accepted);
+        Assert.Equal(5 * Good / 3, (await ReportAsync(run, long.MaxValue)).Accepted);
         _now = _now.AddMinutes(3);
-        Assert.Equal(3 * SovereignRules.GoodAttempt, (await ReportAsync(run, long.MaxValue, final: true)).Accepted);
+        Assert.Equal(5 * Good, (await ReportAsync(run, long.MaxValue, final: true)).Accepted);
         Assert.Contains(_log.Lines, l => l.Category == "SOVEREIGN-CAP");
     }
 
@@ -497,7 +501,7 @@ public class SovereignTests : IDisposable
     {
         await RealmAsync();
         foreach (var user in new[] { TestIds.Player, TestIds.Rival, Third }) await FinishAsync(user);
-        _settings = new SovereignSettings(MostShares: 0.1);   // two good attempts
+        _settings = new SovereignSettings(MostShares: 2 / 3.0);   // two good attempts
         var woke = _now;
         await FightAsync(4 * Good / 3);
         var full = await FightAsync(4 * Good / 3);
@@ -557,7 +561,7 @@ public class SovereignTests : IDisposable
         Assert.Equal(ItemRarityTypes.Magic, fell.Chest);
         // The other's fight goes on a moment: it adds nothing, but ends as any does, with its shards.
         var after = await ReportAsync(theirs, 2 * Good, final: true, TestIds.Rival);
-        Assert.Equal((Good, 3, (ItemRarityTypes?)ItemRarityTypes.Rare), (after.Accepted, after.Shards, after.Chest));
+        Assert.Equal((Good, 3, (ItemRarityTypes?)ItemRarityTypes.Legendary), (after.Accepted, after.Shards, after.Chest));
         Assert.Equal(6, await ShardsAsync(TestIds.Rival));
 
         Assert.Equal(2, await _db.Letters.CountAsync(l => l.Kind == nameof(LetterKind.SovereignFell)));
@@ -617,7 +621,7 @@ public class SovereignTests : IDisposable
         (await _db.PlayerGameData.SingleAsync(p => p.UserId == TestIds.Player)).UpdatedAt = _now;
         await _db.SaveChangesAsync();
         var second = await SeenAsync();
-        Assert.Equal((2, SovereignRules.Pool(1), (DateTime?)woke.AddDays(7), (DateTime?)null), (second.Number, second.Left, second.WokeAt, second.FellAt));
+        Assert.Equal((2, SovereignRules.Pool(3), (DateTime?)woke.AddDays(7), (DateTime?)null), (second.Number, second.Left, second.WokeAt, second.FellAt));
         Assert.Equal((3, 0L), (second.Mine.AttemptsLeft, second.Mine.Amount));
         Assert.Equal(2, (await _db.Letters.CountAsync(l => l.Kind == nameof(LetterKind.SovereignWoke) && l.UserId == TestIds.Player)));
     }
@@ -635,7 +639,7 @@ public class SovereignTests : IDisposable
             await FinishAsync(user, road: false);
         }
         var woke = _now;
-        Assert.Equal(SovereignRules.Pool(4), (await SeenAsync()).Pool);   // eight past the trial, one finished
+        Assert.Equal(SovereignRules.Pool(8), (await SeenAsync()).Pool);   // eight in the realm, one finished
         await FightAsync(Good);
 
         _now = woke.AddDays(15);
@@ -699,10 +703,11 @@ public class SovereignTests : IDisposable
     {
         await RealmAsync();
         await FinishAsync(TestIds.Player);
-        await FinishAsync(TestIds.Rival);
         await SeenAsync();
-        await FinishAsync(Third);
-        await new RealmDepartureService(_db, _log, Gold, _hub).LeaveAsync(_realm, Third);
-        Assert.Equal(SovereignRules.Pool(2), (await SeenAsync()).Left);
+        const string late = "late";   // joined after it woke
+        _db.Users.Add(new ApplicationUser { Id = late, UserName = late, DisplayName = late });
+        await _db.AddPlayerSaveAsync(_realm, late, "{}");
+        await new RealmDepartureService(_db, _log, Gold, _hub).LeaveAsync(_realm, late);
+        Assert.Equal(SovereignRules.Pool(3), (await SeenAsync()).Left);
     }
 }

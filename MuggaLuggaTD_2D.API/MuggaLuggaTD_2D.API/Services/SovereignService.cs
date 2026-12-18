@@ -139,9 +139,9 @@ public class SovereignService
         LastRegions(_context, realm, season).AnyAsync(r => r.Traveller.UserId == userId);
 
     /// <summary>Who a waking counts: kept on it, so that one who leaves takes their own part and nobody else's.</summary>
-    public sealed record CountedPlayers(List<string> Finished, List<string> PastTrial)
+    public sealed record CountedPlayers(List<string> Members)
     {
-        public int Count => SovereignRules.Counted(Finished.Count, PastTrial.Count);
+        public int Count => Math.Max(1, Members.Count);
         public string Write() => JsonSerializer.Serialize(this);
 
         public static CountedPlayers Read(string? json)
@@ -149,27 +149,22 @@ public class SovereignService
             try
             {
                 var read = string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<CountedPlayers>(json);
-                return new CountedPlayers(read?.Finished ?? new(), read?.PastTrial ?? new());
+                return new CountedPlayers(read?.Members ?? new());
             }
-            catch (JsonException) { return new CountedPlayers(new(), new()); }
+            catch (JsonException) { return new CountedPlayers(new List<string>()); }
         }
     }
 
-    /// <summary>The members seen in the last three days who have finished their road, and those past the trial.</summary>
-    private async Task<CountedPlayers> CountAsync(Guid realm, int season, DateTime now)
+    /// <summary>How many members seen in the last three days have finished their road.</summary>
+    private async Task<int> FinishersSeenAsync(Guid realm, int season, DateTime now)
     {
         var since = now - SovereignRules.SeenWithin;
         var members = await _context.PlayerGameData.AsNoTracking().Where(p => p.GameInstanceId == realm)
             .Select(p => new { p.UserId, p.UpdatedAt }).ToListAsync();
         var online = _presence?.SeenSince(realm, since) ?? new HashSet<string>();
         var seen = members.Where(m => m.UpdatedAt >= since || online.Contains(m.UserId)).Select(m => m.UserId).Distinct().ToList();
-
         var finishers = (await LastRegions(_context, realm, season).Select(r => r.Traveller.UserId).ToListAsync()).ToHashSet(StringComparer.Ordinal);
-        var past = new List<string>();
-        foreach (var user in seen)
-            if (finishers.Contains(user) || RiftbornWorldRules.GatePassed(await RiftbornWorldService.WonAsync(_context, realm, season, user)))
-                past.Add(user);
-        return new CountedPlayers(seen.Where(finishers.Contains).ToList(), past);
+        return seen.Count(finishers.Contains);
     }
 
     // -----------------------------------------------------------------
@@ -230,9 +225,9 @@ public class SovereignService
                 waking = await WakeAsync(instance, waking.Number + 1, next, now, null);
                 continue;
             }
-            var counted = await CountAsync(realm, season, now);
+            int finished = await FinishersSeenAsync(realm, season, now);
             waking.Weeks++;
-            (waking.Pool, waking.Left) = SovereignRules.AfterAWeek(waking.Pool, waking.Left, counted.Finished.Count);
+            (waking.Pool, waking.Left) = SovereignRules.AfterAWeek(waking.Pool, waking.Left, finished);
             await _context.SaveChangesAsync();
             _sessionLog.Log("SOVEREIGN", $"realm={realm} season={season} waking={waking.Number} goes on week={waking.Weeks + 1} left={waking.Left}/{waking.Pool}");
             await TellAsync(waking);
@@ -242,7 +237,7 @@ public class SovereignService
 
     private async Task<RiftbornWaking> WakeAsync(GameInstance instance, int number, DateTime at, DateTime now, string? by)
     {
-        var counted = await CountAsync(instance.Id, instance.SeasonNumber, now);
+        var counted = new CountedPlayers(await MembersAsync(instance.Id));
         long pool = SovereignRules.Pool(counted.Count);
         var waking = new RiftbornWaking
         {
@@ -252,8 +247,7 @@ public class SovereignService
         _context.RiftbornWakings.Add(waking);
         await _context.SaveChangesAsync();
 
-        _sessionLog.Log("SOVEREIGN", $"realm={instance.Id} season={instance.SeasonNumber} woke number={number} counted={counted.Count} " +
-            $"finished={counted.Finished.Count} past-trial={counted.PastTrial.Count} pool={pool} by={by ?? "-"}");
+        _sessionLog.Log("SOVEREIGN", $"realm={instance.Id} season={instance.SeasonNumber} woke number={number} counted={counted.Count} pool={pool} by={by ?? "-"}");
         if (_warLog != null)
             await _warLog.RecordAsync(instance.Id, WarLogKind.SovereignWoke, by, null, null, number.ToString(), at);
         if (_letters != null)
@@ -557,8 +551,7 @@ public class SovereignService
             .OrderByDescending(w => w.Number).FirstOrDefaultAsync();
         if (waking == null || waking.FellAt != null) return null;
         var counted = CountedPlayers.Read(waking.CountedJson);
-        bool finished = counted.Finished.Remove(userId), past = counted.PastTrial.Remove(userId);
-        if (!finished && !past) return null;
+        if (!counted.Members.Remove(userId)) return null;
         waking.CountedJson = counted.Write();
         if (counted.Count >= waking.PlayersCounted) return null;
         waking.PlayersCounted = counted.Count;

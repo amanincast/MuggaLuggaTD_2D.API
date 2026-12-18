@@ -11,8 +11,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// Riftborn's world: when it wakes, how much the realm must take off it, how often a player may try, and how far the server
     /// believes what a client says it did. The fight's own numbers (half damage, the pulses) are in <see cref="RiftbornWorldRules"/>.
     ///
-    /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), measured on the bench (§7.2): what a level 30
-    /// party in Celestial gear of tier 8 to 10, who hit for about 1,000, takes off it before it falls. A player's <b>fair share</b> is twenty of them.</para>
+    /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), Mike's figure (2026-12-18), beside the bench's (§7.2):
+    /// a level 30 party in Celestial gear of tier 8 to 10, who hit for about 1,000, does 75,000. A player's <b>fair share</b> is three of them.</para>
     /// Pure functions: both sides ask here.
     /// </summary>
     public static class SovereignRules
@@ -33,20 +33,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // -----------------------------------------------------------------
 
         /// <summary>The damage of one good attempt, as it lands: after the half it lets through (§7.2).</summary>
-        public const long GoodAttempt = 75_000;
+        public const long GoodAttempt = 45_000;
 
-        /// <summary>The good attempts the pool holds for each player counted.</summary>
-        public const int GoodAttemptsEach = 20;
+        /// <summary>The good attempts the pool holds for each player in the realm: it should fall within three tries of everyone.</summary>
+        public const int GoodAttemptsEach = 3;
 
         /// <summary>One player's fair share of a waking.</summary>
         public const long FairShare = GoodAttempt * GoodAttemptsEach;
 
-        /// <summary>Only a player seen this recently is counted.</summary>
+        /// <summary>Only a finisher seen this recently is counted when a week has passed (<see cref="AfterAWeek"/>).</summary>
         public static readonly TimeSpan SeenWithin = TimeSpan.FromDays(3);
 
-        /// <summary>How many players a waking counts: those who finished their road, or half of those past the trial if that is more.</summary>
-        public static int Counted(int finished, int pastTrial) => Math.Max(1, Math.Max(finished, pastTrial / 2));
-
+        /// <summary>The whole realm's pool: a fair share for each player in it, whether or not they may fight it yet (Mike, 2026-12-18).</summary>
         public static long Pool(int counted) => FairShare * Math.Max(1, counted);
 
         /// <summary>The share of the pool still standing, 0 to 1.</summary>
@@ -144,13 +142,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // -----------------------------------------------------------------
 
         /// <summary>One attempt counts for at most this many good attempts...</summary>
-        public const double MostGoodAttempts = 3;
+        public const double MostGoodAttempts = 5;
 
         /// <summary>...and for less when it was shorter than this: about as long as a party stands.</summary>
         public const double FullAfterSeconds = 90;
 
-        /// <summary>One player counts for at most this many players' shares in a week of a waking.</summary>
-        public const double MostShares = 3;
+        /// <summary>
+        /// One player counts for at most this many players' shares in a week of a waking: sixty good attempts, about all that fit in
+        /// one. Few may have finished their road, and they must be able to bring down what was counted for everyone.
+        /// </summary>
+        public const double MostShares = 20;
 
         /// <summary>The most one attempt can have done <paramref name="seconds"/> after it began.</summary>
         public static long MostBy(double seconds, double mostGoodAttempts = MostGoodAttempts) =>
