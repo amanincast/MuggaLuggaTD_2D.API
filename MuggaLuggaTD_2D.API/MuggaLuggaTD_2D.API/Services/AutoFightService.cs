@@ -22,6 +22,8 @@ public enum AutoError
     NotInAutoMode,
     RegionNotHeld,
     TooStrong,
+    WrongOrder,
+    BadSteward,
 }
 
 public record AutoOutcome(AutoError Error, string? Message = null)
@@ -48,7 +50,7 @@ public record AutoOutcome(AutoError Error, string? Message = null)
 /// fight or patrol stint begins. A loss Bloodies its fighters (<see cref="BloodiedRules"/>): the
 /// company rests where it stands, then takes up its order again by itself.</para>
 /// </summary>
-public class AutoFightService
+public partial class AutoFightService
 {
     private readonly ApplicationDbContext _context;
     private readonly IGameContentProvider _content;
@@ -147,20 +149,7 @@ public class AutoFightService
         else
         {
             if (!party.AutoMode) return new AutoOutcome(AutoError.None);
-            if (party.AutoStatus == AutoStatus.Fighting)
-            {
-                party.State = CompanyState.Idle;
-                party.SiteId = party.AutoTargetSiteId ?? party.SiteId;
-            }
-            // A walk is left as it is: an ordinary journey now, which lands by the clock like any other.
-            // An ambush already rolled for it stays, and now halts it to be asked, as any steered company is.
-            party.AutoMode = false;
-            party.AutoOrder = AutoOrder.None;
-            party.AutoRegionId = null;
-            party.AutoStatus = AutoStatus.Ready;
-            party.AutoStepEndsAt = null;
-            party.AutoTargetSiteId = null;
-            party.AutoSettledAt = null;
+            HandBack(party);
         }
 
         party.UpdatedAt = now;
@@ -184,10 +173,11 @@ public class AutoFightService
             p.Id == partyId && p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (party == null) return new AutoOutcome(AutoError.PartyNotFound, "No such company.");
         if (!party.AutoMode) return new AutoOutcome(AutoError.NotInAutoMode, $"{party.Name} is not in auto mode.");
-        if (request.Order == AutoOrder.None) return new AutoOutcome(AutoError.NotInAutoMode, "Give it an order: roam or patrol.");
+        if (request.Order is not (AutoOrder.Roam or AutoOrder.Patrol)) return new AutoOutcome(AutoError.NotInAutoMode, "Give it an order: roam or patrol.");
 
         var world = await LoadWorldAsync(gameInstanceId);
         if (world == null) return new AutoOutcome(AutoError.WorldNotFound, "This realm has no world yet.");
+        if (WorldRegionBlob.IsBasesWorld(world)) return new AutoOutcome(AutoError.WrongOrder, GuardRules.OneOrder);
 
         var region = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == request.RegionId);
         if (region == null || !region.IsOwnedByPlayer(userId))
@@ -311,9 +301,27 @@ public class AutoFightService
         foreach (var party in auto) StandDown(party);
     }
 
+    /// <summary>
+    /// Gives a company back to its player where it is: a fight in progress is dropped at no cost. A walk is left as it is: an ordinary
+    /// journey now, which lands by the clock like any other. An ambush already rolled for it stays, and now halts it to be asked, as
+    /// any steered company is.
+    /// </summary>
+    internal static void HandBack(PlayerParty party)
+    {
+        if (party.AutoStatus == AutoStatus.Fighting)
+        {
+            party.State = CompanyState.Idle;
+            party.SiteId = party.AutoTargetSiteId ?? party.SiteId;
+        }
+        string recent = party.AutoRecentJson;
+        StandDown(party);
+        party.AutoRecentJson = recent;
+    }
+
     /// <summary>Takes a company out of auto mode: its order and its day were on a map that is gone.</summary>
     internal static void StandDown(PlayerParty party)
     {
+        EndGuard(party);
         party.AutoMode = false;
         party.AutoOrder = AutoOrder.None;
         party.AutoRegionId = null;
@@ -363,6 +371,22 @@ public class AutoFightService
         public readonly Dictionary<string, int> Eaten = new(StringComparer.Ordinal);
         public int Fights;
 
+        /// <summary>From here on nothing is paid: a guard whose player has been away too long (<see cref="GuardRules.PaidWhileAway"/>).</summary>
+        public Func<DateTime, bool> Paid = _ => true;
+
+        /// <summary>
+        /// Roads already worked out, by where from, where to and the weather: the hour's, or for a walk inside one region whether a storm
+        /// is on it (0 or -1). A guard walks the same few all day.
+        /// </summary>
+        public readonly Dictionary<(string From, string To, long Weather), RoutePlan?> Roads = new();
+
+        private readonly Dictionary<long, Dictionary<string, RegionCondition>> _weather = new();
+
+        /// <summary>Every region's condition in an hour, worked out once.</summary>
+        public Dictionary<string, RegionCondition> WeatherIn(long hour) =>
+            _weather.TryGetValue(hour, out var known) ? known
+                : _weather[hour] = RegionConditionRules.For(Instance.ToString(), hour, Regions.Values);
+
         public RegionLayout LayoutOf(WorldRegionData region)
         {
             if (!Layouts.TryGetValue(region.RegionId, out var layout))
@@ -409,7 +433,8 @@ public class AutoFightService
 
     private async Task SettleOnceAsync(Guid gameInstanceId, string userId)
     {
-        if (!await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode))
+        // A guard's day is the land's too: RegionTendingService plays it (AutoFightService.Guard).
+        if (!await _context.PlayerParties.AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode && p.AutoOrder != AutoOrder.Guard))
             return;
 
         // One settle at a time per player. The Hall reads the companies and the reports together, and
@@ -421,44 +446,21 @@ public class AutoFightService
         await HoldCompaniesAsync(_context, gameInstanceId, userId, autoOnly: true);
 
         var parties = await _context.PlayerParties
-            .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode)
+            .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode && p.AutoOrder != AutoOrder.Guard)
             .ToListAsync();
         if (parties.Count == 0) return;
 
         var world = await LoadWorldAsync(gameInstanceId);
         if (world == null) return;
+        // A bases realm's one order is GUARD: a company with none has nothing to replay, and one still on ROAM or PATROL is handed back
+        // when its player's land is settled.
+        if (WorldRegionBlob.IsBasesWorld(world)) return;
 
         // Goods gathered since the last read arrive first, so a larder that has been restocked feeds it.
         if (_hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
 
-        var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
-        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, userId);
-        var committed = (await PartyService.CommitmentsAsync(_context, world, gameInstanceId, userId)).Keys
-            .ToHashSet(StringComparer.Ordinal);
-
-        var day = new Day
-        {
-            Instance = gameInstanceId,
-            UserId = userId,
-            Now = Clock(),
-            Regions = regions.ToDictionary(r => r.RegionId),
-            ByHex = regions.GroupBy(r => r.Hex).ToDictionary(g => g.Key, g => g.First()),
-            Layouts = new Dictionary<string, RegionLayout>(StringComparer.Ordinal),
-            Levels = save?.Characters?.Where(c => c?.Id != null).GroupBy(c => c.Id)
-                         .ToDictionary(g => g.Key, g => (int)Math.Max(1, g.First().Level), StringComparer.Ordinal)
-                     ?? new Dictionary<string, int>(StringComparer.Ordinal),
-            Committed = committed,
-            Patrolled = parties.Where(p => AutoFightRules.Guards(p.AutoOrder, p.AutoStatus) && p.AutoRegionId != null)
-                .Select(p => p.AutoRegionId!).ToHashSet(StringComparer.Ordinal),
-            Invasions = await RiftService.InvasionsAsync(_context, gameInstanceId),
-            Bloodied = await _context.BloodiedCharacters.AsNoTracking()
-                .Where(b => b.GameInstanceId == gameInstanceId && b.UserId == userId)
-                .ToDictionaryAsync(b => b.CharacterId, b => b.RecoversAt, StringComparer.Ordinal),
-            Goods = await _context.PlayerMaterials.AsNoTracking()
-                .Where(m => m.GameInstanceId == gameInstanceId && m.UserId == userId)
-                .ToDictionaryAsync(m => m.MaterialName, m => m.Quantity, StringComparer.Ordinal),
-            GoalsReached = await RealmGoalService.ReachedSinceAsync(_context, gameInstanceId, Clock() - AutoFightRules.MaximumReplay),
-        };
+        var (day, _) = await OpenDayAsync(gameInstanceId, userId, Clock(), world, WorldRegionBlob.ReadAllRegions(world).ToList(),
+            parties.Where(p => AutoFightRules.Guards(p.AutoOrder, p.AutoStatus) && p.AutoRegionId != null).Select(p => p.AutoRegionId!));
 
         foreach (var party in parties) Replay(party, day);
 
@@ -477,6 +479,80 @@ public class AutoFightService
             return;
         }
 
+        await PayDayAsync(day);
+        if (transaction != null) await transaction.CommitAsync();
+
+        if (_quests != null) await RecordQuestDeedsAsync(day);
+
+        // One letter per company per settle (the inbox): "fought 4 times: 312 g, 2 gear", dated at its last fight.
+        if (_letters != null)
+        {
+            foreach (var company in day.Reports.GroupBy(r => r.PartyId))
+            {
+                var last = company.Max(r => r.At);
+                var (regionId, detail) = LetterOf(company.ToList());
+                await _letters.SendAsync(gameInstanceId, userId, LetterKind.AutoReport, last,
+                    $"auto:{company.Key}:{last.Ticks}", regionId, company.Key.ToString(), detail: detail);
+            }
+        }
+        LogDay(day, parties.Count);
+    }
+
+    /// <summary>What a company did, as its letter tells it: where last, and "{company}|{fights}|{won}|{gold}|{gear}".</summary>
+    private static (string? RegionId, string Detail) LetterOf(IReadOnlyCollection<AutoFightReport> company)
+    {
+        var lastSite = company.OrderBy(r => r.At).Last().SiteId;
+        int items = company.Sum(r => (JsonNode.Parse(r.ItemsJson) as JsonArray)?.Count ?? 0);
+        return (string.IsNullOrEmpty(lastSite) ? null : SiteSpec.RegionIdOf(lastSite),
+            $"{company.First().PartyName}|{company.Count}|{company.Count(r => r.Won)}|{company.Sum(r => r.Gold)}|{items}");
+    }
+
+    private void LogDay(Day day, int companies)
+    {
+        if (day.Fights > 0 || day.Eaten.Count > 0)
+            _sessionLog.Log("AUTO-SETTLE",
+                $"user={day.UserId} companies={companies} fights={day.Fights} gold={day.Gold} items={day.Items.Count} " +
+                $"eaten={string.Join(",", day.Eaten.Select(e => $"{e.Key}x{e.Value}"))}");
+    }
+
+    /// <summary>Reads everything a replay of this player's companies needs, on the map given.</summary>
+    private async Task<(Day Day, UserSaveData? Save)> OpenDayAsync(Guid gameInstanceId, string userId, DateTime now, JsonNode world,
+        IReadOnlyList<WorldRegionData> regions, IEnumerable<string> patrolled)
+    {
+        var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, gameInstanceId, userId);
+        var committed = (await PartyService.CommitmentsAsync(_context, world, gameInstanceId, userId)).Keys
+            .ToHashSet(StringComparer.Ordinal);
+
+        var day = new Day
+        {
+            Instance = gameInstanceId,
+            UserId = userId,
+            Now = now,
+            Regions = regions.ToDictionary(r => r.RegionId),
+            ByHex = regions.GroupBy(r => r.Hex).ToDictionary(g => g.Key, g => g.First()),
+            Layouts = new Dictionary<string, RegionLayout>(StringComparer.Ordinal),
+            Levels = save?.Characters?.Where(c => c?.Id != null).GroupBy(c => c.Id)
+                         .ToDictionary(g => g.Key, g => (int)Math.Max(1, g.First().Level), StringComparer.Ordinal)
+                     ?? new Dictionary<string, int>(StringComparer.Ordinal),
+            Committed = committed,
+            Patrolled = patrolled.ToHashSet(StringComparer.Ordinal),
+            Invasions = await RiftService.InvasionsAsync(_context, gameInstanceId),
+            Bloodied = await _context.BloodiedCharacters.AsNoTracking()
+                .Where(b => b.GameInstanceId == gameInstanceId && b.UserId == userId)
+                .ToDictionaryAsync(b => b.CharacterId, b => b.RecoversAt, StringComparer.Ordinal),
+            Goods = await _context.PlayerMaterials.AsNoTracking()
+                .Where(m => m.GameInstanceId == gameInstanceId && m.UserId == userId)
+                .ToDictionaryAsync(m => m.MaterialName, m => m.Quantity, StringComparer.Ordinal),
+            GoalsReached = await RealmGoalService.ReachedSinceAsync(_context, gameInstanceId, now - AutoFightRules.MaximumReplay),
+        };
+        return (day, save);
+    }
+
+    /// <summary>Writes what a replayed day came to, once its companies are saved: reports, wounds, food, spoils, gold, experience.</summary>
+    private async Task PayDayAsync(Day day)
+    {
+        var gameInstanceId = day.Instance;
+        var userId = day.UserId;
         _context.AutoFightReports.AddRange(day.Reports);
         if (day.Wounded.Count > 0)
         {
@@ -491,6 +567,8 @@ public class AutoFightService
             }
         }
         await _context.SaveChangesAsync();
+        // Written once and never changed here; thousands of them still tracked would slow every save below.
+        foreach (var report in day.Reports) _context.Entry(report).State = EntityState.Detached;
         // Through the wallet, so a provision eaten while the player spends the same goods cannot lose either write.
         await _wallet.ConsumeAsync(gameInstanceId, userId, day.Eaten, day.Now);
 
@@ -503,30 +581,6 @@ public class AutoFightService
         if (day.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, day.Gold, source);
         // Counted now, though the heroes get it when the reports are collected.
         await _gold.AddExperienceAsync(gameInstanceId, userId, day.Reports.Sum(r => r.Experience));
-
-        if (transaction != null) await transaction.CommitAsync();
-
-        if (_quests != null) await RecordQuestDeedsAsync(day);
-
-        // One letter per company per settle (the inbox): "fought 4 times: 312 g, 2 gear", dated at its last fight.
-        if (_letters != null)
-        {
-            foreach (var company in day.Reports.GroupBy(r => r.PartyId))
-            {
-                var last = company.Max(r => r.At);
-                var lastSite = company.OrderBy(r => r.At).Last().SiteId;
-                int items = company.Sum(r => (JsonNode.Parse(r.ItemsJson) as JsonArray)?.Count ?? 0);
-                await _letters.SendAsync(gameInstanceId, userId, LetterKind.AutoReport, last,
-                    $"auto:{company.Key}:{last.Ticks}", string.IsNullOrEmpty(lastSite) ? null : SiteSpec.RegionIdOf(lastSite),
-                    company.Key.ToString(),
-                    detail: $"{company.First().PartyName}|{company.Count()}|{company.Count(r => r.Won)}|{company.Sum(r => r.Gold)}|{items}");
-            }
-        }
-
-        if (day.Fights > 0 || day.Eaten.Count > 0)
-            _sessionLog.Log("AUTO-SETTLE",
-                $"user={userId} companies={parties.Count} fights={day.Fights} gold={day.Gold} items={day.Items.Count} " +
-                $"eaten={string.Join(",", day.Eaten.Select(e => $"{e.Key}x{e.Value}"))}");
     }
 
     private static bool IsStep(AutoStatus status) =>
@@ -587,7 +641,7 @@ public class AutoFightService
                 break;
 
             case AutoStatus.Fighting:
-                if (FindSite(day, party.AutoTargetSiteId) is SiteSpec fought) SettleFight(party, day, fought, at);
+                if (FindSite(day, party.AutoTargetSiteId) is SiteSpec fought) SettleFight(party, day, fought, fought.Level, at);
                 party.State = CompanyState.Idle;
                 break;
 
@@ -645,8 +699,7 @@ public class AutoFightService
         // Roam: the next site in its own rotation.
         var plans = new Dictionary<string, RoutePlan?>(StringComparer.Ordinal);
         var candidates = new List<AutoFightCandidate>();
-        // Cleansed land in a bases realm stands clear (bases B3b): auto fights only where the horde holds, until GUARD (B3d).
-        // A hunt is the player's own, never a company's lap.
+        // ROAM is for realms on today's rules, where every place is open; a bases realm's company guards instead (bases B3d).
         foreach (var site in layout.Sites.Where(s => s.IsFightable && UnrestRules.IsOpen(region, s, null)))
         {
             var plan = string.Equals(site.SiteId, party.SiteId, StringComparison.Ordinal) ? null : PlanTo(party, day, site, t);
@@ -788,35 +841,42 @@ public class AutoFightService
         party.AutoStepEndsAt = t + AutoFightRules.FightDuration(site.Type, BossRules.HasBoss(_content.RunTuning, site.Tier));
     }
 
-    private void SettleFight(PlayerParty party, Day day, SiteSpec site, DateTime at)
+    /// <param name="trouble">The trouble it went to, for a guard: free, and not part of its rotation.</param>
+    /// <param name="hunt">A guard's own hunt: losing it Bloodies nobody (bases §4.3).</param>
+    private bool SettleFight(PlayerParty party, Day day, SiteSpec site, int siteLevel, DateTime at, TroubleKind? trouble = null, bool hunt = false)
     {
         var fighters = FightersOf(party, day);
         int level = AutoFightRules.CompanyLevel(fighters.Select(id => day.Levels.TryGetValue(id, out var l) ? l : 1));
-        bool won = Roll(AutoFightRules.WinChance(level, site.Level), party.Id.ToString(), party.AutoFightCount++);
+        bool won = Roll(AutoFightRules.WinChance(level, siteLevel), party.Id.ToString(), party.AutoFightCount++);
 
-        var recent = ReadRecent(party);
-        recent.Insert(0, site.SiteId);
-        party.AutoRecentJson = JsonSerializer.Serialize(recent.Take(RecentKept).ToList());
+        if (trouble == null)
+        {
+            var recent = ReadRecent(party);
+            recent.Insert(0, site.SiteId);
+            party.AutoRecentJson = JsonSerializer.Serialize(recent.Take(RecentKept).ToList());
+        }
 
-        var report = NewReport(party, day, site.SiteId, site.Level, false, at, won, fighters);
-        report.ProvisionsJson = JsonSerializer.Serialize(Grants(ProvisionRules.CostOfFight(site.Type)));
+        var report = NewReport(party, day, site.SiteId, siteLevel, false, at, won, fighters);
+        report.Trouble = trouble;
+        if (trouble == null) report.ProvisionsJson = JsonSerializer.Serialize(Grants(ProvisionRules.CostOfFight(site.Type)));
 
         if (won)
         {
-            var full = RunRewardCalculator.Calculate(site.Level, site.Tier, _content.RunTuning, _content.DroppableItems,
+            var full = RunRewardCalculator.Calculate(siteLevel, site.Tier, _content.RunTuning, _content.DroppableItems,
                 Dice, AutoFightRules.RarityStepsDown, site: site.Type);
             // A Plague of Rats in the hour it was fought: a cave or ruin pays more (Active Content C, phase 2).
             double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(day.Instance.ToString(),
                 SiteSpec.RegionIdOf(site.SiteId) ?? "", at, day.Regions.Values), site.Type);
-            var materials = MaterialRewardCalculator.Calculate(site.Level, site.Tier, _content.RunTuning, _content.Materials, Dice, site: site.Type)
+            var materials = MaterialRewardCalculator.Calculate(siteLevel, site.Tier, _content.RunTuning, _content.Materials, Dice, site: site.Type)
                 .Select(m => (m.MaterialName, (int)AutoFightRules.Share((int)Math.Round(m.Quantity * rats), Dice)));
             Pay(report, day, AutoFightRules.Share((long)Math.Round(full.Experience * rats), Dice),
                 full.Items.Where(_ => Dice.NextDouble() < AutoFightRules.RewardShare).ToList(), materials,
                 boon: day.GoalsReached.Any(r => RealmGoalRules.BoonOn(r, at)));
         }
-        else Bloody(day, fighters, at);
+        else if (!hunt) Bloody(day, fighters, at);
 
         day.Reports.Add(report);
+        return won;
     }
 
     /// <summary>A patrol meets the mobs it keeps down: an ambush's skirmish at the region's level, paid at an ambush's share of a third.</summary>
@@ -873,6 +933,7 @@ public class AutoFightService
     private static void Pay(AutoFightReport report, Day day, long experience, List<ItemSaveData> items,
         IEnumerable<(string Name, int Quantity)> materials, bool boon = false)
     {
+        if (!day.Paid(report.At)) return;
         var won = materials.Where(m => m.Quantity > 0).ToList();
         report.Experience = experience;
         report.Gold = GoldRules.GoldForClear(experience);
@@ -901,11 +962,13 @@ public class AutoFightService
     }
 
     /// <summary>Takes provisions from the wallet, all or none.</summary>
+    private static bool CanSpend(Day day, IEnumerable<(string Good, int Quantity)> cost) =>
+        ProvisionRules.CanAfford(day.Goods.ToDictionary(g => g.Key, g => (long)g.Value, StringComparer.Ordinal), cost.ToList());
+
     private static bool Spend(Day day, IEnumerable<(string Good, int Quantity)> cost)
     {
         var list = cost.Where(c => c.Quantity > 0).ToList();
-        var held = day.Goods.ToDictionary(g => g.Key, g => (long)g.Value, StringComparer.Ordinal);
-        if (!ProvisionRules.CanAfford(held, list)) return false;
+        if (!CanSpend(day, list)) return false;
         foreach (var (good, quantity) in list)
         {
             day.Goods[good] -= quantity;
@@ -936,9 +999,12 @@ public class AutoFightService
         if (!day.Regions.TryGetValue(party.RegionId, out var home)) return null;
         var from = day.LayoutOf(home).FindSite(party.SiteId);
         if (from == null || !day.Regions.TryGetValue(SiteSpec.RegionIdOf(to.SiteId), out var region)) return null;
-        var weather = RegionConditionRules.TravelFactors(
-            RegionConditionRules.For(day.Instance.ToString(), HarassmentRules.HourOf(at), day.Regions.Values));
-        return TravelRules.PlanRoute(hex => day.ByHex.TryGetValue(hex, out var r) ? r : null!, home, from.Cell, region, to.Cell, weather);
+        var conditions = day.WeatherIn(HarassmentRules.HourOf(at));
+        bool stormy = conditions.TryGetValue(region.RegionId, out var here) && here == RegionCondition.Storm;
+        var key = (party.SiteId, to.SiteId, home.RegionId == region.RegionId ? (stormy ? -1 : 0) : HarassmentRules.HourOf(at));
+        if (day.Roads.TryGetValue(key, out var known)) return known;
+        var weather = RegionConditionRules.TravelFactors(conditions);
+        return day.Roads[key] = TravelRules.PlanRoute(hex => day.ByHex.TryGetValue(hex, out var r) ? r : null!, home, from.Cell, region, to.Cell, weather);
     }
 
     private static List<string> ReadRecent(PlayerParty party)
@@ -953,7 +1019,8 @@ public class AutoFightService
     /// </summary>
     private async Task RecordQuestDeedsAsync(Day day)
     {
-        foreach (var report in day.Reports.Where(r => r.Won))
+        // What pays nothing counts for nothing (a guard whose player has been away too long).
+        foreach (var report in day.Reports.Where(r => r.Won && day.Paid(r.At)))
         {
             var regionId = SiteSpec.RegionIdOf(report.SiteId ?? "");
             if (regionId == null || !day.Regions.TryGetValue(regionId, out var region)) continue;
@@ -986,7 +1053,7 @@ public class AutoFightService
         Read<List<ItemSaveData>>(r.ItemsJson) ?? new List<ItemSaveData>(),
         Read<List<MaterialGrant>>(r.MaterialsJson) ?? new List<MaterialGrant>(),
         Read<List<MaterialGrant>>(r.ProvisionsJson) ?? new List<MaterialGrant>(),
-        r.Ambush);
+        r.Ambush, r.Trouble);
 
     private static T? Read<T>(string json)
     {

@@ -92,6 +92,8 @@ public class WorldSiegeService
     private readonly SeasonScoreService _seasons;
     private readonly WarLogService _warLog;
 
+    private readonly RegionTendingService? _tending;
+
     public WorldSiegeService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -103,8 +105,10 @@ public class WorldSiegeService
         WarLogService warLog,
         MaterialWalletService wallet,
         HiringService? hiring = null,
-        FactionService? factions = null)
+        FactionService? factions = null,
+        RegionTendingService? tending = null)
     {
+        _tending = tending;
         _factions = factions;
         _wallet = wallet;
         _hiring = hiring;
@@ -448,6 +452,7 @@ public class WorldSiegeService
         }
 
         var world = await realm.LoadMapAsync();
+        bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, new[] { siege.DefenderUserId }, world, now);
         var regionNode = WorldRegionBlob.FindRegion(world, siege.RegionId);
 
         // Re-validated against the live world: the region must still be the defender's to take.
@@ -456,7 +461,8 @@ public class WorldSiegeService
         {
             siege.State = SiegeState.Cancelled;
             siege.ResolvedAt = now;
-            await _context.SaveChangesAsync();
+            if (settled) await realm.SaveMapAsync(_hubContext);
+            else await _context.SaveChangesAsync();
             _sessionLog.Log("SIEGE-ADVANCE",
                 $"instance={gameInstanceId} siege={siege.Id} region={siege.RegionId} state={siege.State} reason=region-changed-hands");
             await BroadcastAsync(siege);

@@ -31,7 +31,8 @@ public static class MarchingArmy
         string userId,
         JsonNode? world,
         IEnumerable<string>? requestedIds,
-        bool onAGarrison = false)
+        bool onAGarrison = false,
+        bool bloodiedToo = false)
     {
         var save = await LoadPlayerSaveAsync(context, logger, gameInstanceId, userId);
 
@@ -44,10 +45,11 @@ public static class MarchingArmy
         // A company beyond the map is out of reach of everything at home (design earth-kingdom §2).
         committed.UnionWith(await PartyService.AbroadIdsAsync(context, gameInstanceId, userId));
         // A Bloodied champion may march on a raid or a siege the player chose, at a quarter less; nobody
-        // steers a garrison, so it takes none of them (BloodiedRules).
+        // steers a garrison, so it takes none of them (BloodiedRules). A guarding company defends with everyone it has
+        // (bases B3d, bloodiedToo), at that same quarter less.
         var bloodied = (await AutoFightService.BloodiedAsync(context, gameInstanceId, userId, DateTime.UtcNow)).Keys
             .ToHashSet(StringComparer.Ordinal);
-        if (onAGarrison) committed.UnionWith(bloodied);
+        if (onAGarrison && !bloodiedToo) committed.UnionWith(bloodied);
 
         var marching = (requestedIds ?? Enumerable.Empty<string>())
             .Where(id => !string.IsNullOrEmpty(id) && owned.Contains(id) && !committed.Contains(id))

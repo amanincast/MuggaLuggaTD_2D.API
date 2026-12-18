@@ -96,11 +96,15 @@ public partial class PartyService
     /// <summary>Catches companies in auto mode up before they are read; optional so tests can build this without it.</summary>
     private readonly AutoFightService? _auto;
 
+    /// <summary>As <see cref="_auto"/>, for companies that guard: their days are settled with their land (bases B3d).</summary>
+    private readonly RegionTendingService? _tending;
+
     public PartyService(ApplicationDbContext context, TavernService tavern, IGameContentProvider content,
         MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog, ILogger<PartyService> logger,
         ItemLedgerService items, FirstStepsService? firstSteps = null, AutoFightService? auto = null,
-        QuestService? quests = null, LetterService? letters = null)
+        QuestService? quests = null, LetterService? letters = null, RegionTendingService? tending = null)
     {
+        _tending = tending;
         _letters = letters;
         _quests = quests;
         _firstSteps = firstSteps;
@@ -118,11 +122,12 @@ public partial class PartyService
     /// <summary>This player's companies, forming the first from their party if they have none yet.</summary>
     public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> ListAsync(Guid gameInstanceId, string userId)
     {
+        // A company in auto mode has been busy since it was last read (auto-fight.md): catch it up first, and a guard's land with
+        // it, before the map is read, as that says who guards it.
+        if (_auto != null) await _auto.SettleAsync(gameInstanceId, userId);
+        if (_tending != null) await _tending.SettleIfDueAsync(gameInstanceId, userId);
         var world = await LoadWorldAsync(gameInstanceId);
         if (world == null) return (new PartyOutcome(PartyError.WorldNotFound, "This realm has no world yet."), null);
-
-        // A company in auto mode has been busy since it was last read (auto-fight.md): catch it up first.
-        if (_auto != null) await _auto.SettleAsync(gameInstanceId, userId);
         await EnsureFirstAsync(gameInstanceId, userId, world);
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
     }
@@ -701,6 +706,7 @@ public partial class PartyService
         var byId = regions.ToDictionary(r => r.RegionId);
         var patrolled = parties.Where(p => p.AutoMode && AutoFightRules.Guards(p.AutoOrder, p.AutoStatus) && p.AutoRegionId != null)
             .Select(p => p.AutoRegionId!).ToHashSet(StringComparer.Ordinal);
+        patrolled.UnionWith(regions.Where(r => r.IsOwnedByPlayer(userId) && GuardRules.IsGuarded(r)).Select(r => r.RegionId));
         // Hunting Season makes its region's road likelier to be struck (Active Content C), and so, twice over,
         // does an invasion (Invasions R4).
         var conditions = RegionConditionRules.For(gameInstanceId.ToString(), HarassmentRules.HourOf(now), regions);
@@ -1777,7 +1783,8 @@ public partial class PartyService
     {
         if (!p.AutoMode) return null;
         return new AutoStateDto(p.AutoOrder, p.AutoRegionId, p.AutoStatus, p.AutoTargetSiteId,
-            p.AutoStepEndsAt is DateTime ends ? DateTime.SpecifyKind(ends, DateTimeKind.Utc) : null);
+            p.AutoStepEndsAt is DateTime ends ? DateTime.SpecifyKind(ends, DateTimeKind.Utc) : null,
+            p.AutoStewardId, p.AutoGuardSince != null, p.AutoTargetTroubleId);
     }
 
     private async Task<JsonNode?> LoadWorldAsync(Guid gameInstanceId)

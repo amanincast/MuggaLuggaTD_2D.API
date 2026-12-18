@@ -17,6 +17,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Walk the region's roads and keep down its mobs, which makes its roads safer.</summary>
         Patrol = 2,
+
+        /// <summary>Keep a region: see off its trouble, hunt, and walk its roads (<see cref="GuardRules"/>). Bases realms only, where it is the one order.</summary>
+        Guard = 3,
     }
 
     /// <summary>What a company in auto mode is doing now, as its card shows it.</summary>

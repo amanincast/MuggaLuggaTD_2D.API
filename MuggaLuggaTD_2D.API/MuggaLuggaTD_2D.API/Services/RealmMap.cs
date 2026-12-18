@@ -26,6 +26,7 @@ public static class RealmMap
 
         /// <summary>The players' land as it was when last read or written.</summary>
         public IReadOnlyDictionary<string, LandEndings.Holding> Land { get; set; } = LandEndings.PlayersLand(world);
+        public IReadOnlySet<string> Overrun { get; set; } = LandEndings.Overrun(world);
 
         /// <summary>The regions with halls then, as they were (bases B9a).</summary>
         public IReadOnlyList<WorldRegionData> Halls { get; set; } = WithHalls(world);
@@ -53,8 +54,9 @@ public static class RealmMap
     public static async Task SaveMapAsync(this RealmLock realm, IHubContext<GameHub>? hub)
     {
         if (realm.Kept is not Held held) throw new InvalidOperationException("The map is read under the lock before it is written.");
-        await LandEndings.ApplyAsync(realm.Context, realm.Realm, held.Land, held.World);
+        await LandEndings.ApplyAsync(realm.Context, realm.Realm, held.Land, held.World, held.Overrun);
         held.Land = LandEndings.PlayersLand(held.World);
+        held.Overrun = LandEndings.Overrun(held.World);
         KeepStudies(realm, held);
         held.Row.GameData = held.World.ToJsonString();
         held.Row.UpdatedAt = DateTime.UtcNow;

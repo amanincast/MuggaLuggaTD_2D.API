@@ -74,6 +74,24 @@ public class KingdomTending : IRevisioned
     /// starts a new one. Before it (and after <see cref="LastSeenAt"/> plus that) the owner is away.</summary>
     public DateTime? OnlineSince { get; set; }
 
+    /// <summary>The last stretch away longer than <see cref="MuggaLuggaTD.Shared.Gameplay.GuardRules.PaidWhileAway"/>: last seen before it.
+    /// Kept through shorter ones, since the land may not be settled before the next.</summary>
+    public DateTime? UnseenFrom { get; set; }
+
+    /// <summary>When they came back from it.</summary>
+    public DateTime? UnseenUntil { get; set; }
+
+    /// <summary>
+    /// Whether guards are paid for what they do at <paramref name="at"/>: not once their player has been unseen too long. Coming back doesn't
+    /// change what was true while they were away.
+    /// </summary>
+    public bool IsPaidAt(DateTime at)
+    {
+        var span = MuggaLuggaTD.Shared.Gameplay.GuardRules.PaidWhileAway;
+        if (at >= (LastSeenAt ?? ReportedUpTo) + span) return false;
+        return UnseenFrom is not { } left || UnseenUntil is not { } back || at < left + span || at >= back;
+    }
+
     /// <summary>Trouble that came after this has not been told in a letter yet.</summary>
     public DateTime ReportedUpTo { get; set; } = DateTime.UtcNow;
 

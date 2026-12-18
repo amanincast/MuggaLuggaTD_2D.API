@@ -161,6 +161,53 @@ public class TroubleTests : IDisposable
         Assert.Equal(new[] { "r4", "r5" }, later.Take(2).Select(c => c.Region.Region.RegionId));
     }
 
+    /// <summary>No hour ever holds more than the kingdom's limit, even with land waiting on it from different times (#39: four could come).</summary>
+    [Fact]
+    public void TheKingdomsHourIsNeverOverfull()
+    {
+        var waiting = Tended(Cleansed("r1", at: 0), new TendingState { SettledToUtcTicks = T0.AddMinutes(20).Ticks, Progress = 1 });
+        var later = Tended(Cleansed("r2", at: 1), new TendingState { SettledToUtcTicks = T0.AddMinutes(30).Ticks, Progress = 1 });
+        var arrivals = new List<long> { T0.Ticks, T0.AddMinutes(5).Ticks, T0.AddMinutes(10).Ticks };
+
+        var came = Settle(new[] { waiting, later }, arrivals, T0.AddMinutes(62), online: true);
+
+        var only = Assert.Single(came);
+        Assert.Equal("r1", only.Region.Region.RegionId);
+        Assert.Equal(T0.AddHours(1), only.Trouble.CameAt);
+    }
+
+    /// <summary>Settled a piece at a time (a read here, the sweep there, a company's step between) or all at once: the same troubles come.</summary>
+    [Fact]
+    public void ManySettlesGiveWhatOneGives()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed);
+            int count = random.Next(1, 7), hours = random.Next(2, 30);
+            var progress = Enumerable.Range(0, count).Select(_ => random.NextDouble()).ToList();
+            DateTime from = T0.AddMinutes(random.Next(0, 300)), until = from.AddMinutes(random.Next(0, 900));
+            List<TendedRegion> Kingdom() => Enumerable.Range(0, count).Select(n =>
+                Tended(Cleansed("r" + n, at: n), new TendingState { SettledToUtcTicks = T0.Ticks, Progress = progress[n] })).ToList();
+
+            var end = T0.AddHours(hours);
+            var once = Kingdom();
+            var atOnce = TroubleRules.Settle("realm", once, new List<long>(), from, until, end);
+
+            var pieces = Kingdom();
+            var arrivals = new List<long>();
+            var inPieces = new List<(TendedRegion Region, TroubleStanding Trouble)>();
+            foreach (var cut in Enumerable.Range(0, random.Next(1, 40)).Select(_ => T0.AddSeconds(random.Next(1, hours * 3600))).OrderBy(t => t).Append(end))
+                inPieces.AddRange(TroubleRules.Settle("realm", pieces, arrivals, from, until, cut));
+
+            Assert.Equal(atOnce.Select(c => c.Region.Region.RegionId + c.Trouble.Id + c.Trouble.SiteId + c.Trouble.Kind),
+                inPieces.Select(c => c.Region.Region.RegionId + c.Trouble.Id + c.Trouble.SiteId + c.Trouble.Kind));
+            foreach (var (a, b) in atOnce.Zip(inPieces))
+                Assert.InRange((a.Trouble.CameAt - b.Trouble.CameAt).Duration(), TimeSpan.Zero, TimeSpan.FromMilliseconds(5));
+            Assert.All(once.Zip(pieces), x => Assert.Equal(x.First.State.Progress, x.Second.State.Progress, 6));
+            Assert.All(atOnce, c => Assert.InRange(atOnce.Count(o => o.Trouble.CameAt <= c.Trouble.CameAt && o.Trouble.CameAt > c.Trouble.CameAt.AddHours(-1)), 1, TroubleRules.KingdomPerHour));
+        }
+    }
+
     [Fact]
     public void TheReplayRollsTheSameEachTime()
     {

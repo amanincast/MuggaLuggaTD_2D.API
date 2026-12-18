@@ -30,9 +30,16 @@ public class RegionTendingService
     private readonly LetterService? _letters;
     private readonly TroubleOptions _options;
 
+    /// <summary>The guards, whose days are the land's too; optional so tests can settle trouble alone.</summary>
+    private readonly AutoFightService? _guards;
+    private readonly SeasonScoreService? _seasons;
+
     public RegionTendingService(ApplicationDbContext context, IHubContext<GameHub>? hub = null, LetterService? letters = null,
-        Microsoft.Extensions.Options.IOptions<TroubleOptions>? options = null)
+        Microsoft.Extensions.Options.IOptions<TroubleOptions>? options = null,
+        AutoFightService? guards = null, SeasonScoreService? seasons = null)
     {
+        _guards = guards;
+        _seasons = seasons;
         _context = context;
         _hub = hub;
         _letters = letters;
@@ -61,7 +68,7 @@ public class RegionTendingService
         {
             // Held land with no row yet, or a row for land no longer held: only a bases realm's map is read for it.
             var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realm).Select(w => w.GameData).FirstOrDefaultAsync();
-            if (map == null || (rows.Count == 0 && !map.Contains("\"RuleSet\":" + WorldRuleSets.Bases))) return;
+            if (map == null || (rows.Count == 0 && !WorldRegionBlob.IsBasesText(map))) return;
             held = TendedOf(JsonNode.Parse(map), userId).Count;
             due = rows.Count != held;
         }
@@ -70,12 +77,14 @@ public class RegionTendingService
             var kingdom = await _context.KingdomTendings.AsNoTracking().FirstOrDefaultAsync(k => k.GameInstanceId == realm && k.UserId == userId);
             due = kingdom != null && ReadKingdom(kingdom.Arrivals)?.Untold.Count > 0;
         }
+        if (!due && _guards != null) due = await AutoFightService.GuardsDueAsync(_context, realm, userId, now);
         if (!due) return;
         await RealmLock.RunAsync(_context, realm, async lockHeld =>
         {
             var world = await lockHeld.LoadMapAsync();
             if (world == null) return 0;
-            bool changed = await SettleOwnerAsync(realm, userId, world, now);
+            // The time is read once the realm is held: another settle may have gone further while this one waited.
+            bool changed = await SettleOwnerAsync(realm, userId, world, Clock());
             if (changed) await lockHeld.SaveMapAsync(_hub);
             else await _context.SaveChangesAsync();
             return 0;
@@ -106,7 +115,7 @@ public class RegionTendingService
                         .Select(t => t.OwnerUserId).Distinct().ToListAsync();
                     bool changed = false;
                     foreach (var owner in owners)
-                        changed |= await SettleOwnerAsync(id, owner, world, now);
+                        changed |= await SettleOwnerAsync(id, owner, world, Clock());
                     if (changed) await lockHeld.SaveMapAsync(_hub);
                     else await _context.SaveChangesAsync();
                     return owners.Count;
@@ -188,8 +197,21 @@ public class RegionTendingService
         var arrivals = read ?? new KingdomDocument();
         var onlineUntil = (kingdom.LastSeenAt ?? DateTime.MinValue) + TroubleRules.OnlineFor;
         var onlineFrom = kingdom.OnlineSince ?? kingdom.LastSeenAt ?? DateTime.MinValue;
-        var came = TroubleRules.Settle(realm.ToString(), list.Select(l => l.Tended).ToList(), arrivals.Recent, onlineFrom, onlineUntil, now,
+        // Trouble and the companies that guard against it, in one order of time (§8).
+        var timeline = new TroubleTimeline(realm.ToString(), list.Select(l => l.Tended).ToList(), arrivals.Recent, onlineFrom, onlineUntil, now,
             Math.Max(1, _options.KingdomPerHour), Math.Max(1, _options.KingdomPerHourAway));
+        AutoFightService.GuardDay? played = null;
+        var came = new List<(TendedRegion Region, TroubleStanding Trouble)>();
+        if (_guards != null && WorldRegionBlob.IsBasesWorld(world))
+        {
+            played = await _guards.PlayGuardsAsync(realm, ownerId, world, regions.Values.ToList(), list.Select(l => l.Tended), timeline, now, kingdom);
+            came = played.Came;
+            mapChanged |= played.StampsChanged;
+        }
+        else
+        {
+            while (timeline.Advance(now) is { } arrival) came.Add((arrival.Region, arrival.Trouble));
+        }
         foreach (var (region, trouble) in came)
             if (trouble.CameAt < onlineFrom || trouble.CameAt >= onlineUntil) arrivals.Untold.Add(new Untold { RegionId = region.Region.RegionId, Id = trouble.Id });
 
@@ -197,12 +219,28 @@ public class RegionTendingService
         {
             row.State = WriteState(t.State);
             row.NextAt = TroubleRules.NextAt(t.State, now);
+            // Settled as its guard arrives: from then the land is kept, its steward serves and it earns.
+            if (played?.Guards.Where(g => g.AutoRegionId == row.RegionId && g.AutoGuardSince == null && g.AutoStepEndsAt > now)
+                    .Min(g => g.AutoStepEndsAt) is { } reaches && reaches < row.NextAt) row.NextAt = reaches;
             row.UpdatedAt = now;
             mapChanged |= Stamp(world, t.Region, t.State);
         }
 
         // The letter: on their return, what came while they were away and still stands.
         bool online = onlineUntil > now;
+        if (read != null && online && played?.Guards.Count > 0)
+        {
+            if (kingdom.ReportedUpTo < onlineFrom) Deliver(await _guards!.AwayLettersAsync(realm, ownerId, kingdom.ReportedUpTo, onlineFrom));
+            if (arrivals.Untold.Count == 0) kingdom.ReportedUpTo = now;
+        }
+        if (_letters != null && played != null)
+        {
+            foreach (var above in played.Above.Where(a => list.Any(l => l.Tended.State.Troubles.Contains(a.Trouble))))
+                if (await _letters.AddAsync(realm, ownerId, LetterKind.TroubleAbove, above.Trouble.CameAt,
+                        $"trouble:above:{above.RegionId}:{above.Trouble.Id}:{above.Trouble.ArrivesAtUtcTicks}", above.Trouble.SiteId,
+                        $"{(int)above.Trouble.Kind}:{above.Trouble.Level}:{above.Level}:{above.Company}", above.RegionId) is { } told)
+                    Deliver(new[] { told });
+        }
         if (read != null && online && arrivals.Untold.Count > 0)
         {
             var standing = list.SelectMany(l => l.Tended.State.Troubles.Select(t => (l.Tended.Region, Trouble: t)))
@@ -218,8 +256,7 @@ public class RegionTendingService
                     s.Region.RegionId + "," + (int)s.Trouble.Kind + "," + s.Trouble.SiteId));
                 // Written with the settle, or not at all; shown to the player once that is committed.
                 var letter = await _letters.AddAsync(realm, ownerId, LetterKind.TroubleCame, now, key, first.Trouble.SiteId, detail, first.Region.RegionId);
-                var letters = _letters;
-                if (letter != null && _context.HeldRealm is { } held) held.After(() => letters.DeliverAsync(new[] { letter }));
+                if (letter != null) Deliver(new[] { letter });
             }
         }
         if (read != null)
@@ -227,7 +264,28 @@ public class RegionTendingService
             kingdom.Arrivals = WriteKingdom(arrivals);
             kingdom.UpdatedAt = now;
         }
+        // What land earns changes with who keeps it (a steward gone or come): everyone is paid to now and rated again by the map as it is.
+        if (played?.StampsChanged == true && _seasons != null) await _seasons.SettleAllAsync(realm, world, now);
         return mapChanged;
+    }
+
+    /// <summary>
+    /// Settles the holders of land about to be judged (a strike, an assault), on the map given: what their guards did until now counts first.
+    /// Nothing to do in a realm on today's rules. Saves nothing itself; returns whether the map changed.
+    /// </summary>
+    public async Task<bool> SettleHoldersAsync(Guid realm, IEnumerable<string?> holders, JsonNode? world, DateTime now)
+    {
+        if (world == null || !WorldRegionBlob.IsBasesWorld(world)) return false;
+        bool changed = false;
+        foreach (var holder in holders.Where(h => !string.IsNullOrEmpty(h)).Distinct().ToList())
+            changed |= await SettleOwnerAsync(realm, holder!, world, now);
+        return changed;
+    }
+
+    /// <summary>Letters written with the settle are shown to the player once it is committed.</summary>
+    private void Deliver(IReadOnlyCollection<Letter> letters)
+    {
+        if (letters.Count > 0 && _letters is { } post && _context.HeldRealm is { } held) held.After(() => post.DeliverAsync(letters));
     }
 
     /// <summary>The hub, for what saves a map through this service (the Development controller).</summary>
@@ -339,11 +397,15 @@ public class RegionTendingService
             var stale = now.AddSeconds(-30);
             // Back after being away: a new stretch online begins now.
             var away = now - TroubleRules.OnlineFor;
+            // And after too long, for what guards are paid: the stretch is kept (KingdomTending.IsPaidAt).
+            var unseen = now - GuardRules.PaidWhileAway;
             if (context.Database.IsRelational())
             {
                 int done = await context.KingdomTendings
                     .Where(k => k.GameInstanceId == realm && k.UserId == userId && (k.LastSeenAt == null || k.LastSeenAt < stale))
                     .ExecuteUpdateAsync(s => s
+                        .SetProperty(k => k.UnseenFrom, k => k.LastSeenAt < unseen ? k.LastSeenAt : k.UnseenFrom)
+                        .SetProperty(k => k.UnseenUntil, k => k.LastSeenAt < unseen ? now : k.UnseenUntil)
                         .SetProperty(k => k.OnlineSince, k => k.LastSeenAt == null || k.LastSeenAt < away ? now : k.OnlineSince)
                         .SetProperty(k => k.LastSeenAt, now));
                 if (done > 0) return;
@@ -354,6 +416,7 @@ public class RegionTendingService
                 // Only the in-memory database of the tests gets here with a row to stamp.
                 if (row.LastSeenAt == null || row.LastSeenAt < stale)
                 {
+                    if (row.LastSeenAt < unseen) (row.UnseenFrom, row.UnseenUntil) = (row.LastSeenAt, now);
                     if (row.LastSeenAt == null || row.LastSeenAt < away) row.OnlineSince = now;
                     row.LastSeenAt = now;
                     await context.SaveChangesAsync();

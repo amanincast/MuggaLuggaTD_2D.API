@@ -20,6 +20,10 @@ public static class LandEndings
     /// <summary>A player's region: whose it is, and the level its works are raising it to (0: none).</summary>
     public readonly record struct Holding(string UserId, int FortifyingTo);
 
+    /// <summary>The land no player can count on just now: a horde has overrun it (<see cref="WorldRegionBlob.Fall"/> leaves its holder).</summary>
+    public static HashSet<string> Overrun(JsonNode world) =>
+        WorldRegionBlob.ReadAllRegions(world).Where(r => !string.IsNullOrEmpty(r.OwnerUserId) && HordeRules.IsOverrun(r)).Select(r => r.RegionId).ToHashSet(StringComparer.Ordinal);
+
     public static Dictionary<string, Holding> PlayersLand(JsonNode world)
     {
         var land = new Dictionary<string, Holding>(StringComparer.Ordinal);
@@ -31,7 +35,8 @@ public static class LandEndings
     }
 
     /// <summary>Ends what stood on the land as it was <paramref name="before"/> and no longer does. Saves nothing itself.</summary>
-    public static async Task ApplyAsync(ApplicationDbContext context, Guid realm, IReadOnlyDictionary<string, Holding> before, JsonNode world)
+    public static async Task ApplyAsync(ApplicationDbContext context, Guid realm, IReadOnlyDictionary<string, Holding> before, JsonNode world,
+        IReadOnlySet<string>? overrunBefore = null)
     {
         var now = PlayersLand(world);
 
@@ -43,6 +48,10 @@ public static class LandEndings
         await HuntService.ChangeHandsAsync(context, realm, lost);
         // So is its trouble, from the row and the map (bases B3c).
         await RegionTendingService.ChangeHandsAsync(context, realm, world, lost);
+
+        // Whoever guarded it is driven off, from land a horde overran too, though that is still its holder's (bases B3d).
+        var fallen = Overrun(world).Where(id => overrunBefore != null && !overrunBefore.Contains(id) && before.ContainsKey(id));
+        await GuardEndings.ApplyAsync(context, realm, world, lost.Concat(fallen).Distinct().ToDictionary(id => id, id => before[id].UserId), DateTime.UtcNow);
 
         // Land held this season counts on the long road however it was lost.
         foreach (var theirs in lost.GroupBy(id => before[id].UserId, RoadRules.LandKey))

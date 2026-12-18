@@ -47,6 +47,8 @@ public partial class FactionService
     private readonly Random _random;
     private readonly ILogger<FactionService>? _logger;
 
+    private readonly RegionTendingService? _tending;
+
     public FactionService(
         ApplicationDbContext context,
         ISessionLog sessionLog,
@@ -55,8 +57,10 @@ public partial class FactionService
         SeasonScoreService? seasons = null,
         IHubContext<GameHub>? hub = null,
         Random? random = null,
-        ILogger<FactionService>? logger = null)
+        ILogger<FactionService>? logger = null,
+        RegionTendingService? tending = null)
     {
+        _tending = tending;
         _logger = logger;
         _context = context;
         _sessionLog = sessionLog;

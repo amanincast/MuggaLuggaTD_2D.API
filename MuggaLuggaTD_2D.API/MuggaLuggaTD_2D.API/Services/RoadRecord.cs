@@ -80,7 +80,7 @@ public static class RoadRecord
             facts.Fortified = await context.RegionFortifications.AnyAsync(f => f.GameInstanceId == realm && f.UserId == userId);
         if (Missing(RoadRules.Patrol))
             facts.Patrolled = await context.PlayerParties.AnyAsync(p =>
-                p.GameInstanceId == realm && p.UserId == userId && p.AutoMode && p.AutoOrder == AutoOrder.Patrol);
+                p.GameInstanceId == realm && p.UserId == userId && p.AutoMode && (p.AutoOrder == AutoOrder.Patrol || p.AutoOrder == AutoOrder.Guard));
 
         string earth = OtherWorldRules.Key(OtherWorld.Earth);
         if (Missing(RoadRules.Envoy))
