@@ -681,6 +681,16 @@ public partial class WorldPveService
                 return new PveOutcome(PveError.NotPveTarget, "That site is already yours.");
         }
 
+        // A site that isn't there to be fought: a bases village still under the horde, or the keep and village the wild
+        // middle of a bases world never has (bases §3). Begin and claim both pass here.
+        if (!HordeRules.IsStanding(region, resolved.Site))
+            return new PveOutcome(PveError.LocationNotFound, "There is nothing there to fight.");
+        // Nobody holds the middle, whatever a fight there would win (bases §3). A backstop: the middle's keep already does
+        // not stand (above), and no other place there captures today; a new capturing site kind would still be refused.
+        if (ConquestResolver.ResolveOnPlayerVictory(resolved.Site.Type) == ConquestOutcome.CaptureForPlayer &&
+            WorldRuleSets.WhyUninhabitable(region) is { } wild)
+            return new PveOutcome(PveError.NotPveTarget, wild);
+
         // Overrun land (Reclaiming): a site the horde holds is freed first, with its horde fight.
         // Wild land (phase 2, row P2-6): every site and the keep wait until the region is cleansed.
         if (HordeRules.KeepLocked(region, resolved.Site))

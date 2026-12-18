@@ -53,6 +53,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (FactionStrengthRules.IsFaction(region.Faction) || region.IsCapital) return false;
             // Overrun wild land is the horde's (Reclaiming row P2-6): a faction expands only into land once cleansed.
             if (HordeRules.IsOverrun(region)) return false;
+            // The wild middle of a bases world is nobody's, a faction's neither: the Riftborn above all, who take any tier (bases §3).
+            if (!WorldRuleSets.IsInhabitable(region)) return false;
             if (region.Tier < minimumTier) return false;
             return !BordersCapital(region, regions);
         }

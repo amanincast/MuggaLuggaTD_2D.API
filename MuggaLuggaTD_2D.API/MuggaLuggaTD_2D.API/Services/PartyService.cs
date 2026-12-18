@@ -1371,7 +1371,8 @@ public partial class PartyService
                 destination.Region);
 
         var region = WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == regionId);
-        var sites = region == null ? null : RegionGenerator.Generate(region).Sites;
+        // Only what stands: the wild middle of a bases world has no keep to name (bases §3); everywhere else this is every site.
+        var sites = region == null ? null : HordeRules.StandingSites(region, RegionGenerator.Generate(region));
         if (sites == null || sites.Count == 0)
             return Riftborn(new AmbushDto(p.ToSiteId, Math.Max(1, destination.Site.Level), tier, waves, null, wagons),
                 destination.Region);

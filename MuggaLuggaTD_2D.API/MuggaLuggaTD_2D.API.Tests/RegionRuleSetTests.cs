@@ -115,7 +115,7 @@ public class RegionRuleSetTests
     public void A_bases_village_returns_with_the_land(int ruleSet)
     {
         bool bases = ruleSet == WorldRuleSets.Bases;
-        var region = TestWorld.Region("r3", ownership: LocationOwnership.Player, ownerUserId: "u1");
+        var region = TestWorld.Region("r3", q: 4, ownership: LocationOwnership.Player, ownerUserId: "u1");   // in the seats' band, not the wild middle
         region.RuleSet = ruleSet;
         region.Horde = HordeRules.NewHorde(1);
         var layout = RegionGenerator.Generate(region);
@@ -143,7 +143,7 @@ public class RegionRuleSetTests
     [Fact]
     public void A_company_never_halts_at_a_village_that_is_not_there()
     {
-        var region = TestWorld.Region("r3", ownership: LocationOwnership.Player, ownerUserId: "u1");
+        var region = TestWorld.Region("r3", q: 4, ownership: LocationOwnership.Player, ownerUserId: "u1");   // in the seats' band, not the wild middle
         region.RuleSet = WorldRuleSets.Bases;
         var layout = RegionGenerator.Generate(region);
         var village = layout.Sites.First(s => s.Type == LocationType.NeutralHome);
@@ -162,7 +162,8 @@ public class RegionRuleSetTests
             r.RuleSet = WorldRuleSets.Bases;
             return r;
         }
-        WorldRegionData home = Land("r1", 0), far = Land("r2", QuestRules.EscortNearest);
+        // In the seats' band (ring 3 on), clear of the wild middle.
+        WorldRegionData home = Land("r1", 3), far = Land("r2", 3 + QuestRules.EscortNearest);
         Assert.Single(QuestRules.EscortDestinations(home, new[] { home, far }, "u1"));
         far.Horde = HordeRules.NewHorde(1);
         Assert.Empty(QuestRules.EscortDestinations(home, new[] { home, far }, "u1"));
