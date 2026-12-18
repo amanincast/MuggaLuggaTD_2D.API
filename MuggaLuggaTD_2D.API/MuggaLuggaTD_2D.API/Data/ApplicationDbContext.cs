@@ -55,6 +55,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
     public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
     public DbSet<RiftbornTraveller> RiftbornTravellers => Set<RiftbornTraveller>();
+    public DbSet<RiftbornRegion> RiftbornRegions => Set<RiftbornRegion>();
     public DbSet<InviteCode> InviteCodes => Set<InviteCode>();
     public DbSet<PlayerSiteClear> PlayerSiteClears => Set<PlayerSiteClear>();
     public DbSet<BloodiedCharacter> BloodiedCharacters => Set<BloodiedCharacter>();
@@ -521,6 +522,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.UserId }).IsUnique();
             entity.Property(e => e.GateWon).HasDefaultValue(0);
+            entity.Property(e => e.Road).HasDefaultValue(0);
+        });
+
+        // One row per region of a traveller's road. Older code deletes travellers without loading these: the database cascades.
+        builder.Entity<RiftbornRegion>(entity =>
+        {
+            entity.HasIndex(e => new { e.TravellerId, e.Region }).IsUnique();
+            entity.HasOne(e => e.Traveller).WithMany().HasForeignKey(e => e.TravellerId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.Refill).HasDefaultValue(0);
+            entity.Property(e => e.Freed).HasDefaultValue(0);
+            entity.Property(e => e.Step).HasDefaultValue(0);
+            entity.Property(e => e.Losses).HasDefaultValue(0);
         });
 
         // Configure TavernState (one row per player per realm; it is read and written on every

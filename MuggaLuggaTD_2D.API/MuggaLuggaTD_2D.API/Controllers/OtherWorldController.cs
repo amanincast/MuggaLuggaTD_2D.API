@@ -110,6 +110,26 @@ public class OtherWorldController : ControllerBase
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
 
+    /// <summary>Your road through the Riftborn's world (next-direction #19): given at the first look once the trial is passed.</summary>
+    [HttpGet("riftborn/road")]
+    public async Task<ActionResult<RiftbornRoadDto>> Road(Guid gameInstanceId)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        return Ok(await _riftborn.RoadAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>Debug: sets one region of your road (Combat Debug → Other Worlds).</summary>
+    [HttpPost("riftborn/debug/road")]
+    public async Task<ActionResult<RiftbornRoadDto>> DebugRoad(Guid gameInstanceId, [FromBody] RiftbornRoadDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (request == null) return BadRequest();
+        return Ok(await _riftborn.DebugSetRegionAsync(gameInstanceId, userId, request));
+    }
+
     // -----------------------------------------------------------------
     // The delve (earth-kingdom #3). Its legs are fought through pve/begin and pve/claim at world:earth:{depth}.
     // -----------------------------------------------------------------

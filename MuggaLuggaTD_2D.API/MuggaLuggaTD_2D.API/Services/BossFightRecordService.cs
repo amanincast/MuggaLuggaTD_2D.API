@@ -106,6 +106,7 @@ public class BossFightRecordService
         : MarchesRules.IsSiteId(locationId) ? "marches"
         : RiftbornWorldRules.IsGateSite(locationId) ? "gate"
         : DelveRules.IsSiteId(locationId) ? "delve"
+        : RiftbornWorldRules.IsRoadPlace(locationId) ? "road"
         : OtherWorldRules.IsOtherWorld(locationId) ? null
         : HordeRules.IsPackSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
         : "site";

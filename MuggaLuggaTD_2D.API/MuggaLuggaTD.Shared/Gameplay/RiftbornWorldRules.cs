@@ -251,6 +251,128 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool SeatOpen(int freed) => LeftBeforeSeat(freed) == 0;
 
         // -----------------------------------------------------------------
+        // A player's road (design §5, §6.1, §6.2; next-direction #19)
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// The road a player is given when they first step through: the one fewest players of the realm have this season, the
+        /// lowest number on a tie. <paramref name="playersPerRoad"/>: how many have each road, road 1 first (shorter lists count 0).
+        /// </summary>
+        public static int GiveRoad(IReadOnlyList<int> playersPerRoad)
+        {
+            int best = 1, fewest = int.MaxValue;
+            for (int road = 1; road <= Roads; road++)
+            {
+                int players = playersPerRoad != null && road - 1 < playersPerRoad.Count ? playersPerRoad[road - 1] : 0;
+                if (players < fewest) (best, fewest) = (road, players);
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// Whether a region of the player's road is open to them: the first always, each next once the one before it was freed
+        /// for the first time. <paramref name="firstFreed"/>: bit n-1 is set once region n's lord first fell.
+        /// </summary>
+        public static bool IsRegionOpen(int region, int firstFreed) =>
+            region >= 1 && region <= RegionsPerRoad && (region == 1 || (firstFreed & (1 << (region - 2))) != 0);
+
+        /// <summary>How many held places a region has in a season this long (§6.1): three, two under 20 days, one under 10.</summary>
+        public static int HeldPlacesIn(int seasonLengthDays) => seasonLengthDays < 10 ? 1 : seasonLengthDays < 20 ? 2 : HeldPlaces;
+
+        /// <summary>
+        /// What a region is freed of when it is (re)filled: in a short season the last held places stand free from the start, so
+        /// the layout keeps its four places and the seat opens sooner.
+        /// </summary>
+        public static int StartFreed(int seasonLengthDays)
+        {
+            int freed = 0;
+            for (int place = HeldPlacesIn(seasonLengthDays) + 1; place < Places; place++) freed |= 1 << place;
+            return freed;
+        }
+
+        /// <summary>How long after its lord falls a freed region fills again (§6.2; Mike 2026-12-18: an hour, so players farming it always have something to do).</summary>
+        public static readonly TimeSpan RefillAfter = TimeSpan.FromHours(1);
+
+        /// <summary>When a freed region fills again, or null while its lord stands.</summary>
+        public static DateTime? RefillsAt(DateTime? lordFellAt) => lordFellAt + RefillAfter;
+
+        /// <summary>Whether a region whose lord fell at <paramref name="lordFellAt"/> has filled again by <paramref name="now"/>.</summary>
+        public static bool RefillDue(DateTime? lordFellAt, DateTime now) => lordFellAt.HasValue && now >= lordFellAt.Value + RefillAfter;
+
+        /// <summary>A refill comes back a step stronger, to <see cref="MaxStep"/>.</summary>
+        public static int StepAfterRefill(int step) => Math.Min(MaxStep, Math.Max(0, step) + 1);
+
+        /// <summary>A lost fight there drops the region a step, never below 0 (§6.2).</summary>
+        public static int StepAfterLoss(int step) => Math.Max(0, Math.Min(MaxStep, step) - 1);
+
+        /// <summary>The bits of one place's count of losses (§6.1): four places of four bits in one number.</summary>
+        private const int LossBits = 4, MostLosses = (1 << LossBits) - 1;
+
+        /// <summary>How many times a place was lost, while its region was never freed.</summary>
+        public static int LossesAt(int losses, int place) =>
+            place < 0 || place >= Places ? 0 : (losses >> (place * LossBits)) & MostLosses;
+
+        /// <summary>One more loss at a place, counted to 15.</summary>
+        public static int WithLoss(int losses, int place)
+        {
+            if (place < 0 || place >= Places) return losses;
+            int now = Math.Min(MostLosses, LossesAt(losses, place) + 1);
+            return (losses & ~(MostLosses << (place * LossBits))) | (now << (place * LossBits));
+        }
+
+        /// <summary>The warlord's rule for a player who is stuck (§6.1): a level lower a loss from the third, three at most.</summary>
+        public const int MostEased = 3, EaseFromLoss = 3;
+
+        /// <summary>How many levels lower a place stands after this many losses there. Only until its region is first freed.</summary>
+        public static int EasedLevels(int lossesHere) => Math.Max(0, Math.Min(MostEased, lossesHere - (EaseFromLoss - 1)));
+
+        /// <summary>The level a road place is fought at: its tier's at the region's step, eased for a player who is stuck.</summary>
+        public static int RoadLevel(int tier, int step, int eased) => Math.Max(1, StrengthOf(tier, step).Level - Math.Max(0, eased));
+
+        /// <summary>What a step and a tier add to a road fight's experience, gold and materials (§8): 10% a tier above IV, 10% a step.</summary>
+        public static double PayFactor(int tier, int step) =>
+            1 + 0.10 * Math.Max(0, Math.Min(HighestTier, tier) - WaveTier) + 0.10 * Math.Max(0, Math.Min(MaxStep, step));
+
+        public static long Paid(long amount, int tier, int step) => (long)Math.Round(amount * PayFactor(tier, step));
+
+        /// <summary>
+        /// The fewest seconds a won road fight can have taken (§6.4): a level 30 party in Legendary gear took 8 to 9 minutes over
+        /// a tier V region in step 1; the floor is half what was first set (Mike 2026-12-18). Faster claims are refused. <i>(tune)</i>
+        /// </summary>
+        public static double MinimumRoadSeconds(int tier) => tier >= 7 ? 120 : tier == 6 ? 105 : 90;
+
+        /// <summary>Why a place of an open region can't be fought, or null.</summary>
+        public static string WhyNotRoadPlace(bool regionOpen, int freed, int place)
+        {
+            if (!regionOpen) return "That land is not open to you yet: free the region before it on your road.";
+            if (place < 0 || place >= Places) return "There is no such place.";
+            if (!IsHeld(freed, place)) return "You freed that place already. The Riftborn come back when the region fills again.";
+            if (place == SeatIndex && !SeatOpen(freed))
+            {
+                int left = LeftBeforeSeat(freed);
+                return $"The lord's seat opens once the other places are free: {left} more to go.";
+            }
+            return null;
+        }
+
+        /// <summary>The place a road place id names (0 is the seat), with its road and region, or false.</summary>
+        public static bool TryParseRoadPlace(string siteId, out int road, out int region, out int place)
+        {
+            place = -1;
+            if (!TryParseRegion(SiteSpec.RegionIdOf(siteId), out road, out region) || !(OtherWorldRules.PlaceOf(siteId) is int n)
+                || n < 0 || n >= Places || siteId != PlaceId(road, region, n))
+            {
+                road = region = 0;
+                return false;
+            }
+            place = n;
+            return true;
+        }
+
+        /// <summary>"world:riftborn:r2-5:0", the seat of road 2's fifth region.</summary>
+        public static string PlaceId(int road, int region, int place) => $"{RegionId(road, region)}:{place}";
+
+        // -----------------------------------------------------------------
         // The Sovereign Beyond (design §9.2)
         // -----------------------------------------------------------------
 

@@ -380,6 +380,12 @@ public partial class WorldPveService
             return (gateOutcome, gateResponse, null);
         }
 
+        if (RiftbornWorldRules.IsRoadPlace(run.LocationId))
+        {
+            var (roadOutcome, roadResponse) = await ClaimRoadAsync(gameInstanceId, userId, run, request);
+            return (roadOutcome, roadResponse, null);
+        }
+
         if (BountyRules.IsSiteId(run.LocationId))
         {
             var (bountyOutcome, bountyResponse) = await ClaimBountyAsync(gameInstanceId, userId, displayName, run, request);
@@ -1051,14 +1057,17 @@ public partial class WorldPveService
     /// realm, so the ten seconds every run must last are not enough (next-direction #56). Asked before the run is taken:
     /// nothing is written, paid or handed back. Null: it counts (or the rule only logs).
     /// </summary>
-    private PveOutcome? WhyTooFast(PveRun run, string userId, int tier, DateTime now, string asItWas)
+    private PveOutcome? WhyTooFast(PveRun run, string userId, int tier, DateTime now, string asItWas) =>
+        WhyTooFast(run, userId, RiftRules.MinimumFightSeconds(_content.RunTuning, tier), now, $"tier {tier} rift", asItWas);
+
+    /// <summary>A rift fight, or one fought as one, claimed sooner than its waves can arrive (<paramref name="least"/> seconds).</summary>
+    private PveOutcome? WhyTooFast(PveRun run, string userId, double least, DateTime now, string what, string asItWas)
     {
         double fought = (now - run.StartedAt).TotalSeconds;
-        double least = RiftRules.MinimumFightSeconds(_content.RunTuning, tier);
         if (fought >= least) return null;
         _logger.LogWarning(
-            "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a tier {Tier} rift takes: {Verdict}.",
-            run.LocationId, userId, run.Id, fought, least, tier, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
+            "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a {What} takes: {Verdict}.",
+            run.LocationId, userId, run.Id, fought, least, what, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
         return !_riftSettings.EnforceMinimumFight ? null : new PveOutcome(PveError.RunTooFast,
             $"That rift fight was over sooner than its waves can arrive, so the win could not be counted. {asItWas}, and you may fight it again.");
     }

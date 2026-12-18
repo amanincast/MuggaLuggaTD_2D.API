@@ -75,7 +75,7 @@ public class PveController : ControllerBase
         var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
-            : RiftbornWorldRules.IsGateSite(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
+            : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
                 ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
                 : await begin();
         if (!outcome.Succeeded)
@@ -116,6 +116,12 @@ public class PveController : ControllerBase
         {
             var (outcome, runId, gate) = await _pve.BeginGateAsync(gameInstanceId, userId, request);
             return (outcome, runId, gate, null, null, null, null, null);
+        }
+        // A place on a road of the Riftborn's world (next-direction #19): a rift fight to the client, its land's own here.
+        if (RiftbornWorldRules.IsRoadPlace(request.SiteId))
+        {
+            var (outcome, runId, road) = await _pve.BeginRoadAsync(gameInstanceId, userId, request);
+            return (outcome, runId, road, null, null, null, null, null);
         }
         if (BountyRules.IsSiteId(request.SiteId))
         {
@@ -204,6 +210,14 @@ public class PveController : ControllerBase
         {
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} gate={response.Gate.Place + 1} won={response.Gate.Won} " +
                 $"passed={response.Gate.Passed} xp={response.Experience} items={response.Items.Count}");
+            return Ok(response);
+        }
+
+        // Nor does a place on a road of the Riftborn's world: the road is the player's own.
+        if (response?.Road != null)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} road-region={response.Road.Region} place={response.Road.Place} " +
+                $"freed={response.Road.Freed} lord={response.Road.LordFell} next={response.Road.NextOpened} xp={response.Experience} items={response.Items.Count}");
             return Ok(response);
         }
 
@@ -312,7 +326,15 @@ public class PveController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        var (outcome, response) = await _pve.AbandonAsync(gameInstanceId, userId, request);
+        // A fight on a road of the Riftborn's world lost: the region's row is written, so it takes the realm's turn, in the
+        // season, and the player's, as its begin does.
+        var at = await _context.PveRuns.AsNoTracking().Where(r => r.Id == request.RunId && r.GameInstanceId == gameInstanceId && r.UserId == userId)
+            .Select(r => r.LocationId).FirstOrDefaultAsync();
+        var (outcome, response) = at != null && RiftbornWorldRules.IsRoadPlace(at)
+            ? await RealmLock.QueueAsync(_context, gameInstanceId,
+                () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
+                ofThisSeason: true)
+            : await _pve.AbandonAsync(gameInstanceId, userId, request);
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-ABANDON-DENY", $"user={userId} run={request.RunId} {outcome.Error}: {outcome.Message}");
