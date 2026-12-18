@@ -85,7 +85,9 @@ public record AmbushFightResponse(
     AmbushDto Ambush,
     PartiesResponse Parties,
     // What the fight drops (1.98.0, ClickUp 32 phase 2): on the n-th enemy felled, already cut to the skirmish's share.
-    List<RunDrop>? Drops = null
+    List<RunDrop>? Drops = null,
+    // What the player's studies lend the fight (bases B9b), frozen as it began. Null with none.
+    RunStudies? Studies = null
 );
 
 public record AmbushClaimRequest(

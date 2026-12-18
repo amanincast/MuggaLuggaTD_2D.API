@@ -88,7 +88,8 @@ public class HallsTests : IDisposable
     [Fact]
     public void AStudyTeaches_WhatDoesSomethingYet()
     {
-        Assert.Equal(new[] { StudySubject.WorkersOutput, StudySubject.BuildingCost }, HallRules.Taught);
+        // All but strength, which comes with B9c.
+        Assert.Equal(Enum.GetValues<StudySubject>().Except(new[] { StudySubject.None, StudySubject.Strength }), HallRules.Taught.OrderBy(s => s));
         Assert.Equal(15, HallRules.Percent(StudySubject.WorkersOutput, 5));
         Assert.Equal(10, HallRules.Percent(StudySubject.BuildingCost, 5));
         Assert.Equal(0, HallRules.FocusOf(StudySubject.WorkersOutput, 3));
@@ -239,8 +240,10 @@ public class HallsTests : IDisposable
         await RealmAsync(Land());
         var none = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Study, 0) });
         Assert.False(none.Succeeded);
-        var later = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Study, 0, StudySubject.Luck) });
-        Assert.False(later.Succeeded, "luck comes with B9b");
+        var later = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Study, 0, StudySubject.Strength) });
+        Assert.False(later.Succeeded, "strength comes with B9c");
+        var ofNothing = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Study, 0, StudySubject.ClassDamage) });
+        Assert.False(ofNothing.Succeeded, "a class has to be chosen");
 
         var placed = await PlaceAsync(At(BuildKind.Study, 0, StudySubject.WorkersOutput));
         int id = placed.Pieces.Single().Id;

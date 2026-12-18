@@ -164,7 +164,7 @@ public class RegionBuildService
                 if (WorksRules.IsWork(place.Kind) && WorksRules.Refuses(site.Region, pieces) is { } capped) return capped;
                 bool hall = BuildingRules.Of(place.Kind)?.IsHall == true;
                 // A study is put up to teach something (§5.2); nothing else has a subject.
-                if (place.Kind == BuildKind.Study && !HallRules.IsTaught(place.Subject)) return "Choose what the study teaches.";
+                if (place.Kind == BuildKind.Study && !HallRules.IsTaught(place.Subject, place.Focus)) return "Choose what the study teaches.";
                 bool turned = place.Turned && BuildingRules.Of(place.Kind)!.IsGate;
                 if (BuildingRules.Refuses(site.Grid, standing, place.Kind, place.X, place.Y, turned, out var givesWay) is { } refusal) return refusal;
 

@@ -70,7 +70,13 @@ public class PveController : ControllerBase
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.
         // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), so it holds the realm, and that comes before the player's own turn.
-        var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => BeginByKindAsync(gameInstanceId, userId, request));
+        var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, async () =>
+        {
+            var begun = await BeginByKindAsync(gameInstanceId, userId, request);
+            // Here and nowhere else: every kind of run but an ambush's and a co-op fight's is opened through this.
+            if (begun.Outcome.Succeeded) await _pve.FreezeStudiesAsync(gameInstanceId, userId, begun.RunId);
+            return begun;
+        });
         // The Marches' warlord counts his tries on the player's path, which a read of it writes in its turn for the realm.
         var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
@@ -98,9 +104,11 @@ public class PveController : ControllerBase
                 $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
         // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
+        var studies = await _pve.StudiesOfAsync(runId);
         var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches, userId);
+        if (pay != null && studies != null) pay = pay with { Experience = RunStudies.Lift(pay.Experience, studies.Experience) };
         var huntLevel = await _pve.HuntLevelOfAsync(runId);
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches, huntLevel));
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches, huntLevel, studies));
     }
 
     /// <summary>Opens the run its site's kind calls for. A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.</summary>
