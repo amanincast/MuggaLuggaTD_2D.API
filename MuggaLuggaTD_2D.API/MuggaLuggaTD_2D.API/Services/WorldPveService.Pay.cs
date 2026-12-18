@@ -21,7 +21,7 @@ public partial class WorldPveService
     /// </summary>
     public async Task<PvePayDto?> PayOfAsync(Guid gameInstanceId, string siteId, RiftEncounterDto? rift,
         BountyEncounterDto? bounty, CacheEncounterDto? cache, HordeEncounterDto? horde, DelveEncounterDto? delve,
-        MarchesEncounterDto? marches = null)
+        MarchesEncounterDto? marches = null, string? userId = null)
     {
         var tuning = _content.RunTuning;
         if (tuning == null) return null;
@@ -72,7 +72,9 @@ public partial class WorldPveService
         if (resolved == null) return null;
 
         bool boss = SiteClaimEndsOnBoss(resolved);
-        var site = Price(FightLevel(resolved), resolved.Site.Tier, resolved.Site.Type, boss);
+        // A hunt is fought at its own level (bases B3b).
+        int level = userId == null ? FightLevel(resolved) : await FightLevelForAsync(gameInstanceId, userId, resolved);
+        var site = Price(level, resolved.Site.Tier, resolved.Site.Type, boss);
         double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(gameInstanceId.ToString(),
             resolved.Region.RegionId, DateTime.UtcNow, WorldRegionBlob.ReadAllRegions(world!)), resolved.Site.Type);
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);

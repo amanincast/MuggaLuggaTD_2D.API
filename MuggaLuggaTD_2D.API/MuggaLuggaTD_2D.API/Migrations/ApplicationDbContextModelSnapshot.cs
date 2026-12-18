@@ -2321,6 +2321,77 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("RegionFortifications");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionHunt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("OpenedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RefillAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RegionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("RegionSeed")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("RolledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Rolls")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SiteId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "RegionId");
+
+                    b.HasIndex("GameInstanceId", "UserId", "RegionId", "SiteId")
+                        .IsUnique()
+                        .HasFilter("\"SiteId\" IS NOT NULL");
+
+                    b.HasIndex("GameInstanceId", "UserId", "RegionId", "Slot")
+                        .IsUnique();
+
+                    b.ToTable("RegionHunts");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionRaid", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3742,6 +3813,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionFortification", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionHunt", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
                         .WithMany()

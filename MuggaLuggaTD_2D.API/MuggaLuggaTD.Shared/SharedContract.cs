@@ -475,6 +475,8 @@ namespace MuggaLuggaTD.Shared
         // 2.33.0 - The Warlord of the Marches, chapter V's boss (next-direction #25; Mike 2026-12-15): MarchesRules.
         // 2.34.0 - The Riftborn's gate and its trial (riftborn-world step 2, next-direction #18): OtherWorld.Riftborn is offered,
         //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
-        public const string Version = "2.34.0";
+        // 2.36.0 - Hunts from the village (bases B3b, next-direction #37): HuntRules, UnrestRules.IsOpen. In a bases realm a cleansed
+        //   region's caves, ruins, camps and portals stand closed but to the player's own open hunts. Every other realm is unchanged.
+        public const string Version = "2.36.0";
     }
 }

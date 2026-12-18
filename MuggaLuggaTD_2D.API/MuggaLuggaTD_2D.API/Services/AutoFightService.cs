@@ -643,7 +643,9 @@ public class AutoFightService
         // Roam: the next site in its own rotation.
         var plans = new Dictionary<string, RoutePlan?>(StringComparer.Ordinal);
         var candidates = new List<AutoFightCandidate>();
-        foreach (var site in layout.Sites.Where(s => s.IsFightable))
+        // Cleansed land in a bases realm stands clear (bases B3b): auto fights only where the horde holds, until GUARD (B3d).
+        // A hunt is the player's own, never a company's lap.
+        foreach (var site in layout.Sites.Where(s => s.IsFightable && UnrestRules.IsOpen(region, s, null)))
         {
             var plan = string.Equals(site.SiteId, party.SiteId, StringComparison.Ordinal) ? null : PlanTo(party, day, site, t);
             if (plan == null && !string.Equals(site.SiteId, party.SiteId, StringComparison.Ordinal)) continue;

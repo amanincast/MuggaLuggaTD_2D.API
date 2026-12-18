@@ -522,7 +522,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     offer.Kind = QuestKind.Clear;
                     if (fightable.Count == 1 || random.Next(2) == 0)
                     {
-                        offer.Target = fightable[random.Next(fightable.Count)].SiteId;
+                        var place = fightable[random.Next(fightable.Count)].SiteId;
+                        // In a bases realm cleansed land's places stand closed but to hunts (B3b): the elder asks for any
+                        // clear in the region, a hunt's or the horde's. Drawn the same either way, so other realms are unchanged.
+                        if (!WorldRuleSets.IsBases(region)) offer.Target = place;
                         offer.Count = 1;
                     }
                     else
