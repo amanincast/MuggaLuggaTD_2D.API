@@ -40,9 +40,9 @@ public class RiftbornRoadServiceTests : IDisposable
     private GoldService Gold => new(_db, _log, NullLogger<GoldService>.Instance);
     private MaterialWalletService Wallet => new(_db, _log, NullLogger<MaterialWalletService>.Instance);
     private TavernService Tavern => new(_db, _content, Wallet, Gold, _log, NullLogger<TavernService>.Instance);
-    private WorldPveService Pve => new(_db, _content, Wallet, Gold, Tavern, NullLogger<WorldPveService>.Instance, Items);
+    private WorldPveService Pve => new(_db, _content, Wallet, Gold, Tavern, NullLogger<WorldPveService>.Instance, Items, hub: _hub);
     private PartyService Parties => new(_db, Tavern, _content, Wallet, Gold, _log, NullLogger<PartyService>.Instance, Items);
-    private RiftbornWorldService Riftborn => new(_db, _log);
+    private RiftbornWorldService Riftborn => new(_db, _log, _hub);
 
     /// <summary>A realm whose gate is open, the player through the trial, and their company abroad beyond it.</summary>
     private async Task RealmAsync(bool passed = true, bool abroad = true)
@@ -394,5 +394,116 @@ public class RiftbornRoadServiceTests : IDisposable
         var seat = WorldPveService.RoadEncounter(_realm, 1, road, 1, Seat, 0, 0).Encounter;
         Assert.True(RiftRules.HasRiftLord(seat.Kind, seat.SiteIndex));
         Assert.False(RiftRules.HasRiftLord(held.Kind, held.SiteIndex));
+    }
+
+    // ---- The star map (next-direction #20) ----
+
+    private int StarSignals => _hub.Sent.Count(s => s.Method == RiftbornWorldService.StarChangedEvent && s.Group == _realm.ToString());
+
+    /// <summary>The rival passes the trial too, and takes a road.</summary>
+    private async Task<int> RivalRoadAsync()
+    {
+        await Riftborn.DebugSetWonAsync(_realm, TestIds.Rival, RiftbornWorldRules.GatePlaces);
+        return (await Riftborn.RoadAsync(_realm, TestIds.Rival)).Road;
+    }
+
+    [Fact]
+    public async Task TheStar_IsShutToAPlayerWhoHasNotPassedTheTrial()
+    {
+        await RealmAsync(passed: false);
+        Assert.Null(await Riftborn.StarAsync(_realm, TestIds.Player));
+    }
+
+    [Fact]
+    public async Task TheStar_ShowsEveryBannerAndWhoFreedWhat_ButNobodysStepsOrDrops()
+    {
+        await RealmAsync();
+        int mine = await RoadAsync();
+        int theirs = await RivalRoadAsync();
+        Assert.NotEqual(mine, theirs);   // the road fewest players have
+        // Region 2's lord fell: region 1 counts as freed once, and region 3 is open to the player.
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(2, 0b1111, 4, false));
+
+        var star = await Riftborn.StarAsync(_realm, TestIds.Rival);
+        Assert.NotNull(star);
+        Assert.Equal(theirs, star!.MyRoad);
+        var player = star.Travellers.Single(t => t.UserId == TestIds.Player);
+        Assert.Equal(mine, player.Road);
+        Assert.Equal(3, player.Reached);
+        Assert.Equal(0b11, player.FirstFreed);
+        Assert.Equal(TestIds.Player, player.Name);
+        Assert.Equal(1, star.Travellers.Single(t => t.UserId == TestIds.Rival).Reached);
+        Assert.Equal(new[] { (mine, 1), (mine, 2) }, star.Regions.Select(r => (r.Road, r.Region)));
+        Assert.All(star.Regions, r => Assert.Equal(new[] { TestIds.Player }, r.FreedBy));
+    }
+
+    [Fact]
+    public async Task TheStar_ListsWhoFreedARegion_FirstFirst()
+    {
+        await RealmAsync();
+        int mine = await RoadAsync();
+        // A second player on the same road: five more take the other roads first.
+        for (int other = 0; other < RiftbornWorldRules.Roads - 1; other++)
+        {
+            var id = $"walker-{other}";
+            _db.RiftbornTravellers.Add(new RiftbornTraveller { GameInstanceId = _realm, SeasonNumber = 1, UserId = id, Road = other + 1 == mine ? RiftbornWorldRules.Roads : other + 1 });
+        }
+        await _db.SaveChangesAsync();
+        int theirs = await RivalRoadAsync();
+        Assert.Equal(mine, theirs);
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Rival, new RiftbornRoadDebugRequest(1, 0b1111, 0, false));
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0b1111, 0, false));
+
+        var star = await Riftborn.StarAsync(_realm, TestIds.Player);
+        Assert.Equal(new[] { TestIds.Rival, TestIds.Player }, star!.Regions.Single(r => r.Road == mine && r.Region == 1).FreedBy);
+        Assert.Equal(RiftbornWorldRules.Roads + 1, star.Travellers.Count);
+        Assert.Equal("Unknown", star.Travellers.Single(t => t.UserId == "walker-0").Name);
+    }
+
+    [Fact]
+    public async Task TheRealmIsTold_WhenARoadIsGiven_AndWhenARegionIsFirstFreed_NotWhenItIsFreedAgain()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        Assert.Equal(1, StarSignals);
+        await RoadAsync();
+        Assert.Equal(1, StarSignals);   // a look at a road already given tells nobody
+
+        for (int place = 1; place < RiftbornWorldRules.Places; place++) await WinAsync(Place(road, 1, place));
+        Assert.Equal(1, StarSignals);
+        await WinAsync(Place(road, 1, Seat));
+        Assert.Equal(2, StarSignals);
+
+        // It fills again; freed a second time, the banner does not move.
+        var row = await _db.RiftbornRegions.SingleAsync(r => r.Region == 1);
+        row.LordFellAt = DateTime.UtcNow - RiftbornWorldRules.RefillAfter;
+        await _db.SaveChangesAsync();
+        for (int place = 1; place < RiftbornWorldRules.Places; place++) await WinAsync(Place(road, 1, place));
+        await WinAsync(Place(road, 1, Seat));
+        Assert.Equal(2, StarSignals);
+        Assert.Equal(new RiftbornStarChangedDto(1), _hub.LastPayloadOf(RiftbornWorldService.StarChangedEvent));
+    }
+
+    [Fact]
+    public async Task ARefusedBegin_TellsNobodyOfARoadItNeverSaved()
+    {
+        await RealmAsync(abroad: false);
+        Assert.Contains("beyond the Riftborn's gate", await RefusedAsync(Place(1, 1, 1)));
+        Assert.Equal(0, StarSignals);
+        _db.ChangeTracker.Clear();
+        Assert.Equal(0, (await _db.RiftbornTravellers.SingleAsync(t => t.UserId == TestIds.Player)).Road);
+    }
+
+    [Fact]
+    public async Task APlayerWhoLeaves_TakesTheirBannerOffTheStar()
+    {
+        await RealmAsync();
+        await RoadAsync();
+        await RivalRoadAsync();
+        int before = StarSignals;
+        Assert.Equal(RealmLeaveOutcome.Left, await new RealmDepartureService(_db, _log, Gold, _hub).LeaveAsync(_realm, TestIds.Player));
+        Assert.Equal(before + 1, StarSignals);
+        _db.ChangeTracker.Clear();
+        Assert.DoesNotContain((await Riftborn.StarAsync(_realm, TestIds.Rival))!.Travellers, t => t.UserId == TestIds.Player);
     }
 }

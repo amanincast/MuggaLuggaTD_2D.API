@@ -276,6 +276,33 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool IsRegionOpen(int region, int firstFreed) =>
             region >= 1 && region <= RegionsPerRoad && (region == 1 || (firstFreed & (1 << (region - 2))) != 0);
 
+        /// <summary>
+        /// The furthest region of a road a player has reached (§5, where their banner stands on the star map): the highest open one.
+        /// <paramref name="firstFreed"/> as for <see cref="IsRegionOpen"/>. Region 1 for a road just given.
+        /// </summary>
+        public static int ReachedRegion(int firstFreed)
+        {
+            int reached = 1;
+            for (int region = 2; region <= RegionsPerRoad; region++)
+                if (IsRegionOpen(region, firstFreed)) reached = region;
+                else break;
+            return reached;
+        }
+
+        /// <summary>
+        /// Where a region stands on the star map (§5): the centre is (0, 0), road n runs straight out along hex direction n-1,
+        /// region 1 at its tip (six hexes out) and region 6 beside the centre. Region 0 is the centre, whatever the road.
+        /// </summary>
+        public static HexCoord StarHex(int road, int region)
+        {
+            if (region <= 0) return new HexCoord(0, 0);
+            if (road < 1 || road > Roads) throw new ArgumentOutOfRangeException(nameof(road));
+            if (region > RegionsPerRoad) throw new ArgumentOutOfRangeException(nameof(region));
+            var direction = HexCoord.Direction(road - 1);
+            int distance = RegionsPerRoad + 1 - region;
+            return new HexCoord(direction.Q * distance, direction.R * distance);
+        }
+
         /// <summary>How many held places a region has in a season this long (§6.1): three, two under 20 days, one under 10.</summary>
         public static int HeldPlacesIn(int seasonLengthDays) => seasonLengthDays < 10 ? 1 : seasonLengthDays < 20 ? 2 : HeldPlaces;
 
