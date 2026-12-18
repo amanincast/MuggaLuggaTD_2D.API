@@ -124,12 +124,28 @@ public static class RoadRecord
         var finished = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
         {
-            var path = GuidedPathRules.Done(row.DoneSteps,
-                new GuidedPathRules.Facts { UserId = row.UserId, ChestOpened = row.ChestOpenedAt != null, ChaptersBefore = row.ChaptersBefore });
+            var path = PathOf(row);
             var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList()) == null ? null
                 : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
             finished[row.UserId] = RoadRules.Finished(path, RoadRules.Done(row.RoadKeys, facts));
         }
+        return finished;
+    }
+
+    /// <summary>The path's steps done by a row's own record, with the chapters learned before counted.</summary>
+    private static HashSet<string> PathOf(FirstStepsProgress row) =>
+        GuidedPathRules.Done(row.DoneSteps,
+            new GuidedPathRules.Facts { UserId = row.UserId, ChestOpened = row.ChestOpenedAt != null, ChaptersBefore = row.ChaptersBefore });
+
+    /// <summary>
+    /// The chapter each player of the realm has finished this season by the record alone, for the standings: no read of the
+    /// realm per player, so it may lag the last deed until the player's own path is read (the bar does, on every screen).
+    /// </summary>
+    public static async Task<Dictionary<string, int>> RecordedAsync(ApplicationDbContext context, Guid realm)
+    {
+        var finished = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
+            finished[row.UserId] = RoadRules.Finished(PathOf(row), RoadRules.Done(row.RoadKeys, null));
         return finished;
     }
 

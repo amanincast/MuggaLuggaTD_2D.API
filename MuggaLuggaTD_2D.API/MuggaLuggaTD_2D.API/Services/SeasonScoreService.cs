@@ -261,6 +261,13 @@ public class SeasonScoreService
         var names = await DisplayNamesAsync(members);
         var crowns = await CrownsAsync(members);
         var wardens = await RiftService.WardensAsync(_context, gameInstanceId, instance.SeasonNumber);
+        // The road (long road §7): how far each player has come here this season, and last season for the title.
+        var chapters = await RoadRecord.RecordedAsync(_context, gameInstanceId);
+        int lastSeason = instance.SeasonNumber - 1;
+        var lastRoad = RoadRules.LastChapter < RoadRules.HeraldChapter ? new Dictionary<string, int?>() : await _context.SeasonResults.AsNoTracking()
+            .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == lastSeason && r.RoadChapter != null)
+            .GroupBy(r => r.UserId).Select(g => new { g.Key, Chapter = g.Max(r => r.RoadChapter) })
+            .ToDictionaryAsync(g => g.Key, g => g.Chapter);
 
         var rows = new List<StandingRow>();
 
@@ -323,7 +330,9 @@ public class SeasonScoreService
                 Math.Round(row.Rate, 1),
                 row.RegionsHeld,
                 crowns.TryGetValue(row.UserId, out var won) ? won : 0,
-                wardens.TryGetValue(row.UserId, out var warden) ? warden : 0));
+                wardens.TryGetValue(row.UserId, out var warden) ? warden : 0,
+                chapters.GetValueOrDefault(row.UserId),
+                RoadRules.TitleFor(chapters.GetValueOrDefault(row.UserId), lastRoad.TryGetValue(row.UserId, out var last) ? last : null)));
         }
 
         return new SeasonStandingsResponse(
@@ -1103,5 +1112,6 @@ public class SeasonScoreService
         EndedMonth = result.EndedMonth,
         GameInstanceId = result.GameInstanceId,
         DelveDepth = result.DelveDepth,
+        RoadChapter = result.RoadChapter,
     };
 }
