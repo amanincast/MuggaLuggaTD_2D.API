@@ -118,15 +118,20 @@ namespace Items.Utilities
         /// Higher levels unlock higher tiers, weighted towards lower tiers.
         /// </summary>
         /// <param name="creatureLevel">The level of the creature.</param>
+        /// <param name="lowestTier">
+        /// The lowest tier the piece may have (riftborn-world §8: the Riftborn's world and the deep delve; 1 everywhere else, which
+        /// rolls exactly as before). It lifts the highest tier with it when that is lower, so a low level always has a tier to pick.
+        /// </param>
         /// <returns>The rolled power tier.</returns>
-        public static ItemPowerTier CalculatePowerTier(int creatureLevel, Random random = null)
+        public static ItemPowerTier CalculatePowerTier(int creatureLevel, Random random = null, int lowestTier = 1)
         {
             // Max tier increases with level: Level 1-3: max T1, Level 4-6: max T2, etc.
-            int maxTierValue = Math.Min(10, 1 + (creatureLevel / 3));
+            int lowest = Math.Max(1, Math.Min(10, lowestTier));
+            int maxTierValue = Math.Max(lowest, Math.Min(10, 1 + (creatureLevel / 3)));
 
             var weights = new Dictionary<ItemPowerTier, float>();
 
-            for (int tier = 1; tier <= maxTierValue; tier++)
+            for (int tier = lowest; tier <= maxTierValue; tier++)
             {
                 var tierEnum = (ItemPowerTier)tier;
                 // Weight decreases for higher tiers (lower tiers more common)
@@ -212,11 +217,12 @@ namespace Items.Utilities
             List<ItemImplicitTypes> implicitPool = null,
             List<ItemExplicitTypes> explicitPool = null,
             ItemRarityTypes? rarity = null,
-            Random random = null)
+            Random random = null,
+            int lowestTier = 1)
         {
             // Calculate rarity and tier based on creature level
             item.Rarity = rarity ?? CalculateRarity(creatureLevel, random);
-            item.PowerTier = CalculatePowerTier(creatureLevel, random);
+            item.PowerTier = CalculatePowerTier(creatureLevel, random, lowestTier);
 
             // Calculate influence chance and generate attributes
             float influenceChance = CalculateInfluenceChance(creatureLevel);

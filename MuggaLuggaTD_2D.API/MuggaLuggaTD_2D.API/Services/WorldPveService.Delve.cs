@@ -123,7 +123,8 @@ public partial class WorldPveService
             CoopFightId = coopFight,
             GlimmerPaid = coopFight == null ? null : GlimmerRules.Cost(depth)
         };
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType);
+        // Deep legs pay better gear: each piece's lowest tier climbs with depth (riftborn-world §8, D14).
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r));
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
         // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
         // itself: leg 10 burns 1 and its boss gave 2 (Mike, 2026-12-10).
@@ -173,7 +174,7 @@ public partial class WorldPveService
         if (run.CoopFightId != null) rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType),
-            encounter.Level, encounter.Tier, DelveRules.SiteType);
+            encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: DelveRules.LowestGearTier(depth, Random.Shared));
         rewards.Items = dropped;
         // A boss's first-win Glimmer was planned when the leg opened. Won co-op runs wait for their claim side by side, so a
         // second one opened before the first was claimed planned it again: only the claim that reaches the depth pays it.
@@ -182,7 +183,8 @@ public partial class WorldPveService
         // A stratum boss leaves a piece carrying its influence (earth-kingdom #13): rolled at the claim, since only a won
         // leg is claimed and the boss falls last. Its first defeat this season (a new deepest at a stratum boss) always
         // drops one and pays season points, which the controller awards; a replay drops one 25% of the time.
-        var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared);
+        var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared,
+            DelveRules.LowestGearTier(depth, Random.Shared));
         if (influenced != null) rewards.Items.Add(influenced);
         double firstDefeatPoints = isNew ? BossInfluenceRules.FirstDefeatPoints(depth) : 0;
 

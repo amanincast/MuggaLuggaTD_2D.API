@@ -25,9 +25,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The effect in a line, for the item card.</summary>
         public string Effect { get; }
 
+        /// <summary>The land whose boss leaves it: the Earth Kingdom's delve, or the Riftborn's world (riftborn-world §8).</summary>
+        public OtherWorld World { get; }
+
+        /// <summary>For the Riftborn's lords: the road tier whose lords leave it (5 to 7); 0 for the delve's bosses.</summary>
+        public int RiftbornTier { get; }
+
+        /// <summary>A delve stratum boss's influence.</summary>
         public BossInfluence(string id, int look, ItemTypes slot, string name, string effect)
         {
-            Id = id; Look = look; Slot = slot; Name = name; Effect = effect;
+            Id = id; Look = look; Slot = slot; Name = name; Effect = effect; World = OtherWorld.Earth;
+        }
+
+        /// <summary>A Riftborn lord's influence: no delve look (-1), so it never joins a stratum boss's pool.</summary>
+        public BossInfluence(string id, ItemTypes slot, int riftbornTier, string name, string effect)
+        {
+            Id = id; Look = -1; Slot = slot; Name = name; Effect = effect; World = OtherWorld.Riftborn; RiftbornTier = riftbornTier;
         }
     }
 
@@ -75,6 +88,26 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Royal Standard: while the wearer stands, the party deals this much more. Two wearers do not stack.</summary>
         public const float StandardDamage = 0.10f;
 
+        // The Riftborn's lords (riftborn-world §8), one slot each, in slots the delve's four leave free.
+        public const string RiftTear = "rift-tear";
+        public const string StepAside = "step-aside";
+        public const string DodgeEcho = "dodge-echo";
+
+        /// <summary>Rift Tear: one landed hit in this many opens a tear at the struck foe...</summary>
+        public const int TearEvery = 5;
+        /// <summary>...pulling the other foes within this many world units toward it.</summary>
+        public const float TearRadius = 2.5f;
+
+        /// <summary>Step Aside: a hero who would fall steps out of the world for this long (seconds) instead, at 1 health. Once a fight.</summary>
+        public const float StepAsideSeconds = 2f;
+
+        /// <summary>Dodge Echo: this long (seconds) after a dodge, an echo strikes where the wearer stood...</summary>
+        public const float EchoDelay = 0.5f;
+        /// <summary>...foes within this many world units...</summary>
+        public const float EchoRadius = 2f;
+        /// <summary>...for this share of the wearer's last landed hit.</summary>
+        public const float EchoShare = 0.60f;
+
         /// <summary>Tremor Step: a dodge leaves a ring this wide (world units)...</summary>
         public const float TremorRadius = 2.5f;
         /// <summary>...slowing foes in it by this share...</summary>
@@ -92,7 +125,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 $"While you stand, your party deals {Percent(StandardDamage)} more damage."),
             new BossInfluence(TremorStep, 3, ItemTypes.Boots, "Influence of the Heart Wyrm",
                 $"A dodge leaves a tremor ring that slows foes by {Percent(TremorSlow)}."),
+            new BossInfluence(RiftTear, ItemTypes.Gloves, 5, "Influence of the Outer Lords",
+                $"One hit in {TearEvery} opens a small tear that pulls nearby foes together."),
+            new BossInfluence(StepAside, ItemTypes.Amulet, 6, "Influence of the Middle Lords",
+                $"A blow that would fell you steps you out of the world for {StepAsideSeconds:0} s instead. Once a fight."),
+            new BossInfluence(DodgeEcho, ItemTypes.Cape, 7, "Influence of the Inner Lords",
+                $"Your dodge leaves an echo that strikes where you stood for {Percent(EchoShare)} of your last hit."),
         };
+
+        /// <summary>The influence the Riftborn's lords of this road tier leave (5 to 7), or null.</summary>
+        public static BossInfluence OfRiftbornTier(int tier) => All.FirstOrDefault(i => i.World == OtherWorld.Riftborn && i.RiftbornTier == tier);
 
         /// <summary>
         /// The looks whose boss stands in the deep and drops its influences: the Foreman, the Crystal Matriarch since her
@@ -133,9 +175,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>The piece's rarity: the floor, sometimes a tier or two above it.</summary>
-        public static ItemRarityTypes RollRarity(int depth, Random random)
+        public static ItemRarityTypes RollRarity(int depth, Random random) => RollFrom(MinimumRarity(depth), random);
+
+        /// <summary>An influenced piece's rarity from its floor: sometimes a tier or two above it, at most GodLike.</summary>
+        public static ItemRarityTypes RollFrom(ItemRarityTypes floor, Random random)
         {
-            int rarity = (int)MinimumRarity(depth);
+            int rarity = (int)floor;
             if (random.NextDouble() < StepUpChance)
             {
                 rarity++;
@@ -149,21 +194,34 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// influence's slot. <paramref name="firstDefeat"/> (the leg is a new deepest this season) skips the dice: a
         /// first defeat always drops one. Rolled at the leg's level like any drop, then the influence is written on it.
         /// </summary>
-        public static ItemSaveData Roll(int depth, int level, IList<ItemTemplate> templates, bool firstDefeat, Random random)
+        public static ItemSaveData Roll(int depth, int level, IList<ItemTemplate> templates, bool firstDefeat, Random random,
+            int lowestTier = 1)
         {
             if (!Drops(depth) || templates == null) return null;
             if (!firstDefeat && random.NextDouble() >= DropChance) return null;
-            return Make(depth, level, templates, random);
+            return Make(depth, level, templates, random, lowestTier);
         }
 
         /// <summary>The piece itself, with no chance roll (the roll above, and the debug route).</summary>
-        public static ItemSaveData Make(int depth, int level, IList<ItemTemplate> templates, Random random)
+        public static ItemSaveData Make(int depth, int level, IList<ItemTemplate> templates, Random random, int lowestTier = 1)
         {
             var pool = PoolOf(DelveRules.Look(DelveRules.Stratum(depth)));
             if (pool.Count == 0 || templates == null) return null;
             var influence = pool[random.Next(pool.Count)];
+            return MakeWith(influence, level, templates, RollRarity(depth, random), random, lowestTier);
+        }
+
+        /// <summary>
+        /// A piece of <paramref name="influence"/>'s slot at <paramref name="rarity"/>, rolled as a drop at <paramref name="level"/>
+        /// with its lowest gear tier, the influence written on it; null when no template fits the slot. The delve's stratum bosses
+        /// and the Riftborn's lords both make theirs here.
+        /// </summary>
+        public static ItemSaveData MakeWith(BossInfluence influence, int level, IList<ItemTemplate> templates, ItemRarityTypes rarity,
+            Random random, int lowestTier = 1)
+        {
+            if (influence == null || templates == null) return null;
             var fitting = templates.Where(t => t.ItemType == influence.Slot).ToList();
-            var item = FirstStepsRules.RollPiece(fitting, random, level, RollRarity(depth, random));
+            var item = FirstStepsRules.RollPiece(fitting, random, level, rarity, lowestTier);
             if (item == null) return null;
             item.BossInfluence = influence.Id;
             return item;

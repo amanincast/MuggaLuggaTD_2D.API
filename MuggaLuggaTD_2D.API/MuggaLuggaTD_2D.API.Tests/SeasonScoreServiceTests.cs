@@ -138,6 +138,16 @@ public class SeasonScoreServiceTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
+    public async Task ARiftbornRegionFreed_CountsAsClearing()
+    {
+        var instance = await SeedAsync(TestWorld.OwnedBy(TestIds.Rival, "r1"));
+        await Service.AwardAsync(instance.Id, TestIds.Player, SeasonDeed.RiftbornRegionFreed, 40);
+        var score = await ScoreOf(TestIds.Player);
+        Assert.Equal(40, score.ClearingPoints, 3);
+        Assert.Equal(0, score.RaidingPoints, 3);
+    }
+
+    [Fact]
     public async Task ClearingASitePaysAPlayerWhoHoldsNothingAtAll()
     {
         // This is the way back. A player pushed off the map entirely can still fight, and fighting
