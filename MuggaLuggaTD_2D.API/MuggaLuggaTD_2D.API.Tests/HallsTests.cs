@@ -262,9 +262,9 @@ public class HallsTests : IDisposable
         await PlaceAsync(At(BuildKind.Study, 0, StudySubject.BuildingCost), At(BuildKind.Storehouse, 3));
         _now += HallRules.PutUp + TimeSpan.FromSeconds(1);
 
-        var read = (await Builds.ReadAsync(_realm, Player, "r1")).Response!;
-        Assert.Equal(0.02, read.CostDiscount, 6);
-        Assert.Equal(0.12, read.MendDiscount, 6);
+        var land = await RegionAsync();
+        Assert.Equal(0.02, HallRules.CostDiscount(Player, new[] { land }, _now), 6);
+        Assert.Equal(0.12, HallRules.MendDiscount(Player, new[] { land }, land, _now), 6);
 
         // A palisade's 100 timber... less 2%, rounded up.
         var price = BuildingRules.PriceOf(BuildKind.Palisade);
@@ -310,5 +310,106 @@ public class HallsTests : IDisposable
         var refused = await Builds.TakeDownAsync(_realm, Player, "r1", new[] { id });
         Assert.False(refused.Succeeded);
         Assert.Contains("need its room", refused.Message);
+    }
+
+    [Fact]
+    public async Task AHireNotSavedYet_StillNeedsTheBarracks_AndOneGivingNoRoomComesDown()
+    {
+        await RealmAsync(Land());
+        var placed = await PlaceAsync(At(BuildKind.Barracks, 0));
+        int id = placed.Pieces.Single().Id;
+        int cap = (await Tavern.RosterStandingAsync(_realm, Player)).Cap + 1;
+        // The records say the roster is full; the save the client wrote says it is nearly empty.
+        _db.HiredCharacters.AddRange(Enumerable.Range(0, cap).Select(i => new HiredCharacter { GameInstanceId = _realm, UserId = Player, CharacterId = "h" + i, Name = "H" + i }));
+        await _db.AddPlayerSaveAsync(_realm, Player, "{\"Characters\":[{\"Id\":\"h0\"}]}");
+
+        var up = _now;
+        _now += HallRules.PutUp + TimeSpan.FromSeconds(1);
+        Assert.Contains("need its room", (await Builds.TakeDownAsync(_realm, Player, "r1", new[] { id })).Message);
+
+        // Still going up, it makes no room: over the limit or not, it may come down again.
+        _now = up;
+        var down = await Builds.TakeDownAsync(_realm, Player, "r1", new[] { id });
+        Assert.True(down.Succeeded, down.Message);
+    }
+
+    [Fact]
+    public void ABaseBuiltBeforeHalls_IsWrittenAsTheNewVersion()
+    {
+        var old = RegionBuildDocument.Read("{\"Version\":2,\"NextId\":4,\"Pieces\":[]}");
+        Assert.Equal(2, old.Version);
+        Assert.Equal(3, RegionBuildDocument.Read(old.Write()).Version);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LandChangingHands_PaysTheHoursBefore_ByTheStudiesOfThen(bool lost)
+    {
+        // The study stands in r1; the worker digs in r2, which is the player's throughout.
+        const string rival = "rival";
+        var from = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc);
+        var seat = TestWorld.OwnedBy(lost ? Player : rival, "r1", tier: 1);
+        seat.RuleSet = WorldRuleSets.Bases;
+        seat.Halls = new List<HallStamp> { new() { Kind = BuildKind.Study, Subject = StudySubject.WorkersOutput, Level = 5, LevelFromUtcTicks = from.AddDays(-1).Ticks } };
+        var mine = TestWorld.OwnedBy(Player, "r2", tier: 1);
+        mine.RuleSet = WorldRuleSets.Bases;
+        _realm = (await _db.AddInstanceAsync("owner-hands", "Owner")).Id;
+        var blob = TestWorld.Blob(seat, mine);
+        WorldRegionBlob.SetHalls(WorldRegionBlob.FindRegion(blob, "r1")!, seat.Halls);   // as an order writes them
+        await _db.AddWorldAsync(_realm, blob);
+        var land = new[] { seat, mine };
+
+        async Task<int> PaidAsync(Func<Task> before, IReadOnlyList<WorldRegionData> map)
+        {
+            _db.ChangeTracker.Clear();
+            _db.HiredWorkers.RemoveRange(_db.HiredWorkers);
+            await _db.SaveChangesAsync();
+            await before();
+            _db.ChangeTracker.Clear();
+            _db.HiredWorkers.Add(new HiredWorker
+            {
+                Id = Guid.Parse("11111111-1111-1111-1111-111111111111"), GameInstanceId = _realm, UserId = Player, Name = "Digger", Trade = ResourceTrade.Miner,
+                Tier = WorkerTier.Skilled, SiteId = TestWorld.SitesIn(mine).First().SiteId, AssignedAt = from, RatePerHour = 100, LastSettledAt = from,
+            });
+            await _db.SaveChangesAsync();
+            await Hiring.SettleAllAsync(_realm, map, from.AddHours(24));
+            return _db.HiredWorkers.Single().LifetimeOutput;
+        }
+        int asItWas = await PaidAsync(() => Task.CompletedTask, land);
+        var taken = TestWorld.OwnedBy(lost ? rival : Player, "r1", tier: 1);
+        taken.RuleSet = WorldRuleSets.Bases;
+        taken.Halls = seat.Halls;
+        int afterwards = await PaidAsync(() => RealmLock.RunAsync(_db, _realm, async realm =>
+        {
+            var world = await realm.LoadMapAsync();
+            WorldRegionBlob.FindRegion(world!, "r1")!["OwnerUserId"] = lost ? rival : Player;
+            await realm.SaveMapAsync(hub: null);
+        }), new[] { taken, mine });
+        Assert.Equal(asItWas, afterwards);
+        // From then on the new map's studies count.
+        Assert.NotEqual(asItWas, await PaidAsync(() => Task.CompletedTask, new[] { taken, mine }));
+    }
+
+    [Fact]
+    public async Task OthersAreToldOfNoHallGoingUp()
+    {
+        await RealmAsync(Land());
+        await PlaceAsync(At(BuildKind.Storehouse, 0));
+        var region = await RegionAsync();
+        // Somebody with land next door sees it.
+        var next = TestWorld.OwnedBy("neighbour", "r2", tier: 1);
+        next.RuleSet = WorldRuleSets.Bases;
+        next.Hex = region.Hex.Neighbour(0);
+        _db.ChangeTracker.Clear();
+        _db.WorldViewGameData.Single(w => w.GameInstanceId == _realm).GameData = TestWorld.Blob(region, next).ToJsonString();
+        await _db.SaveChangesAsync();
+        var seen = (await Builds.ReadAsync(_realm, "neighbour", "r1")).Response!;
+        Assert.Empty(seen.Pieces);
+        Assert.Empty(seen.Halls!);
+        _now += HallRules.PutUp + TimeSpan.FromSeconds(1);
+        seen = (await Builds.ReadAsync(_realm, "neighbour", "r1")).Response!;
+        Assert.Equal(1, Assert.Single(seen.Halls!).Level);
+        Assert.Equal(0, seen.Halls![0].LevelFromUtcTicks);
     }
 }

@@ -38,11 +38,9 @@ public record BuiltPieceView(int Id, BuildKind Kind, int X, int Y, bool Turned, 
 /// <param name="Gold">The gold the order cost (founding works).</param>
 /// <param name="GoldReturned">The gold taking works down gave back.</param>
 /// <param name="Halls">The halls as the map carries them (<c>WorldRegionData.Halls</c>), newer than the map's, like <paramref name="Works"/>.</param>
-/// <param name="CostDiscount">The holder's building-cost study now (0 to 0.1), and <paramref name="MendDiscount"/> that with the region's
-/// storehouse: what the server takes off, so a quote is the bill. 0 for anyone else.</param>
 public record RegionBaseResponse(string RegionId, int KeepLevel, int Built, List<BuiltPieceView> Pieces,
     Dictionary<string, int> Spent, Dictionary<string, int> Returned, List<FoundedWorkView> Works, long Gold = 0, long GoldReturned = 0,
-    List<HallStampView>? Halls = null, double CostDiscount = 0, double MendDiscount = 0);
+    List<HallStampView>? Halls = null);
 
 /// <summary>A hall as the map carries it (<see cref="HallStamp"/>, whose fields the API's JSON would not write).</summary>
 public record HallStampView(BuildKind Kind, StudySubject Subject, int Focus, int Level, long LevelFromUtcTicks, long BrokenAtUtcTicks)

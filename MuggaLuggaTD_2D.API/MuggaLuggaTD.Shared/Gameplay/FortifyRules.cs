@@ -80,13 +80,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// As above, less the player's building-cost study (bases B9a: raising the Keep counts as building), rounded up.
         /// </summary>
-        public static IReadOnlyList<(string Good, int Quantity)> CostFor(int toLevel, int tier, double discount)
-        {
-            var bill = CostFor(toLevel, tier);
-            if (discount <= 0) return bill;
-            double keep = 1 - Math.Min(0.9, discount);
-            return bill.Select(b => (b.Good, (int)Math.Ceiling(b.Quantity * keep))).ToList();
-        }
+        public static IReadOnlyList<(string Good, int Quantity)> CostFor(int toLevel, int tier, double discount) =>
+            CostFor(toLevel, tier).Select(b => (b.Good, BuildingRules.Less(b.Quantity, discount))).ToList();
 
         /// <summary>Whether works are under way on the region, as the world says at <paramref name="now"/>.</summary>
         public static bool IsUnderWay(WorldRegionData region)

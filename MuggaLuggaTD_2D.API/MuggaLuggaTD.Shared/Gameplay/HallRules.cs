@@ -166,9 +166,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static double OutputFactor(string userId, IEnumerable<WorldRegionData> regions, DateTime at) =>
             1.0 + Percent(StudySubject.WorkersOutput, StudyLevel(userId, regions, StudySubject.WorkersOutput, at)) / 100.0;
 
+        /// <summary>The most any bill comes down by, whatever adds up.</summary>
+        public const double MostDiscount = 0.9;
+
+        /// <summary>The share mending in <paramref name="region"/> costs its holder less: their cost study and its storehouse together.</summary>
+        public static double MendDiscount(string userId, IEnumerable<WorldRegionData> regions, WorldRegionData region, DateTime at) =>
+            Math.Min(MostDiscount, CostDiscount(userId, regions, at) + StorehouseSaving(region, at));
+
+        /// <summary>What a storehouse takes off mending at <paramref name="level"/>.</summary>
+        public static double StorehouseSavingAt(int level) => StorehouseMendPerLevel * Math.Max(0, level);
+
         /// <summary>The share mending in this region costs less from its storehouse, 0 to 0.5.</summary>
         public static double StorehouseSaving(WorldRegionData region, DateTime at) =>
-            StorehouseMendPerLevel * (region?.Halls?.Where(h => h.Kind == BuildKind.Storehouse).Select(h => Working(h, at)).DefaultIfEmpty(0).Max() ?? 0);
+            StorehouseSavingAt(region?.Halls?.Where(h => h.Kind == BuildKind.Storehouse).Select(h => Working(h, at)).DefaultIfEmpty(0).Max() ?? 0);
 
         /// <summary>
         /// The heroes the player's barracks make room for (§5.3): I to IV a hero each, the best five barracks, on land they hold

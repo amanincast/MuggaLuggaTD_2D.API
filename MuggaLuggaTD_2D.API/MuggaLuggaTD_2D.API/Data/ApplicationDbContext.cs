@@ -79,6 +79,12 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     internal RealmLock? HeldRealm { get; set; }
 
     /// <summary>
+    /// The land with halls as it was before this context changed who holds it (<c>RealmMap.SaveMapAsync</c>), until the workers are
+    /// next settled: the hours up to then were worked under the studies of that map, not of the new one (bases §8).
+    /// </summary>
+    internal (Guid Realm, IReadOnlyList<MuggaLuggaTD.Shared.World.WorldRegionData> Regions)? StudiesBefore { get; set; }
+
+    /// <summary>
     /// The season a request that changes a realm came in with (SeasonBellFilter), or null. One that closes before the
     /// request gets its turn, whoever closed it, takes the map the request is about with it.
     /// </summary>

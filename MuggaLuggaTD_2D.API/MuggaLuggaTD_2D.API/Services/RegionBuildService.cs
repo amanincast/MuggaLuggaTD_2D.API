@@ -56,7 +56,12 @@ public sealed class RegionBuildDocument
         return document;
     }
 
-    public string Write() => JsonSerializer.Serialize(this, Json);
+    public string Write()
+    {
+        // Whatever it was read as, it is written as this server knows it: an older one must not take it for its own.
+        Version = CurrentVersion;
+        return JsonSerializer.Serialize(this, Json);
+    }
 }
 
 /// <summary>
@@ -117,8 +122,7 @@ public class RegionBuildService
         var now = Clock();
         var pieces = row == null ? new List<BuiltPiece>() : PiecesOn(region, row, now).Pieces;
         bool holder = region.IsOwnedByPlayer(userId);
-        var discount = holder ? HallRules.CostDiscount(userId, WorldRegionBlob.ReadAllRegions(world), now) : 0;
-        return Done(region, pieces, now, holder, discount: discount);
+        return Done(region, pieces, now, holder);
     }
 
     /// <summary>
@@ -361,7 +365,7 @@ public class RegionBuildService
             site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
             var everyRegion = WorldRegionBlob.ReadAllRegions(world);
             site.Discount = HallRules.CostDiscount(userId, everyRegion, now);
-            site.MendDiscount = MendDiscountOf(site.Discount, region, now);
+            site.MendDiscount = HallRules.MendDiscount(userId, everyRegion, region, now);
             string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
             string hallsBefore = HallsWords(site.Document.Pieces);
             int roomBefore = HallRules.BarracksRoom(userId, everyRegion, now);
@@ -377,8 +381,9 @@ public class RegionBuildService
                 var without = everyRegion.Select(r => r.RegionId == region.RegionId ? region : r).ToList();
                 region.Halls = halls.Count == 0 ? null : halls;
                 int room = HallRules.BarracksRoom(userId, without, now);
-                var standing = await _tavern.RosterStandingAsync(gameInstanceId, userId);
-                if (standing.Used > standing.Cap - (roomBefore - room))
+                // One that makes no room now (still going up, or a sixth) is nobody's to miss, even over the limit.
+                var standing = room < roomBefore ? await _tavern.RosterStandingAsync(gameInstanceId, userId) : null;
+                if (standing != null && standing.Used > standing.Cap - (roomBefore - room))
                     return Fail(RegionBuildError.Refused, $"Your heroes need its room: you hold {standing.Used}, and without it there is room for {standing.Cap - (roomBefore - room)}.");
             }
 
@@ -454,7 +459,7 @@ public class RegionBuildService
 
             _sessionLog.Log($"BUILD-{name}", $"user={userId} realm={gameInstanceId} region={regionId} pieces={site.Document.Pieces.Count} built={built} " +
                 $"spent={Words(bill.Spent)} returned={Words(bill.Returned)}");
-            return Done(region, site.Document.Pieces, now, holder: true, bill, site.Discount, site.MendDiscount);
+            return Done(region, site.Document.Pieces, now, holder: true, bill);
         });
 
     /// <summary>The once-only gifts a player has had (<see cref="FirstStepsRules.Marks"/>).</summary>
@@ -478,9 +483,6 @@ public class RegionBuildService
     private static string HallsWords(IEnumerable<BuiltPiece> pieces) =>
         string.Join(";", HallRules.StampsOf(pieces).Select(h => $"{(int)h.Kind},{(int)h.Subject},{h.Focus},{h.Level},{h.LevelFromUtcTicks},{h.BrokenAtUtcTicks}"));
 
-    /// <summary>What mending here takes off: the cost study and the region's storehouse, together at most nine tenths.</summary>
-    internal static double MendDiscountOf(double costDiscount, WorldRegionData region, DateTime now) =>
-        Math.Min(0.9, costDiscount + HallRules.StorehouseSaving(region, now));
 
     /// <summary>The works as the map carries them, in one line to compare.</summary>
     private static string WorksWords(string regionId, IEnumerable<BuiltPiece> pieces) =>
@@ -497,8 +499,7 @@ public class RegionBuildService
         _ => "Region not found in this world."
     });
 
-    private static RegionBuildOutcome Done(WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime now, bool holder, Bill? bill = null,
-        double discount = 0, double? mendDiscount = null)
+    private static RegionBuildOutcome Done(WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime now, bool holder, Bill? bill = null)
     {
         // Others see no traps, and no hall before it is up (it would read as standing: they are told nothing of raising).
         var seen = pieces.Where(p => holder || (BuildingRules.Of(p.Kind)?.IsTrap != true && !BuildingRules.LostInHandover(p, now))).Select(p =>
@@ -508,11 +509,20 @@ public class RegionBuildService
                 raising ? p.Level : 0, raising ? new DateTime(p.LevelFromUtcTicks, DateTimeKind.Utc) : null, holder ? p.Paid : null,
                 p.Subject, p.Focus);
         });
+        // The same for its halls. (The map everybody reads carries their stamps whole, as it does the works': §5.)
         var halls = HallRules.StampsOf(pieces);
+        if (!holder)
+        {
+            halls.RemoveAll(h => HallRules.LevelAt(h, now) == 0);
+            foreach (var hall in halls)
+            {
+                hall.Level = HallRules.LevelAt(hall, now);
+                hall.LevelFromUtcTicks = 0;
+            }
+        }
         return new RegionBuildOutcome(RegionBuildError.None, new RegionBaseResponse(region.RegionId, BuildingRules.KeepLevelOf(region),
             region.Built, seen.ToList(), bill?.Spent ?? new(), bill?.Returned ?? new(), (region.Works ?? new()).Select(FoundedWorkView.Of).ToList(),
-            bill?.Gold ?? 0, bill?.GoldReturned ?? 0, halls.Select(HallStampView.Of).ToList(),
-            holder ? discount : 0, holder ? mendDiscount ?? MendDiscountOf(discount, region, now) : 0));
+            bill?.Gold ?? 0, bill?.GoldReturned ?? 0, halls.Select(HallStampView.Of).ToList()));
     }
 
     // -----------------------------------------------------------------

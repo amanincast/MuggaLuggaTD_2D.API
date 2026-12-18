@@ -226,18 +226,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static Dictionary<string, int> CostToMend(BuiltPiece piece, DateTime now, double discount = 0)
         {
-            int level = Math.Max(1, LevelAt(piece, now));
-            return Times(Of(piece.Kind), 1 + (level * (level - 1) / 2))
-                .ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * MendShare * (1 - Clamp(discount))));
+            return ShareOfWorth(piece, now, MendShare, discount);
         }
 
-        /// <summary>What changing a study's subject costs: half of what its level is worth (bases §5.2), less the cost study.</summary>
-        public static Dictionary<string, int> CostToTeach(BuiltPiece piece, DateTime now, double discount = 0)
+        /// <summary>A share of everything a piece's level is worth (at least level I's), less a discount, each good rounded up.</summary>
+        private static Dictionary<string, int> ShareOfWorth(BuiltPiece piece, DateTime now, double share, double discount)
         {
             int level = Math.Max(1, LevelAt(piece, now));
             return Times(Of(piece.Kind), 1 + (level * (level - 1) / 2))
-                .ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * HallRules.TeachShare * (1 - Clamp(discount))));
+                .ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * share * (1 - Clamp(discount))));
         }
+
+        /// <summary>What changing a study's subject costs: half of what its level is worth (bases §5.2), less the cost study.</summary>
+        public static Dictionary<string, int> CostToTeach(BuiltPiece piece, DateTime now, double discount = 0) =>
+            ShareOfWorth(piece, now, HallRules.TeachShare, discount);
 
         /// <summary>Why a study can't take up a subject now, in words; null when it may.</summary>
         public static string TeachRefuses(BuiltPiece piece, StudySubject subject, DateTime now, int focus = 0)
@@ -249,10 +251,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return piece.Subject == subject && piece.Focus == HallRules.FocusOf(subject, focus) ? "It teaches that already." : null;
         }
 
-        private static double Clamp(double discount) => Math.Max(0, Math.Min(0.9, discount));
+        private static double Clamp(double discount) => Math.Max(0, Math.Min(HallRules.MostDiscount, discount));
+
+        /// <summary>A quantity less a discount, rounded up.</summary>
+        public static int Less(int quantity, double discount) => discount <= 0 ? quantity : (int)Math.Ceiling(quantity * (1 - Clamp(discount)));
 
         private static Dictionary<string, int> Less(Dictionary<string, int> bill, double discount) =>
-            discount <= 0 ? bill : bill.ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * (1 - Clamp(discount))));
+            discount <= 0 ? bill : bill.ToDictionary(p => p.Key, p => Less(p.Value, discount));
 
         /// <summary>What taking a piece down gives back: half of what was really paid, rounded down.</summary>
         public static Dictionary<string, int> Returned(BuiltPiece piece) =>
