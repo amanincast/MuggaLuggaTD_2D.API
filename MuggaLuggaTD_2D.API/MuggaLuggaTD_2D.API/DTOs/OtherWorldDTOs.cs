@@ -66,3 +66,6 @@ public record DelverDto(string Name, int Deepest, bool Mine);
 
 /// <summary>Combat Debug: set this player's deepest checkpoint.</summary>
 public record DelveDebugRequest(int Deepest);
+
+/// <summary>Debug: the road tier (5 to 7) whose lords' influence to grant (riftborn-world §8).</summary>
+public record RiftbornInfluenceDebugRequest(int Tier);

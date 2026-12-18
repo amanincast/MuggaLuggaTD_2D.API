@@ -24,9 +24,12 @@ public partial class WorldPveService
     private static readonly JsonSerializerOptions DropJson = new(JsonSerializerDefaults.Web);
 
     /// <summary>Rolls a run's drops and stores them on it (before it is saved).</summary>
-    private List<RunDrop> PlanDrops(PveRun run, int level, int tier, LocationType site, int? kills = null, int? items = null)
+    /// <param name="lowestTier">Each piece's lowest gear tier, asked per piece (riftborn-world §8: the road and the deep delve); none is 1.</param>
+    private List<RunDrop> PlanDrops(PveRun run, int level, int tier, LocationType site, int? kills = null, int? items = null,
+        Func<Random, int>? lowestTier = null)
     {
-        var plan = RunDropPlan.Roll(level, tier, _content.RunTuning, _content.DroppableItems, _content.Materials, Random.Shared, site);
+        var plan = RunDropPlan.Roll(level, tier, _content.RunTuning, _content.DroppableItems, _content.Materials, Random.Shared, site,
+            lowestTier: lowestTier);
         // A warband is a camp's fight cut to its size: the drops of its first kills, and at most one piece of gear.
         if (kills.HasValue) plan = RunDropPlan.Reached(plan, kills.Value);
         if (items.HasValue)
@@ -148,7 +151,7 @@ public partial class WorldPveService
     /// <paramref name="rewards"/> was priced with no templates when there is a plan, so it holds no gear of its own.
     /// </summary>
     private (List<ItemSaveData> Items, List<MaterialGrant> Materials) DropsForClaim(
-        PveRun run, int? reportedKills, int planned, int level, int tier, LocationType site, int empower = 0)
+        PveRun run, int? reportedKills, int planned, int level, int tier, LocationType site, int empower = 0, int lowestTier = 1)
     {
         var granted = PlannedGrant(run, reportedKills, planned, empower);
         if (granted != null)
@@ -157,7 +160,8 @@ public partial class WorldPveService
                 run.Id, granted.Value.Kills, planned, granted.Value.Items.Count, granted.Value.Materials.Sum(m => m.Quantity));
             return (granted.Value.Items, granted.Value.Materials);
         }
-        var items = RunRewardCalculator.Calculate(level, tier, _content.RunTuning, _content.DroppableItems, Random.Shared, site: site).Items;
+        var items = RunRewardCalculator.Calculate(level, tier, _content.RunTuning, _content.DroppableItems, Random.Shared, site: site,
+            lowestTier: lowestTier).Items;
         var materials = MaterialRewardCalculator.Calculate(level, tier, _content.RunTuning, _content.Materials, Random.Shared, site: site);
         return (items, materials);
     }

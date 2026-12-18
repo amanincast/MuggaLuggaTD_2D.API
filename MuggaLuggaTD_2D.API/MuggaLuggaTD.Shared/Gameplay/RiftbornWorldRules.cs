@@ -362,6 +362,53 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static long Paid(long amount, int tier, int step) => (long)Math.Round(amount * PayFactor(tier, step));
 
+        // -----------------------------------------------------------------
+        // What it pays beyond a fight's price (§8, step 4)
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// The lowest gear tier of every piece a road fight drops (§8): the region's tier (V 5, VI 6, VII 7), one higher from step 5
+        /// and two from step 10, at most 9. The same difficulty pays the same in the deep delve (<see cref="DelveRules.LowestGearTier"/>).
+        /// </summary>
+        public static int LowestGearTier(int tier, int step) =>
+            Math.Min(9, Math.Max(LowestTier, Math.Min(HighestTier, tier)) + Math.Max(0, Math.Min(MaxStep, step)) / 5);
+
+        /// <summary>Season points for freeing a region for the first time (§8): 20 at V, 40 at VI, 60 at VII; 240 for a whole road.</summary>
+        public static double FirstFreedPoints(int tier) => 20 * (Math.Max(LowestTier, Math.Min(HighestTier, tier)) - LowestTier + 1);
+
+        /// <summary>The best piece of the chest a region's first freeing gives: Rare at V and VI, Legendary at VII. <i>(tune)</i></summary>
+        public static Enums.ItemRarityTypes ChestRarity(int tier) =>
+            tier >= 7 ? Enums.ItemRarityTypes.Legendary : Enums.ItemRarityTypes.Rare;
+
+        /// <summary>The level the road's chests and the lords' pieces roll at: a level 30 fight's, as its pay (§8).</summary>
+        public const int PrizeLevel = 30;
+
+        /// <summary>The least rarity of a lord's influenced piece (§8): Magic at V, Rare at VI, Legendary at VII.</summary>
+        public static Enums.ItemRarityTypes LordInfluenceRarity(int tier) =>
+            tier >= 7 ? Enums.ItemRarityTypes.Legendary : tier == 6 ? Enums.ItemRarityTypes.Rare : Enums.ItemRarityTypes.Magic;
+
+        /// <summary>The chance a lord leaves its influenced piece after the first win over a lord of its tier this season (§8).</summary>
+        public const double LordInfluenceChance = 0.25;
+
+        /// <summary>
+        /// Whether this lord's fall is the player's first win over a lord of its tier this season, so its piece is certain: the
+        /// first freeing of the tier's first region (1, 3 or 5). Regions open in order, a lord's first fall is its region's first
+        /// freeing, and a refill only frees it again.
+        /// </summary>
+        public static bool FirstLordOfTier(int region, bool firstFreed) => firstFreed && region % 2 == 1;
+
+        /// <summary>Whether a lord's fall leaves his piece: always for the first lord of a tier, else when <paramref name="roll"/> (0-1) falls under the chance.</summary>
+        public static bool LordLeavesInfluence(int region, bool firstFreed, double roll) =>
+            FirstLordOfTier(region, firstFreed) || roll < LordInfluenceChance;
+
+        /// <summary>
+        /// The piece a lord of road tier <paramref name="tier"/> leaves at <paramref name="step"/> (§8): his tier's influence, at level 30,
+        /// the tier's rarity floor (with the delve's step-up chances) and the region's lowest gear tier. Null when no template fits.
+        /// </summary>
+        public static StateManagement.Models.ItemSaveData LordPiece(int tier, int step, IList<ItemTemplate> templates, Random random) =>
+            BossInfluenceRules.MakeWith(BossInfluenceRules.OfRiftbornTier(tier), PrizeLevel, templates,
+                BossInfluenceRules.RollFrom(LordInfluenceRarity(tier), random), random, LowestGearTier(tier, step));
+
         /// <summary>
         /// The fewest seconds a won road fight can have taken (§6.4): a level 30 party in Legendary gear took 8 to 9 minutes over
         /// a tier V region in step 1; the floor is half what was first set (Mike 2026-12-18). Faster claims are refused. <i>(tune)</i>

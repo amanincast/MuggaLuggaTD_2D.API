@@ -219,7 +219,8 @@ public class SeasonScoreService
 
         score.SettledPoints += points;
         if (deed == SeasonDeed.SiteCleared || deed == SeasonDeed.RiftSealed || deed == SeasonDeed.BountyClaimed
-            || deed == SeasonDeed.RealmGoalReached || deed == SeasonDeed.RegionCleansed || deed == SeasonDeed.DelveBossDefeated)
+            || deed == SeasonDeed.RealmGoalReached || deed == SeasonDeed.RegionCleansed || deed == SeasonDeed.DelveBossDefeated
+            || deed == SeasonDeed.RiftbornRegionFreed)
             score.ClearingPoints += points;
         else score.RaidingPoints += points;
 

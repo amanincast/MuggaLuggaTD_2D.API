@@ -59,7 +59,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// One piece of equipment of a set rarity, rolled as if dropped at <paramref name="level"/>. Every
         /// chest uses it: First Steps' and the season's end.
         /// </summary>
-        public static ItemSaveData RollPiece(IReadOnlyList<ItemTemplate> templates, Random random, int level, ItemRarityTypes rarity)
+        public static ItemSaveData RollPiece(IReadOnlyList<ItemTemplate> templates, Random random, int level, ItemRarityTypes rarity,
+            int lowestTier = 1)
         {
             if (templates == null || templates.Count == 0) return null;
             var template = GearClassRules.Pick(templates, random);
@@ -71,7 +72,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 ItemCount = 1
             };
             Items.Utilities.ItemDropCalculator.ApplyDropProperties(
-                item, level, template.ImplicitPool, template.ExplicitPool, rarity, random);
+                item, level, template.ImplicitPool, template.ExplicitPool, rarity, random, lowestTier);
             return item;
         }
     }

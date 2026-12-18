@@ -47,7 +47,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Beat a delve stratum boss for the first time this season (queue earth-kingdom #13). Its points follow the boss
         /// and the pass (<see cref="BossInfluenceRules.FirstDefeatPoints"/>); they count as clearing.
         /// </summary>
-        DelveBossDefeated = 9
+        DelveBossDefeated = 9,
+
+        /// <summary>
+        /// Freed a region of one's road in the Riftborn's world for the first time this season (riftborn-world §8): 20, 40 or 60 by
+        /// its tier (<see cref="RiftbornWorldRules.FirstFreedPoints"/>). Refills score nothing. They count as clearing.
+        /// </summary>
+        RiftbornRegionFreed = 10
     }
 
     /// <summary>

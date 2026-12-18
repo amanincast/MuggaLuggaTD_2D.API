@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StateManagement.Models;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
@@ -218,10 +219,12 @@ public partial class WorldPveService
     private List<RunDrop> PlanRoadDrops(PveRun run, RoadFightOf fight, int place)
     {
         var encounter = fight.Encounter;
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, fight.Type);
+        // Every piece is of the region's lowest gear tier or better (§8).
+        int lowest = RiftbornWorldRules.LowestGearTier(fight.Land.Tier, encounter.Step);
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, fight.Type, lowestTier: _ => lowest);
         plan.AddRange(RiftLoot.Roll(RiftKind.Great, encounter.SiteIndex, encounter.Level,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type),
-            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared, lowest));
         return plan;
     }
 
@@ -300,6 +303,13 @@ public partial class WorldPveService
         if (firstFreed) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
 
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
+        var prizes = RoadPrizes(data.Region, tier, data.Step, lordFell, firstFreed);
+        if (prizes.Items.Count > 0)
+        {
+            // In the claim's items, so the client adds them with the rest; the DTO only says which they are.
+            rewards.Items.AddRange(prizes.Items);
+            await _items.GrantAsync(gameInstanceId, userId, prizes.Items, $"riftborn-road prize run={run.Id}");
+        }
 
         _logger.LogInformation("Road fight at {Site} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), freed {Freed}, lord {Lord}, next {Next}.",
             run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, row.Freed, lordFell, nextOpened);
@@ -307,7 +317,47 @@ public partial class WorldPveService
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: null, WorldRewardsBackAt: null,
             Road: new RiftbornRoadWinDto(data.Region, data.Place, row.Freed, lordFell, nextOpened,
-                RiftbornWorldRules.RefillsAt(row.LordFellAt) is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null)));
+                RiftbornWorldRules.RefillsAt(row.LordFellAt) is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+                prizes.InfluenceItemId, prizes.ChestItemIds, prizes.Points)));
+    }
+
+    /// <summary>What a road win brings beyond its fight (§8).</summary>
+    internal sealed record RoadPrize(List<ItemSaveData> Items, string? InfluenceItemId, List<string>? ChestItemIds, double Points);
+
+    /// <summary>
+    /// A road win's prizes beyond the fight (§8): a region's first freeing gives a chest (at level 30, the region's lowest gear tier)
+    /// and season points the controller awards; a lord's fall may leave his tier's influenced piece, certain on the player's first
+    /// win over a lord of that tier this season (<see cref="RiftbornWorldRules.FirstLordOfTier"/>), else a quarter of the time.
+    /// Rolled at the claim, as the delve's: a claim pays once a refill, so nothing here can be rolled again for free.
+    /// </summary>
+    internal RoadPrize RoadPrizes(int region, int tier, int step, bool lordFell, bool firstFreed)
+    {
+        var items = new List<ItemSaveData>();
+        if (!lordFell) return new RoadPrize(items, null, null, 0);
+        var templates = _content.DroppableItems.ToList();
+        int lowest = RiftbornWorldRules.LowestGearTier(tier, step);
+
+        List<string>? chest = null;
+        double points = 0;
+        if (firstFreed)
+        {
+            var pieces = QuestRules.RollChest(templates, Random.Shared, RiftbornWorldRules.PrizeLevel, RiftbornWorldRules.ChestRarity(tier), lowest);
+            items.AddRange(pieces);
+            chest = pieces.Select(p => p.Id).ToList();
+            points = RiftbornWorldRules.FirstFreedPoints(tier);
+        }
+
+        string? influenceId = null;
+        if (RiftbornWorldRules.LordLeavesInfluence(region, firstFreed, Random.Shared.NextDouble()))
+        {
+            var piece = RiftbornWorldRules.LordPiece(tier, step, templates, Random.Shared);
+            if (piece != null)
+            {
+                items.Add(piece);
+                influenceId = piece.Id;
+            }
+        }
+        return new RoadPrize(items, influenceId, chest, points);
     }
 
     /// <summary>
@@ -322,7 +372,8 @@ public partial class WorldPveService
         rewards.Experience = RiftbornWorldRules.Paid(rewards.Experience, tier, step);
         rewards.Gold = RiftbornWorldRules.Paid(rewards.Gold, tier, step);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
-            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type), encounter.Level, encounter.Tier, fight.Type);
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type), encounter.Level, encounter.Tier, fight.Type,
+            lowestTier: RiftbornWorldRules.LowestGearTier(tier, step));
         rewards.Items = dropped;
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftbornWorldRules.Paid(grant.Quantity, tier, step);

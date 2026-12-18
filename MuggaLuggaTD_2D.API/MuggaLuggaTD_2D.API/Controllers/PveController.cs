@@ -215,8 +215,12 @@ public class PveController : ControllerBase
         // Nor does a place on a road of the Riftborn's world: the road is the player's own.
         if (response?.Road != null)
         {
+            // A region freed for the first time scores (riftborn-world §8).
+            if (response.Road.FirstFreedPoints > 0)
+                await _seasons.AwardAsync(gameInstanceId, userId, SeasonDeed.RiftbornRegionFreed, response.Road.FirstFreedPoints);
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} road-region={response.Road.Region} place={response.Road.Place} " +
-                $"freed={response.Road.Freed} lord={response.Road.LordFell} next={response.Road.NextOpened} xp={response.Experience} items={response.Items.Count}");
+                $"freed={response.Road.Freed} lord={response.Road.LordFell} next={response.Road.NextOpened} xp={response.Experience} items={response.Items.Count}" +
+                $" influence={response.Road.InfluenceItemId ?? "-"} chest={response.Road.ChestItemIds?.Count ?? 0} points={response.Road.FirstFreedPoints:F0}");
             return Ok(response);
         }
 

@@ -53,7 +53,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// kill short still reaches them). Add them to the run's ordinary plan.
         /// </summary>
         public static List<RunDrop> Roll(RiftKind kind, int index, int level, int planned, int waves,
-            IReadOnlyList<ItemTemplate> templates, Random random)
+            IReadOnlyList<ItemTemplate> templates, Random random, int lowestTier = 1)
         {
             var drops = new List<RunDrop>();
             if (random == null || planned <= 0) return drops;
@@ -61,7 +61,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             int At(double share) => Math.Max(1, Math.Min(planned, (int)Math.Round(planned * share)));
             void Item(double share)
             {
-                var item = RiftItem(level, templates, random);
+                var item = RiftItem(level, templates, random, lowestTier);
                 if (item != null) drops.Add(new RunDrop { Kill = At(share), Item = item, Quantity = 1 });
             }
             void Shard(double share) => drops.Add(new RunDrop { Kill = At(share), Material = ShardName, Quantity = 1 });
@@ -107,7 +107,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>One rift drop: a piece rolled at <paramref name="level"/>, one rarity up (<see cref="RiftRarity"/>).</summary>
-        public static ItemSaveData RiftItem(int level, IReadOnlyList<ItemTemplate> templates, Random random)
+        public static ItemSaveData RiftItem(int level, IReadOnlyList<ItemTemplate> templates, Random random, int lowestTier = 1)
         {
             if (templates == null || templates.Count == 0 || random == null) return null;
             var template = GearClassRules.Pick(templates, random);
@@ -120,7 +120,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 ItemCount = 1
             };
             var rarity = RiftRarity(ItemDropCalculator.CalculateRarity(level, random));
-            ItemDropCalculator.ApplyDropProperties(item, level, template.ImplicitPool, template.ExplicitPool, rarity, random);
+            ItemDropCalculator.ApplyDropProperties(item, level, template.ImplicitPool, template.ExplicitPool, rarity, random, lowestTier);
             return item;
         }
     }

@@ -477,6 +477,9 @@ namespace MuggaLuggaTD.Shared
         //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
         // 2.35.0 - The Riftborn's roads (riftborn-world step 3b, next-direction #19): a player's road, its places fought from abroad,
         //   freed, refilled a step stronger and eased by losses (RiftbornWorldRules road section); RiftEncounterDto.Step.
-        public const string Version = "2.35.0";
+        // 2.38.0 - What the Riftborn's world pays (riftborn-world step 4, next-direction #21): a lowest gear tier through every roller
+        //   (1, as before, everywhere but here), RiftbornWorldRules.LowestGearTier and DelveRules.LowestGearTier, the lords'
+        //   influences (rift-tear, step-aside, dodge-echo), a region's first freeing (chest, SeasonDeed.RiftbornRegionFreed).
+        public const string Version = "2.38.0";
     }
 }
