@@ -177,6 +177,37 @@ public class HuntTests : IDisposable
     }
 
     [Fact]
+    public async Task ABoardWithNothingDueIsReadWithoutWriting()
+    {
+        await RealmAsync(Cleansed());
+        Assert.Null(await Hunts.PeekAsync(_realm, Player, "r1"));
+        await BoardAsync();
+        var peeked = await Hunts.PeekAsync(_realm, Player, "r1");
+        Assert.True(peeked!.Succeeded);
+        Assert.Equal(3, peeked.Board!.Hunts.Count);
+
+        var hunt = peeked.Board.Hunts[0];
+        Assert.True((await Hunts.DropAsync(_realm, Player, "r1", 0, hunt.SiteId)).Succeeded);
+        Assert.NotNull(await Hunts.PeekAsync(_realm, Player, "r1"));
+        _now += HuntRules.Refill + TimeSpan.FromSeconds(1);
+        Assert.Null(await Hunts.PeekAsync(_realm, Player, "r1"));
+    }
+
+    [Fact]
+    public async Task AnOpenHuntIsNotDroppedWhileItsFightIsUnderWay()
+    {
+        await RealmAsync(Cleansed());
+        var hunt = (await BoardAsync()).Hunts[0];
+        Assert.True((await Hunts.TakeAsync(_realm, Player, "r1", 0, hunt.SiteId)).Succeeded);
+        var (begun, _) = await Pve.BeginAsync(_realm, Player, await HereAsync(hunt.SiteId!));
+        Assert.True(begun.Succeeded, begun.Message);
+
+        var dropped = await Hunts.DropAsync(_realm, Player, "r1", 0, hunt.SiteId);
+        Assert.Equal(HuntError.Refused, dropped.Error);
+        Assert.Equal(HuntState.Open, (await _db.RegionHunts.AsNoTracking().SingleAsync(h => h.Slot == 0)).State);
+    }
+
+    [Fact]
     public async Task ARowOfAnotherSeasonsLandIsRolledAgainInPlace()
     {
         await RealmAsync(Cleansed());
@@ -273,6 +304,37 @@ public class HuntTests : IDisposable
         var (claimed, _, _) = await Pve.ClaimAsync(_realm, Player, "p", new PveClaimRequest(runId, SharedContract.Version));
         Assert.Equal(PveError.SiteClosed, claimed.Error);
         Assert.Equal(HuntState.Open, (await _db.RegionHunts.AsNoTracking().SingleAsync(h => h.Slot == 1)).State);
+    }
+
+    [Fact]
+    public async Task AFightBegunWhileTheHordeHeldTheLand_IsPaidAfterItIsCleansed()
+    {
+        var region = Cleansed();
+        region.Horde = HordeRules.NewHorde(5);
+        region.Horde.ReclaimedAtUtcTicks = DateTime.UtcNow.AddMinutes(-1).Ticks;
+        await RealmAsync(region);
+        var place = HuntRules.Places(region, RegionGenerator.Generate(region)).First();
+        var run = new PveRun
+        {
+            GameInstanceId = _realm, UserId = Player, LocationId = place.SiteId, LocationType = (int)place.Type,
+            FighterIdsJson = MarchingArmy.WriteIds(new List<string> { Hero }), StartedAt = DateTime.UtcNow.AddMinutes(-5), FightLevel = place.Level,
+        };
+        _db.PveRuns.Add(run);
+        await _db.SaveChangesAsync();
+
+        var (claimed, _, _) = await Pve.ClaimAsync(_realm, Player, "p", new PveClaimRequest(run.Id, SharedContract.Version));
+        Assert.NotEqual(PveError.SiteClosed, claimed.Error);
+
+        // One begun after the land was cleansed, with no hunt, is not.
+        var late = new PveRun
+        {
+            GameInstanceId = _realm, UserId = Player, LocationId = place.SiteId, LocationType = (int)place.Type,
+            FighterIdsJson = MarchingArmy.WriteIds(new List<string> { Hero }), StartedAt = DateTime.UtcNow.AddSeconds(-30), FightLevel = place.Level,
+        };
+        _db.PveRuns.Add(late);
+        await _db.SaveChangesAsync();
+        var (refused, _, _) = await Pve.ClaimAsync(_realm, Player, "p", new PveClaimRequest(late.Id, SharedContract.Version));
+        Assert.Equal(PveError.SiteClosed, refused.Error);
     }
 
     [Fact]

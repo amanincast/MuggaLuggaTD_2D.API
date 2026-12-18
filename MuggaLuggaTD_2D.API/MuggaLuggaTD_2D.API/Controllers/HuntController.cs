@@ -39,7 +39,9 @@ public class HuntController : ControllerBase
     {
         if (UserId is not { } userId) return Unauthorized();
         if (!await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
-        return Answer(await RealmLock.RunAsync(_context, gameInstanceId, _ => _hunts.BoardAsync(gameInstanceId, userId, regionId)));
+        // Most reads roll nothing: answered without the realm's lock, which only a roll needs.
+        var settled = await _hunts.PeekAsync(gameInstanceId, userId, regionId);
+        return Answer(settled ?? await RealmLock.RunAsync(_context, gameInstanceId, _ => _hunts.BoardAsync(gameInstanceId, userId, regionId)));
     }
 
     /// <summary>Every hunt of the player's in the realm, rolling nothing: what the map and the region view ask of a place.</summary>
@@ -83,8 +85,8 @@ public class HuntController : ControllerBase
     {
         HuntError.None => Ok(outcome.Board),
         // Refused with the board as it stands, so the client shows what is really on offer.
-        HuntError.Refused when outcome.Board != null => Conflict(new { error = outcome.Message, board = outcome.Board }),
-        HuntError.WorldNotFound or HuntError.RegionNotFound => NotFound(new { error = outcome.Message }),
-        _ => Conflict(new { error = outcome.Message })
+        HuntError.Refused when outcome.Board != null => Conflict(new { message = outcome.Message, board = outcome.Board }),
+        HuntError.WorldNotFound or HuntError.RegionNotFound => NotFound(new { message = outcome.Message }),
+        _ => Conflict(new { message = outcome.Message })
     };
 }

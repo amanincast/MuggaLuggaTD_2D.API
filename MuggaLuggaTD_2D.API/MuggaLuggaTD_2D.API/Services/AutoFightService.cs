@@ -580,7 +580,9 @@ public class AutoFightService
                 }
                 Arrive(party, at);
                 // Arriving at a site to fight starts the fight; arriving to patrol starts the patrol at the next decision.
-                if (party.AutoOrder == AutoOrder.Roam && FindSite(day, party.AutoTargetSiteId) is SiteSpec site && site.IsFightable)
+                // A place that went quiet while it marched (its land cleansed, bases B3b) is not fought.
+                if (party.AutoOrder == AutoOrder.Roam && FindSite(day, party.AutoTargetSiteId) is SiteSpec site && site.IsFightable
+                    && day.Regions.TryGetValue(SiteSpec.RegionIdOf(site.SiteId), out var siteRegion) && UnrestRules.IsOpen(siteRegion, site, null))
                     BeginFight(party, day, site, at);
                 break;
 

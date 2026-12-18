@@ -62,17 +62,40 @@ public class HuntService
             .Where(h => h.GameInstanceId == realm && h.UserId == userId)
             .OrderBy(h => h.RegionId).ThenBy(h => h.Slot)
             .ToListAsync();
+        var hunts = new List<HuntDto>();
+        if (rows.Count == 0) return new HuntBoardResponse(null, hunts, Clock());
         var map = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == realm);
         var world = map == null ? null : JsonNode.Parse(map.GameData);
-        var hunts = new List<HuntDto>();
         foreach (var row in rows)
         {
+            // Land no longer theirs keeps no hunt (LandEndings clears it; this is for a row an older server left).
+            var node = WorldRegionBlob.FindRegion(world, row.RegionId);
+            if (node == null || !WorldRegionBlob.ReadRegion(node).IsOwnedByPlayer(userId)) continue;
             // Another season's land, or a place that no longer stands, is no hunt.
             var resolved = row.SiteId == null ? null : WorldRegionBlob.ResolveSite(world, row.SiteId);
             if (row.State != HuntState.Refilling && (resolved == null || resolved.Region.Seed != row.RegionSeed)) continue;
             hunts.Add(HuntDto.Of(row, resolved?.Site));
         }
         return new HuntBoardResponse(null, hunts, Clock());
+    }
+
+    /// <summary>
+    /// The board when nothing on it is due to roll (every slot made, of this season's land, none refilled yet, every place still
+    /// standing), read without writing; null when <see cref="BoardAsync"/> must settle it under the realm's lock.
+    /// </summary>
+    public async Task<HuntOutcome?> PeekAsync(Guid realm, string userId, string regionId)
+    {
+        var (error, region, layout) = await LandAsync(realm, regionId);
+        if (error != HuntError.None) return new HuntOutcome(error);
+        if (!HuntRules.IsOffered(region!, layout!, userId))
+            return new HuntOutcome(HuntError.NotOffered, Message: "Only the village of land you hold, cleansed, offers hunts.");
+        var rows = await _context.RegionHunts.AsNoTracking()
+            .Where(h => h.GameInstanceId == realm && h.UserId == userId && h.RegionId == region!.RegionId).ToListAsync();
+        var now = Clock();
+        var places = new HashSet<string>(HuntRules.Places(region!, layout!).Select(s => s.SiteId), StringComparer.Ordinal);
+        bool settled = rows.Count == HuntRules.Slots && rows.All(r => r.RegionSeed == region!.Seed
+            && (r.State == HuntState.Refilling ? r.RefillAt > now : r.SiteId != null && places.Contains(r.SiteId)));
+        return settled ? new HuntOutcome(HuntError.None, Board(region!, layout!, rows)) : null;
     }
 
     /// <summary>Takes an offered hunt: its place opens to this player.</summary>
@@ -90,9 +113,18 @@ public class HuntService
         await OrderAsync(realm, userId, regionId, slot, siteId, (row, now) =>
         {
             if (row.State == HuntState.Refilling) return "There is no hunt there to drop.";
+            if (row.State == HuntState.Open && FightingThere(row)) return "A company is fighting there. Finish the fight first.";
             Empty(row, now);
             return null;
         });
+
+    /// <summary>A run of this player's at the hunt's place still open (begun since the hunt was taken): dropping now would forfeit it.</summary>
+    private bool FightingThere(RegionHunt row)
+    {
+        var since = Clock() - WorldPveService.RunExpiry;
+        return _context.PveRuns.Any(r => r.GameInstanceId == row.GameInstanceId && r.UserId == row.UserId && r.LocationId == row.SiteId
+            && r.ClaimedAt == null && r.StartedAt > since && (row.OpenedAt == null || r.StartedAt >= row.OpenedAt));
+    }
 
     private async Task<HuntOutcome> OrderAsync(Guid realm, string userId, string regionId, int slot, string? siteId,
         Func<RegionHunt, DateTime, string?> order)
@@ -149,10 +181,6 @@ public class HuntService
             .ToListAsync();
         return rows.Where(h => h.RegionSeed == region.Seed && h.SiteId != null).ToList();
     }
-
-    /// <summary>The site ids of the player's open hunts in a region.</summary>
-    public static async Task<HashSet<string>> OpenPlacesAsync(ApplicationDbContext context, Guid realm, string userId, WorldRegionData region) =>
-        new((await OpenHuntsAsync(context, realm, userId, region)).Select(h => h.SiteId!), StringComparer.Ordinal);
 
     // -----------------------------------------------------------------
     // Where hunts end
@@ -252,8 +280,8 @@ public class HuntService
 
     private static void Touch(RegionHunt row, DateTime now)
     {
+        // Revision is raised on save (ApplicationDbContext.RaiseRevisions).
         row.UpdatedAt = now;
-        row.Revision++;
     }
 
     private async Task<(HuntError, WorldRegionData?, RegionLayout?)> LandAsync(Guid realm, string regionId)

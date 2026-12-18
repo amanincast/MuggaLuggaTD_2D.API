@@ -427,6 +427,9 @@ public partial class WorldPveService
         // A hunt's place is still open to them, and under the hunt the run began in (bases B3b): one dropped, or taken
         // again after this run began, pays nothing here.
         var (closed, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
+        // Begun while the horde still held the land (open to everyone) and won after it was cleansed: still paid.
+        if (closed != null && resolved.Region.Horde is { ReclaimedAtUtcTicks: > 0 } horde && run.StartedAt.Ticks < horde.ReclaimedAtUtcTicks)
+            closed = null;
         if (closed == null && hunt?.OpenedAt > run.StartedAt)
             closed = new PveOutcome(PveError.SiteClosed, "That hunt was taken after this fight began.");
         if (closed != null)
@@ -918,10 +921,6 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The level a site is fought at: its own, or one tier up in land the Riftborn hold (rift-fights §3, Mike's Q3). The
-    /// client scales the fight the same way (<c>RiftFight.LevelOf</c>).
-    /// </summary>
-    /// <summary>
     /// Whether a world place is open to this player (<see cref="UnrestRules.IsOpen"/>), and their open hunt there. The outcome is
     /// null when it is open.
     /// </summary>
@@ -956,6 +955,10 @@ public partial class WorldPveService
         return hunt?.Level ?? FightLevel(resolved);
     }
 
+    /// <summary>
+    /// The level a site is fought at: its own, or one tier up in land the Riftborn hold (rift-fights §3, Mike's Q3). The
+    /// client scales the fight the same way (<c>RiftFight.LevelOf</c>).
+    /// </summary>
     public static int FightLevel(SiteResolution resolved) =>
         FactionStrengthRules.Holds(FactionId.Riftborn, resolved.Region)
             ? RiftRules.SteppedLevel(resolved.Site.Level)
