@@ -71,6 +71,12 @@ namespace MuggaLuggaTD.Shared.World
         public System.Collections.Generic.List<Gameplay.FoundedWork> Works;
 
         /// <summary>
+        /// Its halls (bases B9a, <see cref="Gameplay.HallRules"/>): barracks, storehouse, study, written by the server from the
+        /// region's buildings beside <see cref="Works"/>; null with none. The kingdom-wide rules read them here, never the build rows.
+        /// </summary>
+        public System.Collections.Generic.List<Gameplay.HallStamp> Halls;
+
+        /// <summary>
         /// Trouble in the region, on its way or settled (bases B3c, <see cref="Gameplay.TroubleRules"/>): in the world everyone sees.
         /// The server writes it when one comes or is beaten; null when none stands.
         /// </summary>

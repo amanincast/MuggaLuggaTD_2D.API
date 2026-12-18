@@ -5,7 +5,7 @@ using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
-    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Halls and dressing join later.</summary>
+    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Dressing joins later.</summary>
     public enum BuildKind
     {
         None = 0,
@@ -24,10 +24,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
         Mine = 11,
         Quarry = 12,
         TimberStand = 13,
-        TrappingGround = 14
+        TrappingGround = 14,
+
+        // Halls (B9a, HallRules): one of each to a region, put up and raised over time, to V but never above the Keep.
+        Barracks = 15,
+        Storehouse = 16,
+        Study = 17
     }
 
-    public enum BuildGroup { Wall, Tower, Trap, Work }
+    public enum BuildGroup { Wall, Tower, Trap, Work, Hall }
 
     /// <summary>One kind of piece: what it asks for and what it is worth.</summary>
     public sealed class BuildInfo
@@ -60,9 +65,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public bool IsWall => Group == BuildGroup.Wall;
         public bool IsTrap => Group == BuildGroup.Trap;
         public bool IsWork => Group == BuildGroup.Work;
+        public bool IsHall => Group == BuildGroup.Hall;
 
-        /// <summary>Towers, traps and works rise to <see cref="BuildingRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
+        /// <summary>What stands in a fight and counts in the defence rating: walls, towers and traps. Works and halls are only drawn.</summary>
+        public bool Fights => Group == BuildGroup.Wall || Group == BuildGroup.Tower || Group == BuildGroup.Trap;
+
+        /// <summary>Towers, traps and works rise to <see cref="BuildingRules.MostLevel"/>, halls to <see cref="HallRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
         public bool CanRise => !IsWall;
+
+        /// <summary>The highest level it rises to.</summary>
+        public int MostLevel => IsHall ? HallRules.MostLevel : BuildingRules.MostLevel;
     }
 
     /// <summary>A piece standing in a region, by its bottom-left square (<see cref="BuildGrid"/>).</summary>
@@ -94,11 +106,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public bool IsBroken => BrokenAtUtcTicks > 0;
 
-        /// <summary>The goods its holder really paid for it. Empty on what was captured, so taking that down gives nothing.</summary>
+        /// <summary>The goods its holder really paid for it. Half of it comes back when it is taken down.</summary>
         public Dictionary<string, int> Paid = new Dictionary<string, int>();
 
-        /// <summary>The gold its holder really paid to found it (a work): 0 when it came free, or was captured.</summary>
+        /// <summary>The gold its holder really paid to found it (a work): 0 when it came free.</summary>
         public int PaidGold;
+
+        /// <summary>A study's subject (B9a), and its class or affinity where the subject has one; 0 on everything else.</summary>
+        public StudySubject Subject;
+        public int Focus;
     }
 
     /// <summary>
@@ -140,6 +156,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             new BuildInfo { Kind = BuildKind.Quarry, Name = "Quarry", Group = BuildGroup.Work, Trade = ResourceTrade.Quarrier, Gold = 180, Price = new[] { (Timber, 30), (Ore, 10) } },
             new BuildInfo { Kind = BuildKind.TimberStand, Name = "Timber stand", Group = BuildGroup.Work, Trade = ResourceTrade.Forester, Gold = 120, Price = new[] { (Stone, 20), (Ore, 10) } },
             new BuildInfo { Kind = BuildKind.TrappingGround, Name = "Trapping ground", Group = BuildGroup.Work, Trade = ResourceTrade.Trapper, Gold = 120, Price = new[] { (Timber, 30), (Ore, 10) } },
+            new BuildInfo { Kind = BuildKind.Storehouse, Name = "Storehouse", Group = BuildGroup.Hall, Price = new[] { (Timber, 50), (Stone, 30) } },
+            new BuildInfo { Kind = BuildKind.Barracks, Name = "Barracks", Group = BuildGroup.Hall, Price = new[] { (Timber, 60), (Stone, 40) }, KeepLevel = 2 },
+            new BuildInfo { Kind = BuildKind.Study, Name = "Study", Group = BuildGroup.Hall, Price = new[] { (Stone, 60), (Ore, 30), (Hides, 20) }, KeepLevel = 3 },
         }.ToDictionary(i => i.Kind);
 
         public static IEnumerable<BuildInfo> All => Infos.Values;
@@ -160,35 +179,85 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 : $"{info.Name}: raise the Keep to level {RegionHoldCalculator.EntrenchmentLabel(info.KeepLevel)} first.";
         }
 
-        /// <summary>Why a piece cannot be raised now, in words for the player; null when it can.</summary>
-        public static string RaiseRefuses(BuiltPiece piece, DateTime now)
+        /// <summary>
+        /// Why a piece cannot be raised now, in words for the player; null when it can. A hall never rises above the Keep, which
+        /// <paramref name="region"/> tells (null skips that check).
+        /// </summary>
+        public static string RaiseRefuses(BuiltPiece piece, DateTime now, WorldRegionData region = null)
         {
-            if (Of(piece.Kind)?.CanRise != true) return "Walls are not raised: build stone.";
+            var info = Of(piece.Kind);
+            if (info?.CanRise != true) return "Walls are not raised: build stone.";
             if (piece.IsBroken) return "Mend it first.";
+            if (info.IsHall && LevelAt(piece, now) == 0) return "It is still going up.";
             if (IsRaising(piece, now)) return "It is being raised already.";
-            return LevelAt(piece, now) >= MostLevel ? "It is as good as it gets." : null;
+            int level = LevelAt(piece, now);
+            if (level >= info.MostLevel) return "It is as good as it gets.";
+            if (info.IsHall && region != null && level >= KeepLevelOf(region))
+                return $"Raise the Keep to level {RegionHoldCalculator.EntrenchmentLabel(level + 1)} first: no hall stands higher than the Keep.";
+            return null;
         }
 
         // ------------------------------------------------ what it costs
 
-        /// <summary>The goods raising a piece to <paramref name="toLevel"/> costs: its price, then twice it.</summary>
-        public static Dictionary<string, int> CostToRaise(BuildKind kind, int toLevel) => Times(Of(kind), toLevel - 1);
+        /// <summary>
+        /// The goods raising a piece to <paramref name="toLevel"/> costs: its price times one less than the level. <paramref name="discount"/>
+        /// is the share the holder's building-cost study takes off (<see cref="HallRules.CostDiscount"/>), each good rounded up.
+        /// </summary>
+        public static Dictionary<string, int> CostToRaise(BuildKind kind, int toLevel, double discount = 0) => Less(Times(Of(kind), toLevel - 1), discount);
 
-        /// <summary>How long raising to <paramref name="toLevel"/> takes. Putting up, moving, mending and taking down are at once.</summary>
-        public static TimeSpan TimeToRaise(int toLevel) => toLevel >= 3 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(10);
+        /// <summary>
+        /// How long raising <paramref name="kind"/> to <paramref name="toLevel"/> takes: 10 minutes, then 1 hour; a hall longer
+        /// (<see cref="HallRules.TimeToRaise"/>). Moving, mending and taking down are at once.
+        /// </summary>
+        public static TimeSpan TimeToRaise(BuildKind kind, int toLevel) =>
+            Of(kind)?.IsHall == true ? HallRules.TimeToRaise(toLevel) : toLevel >= 3 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(10);
+
+        /// <summary>How long putting one up takes: at once, but a hall stands only after <see cref="HallRules.PutUp"/>.</summary>
+        public static TimeSpan TimeToPutUp(BuildKind kind) => Of(kind)?.IsHall == true ? HallRules.PutUp : TimeSpan.Zero;
 
         /// <summary>The goods putting a piece up costs. A work is founded with gold alone (<see cref="BuildInfo.Gold"/>).</summary>
-        public static Dictionary<string, int> PriceOf(BuildKind kind) => Of(kind)?.IsWork == true ? new Dictionary<string, int>() : Times(Of(kind), 1);
+        public static Dictionary<string, int> PriceOf(BuildKind kind, double discount = 0) =>
+            Of(kind)?.IsWork == true ? new Dictionary<string, int>() : Less(Times(Of(kind), 1), discount);
 
         /// <summary>
         /// What mending a broken piece costs: a quarter of everything its level is worth, each good rounded up. By its worth and
-        /// not by what was paid, or a captured base would be mended for nothing.
+        /// not by what was paid, or a work that came free would be mended for nothing. <paramref name="discount"/>: the cost study and
+        /// the region's storehouse together (<see cref="HallRules.StorehouseSaving"/>).
         /// </summary>
-        public static Dictionary<string, int> CostToMend(BuiltPiece piece, DateTime now)
+        public static Dictionary<string, int> CostToMend(BuiltPiece piece, DateTime now, double discount = 0)
         {
-            int level = LevelAt(piece, now);
-            return Times(Of(piece.Kind), 1 + (level * (level - 1) / 2)).ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * MendShare));
+            return ShareOfWorth(piece, now, MendShare, discount);
         }
+
+        /// <summary>A share of everything a piece's level is worth (at least level I's), less a discount, each good rounded up.</summary>
+        private static Dictionary<string, int> ShareOfWorth(BuiltPiece piece, DateTime now, double share, double discount)
+        {
+            int level = Math.Max(1, LevelAt(piece, now));
+            return Times(Of(piece.Kind), 1 + (level * (level - 1) / 2))
+                .ToDictionary(p => p.Key, p => (int)Math.Ceiling(p.Value * share * (1 - Clamp(discount))));
+        }
+
+        /// <summary>What changing a study's subject costs: half of what its level is worth (bases §5.2), less the cost study.</summary>
+        public static Dictionary<string, int> CostToTeach(BuiltPiece piece, DateTime now, double discount = 0) =>
+            ShareOfWorth(piece, now, HallRules.TeachShare, discount);
+
+        /// <summary>Why a study can't take up a subject now, in words; null when it may.</summary>
+        public static string TeachRefuses(BuiltPiece piece, StudySubject subject, DateTime now, int focus = 0)
+        {
+            if (piece?.Kind != BuildKind.Study) return "Only a study teaches.";
+            if (!HallRules.IsTaught(subject)) return "Nothing can be taught of that yet.";
+            if (piece.IsBroken) return "Mend it first.";
+            if (LevelAt(piece, now) == 0) return "It is still going up.";
+            return piece.Subject == subject && piece.Focus == HallRules.FocusOf(subject, focus) ? "It teaches that already." : null;
+        }
+
+        private static double Clamp(double discount) => Math.Max(0, Math.Min(HallRules.MostDiscount, discount));
+
+        /// <summary>A quantity less a discount, rounded up.</summary>
+        public static int Less(int quantity, double discount) => discount <= 0 ? quantity : (int)Math.Ceiling(quantity * (1 - Clamp(discount)));
+
+        private static Dictionary<string, int> Less(Dictionary<string, int> bill, double discount) =>
+            discount <= 0 ? bill : bill.ToDictionary(p => p.Key, p => Less(p.Value, discount));
 
         /// <summary>What taking a piece down gives back: half of what was really paid, rounded down.</summary>
         public static Dictionary<string, int> Returned(BuiltPiece piece) =>
@@ -206,8 +275,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ------------------------------------------------ over time
 
-        /// <summary>The level a piece stands at now: a raise counts from the moment it is done, whether anyone has looked or not.</summary>
-        public static int LevelAt(BuiltPiece piece, DateTime now) => LevelAt(piece.Level, piece.LevelFromUtcTicks, now);
+        /// <summary>
+        /// The level a piece stands at now: a raise counts from the moment it is done, whether anyone has looked or not. A hall
+        /// still going up stands at 0 (<see cref="HallRules.LevelAt(int,long,DateTime)"/>) and does nothing.
+        /// </summary>
+        public static int LevelAt(BuiltPiece piece, DateTime now) =>
+            Of(piece.Kind)?.IsHall == true ? HallRules.LevelAt(piece.Level, piece.LevelFromUtcTicks, now) : LevelAt(piece.Level, piece.LevelFromUtcTicks, now);
 
         /// <summary>The same for anything kept as a level and the moment it is reached (a work on the map, <see cref="FoundedWork"/>).</summary>
         public static int LevelAt(int level, long levelFromUtcTicks, DateTime now) => Math.Max(1, levelFromUtcTicks > now.Ticks ? level - 1 : level);
@@ -221,23 +294,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return next == 0 ? (DateTime?)null : new DateTime(next, DateTimeKind.Utc);
         }
 
-        /// <summary>
-        /// The pieces pass to another holder (bases D14): they stand as they are, what was being raised stays at the level it had,
-        /// and nothing counts as paid any more, so selling a conquest earns nothing.
-        /// </summary>
-        public static void ChangeHands(IEnumerable<BuiltPiece> pieces, DateTime now)
-        {
-            foreach (var piece in pieces)
-            {
-                if (IsRaising(piece, now))
-                {
-                    piece.Level = LevelAt(piece, now);
-                    piece.LevelFromUtcTicks = 0;
-                }
-                piece.Paid = new Dictionary<string, int>();
-                piece.PaidGold = 0;
-            }
-        }
+        /// <summary>A hall not up yet (bases B9a): it does nothing, and others are not shown it.</summary>
+        public static bool IsGoingUp(BuiltPiece piece, DateTime now) => Of(piece.Kind)?.IsHall == true && LevelAt(piece, now) == 0;
 
         // ------------------------------------------------ where it may stand
 
@@ -270,6 +328,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             givesWay = new List<BuiltPiece>();
             var info = Of(kind);
             if (info == null) return "That can't be built.";
+            // One of each hall to a region (bases §5.2-§5.3).
+            if (info.IsHall && moving == null && standing.Values.Any(p => p.Kind == kind))
+                return $"A region has one {info.Name.ToLowerInvariant()}.";
             foreach (var square in SquaresOf(kind, x, y, turned))
             {
                 var ground = grid.GroundAt(square.X, square.Y);
@@ -334,7 +395,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
                 var info = BuildingRules.Of(piece.Kind);
-                if (info == null || piece.IsBroken || info.IsWork) continue;
+                if (info == null || piece.IsBroken || !info.Fights) continue;
                 if (info.IsWall) walls += info.Defence;
                 else strikes += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
             }

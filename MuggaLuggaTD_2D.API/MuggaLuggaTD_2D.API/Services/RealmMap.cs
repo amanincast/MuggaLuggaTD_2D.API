@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Hubs;
@@ -24,6 +26,9 @@ public static class RealmMap
 
         /// <summary>The players' land as it was when last read or written.</summary>
         public IReadOnlyDictionary<string, LandEndings.Holding> Land { get; set; } = LandEndings.PlayersLand(world);
+
+        /// <summary>The regions with halls then, as they were (bases B9a).</summary>
+        public IReadOnlyList<WorldRegionData> Halls { get; set; } = WithHalls(world);
     }
 
     /// <summary>
@@ -50,6 +55,7 @@ public static class RealmMap
         if (realm.Kept is not Held held) throw new InvalidOperationException("The map is read under the lock before it is written.");
         await LandEndings.ApplyAsync(realm.Context, realm.Realm, held.Land, held.World);
         held.Land = LandEndings.PlayersLand(held.World);
+        KeepStudies(realm, held);
         held.Row.GameData = held.World.ToJsonString();
         held.Row.UpdatedAt = DateTime.UtcNow;
         await realm.Context.SaveChangesAsync();
@@ -57,6 +63,23 @@ public static class RealmMap
         if (hub == null || held.Told) return;
         held.Told = true;
         realm.After(() => ShowAsync(hub, held.Row));
+    }
+
+    private static IReadOnlyList<WorldRegionData> WithHalls(JsonNode world) =>
+        WorldRegionBlob.IsBasesWorld(world) ? WorldRegionBlob.ReadAllRegions(world).Where(r => r.Halls != null).ToList() : Array.Empty<WorldRegionData>();
+
+    /// <summary>
+    /// Land with halls changed hands, or a horde took or lost it: every path settles the workers after writing the map, so the
+    /// studies they worked under until now are kept for that settle (<see cref="ApplicationDbContext.StudiesBefore"/>).
+    /// </summary>
+    private static void KeepStudies(RealmLock realm, Held held)
+    {
+        var now = WithHalls(held.World);
+        bool moved = held.Halls.Any(before => WorldRegionBlob.FindRegion(held.World, before.RegionId) is not { } node
+            || WorldRegionBlob.ReadRegion(node) is var after && (after.OwnerUserId != before.OwnerUserId || HordeRules.IsOverrun(after) != HordeRules.IsOverrun(before)));
+        // The first change since the last settle: what stood before it is what was worked under.
+        if (moved && realm.Context.StudiesBefore?.Realm != realm.Realm) realm.Context.StudiesBefore = (realm.Realm, held.Halls);
+        held.Halls = now;
     }
 
     private sealed class Shown { public DateTime At { get; set; } }

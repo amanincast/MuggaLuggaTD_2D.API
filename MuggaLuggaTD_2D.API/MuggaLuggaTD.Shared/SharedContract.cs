@@ -493,6 +493,9 @@ namespace MuggaLuggaTD.Shared
         // 2.41.0 - Trouble (bases B3c, next-direction #38): TroubleRules; WorldRegionData.Troubles and Unrest; UnrestRules.IsOpen
         //   with the player and the time opens a settled trouble's place to the land's owner; LetterKind.TroubleCame. Every other
         //   realm is unchanged.
-        public const string Version = "2.41.0";
+        // 2.42.0 - Halls (bases B9a, next-direction #43): BuildKind Barracks/Storehouse/Study (BuildGroup.Hall), HallRules (timed, one of
+        //   each to a region, to V but never above the Keep), WorldRegionData.Halls, studies of workers' output and building cost (the Keep
+        //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount. Land that changes hands is bare (Mike, 2026-12-18).
+        public const string Version = "2.42.0";
     }
 }
