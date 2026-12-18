@@ -84,14 +84,16 @@ public class RegionBuildService
     private readonly GoldService? _gold;
     private readonly FirstStepsService? _steps;
     private readonly TavernService? _tavern;
+    private readonly RegionTendingService? _tending;
 
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public RegionBuildService(ApplicationDbContext context, MaterialWalletService wallet, IHubContext<GameHub> hub,
         ISessionLog sessionLog, HiringService? hiring = null, GoldService? gold = null, FirstStepsService? steps = null,
-        TavernService? tavern = null)
+        TavernService? tavern = null, RegionTendingService? tending = null)
     {
+        _tending = tending;
         _tavern = tavern;
         _gold = gold;
         _steps = steps;
@@ -138,7 +140,7 @@ public class RegionBuildService
     /// A row's pieces as they stand on this region. A server that doesn't know the table may have changed the map since: what
     /// was built on other land is nothing, and what another player built went with their hold on it.
     /// </summary>
-    private static RegionBuildDocument PiecesOn(WorldRegionData region, RegionBuild row)
+    internal static RegionBuildDocument PiecesOn(WorldRegionData region, RegionBuild row)
     {
         if (row.RegionSeed != region.Seed || string.IsNullOrEmpty(region.OwnerUserId) || row.OwnerUserId != region.OwnerUserId)
             return new RegionBuildDocument();
@@ -345,6 +347,9 @@ public class RegionBuildService
         {
             var world = await realm.LoadMapAsync();
             if (world == null) return Fail(RegionBuildError.WorldNotFound);
+            // What trouble has got to the walls by now is judged by what stood then, and kept whether or not the order is refused: a
+            // later replay must never see what this order builds, moves or mends (B8a). So it comes before anything is read.
+            if (_tending != null) await _tending.SettleHeldAsync(realm, userId, world);
             var node = WorldRegionBlob.FindRegion(world, regionId);
             if (node == null) return Fail(RegionBuildError.RegionNotFound);
 
@@ -487,7 +492,7 @@ public class RegionBuildService
 
     /// <summary>The works as the map carries them, in one line to compare.</summary>
     private static string WorksWords(string regionId, IEnumerable<BuiltPiece> pieces) =>
-        string.Join(";", WorksRules.WorksOf(regionId, pieces).Select(w => $"{w.Id},{w.X},{w.Y},{w.Level},{w.LevelFromUtcTicks}"));
+        string.Join(";", WorksRules.WorksOf(regionId, pieces).Select(w => $"{w.Id},{w.X},{w.Y},{w.Level},{w.LevelFromUtcTicks},{w.BrokenAtUtcTicks}"));
 
     private static List<MaterialGrant> Goods(Dictionary<string, int> bill) =>
         bill.Select(b => new MaterialGrant { MaterialName = b.Key, Quantity = b.Value }).ToList();

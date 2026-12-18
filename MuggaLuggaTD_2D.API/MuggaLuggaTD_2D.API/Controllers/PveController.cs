@@ -67,9 +67,12 @@ public class PveController : ControllerBase
         // Not under a fight with a friend: that one is left first, so the friend is told and settled.
         if (_coop?.IsFighting(userId) == true) return ToError(new PveOutcome(PveError.CoopFight, CoopService.InAFight));
 
+        // A player's land is brought up to date first: it may take the realm's lock, which comes before the player's turn.
+        await _pve.SettleLandAsync(gameInstanceId, userId);
+
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.
-        // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), so it holds the realm, and that comes before the player's own turn.
+        // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), and trouble met on the road is held there, so it holds the realm, and that comes before the player's own turn.
         var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, async () =>
         {
             var begun = await BeginByKindAsync(gameInstanceId, userId, request);
@@ -78,7 +81,7 @@ public class PveController : ControllerBase
             return begun;
         });
         // The Marches' warlord counts his tries on the player's path, which a read of it writes in its turn for the realm.
-        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId)
+        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId) || TroubleRoad.TryRead(request.SiteId, out _, out _)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
@@ -161,7 +164,9 @@ public class PveController : ControllerBase
             var (outcome, runId, marches) = await _pve.BeginMarchesAsync(gameInstanceId, userId, request);
             return (outcome, runId, null, null, null, null, null, marches);
         }
-        var (siteOutcome, siteRunId) = await _pve.BeginAsync(gameInstanceId, userId, request);
+        var (siteOutcome, siteRunId) = TroubleRoad.IsSiteId(request.SiteId)
+            ? await _pve.BeginTroubleAsync(gameInstanceId, userId, request)
+            : await _pve.BeginAsync(gameInstanceId, userId, request);
         return (siteOutcome, siteRunId, null, null, null, null, null, null);
     }
 
@@ -346,7 +351,10 @@ public class PveController : ControllerBase
             ? await RealmLock.QueueAsync(_context, gameInstanceId,
                 () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
                 ofThisSeason: true)
-            : await _pve.AbandonAsync(gameInstanceId, userId, request);
+            // Trouble met on the road goes on from where it was held: the map is written with the run.
+            : TroubleRoad.IsSiteId(at)
+                ? await RealmLock.RunAsync(_context, gameInstanceId, _ => _pve.AbandonAsync(gameInstanceId, userId, request))
+                : await _pve.AbandonAsync(gameInstanceId, userId, request);
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-ABANDON-DENY", $"user={userId} run={request.RunId} {outcome.Error}: {outcome.Message}");

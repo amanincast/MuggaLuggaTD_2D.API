@@ -67,6 +67,8 @@ public partial class WorldPveService
             return new PvePayDto(r.Experience, r.Gold, RunRewardCalculator.PlannedEnemies(marches.Tier, tuning, MarchesRules.SiteType));
         }
 
+        if (TroubleRoad.IsSiteId(siteId)) return await RoadPayPreviewAsync(gameInstanceId, siteId);
+
         // A site of the world: as ClaimAsync prices it, from the world as it stands now.
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         if (worldRow == null) return null;

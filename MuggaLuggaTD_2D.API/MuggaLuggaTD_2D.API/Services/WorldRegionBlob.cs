@@ -834,7 +834,8 @@ public static class WorldRegionBlob
             X = w["X"]?.GetValue<int>() ?? 0,
             Y = w["Y"]?.GetValue<int>() ?? 0,
             Level = w["Level"]?.GetValue<int>() ?? 1,
-            LevelFromUtcTicks = w["LevelFromUtcTicks"]?.GetValue<long>() ?? 0
+            LevelFromUtcTicks = w["LevelFromUtcTicks"]?.GetValue<long>() ?? 0,
+            BrokenAtUtcTicks = w["BrokenAtUtcTicks"]?.GetValue<long>() ?? 0
         }).Where(w => w.Id.Length > 0).ToList();
     }
 
@@ -878,7 +879,15 @@ public static class WorldRegionBlob
             Level = t["Level"]?.GetValue<int>() ?? 1,
             Tier = t["Tier"]?.GetValue<int>() ?? 1,
             SiteId = t["SiteId"]?.GetValue<string>() ?? string.Empty,
-            ArrivesAtUtcTicks = t["ArrivesAtUtcTicks"]?.GetValue<long>() ?? 0
+            ArrivesAtUtcTicks = t["ArrivesAtUtcTicks"]?.GetValue<long>() ?? 0,
+            Target = (TroubleTarget)(t["Target"]?.GetValue<int>() ?? 0),
+            TargetId = t["TargetId"]?.GetValue<int>() ?? 0,
+            TargetKind = (BuildKind)(t["TargetKind"]?.GetValue<int>() ?? 0),
+            TargetX = t["TargetX"]?.GetValue<int>() ?? 0,
+            TargetY = t["TargetY"]?.GetValue<int>() ?? 0,
+            MetUntilUtcTicks = t["MetUntilUtcTicks"]?.GetValue<long>() ?? 0,
+            GuardUntilUtcTicks = t["GuardUntilUtcTicks"]?.GetValue<long>() ?? 0,
+            Judged = t["Judged"]?.GetValue<bool>() ?? false
         }).Where(t => t.SiteId.Length > 0).ToList();
     }
 
@@ -896,9 +905,17 @@ public static class WorldRegionBlob
     {
         var o = regionNode as JsonObject;
         if (troubles == null || troubles.Count == 0) o?.Remove("Troubles");
-        else regionNode["Troubles"] = new JsonArray(troubles.Select(t => (JsonNode)new JsonObject
+        else regionNode["Troubles"] = new JsonArray(troubles.Select(t =>
         {
-            ["Id"] = t.Id, ["Kind"] = (int)t.Kind, ["Level"] = t.Level, ["Tier"] = t.Tier, ["SiteId"] = t.SiteId, ["ArrivesAtUtcTicks"] = t.ArrivesAtUtcTicks
+            // Everyone reads the map, and where a hall stands is hidden by the fog: its holder looks it up among their own pieces.
+            bool hidden = BuildingRules.Of(t.TargetKind)?.IsHall == true;
+            return (JsonNode)new JsonObject
+            {
+                ["Id"] = t.Id, ["Kind"] = (int)t.Kind, ["Level"] = t.Level, ["Tier"] = t.Tier, ["SiteId"] = t.SiteId, ["ArrivesAtUtcTicks"] = t.ArrivesAtUtcTicks,
+                ["Target"] = (int)t.Target, ["TargetId"] = t.TargetId, ["TargetKind"] = (int)t.TargetKind,
+                ["TargetX"] = hidden ? 0 : t.TargetX, ["TargetY"] = hidden ? 0 : t.TargetY,
+                ["MetUntilUtcTicks"] = t.MetUntilUtcTicks, ["GuardUntilUtcTicks"] = t.GuardUntilUtcTicks, ["Judged"] = t.Judged
+            };
         }).ToArray());
         if (unrest == null || (unrest.Value <= 0 && (troubles == null || troubles.Count == 0))) o?.Remove("Unrest");
         else regionNode["Unrest"] = new JsonObject { ["Value"] = unrest.Value, ["AtUtcTicks"] = unrest.AtUtcTicks };
@@ -914,7 +931,8 @@ public static class WorldRegionBlob
         }
         regionNode["Works"] = new JsonArray(works.Select(w => (JsonNode)new JsonObject
         {
-            ["Id"] = w.Id, ["Kind"] = (int)w.Kind, ["X"] = w.X, ["Y"] = w.Y, ["Level"] = w.Level, ["LevelFromUtcTicks"] = w.LevelFromUtcTicks
+            ["Id"] = w.Id, ["Kind"] = (int)w.Kind, ["X"] = w.X, ["Y"] = w.Y, ["Level"] = w.Level, ["LevelFromUtcTicks"] = w.LevelFromUtcTicks,
+            ["BrokenAtUtcTicks"] = w.BrokenAtUtcTicks
         }).ToArray());
     }
 

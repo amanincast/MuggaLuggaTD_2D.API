@@ -144,7 +144,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Trouble came to your land while you were away and still stands (bases B3c). Region and subject: the first one's region and
-        /// place. Detail: "{came}:{standing}:{region},{kind},{siteId}|..." (up to five).
+        /// place. Detail: "{came}:{standing}:{region},{kind},{siteId}|..." (up to five). No longer written: <see cref="TroubleReport"/> took
+        /// its place, and it is only read in older inboxes.
         /// </summary>
         TroubleCame,
 
@@ -159,6 +160,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// land lost. Detail: "{company}|{region it walks to, or empty}".
         /// </summary>
         GuardDriven,
+
+        /// <summary>
+        /// What became of the trouble that came while you were away (bases B8a), in one letter in place of <see cref="TroubleCame"/>; or, while
+        /// you were there, the one thing that broke. Region and subject: the first still standing (else the first break's region). Detail:
+        /// <see cref="TroubleReport"/>.
+        /// </summary>
+        TroubleReport,
     }
 
     /// <summary>The Letters book's filter chips.</summary>

@@ -509,6 +509,10 @@ namespace MuggaLuggaTD.Shared
         //   bases realm in place of ROAM, PATROL and garrisons; WorldRegionData.GuardId; the steward is a hero of the guarding company
         //   (StewardRules.HasSteward); LetterKind.TroubleAbove and GuardDriven. TroubleTimeline: trouble comes strictly in order of time,
         //   so a kingdom's hour never goes over its limit. Every other realm is unchanged.
-        public const string Version = "2.49.0";
+        // 2.51.0 - Trouble against what you built (bases B8a, next-direction #41; 2.50.0 is #22): TroubleStrikes. A trouble marches on a work, a hall
+        //   or the Keep (its own dice: the place and kind roll as before), is weighed there against the defence rating, and is killed or breaks
+        //   what it came for; TroubleStanding's target, hold and Judged; SettlesAt in place of ArrivesAt; FoundedWork.BrokenAtUtcTicks;
+        //   trouble met on the road (TroubleRoad); LetterKind.TroubleReport. Every other realm is unchanged.
+        public const string Version = "2.51.0";
     }
 }

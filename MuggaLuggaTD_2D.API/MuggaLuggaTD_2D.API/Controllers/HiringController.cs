@@ -23,10 +23,12 @@ public class HiringController : ControllerBase
     private readonly GoldService _gold;
     private readonly SeasonScoreService _seasons;
     private readonly IWebHostEnvironment _environment;
+    private readonly RegionTendingService _tending;
 
     public HiringController(ApplicationDbContext context, HiringService hiring, GoldService gold, SeasonScoreService seasons,
-        IWebHostEnvironment environment)
+        IWebHostEnvironment environment, RegionTendingService tending)
     {
+        _tending = tending;
         _context = context;
         _hiring = hiring;
         _gold = gold;
@@ -66,6 +68,8 @@ public class HiringController : ControllerBase
     {
         var (userId, refusal) = await GateAsync(gameInstanceId, request.SharedContractVersion);
         if (refusal != null) return refusal;
+        // Trouble that got to the land is judged first: hours past one still to be judged aren't paid (bases B8a), and a new post starts them afresh.
+        await _tending.SettleIfDueAsync(gameInstanceId, userId!);
         var outcome = await _hiring.AssignAsync(gameInstanceId, userId!, request.WorkerId, request.SiteId);
         return outcome.Succeeded ? Ok(await HallAsync(gameInstanceId, userId!)) : Refuse(outcome);
     }
