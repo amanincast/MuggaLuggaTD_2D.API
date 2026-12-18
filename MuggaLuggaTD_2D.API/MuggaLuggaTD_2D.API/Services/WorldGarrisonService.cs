@@ -165,7 +165,7 @@ public class WorldGarrisonService
         var assessment = RegionHoldCalculator.AssessRegion(
             WorldRegionBlob.ReadRegion(resolved.RegionNode),
             WorldRegionBlob.ReadAllRegions(world),
-            marchingPower: 0);
+            marchingPower: 0, at: DateTime.UtcNow);
 
         _sessionLog.Log("GARRISON",
             $"user={userId} site={request.SiteId} asked={request.CharacterIds?.Count ?? 0} " +

@@ -142,12 +142,12 @@ public class HordeReturnService
             bool due = HordeReturnRules.StrikesAt(region) <= now || (forced && (force == "hold" || force == "fall"));
             if (!due) continue;
 
+            var at = forced ? now : HordeReturnRules.StrikesAt(region);
             double patrol = await PatrolPowerAsync(gameInstanceId, gathering.UserId!, region.RegionId, world);
-            long hold = HordeReturnRules.Hold(region, regions, patrol);
+            long hold = HordeReturnRules.Hold(region, regions, patrol, at);
             double strength = HordeReturnRules.StrengthOf(region);
             var result = HordeReturnRules.Settle(strength, hold, _random.Next(1, 21));
             bool fell = forced && force == "fall" || !(forced && force == "hold") && result.Fell;
-            var at = forced ? now : HordeReturnRules.StrikesAt(region);
 
             if (fell)
             {

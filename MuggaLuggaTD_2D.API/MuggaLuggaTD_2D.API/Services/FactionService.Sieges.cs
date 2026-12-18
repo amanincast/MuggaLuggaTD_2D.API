@@ -92,7 +92,7 @@ public partial class FactionService
     private static long DefendingHold(WorldRegionData region, IReadOnlyCollection<WorldRegionData> regions,
         List<FactionState> rows, double march, DateTime now)
     {
-        long hold = RegionHoldCalculator.AssessRegion(region, regions, march).Hold;
+        long hold = RegionHoldCalculator.AssessRegion(region, regions, march, now).Hold;
         if (!string.IsNullOrEmpty(region.OwnerUserId)) return hold;
         var defender = rows.FirstOrDefault(r => r.Faction == region.Faction);
         return FactionDecisionRules.DefendingHold(hold, defender != null && FactionStrengthRules.IsBloodied(defender.BloodiedUntilUtc, now));

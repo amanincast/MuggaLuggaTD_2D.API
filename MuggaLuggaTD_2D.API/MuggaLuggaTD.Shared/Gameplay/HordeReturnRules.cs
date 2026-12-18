@@ -261,10 +261,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The region's hold against the horde (rows P3-5, P3-10): its garrison and steward as a siege reads them, with
         /// the power of any company patrolling there added to the garrison.
         /// </summary>
-        public static long Hold(WorldRegionData region, IReadOnlyCollection<WorldRegionData> regions, double patrolPower)
+        public static long Hold(WorldRegionData region, IReadOnlyCollection<WorldRegionData> regions, double patrolPower, DateTime at)
         {
             if (region == null) return 0;
-            double garrison = RegionHoldCalculator.DefencePowerOf(region) + Math.Max(0, patrolPower);
+            double garrison = RegionHoldCalculator.DefencePowerOf(region, regions, at) + Math.Max(0, patrolPower);
             return RegionHoldCalculator.Hold(garrison, region.Tier, region.Entrenchment,
                 SupplyCalculator.SupplyFor(region, regions), region.Resolve, StewardBonusRules.HoldFactor(region));
         }

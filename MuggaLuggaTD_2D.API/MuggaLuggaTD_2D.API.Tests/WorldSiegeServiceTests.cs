@@ -165,7 +165,7 @@ public class WorldSiegeServiceTests : IDisposable
         var world = await _db.ReadWorldAsync(instanceId);
         var all = WorldRegionBlob.ReadAllRegions(world);
         var target = all.Single(r => r.RegionId == Target);
-        return RegionHoldCalculator.AssessRegion(target, all, 0f).Hold;
+        return RegionHoldCalculator.AssessRegion(target, all, 0f, DateTime.UtcNow).Hold;
     }
 
     [Fact]
@@ -385,7 +385,7 @@ public class WorldSiegeServiceTests : IDisposable
         var instanceId = await SeedAsync();
         await DeclareAsync(instanceId);
         long undefended = RegionHoldCalculator.AssessRegion(
-            await ReadRegionAsync(instanceId), await ReadAllAsync(instanceId), 0).Hold;
+            await ReadRegionAsync(instanceId), await ReadAllAsync(instanceId), 0, DateTime.UtcNow).Hold;
 
         await GarrisonAsync(instanceId, 5_000f);
         _clock.Advance(SiegeRules.Muster);

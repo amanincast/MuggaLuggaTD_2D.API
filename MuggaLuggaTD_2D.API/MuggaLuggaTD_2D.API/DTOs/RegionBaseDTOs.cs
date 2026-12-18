@@ -38,9 +38,10 @@ public record BuiltPieceView(int Id, BuildKind Kind, int X, int Y, bool Turned, 
 /// <param name="Gold">The gold the order cost (founding works).</param>
 /// <param name="GoldReturned">The gold taking works down gave back.</param>
 /// <param name="Halls">The halls as the map carries them (<c>WorldRegionData.Halls</c>), newer than the map's, like <paramref name="Works"/>.</param>
+/// <param name="Toughened">The part of <paramref name="Built"/> a strength study lifts, as <c>WorldRegionData.Toughened</c>.</param>
 public record RegionBaseResponse(string RegionId, int KeepLevel, int Built, List<BuiltPieceView> Pieces,
     Dictionary<string, int> Spent, Dictionary<string, int> Returned, List<FoundedWorkView> Works, long Gold = 0, long GoldReturned = 0,
-    List<HallStampView>? Halls = null);
+    List<HallStampView>? Halls = null, int Toughened = 0);
 
 /// <summary>A hall as the map carries it (<see cref="HallStamp"/>, whose fields the API's JSON would not write).</summary>
 public record HallStampView(BuildKind Kind, StudySubject Subject, int Focus, int Level, long LevelFromUtcTicks, long BrokenAtUtcTicks)

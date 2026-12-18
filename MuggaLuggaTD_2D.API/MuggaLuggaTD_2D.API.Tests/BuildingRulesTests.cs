@@ -184,13 +184,13 @@ public class BuildingRulesTests
     {
         var region = Land();
         var all = new[] { region };
-        var bare = RegionHoldCalculator.AssessRegion(region, all, 0);
-        long bareHorde = HordeReturnRules.Hold(region, all, 0);
+        var bare = RegionHoldCalculator.AssessRegion(region, all, 0, DateTime.UtcNow);
+        long bareHorde = HordeReturnRules.Hold(region, all, 0, DateTime.UtcNow);
         region.Built = 400;
-        var built = RegionHoldCalculator.AssessRegion(region, all, 0);
+        var built = RegionHoldCalculator.AssessRegion(region, all, 0, DateTime.UtcNow);
 
         Assert.True(built.Hold > bare.Hold);
-        Assert.True(HordeReturnRules.Hold(region, all, 0) > bareHorde);
+        Assert.True(HordeReturnRules.Hold(region, all, 0, DateTime.UtcNow) > bareHorde);
         Assert.Equal(bare.GarrisonPower, built.GarrisonPower);
         Assert.Equal(400, built.Built);
     }

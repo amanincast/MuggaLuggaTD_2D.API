@@ -262,7 +262,7 @@ public class FactionGrowthTests : IDisposable
         region.Faction = FactionId.Ashkin;
         region.Entrenchment = 0;
         region.Resolve = 40;
-        long whole = RegionHoldCalculator.AssessRegion(region, new[] { region }, 0).Hold;
+        long whole = RegionHoldCalculator.AssessRegion(region, new[] { region }, 0, DateTime.UtcNow).Hold;
         var siege = await _db.FactionSieges.AsNoTracking().SingleAsync();
         Assert.Equal(FactionDecisionRules.DefendingHold(whole, true), siege.FrozenHold);
         Assert.True(siege.FrozenHold < whole);

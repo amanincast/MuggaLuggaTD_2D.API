@@ -118,7 +118,8 @@ public class RunStudiesTests : IDisposable
         Assert.False(HallRules.IsTaught(StudySubject.ClassDamage, 5));
         Assert.False(HallRules.IsTaught(StudySubject.ClassDamage, -1));
         Assert.True(HallRules.IsTaught(StudySubject.Luck, 3), "a focus where there is none is let go");
-        Assert.False(HallRules.IsTaught(StudySubject.Strength, 0), "with B9c");
+        Assert.True(HallRules.IsTaught(StudySubject.Strength, 0));
+        Assert.False(HallRules.IsTaught(StudySubject.None, 0));
         Assert.Equal("Warriors' damage +6%", HallRules.Describe(StudySubject.ClassDamage, 3, 1));
         Assert.Equal("Fire damage +10%", HallRules.Describe(StudySubject.AffinityDamage, 5, (int)AffinityTypes.Fire));
         Assert.Equal("Workers' output +9%", HallRules.Describe(StudySubject.WorkersOutput, 3));
