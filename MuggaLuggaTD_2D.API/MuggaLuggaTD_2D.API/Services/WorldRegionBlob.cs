@@ -813,6 +813,12 @@ public static class WorldRegionBlob
     /// <summary>Whether a map is a bases realm's: all its regions are on one rule set.</summary>
     public static bool IsBasesWorld(JsonNode world) => GetRegions(world)?.FirstOrDefault() is { } first && IsBases(first);
 
+    /// <summary>The same, asked of the map's text, for what must know before it is worth reading. The database writes it with spaces.</summary>
+    public static bool IsBasesText(string map) => BasesMark.IsMatch(map);
+
+    private static readonly System.Text.RegularExpressions.Regex BasesMark = new(
+        "\"RuleSet\"\\s*:\\s*" + WorldRuleSets.Bases + "\\b", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     private static bool IsBases(JsonNode regionNode) => WorldRuleSets.Read(regionNode["RuleSet"]?.GetValue<int>() ?? 0) == WorldRuleSets.Bases;
 
     /// <summary>The works founded there (bases B6), or null with none.</summary>

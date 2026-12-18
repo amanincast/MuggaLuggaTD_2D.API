@@ -58,12 +58,13 @@ public static class RateLimits
         return TradeAreas.Any(a => path.Contains(a));
     }
 
-    /// <summary>An order in a region's base: it also spends from the build bucket.</summary>
+    /// <summary>An order in a region's base, or to a company on its own, which hold the whole realm's lock: it also spends from the build bucket.</summary>
     public static bool IsBuild(HttpRequest request)
     {
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         string path = request.Path.Value?.ToLowerInvariant() ?? "";
-        return path.Contains("/regions/") && path.Contains("/base/");
+        return (path.Contains("/regions/") && path.Contains("/base/"))
+            || (path.Contains("/parties/") && (path.EndsWith("/auto") || path.EndsWith("/auto/order")));
     }
 
     /// <summary>The bucket a refused request most likely ran out of, for the tally.</summary>

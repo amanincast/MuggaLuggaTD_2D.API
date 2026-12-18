@@ -257,7 +257,9 @@ public class GuardTests : IDisposable
     {
         await RealmAsync(40, Land(ruleSet: WorldRuleSets.Today));
         var party = await CompanyAsync();
-        Assert.Equal(AutoError.RegionNotHeld, (await GuardAsync(party)).Error);
+        var refused = await GuardAsync(party);
+        Assert.Equal(AutoError.WrongOrder, refused.Error);
+        Assert.Contains("ROAM or PATROL", refused.Message);
         Assert.True((await Guards.OrderAsync(_realm, Player, party.Id, new AutoOrderRequest(AutoOrder.Patrol, "r1", SharedContract.Version))).Succeeded);
     }
 
@@ -438,11 +440,14 @@ public class GuardTests : IDisposable
         Assert.Contains((await RegionAsync()).Troubles!, t => t.Id == trouble.Id);
     }
 
-    [Fact]
-    public async Task ADayCutIntoManySettlesIsTheSameDay_AndIsPaidOnce()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ADayCutIntoManySettlesIsTheSameDay_AndIsPaidOnce(int companies)
     {
         var realm = Guid.NewGuid();
         var company = Guid.NewGuid();
+        var second = Guid.NewGuid();
         async Task<(List<string> Reports, int Grain, string Land)> Day(int cuts)
         {
             // The same realm and company each time, so every roll is the same: only the cuts differ.
@@ -451,6 +456,11 @@ public class GuardTests : IDisposable
             day._now = begun;
             await day.RealmAsync(12, Land());
             await day.GuardAsync(await day.CompanyAsync());
+            if (companies > 1)
+            {
+                day._fixedParty = second;
+                await day.GuardAsync(await day.CompanyAsync(name: "The Rearguard", heroes: new[] { 4, 5, 6 }));
+            }
             for (int i = 1; i <= cuts; i++)
             {
                 day._now = begun.AddHours(24.0 * i / cuts);
@@ -491,6 +501,143 @@ public class GuardTests : IDisposable
         Assert.All(late, r => { Assert.NotNull(r.Trouble); Assert.Equal(0, r.Gold); Assert.Equal(0, r.Experience); Assert.Equal("[]", r.ItemsJson); });
         Assert.True(GuardRules.IsGuarded(await RegionAsync()));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ComingBackPaysNothingForTheDaysUnseen(bool settledMeanwhile)
+    {
+        await RealmAsync(60, Land());
+        await RegionTendingService.SeenAsync(_db, _realm, Player, _now);
+        _db.ChangeTracker.Clear();
+        await GuardAsync(await CompanyAsync());
+        var unpaidFrom = _now + GuardRules.PaidWhileAway;
+        if (settledMeanwhile)
+        {
+            _now = _now.AddHours(40);
+            await SettleAsync();
+            _now = _now.AddHours(30);
+        }
+        else _now = _now.AddHours(70);
+        var back = _now;
+        // The request that brings them back is stamped before the land is read.
+        await RegionTendingService.SeenAsync(_db, _realm, Player, _now);
+        _db.ChangeTracker.Clear();
+        await SettleAsync();
+
+        var unseen = (await ReportsAsync()).Where(r => r.At >= unpaidFrom && r.At < back).ToList();
+        Assert.NotEmpty(unseen);
+        Assert.All(unseen, r => { Assert.Equal(0, r.Gold); Assert.Equal(0, r.Experience); });
+        Assert.Contains(await ReportsAsync(), r => r.At < unpaidFrom && r.Gold > 0);
+
+        _now = _now.AddHours(3);
+        await SettleAsync();
+        Assert.Contains(await ReportsAsync(), r => r.At > back && r.Gold > 0);
+    }
+
+    [Fact]
+    public async Task AnotherOrderOnTheWayToAHuntIsNoFreeHunt()
+    {
+        await RealmAsync(60, Land(), Land("r2", at: 1));
+        var party = await CompanyAsync();
+        await GuardAsync(party);
+        Assert.Equal(AutoStatus.Walking, (await ReloadAsync(party)).AutoStatus);
+        Assert.True((await Guards.OrderAsync(_realm, Player, party.Id, new AutoOrderRequest(AutoOrder.Guard, "r2", SharedContract.Version))).Succeeded);
+        _db.ChangeTracker.Clear();
+        _now = _now.AddHours(8);
+        await SettleAsync();
+
+        Assert.DoesNotContain(await ReportsAsync(), r => !r.Skirmish && SiteSpec.RegionIdOf(r.SiteId) == "r1");
+        Assert.True(GuardRules.IsGuardedBy(await RegionAsync("r2"), party.Id.ToString()));
+        Assert.False(GuardRules.IsGuarded(await RegionAsync()));
+    }
+
+    [Fact]
+    public async Task AHuntThePlayerOpensLaterDoesNotUndoAFightAlreadyWon()
+    {
+        async Task<string?> First(Func<GuardTests, Task>? between)
+        {
+            using var day = new GuardTests { _fixedRealm = Fixed, _fixedParty = Fixed };
+            day._now = new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc);
+            await day.RealmAsync(60, Land());
+            await day.GuardAsync(await day.CompanyAsync());
+            day._now = day._now.AddHours(2);
+            if (between != null) await between(day);
+            await day.SettleAsync();
+            return (await day.ReportsAsync()).FirstOrDefault(r => r.Trouble == null)?.SiteId;
+        }
+
+        var place = await First(null);
+        Assert.NotNull(place);
+        Assert.Equal(place, await First(async day =>
+        {
+            day._db.RegionHunts.Add(new RegionHunt
+            {
+                GameInstanceId = day._realm, UserId = Player, RegionId = "r1", SiteId = place, State = HuntState.Open, OpenedAt = day._now.AddMinutes(-1)
+            });
+            await day._db.SaveChangesAsync();
+            day._db.ChangeTracker.Clear();
+        }));
+    }
+
+    private static readonly Guid Fixed = Guid.Parse("7b0c3c86-0c1d-4d3e-9a44-2f6f0d6a1f10");
+
+    [Fact]
+    public async Task AnOrderThatChangesNothingLeavesTheMapUnwritten()
+    {
+        await RealmAsync(60, Land(), Land("r2", Rival, 1));
+        var party = await CompanyAsync();
+        await GuardAsync(party);
+        async Task<DateTime> WrittenAsync() => (await _db.WorldViewGameData.AsNoTracking().SingleAsync(w => w.GameInstanceId == _realm)).UpdatedAt;
+        var written = await WrittenAsync();
+
+        var same = new AutoOrderRequest(AutoOrder.Guard, "r1", SharedContract.Version);
+        Assert.True((await Guards.OrderAsync(_realm, Player, party.Id, same)).Succeeded);
+        Assert.Equal(AutoError.PartyNotFound, (await Guards.OrderAsync(_realm, Player, Guid.NewGuid(), same)).Error);
+        Assert.Equal(AutoError.RegionNotHeld, (await Guards.OrderAsync(_realm, Player, party.Id, same with { RegionId = "r2" })).Error);
+        Assert.Equal(written, await WrittenAsync());
+    }
+
+    [Fact]
+    public async Task ANewStewardTakesOfficeAndTheGuardStaysWhereItIs()
+    {
+        await RealmAsync(60, Land());
+        var party = await CompanyAsync();
+        await GuardAsync(party);
+        var since = (await ReloadAsync(party)).AutoGuardSince;
+        _now = _now.AddMinutes(1);
+        var outcome = await Guards.OrderAsync(_realm, Player, party.Id, new AutoOrderRequest(AutoOrder.Guard, "r1", SharedContract.Version, "hero-1"));
+        _db.ChangeTracker.Clear();
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal("hero-1", (await RegionAsync()).StewardId);
+        Assert.Equal(since, (await ReloadAsync(party)).AutoGuardSince);
+        // One who is not in the company can't be.
+        Assert.Equal(AutoError.BadSteward, (await Guards.OrderAsync(_realm, Player, party.Id,
+            new AutoOrderRequest(AutoOrder.Guard, "r1", SharedContract.Version, "hero-6"))).Error);
+    }
+
+    [Fact]
+    public async Task AGuardWithNothingToDoIsNotDueAtEveryRead()
+    {
+        await RealmAsync(60, Land());
+        var party = await CompanyAsync();
+        await GuardAsync(party);
+        var row = await _db.PlayerParties.SingleAsync(p => p.Id == party.Id);
+        row.AutoStatus = AutoStatus.NobodyFree;
+        row.AutoStepEndsAt = null;
+        row.AutoSettledAt = _now;
+        await _db.SaveChangesAsync();
+        Assert.False(await AutoFightService.GuardsDueAsync(_db, _realm, Player, _now.AddSeconds(30)));
+        Assert.True(await AutoFightService.GuardsDueAsync(_db, _realm, Player, _now.AddMinutes(1)));
+    }
+
+    [Theory]
+    [InlineData("{\"RuleSet\":2}", true)]
+    [InlineData("{\"RuleSet\": 2, \"Tier\": 1}", true)]
+    [InlineData("{\"RuleSet\": 1}", false)]
+    [InlineData("{\"RuleSet\": 21}", false)]
+    public void ABasesMapIsKnownByItsText_HoweverTheDatabaseSpacesIt(string map, bool bases) =>
+        Assert.Equal(bases, WorldRegionBlob.IsBasesText(map));
 
     [Fact]
     public async Task OnReturnThereIsOneLetterACompany()

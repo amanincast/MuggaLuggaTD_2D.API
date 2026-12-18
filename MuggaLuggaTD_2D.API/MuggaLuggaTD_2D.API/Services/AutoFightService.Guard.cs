@@ -39,24 +39,38 @@ public partial class AutoFightService
         public required Day Day { get; init; }
         public required GuardDay Result { get; init; }
         public required Dictionary<string, TendedRegion> Tended { get; init; }
-        /// <summary>The places the player has an open hunt on.</summary>
-        public required HashSet<string> PlayerHunts { get; init; }
+        /// <summary>The places the player has an open hunt on, and since when.</summary>
+        public required Dictionary<string, DateTime> PlayerHunts { get; init; }
         /// <summary>Fights the player began, claimed or not: place and moment.</summary>
         public required List<(string SiteId, DateTime At)> PlayerFights { get; init; }
         public List<PlayerParty> Guards => Result.Guards;
+
+        private readonly Dictionary<string, List<SiteSpec>> _places = new(StringComparer.Ordinal);
+
+        /// <summary>The places of a region that may be hunted: the land itself doesn't change in a day's replay.</summary>
+        public List<SiteSpec> PlacesOf(WorldRegionData region, RegionLayout layout) =>
+            _places.TryGetValue(region.RegionId, out var known) ? known : _places[region.RegionId] = HuntRules.Places(region, layout).ToList();
     }
 
+    /// <summary>How often a guard with nobody to send, or no way to its land, looks again: not at every read.</summary>
+    internal static readonly TimeSpan LookAgain = TimeSpan.FromMinutes(1);
+
     /// <summary>Whether any of this player's guards has a step that has ended, or none begun.</summary>
-    public static Task<bool> GuardsDueAsync(ApplicationDbContext context, Guid realm, string userId, DateTime now) =>
-        context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.AutoMode
-            && p.AutoOrder == AutoOrder.Guard && (p.AutoStepEndsAt == null || p.AutoStepEndsAt <= now));
+    public static Task<bool> GuardsDueAsync(ApplicationDbContext context, Guid realm, string userId, DateTime now)
+    {
+        var looked = now - LookAgain;
+        return context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.AutoMode
+            && p.AutoOrder == AutoOrder.Guard
+            && (p.AutoStepEndsAt != null ? p.AutoStepEndsAt <= now
+                : p.AutoStatus == AutoStatus.Ready || p.AutoSettledAt == null || p.AutoSettledAt <= looked));
+    }
 
     /// <summary>
     /// Runs <paramref name="timeline"/> to <paramref name="now"/> with this player's guards in it, pays them, and stamps who guards each of
     /// their regions on <paramref name="world"/>. With no guards it is the timeline alone. Under the realm's lock only.
     /// </summary>
     public async Task<GuardDay> PlayGuardsAsync(Guid realm, string userId, JsonNode world, IReadOnlyList<WorldRegionData> regions,
-        IEnumerable<TendedRegion> tended, TroubleTimeline timeline, DateTime now, DateTime lastSeen)
+        IEnumerable<TendedRegion> tended, TroubleTimeline timeline, DateTime now, KingdomTending seen)
     {
         var result = new GuardDay();
         await HoldCompaniesAsync(_context, realm, userId, autoOnly: true);
@@ -80,7 +94,7 @@ public partial class AutoFightService
 
         var (day, save) = await OpenDayAsync(realm, userId, now, world, regions,
             result.Guards.Where(p => p.AutoGuardSince != null && p.AutoRegionId != null).Select(p => p.AutoRegionId!));
-        day.PaidUntil = lastSeen + GuardRules.PaidWhileAway;
+        day.Paid = at => seen.WasSeenWithin(GuardRules.PaidWhileAway, at);
         result.Save = save;
         var since = now - AutoFightRules.MaximumReplay - GuardRules.PlayerHolds;
         var watch = new Watch
@@ -90,7 +104,8 @@ public partial class AutoFightService
             Tended = tended.ToDictionary(t => t.Region.RegionId, StringComparer.Ordinal),
             PlayerHunts = (await _context.RegionHunts.AsNoTracking()
                 .Where(h => h.GameInstanceId == realm && h.UserId == userId && h.State == HuntState.Open && h.SiteId != null)
-                .Select(h => h.SiteId!).ToListAsync()).ToHashSet(StringComparer.Ordinal),
+                .Select(h => new { h.SiteId, h.OpenedAt }).ToListAsync())
+                .GroupBy(h => h.SiteId!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Min(h => h.OpenedAt ?? DateTime.MinValue), StringComparer.Ordinal),
             PlayerFights = (await _context.PveRuns.AsNoTracking()
                 .Where(r => r.GameInstanceId == realm && r.UserId == userId && r.StartedAt > since)
                 .Select(r => new { r.LocationId, r.StartedAt }).ToListAsync())
@@ -201,7 +216,7 @@ public partial class AutoFightService
         if (!string.Equals(party.RegionId, region.RegionId, StringComparison.Ordinal) || string.IsNullOrEmpty(party.SiteId))
         {
             if (!Walk(party, day, keep, t)) { Stop(party, AutoStatus.NothingToFight); return; }
-            if (party.AutoStatus == AutoStatus.Walking) return;
+            if (party.AutoStatus == AutoStatus.Walking) { Reserve(watch, party, true); return; }
         }
 
         // It is here: from now until it leaves it keeps the land, whatever else it does.
@@ -210,10 +225,10 @@ public partial class AutoFightService
 
         int level = AutoFightRules.CompanyLevel(fighters.Select(id => day.Levels.TryGetValue(id, out var l) ? l : 1));
         if (GoToTrouble(party, watch, region, layout, level, t)) return;
-        if (t < day.PaidUntil && GoHunting(party, watch, region, layout, level, t)) return;
+        if (day.Paid(t) && GoHunting(party, watch, region, layout, level, t)) return;
 
         if (!string.Equals(party.SiteId, keep.SiteId, StringComparison.Ordinal) && Walk(party, day, keep, t)
-            && party.AutoStatus == AutoStatus.Walking) return;
+            && party.AutoStatus == AutoStatus.Walking) { Reserve(watch, party, true); return; }
         party.AutoTargetSiteId = party.SiteId;
         party.AutoStatus = AutoStatus.Patrolling;
         party.AutoStepEndsAt = t + GuardRules.Stint;
@@ -237,9 +252,9 @@ public partial class AutoFightService
     {
         var day = watch.Day;
         var candidates = new List<AutoFightCandidate>();
-        foreach (var place in HuntRules.Places(region, layout))
+        foreach (var place in watch.PlacesOf(region, layout))
         {
-            if (!MayHunt(party, watch, region.RegionId, place.SiteId)) continue;
+            if (!MayHunt(party, watch, region.RegionId, place.SiteId, t)) continue;
             if (GuardRules.HuntLevel(level, place.Level) is not { } at || RoadTo(party, day, place, t) is not { } road) continue;
             candidates.Add(new AutoFightCandidate(place.SiteId, place.Type, at, road.Duration));
         }
@@ -252,9 +267,9 @@ public partial class AutoFightService
         return true;
     }
 
-    /// <summary>Whether a guard may hunt a place: no trouble has it, the player hunts elsewhere, and no other company of theirs is at it.</summary>
-    private static bool MayHunt(PlayerParty party, Watch watch, string regionId, string siteId) =>
-        !watch.PlayerHunts.Contains(siteId)
+    /// <summary>Whether a guard may hunt a place then: no trouble has it, the player hunts elsewhere, and no other company of theirs is at it.</summary>
+    private static bool MayHunt(PlayerParty party, Watch watch, string regionId, string siteId, DateTime at) =>
+        !(watch.PlayerHunts.TryGetValue(siteId, out var opened) && opened <= at)
         && !(watch.Tended.TryGetValue(regionId, out var land) && land.State.Troubles.Any(x => x.SiteId == siteId))
         && !watch.Guards.Any(o => o != party && o.AutoTargetSiteId == siteId && o.AutoStatus is AutoStatus.Walking or AutoStatus.Fighting);
 
@@ -279,10 +294,13 @@ public partial class AutoFightService
         else StartWalk(party, watch.Day, site, road, t);
     }
 
-    /// <summary>Keeps new trouble off the place a guard is bound for or fighting in, or lets it go again.</summary>
+    /// <summary>
+    /// Keeps new trouble off the place a guard is bound for or fighting in, or lets it go again. Only then: a guard at rest still names the
+    /// place it last fought in, and holding that would make the day depend on how often the land is settled.
+    /// </summary>
     private static void Reserve(Watch watch, PlayerParty party, bool held)
     {
-        if (party.AutoStatus == AutoStatus.Patrolling || party.AutoTargetSiteId is not { } site) return;
+        if (party.AutoStatus is not (AutoStatus.Walking or AutoStatus.Fighting) || party.AutoTargetSiteId is not { } site) return;
         if (!watch.Tended.TryGetValue(SiteSpec.RegionIdOf(site) ?? "", out var land)) return;
         if (held) land.InUse.Add(site);
         else land.InUse.Remove(site);
@@ -308,7 +326,8 @@ public partial class AutoFightService
                     break;
                 }
                 Arrive(party, at);
-                if (FindSite(day, party.AutoTargetSiteId) is { IsFightable: true } site && WorthFighting(party, watch, site, at))
+                // No guard of any land yet: a walk begun under an older order only ends, and nothing was eaten for a fight at its end.
+                if (party.AutoGuardSince != null && FindSite(day, party.AutoTargetSiteId) is { IsFightable: true } site && WorthFighting(party, watch, site, at))
                 {
                     BeginFight(party, day, site, at);
                     Reserve(watch, party, true);
@@ -330,7 +349,7 @@ public partial class AutoFightService
     private static bool WorthFighting(PlayerParty party, Watch watch, SiteSpec site, DateTime at)
     {
         var regionId = SiteSpec.RegionIdOf(site.SiteId) ?? "";
-        if (party.AutoTargetTroubleId is not { } id) return MayHunt(party, watch, regionId, site.SiteId);
+        if (party.AutoTargetTroubleId is not { } id) return MayHunt(party, watch, regionId, site.SiteId, at);
         return watch.Tended.TryGetValue(regionId, out var land) && land.State.Troubles.FirstOrDefault(x => x.Id == id) is { } trouble
             && !PlayerHolds(watch, trouble, at);
     }
@@ -362,6 +381,8 @@ public partial class AutoFightService
     /// </summary>
     private bool StampGuards(JsonNode world, IReadOnlyList<WorldRegionData> regions, string userId, GuardDay played)
     {
+        // Their save could not be read: who guards and who is steward stay as they are, not struck off for it.
+        if (played.Guards.Count > 0 && played.Save == null) return false;
         var heroes = played.Save?.Characters?.Where(c => c?.Id != null).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
                      ?? new Dictionary<string, CharacterSaveData>(StringComparer.Ordinal);
         int Level(string id) => heroes.TryGetValue(id, out var hero) ? (int)Math.Max(1, hero.Level) : 0;

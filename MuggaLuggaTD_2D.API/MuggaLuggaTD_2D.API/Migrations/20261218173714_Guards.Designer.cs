@@ -1302,6 +1302,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("AwayFrom")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime?>("OnlineSince")
                         .HasColumnType("timestamp with time zone");
 

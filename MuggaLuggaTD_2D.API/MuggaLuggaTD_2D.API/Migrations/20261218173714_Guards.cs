@@ -35,6 +35,12 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 table: "AutoFightReports",
                 type: "integer",
                 nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "AwayFrom",
+                table: "KingdomTendings",
+                type: "timestamp with time zone",
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -55,6 +61,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
             migrationBuilder.DropColumn(
                 name: "Trouble",
                 table: "AutoFightReports");
+
+            migrationBuilder.DropColumn(
+                name: "AwayFrom",
+                table: "KingdomTendings");
         }
     }
 }

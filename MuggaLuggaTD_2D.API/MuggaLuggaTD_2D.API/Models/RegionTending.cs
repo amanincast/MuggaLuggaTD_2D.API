@@ -74,6 +74,19 @@ public class KingdomTending : IRevisioned
     /// starts a new one. Before it (and after <see cref="LastSeenAt"/> plus that) the owner is away.</summary>
     public DateTime? OnlineSince { get; set; }
 
+    /// <summary>When they were last seen before <see cref="OnlineSince"/>: where the last stretch away began.</summary>
+    public DateTime? AwayFrom { get; set; }
+
+    /// <summary>
+    /// Whether, at <paramref name="at"/>, they had been seen no longer than <paramref name="span"/> before. Coming back doesn't change what
+    /// was true while they were away.
+    /// </summary>
+    public bool WasSeenWithin(TimeSpan span, DateTime at)
+    {
+        if (at >= (LastSeenAt ?? ReportedUpTo) + span) return false;
+        return AwayFrom is not { } left || OnlineSince is not { } back || at < left + span || at >= back;
+    }
+
     /// <summary>Trouble that came after this has not been told in a letter yet.</summary>
     public DateTime ReportedUpTo { get; set; } = DateTime.UtcNow;
 

@@ -40,15 +40,16 @@ public class GuardService
     /// <summary>Puts a company on its own, or takes it back. Taking back one that guards ends its guard, and its steward's office with it.</summary>
     public async Task<AutoOutcome> SetModeAsync(Guid realm, string userId, Guid partyId, AutoModeRequest request)
     {
-        bool guards = !request.On && await _context.PlayerParties.AnyAsync(p => p.Id == partyId && p.GameInstanceId == realm
-            && p.UserId == userId && p.AutoMode && p.AutoOrder == AutoOrder.Guard);
-        if (!guards) return await _auto.SetModeAsync(realm, userId, partyId, request);
+        // In a bases realm always under the lock: an order given at the same moment would otherwise be missed, and its stamp left behind.
+        if (request.On || await IsBasesAsync(realm) != true) return await _auto.SetModeAsync(realm, userId, partyId, request);
         if (request.SharedContractVersion != SharedContract.Version) return Mismatch;
+        if (await AskedOfAsync(realm, userId, partyId) is not { } asked) return NoSuchCompany;
+        if (!asked.AutoMode) return new AutoOutcome(AutoError.None);
 
         return await ChangeAsync(realm, userId, partyId, (party, _) =>
         {
+            _sessionLog.Log("AUTO-MODE", $"user={userId} party={party.Id} on=False was={party.AutoOrder}");
             if (party.AutoMode) AutoFightService.HandBack(party);
-            _sessionLog.Log("AUTO-MODE", $"user={userId} party={party.Id} on=False was=Guard");
             return Task.FromResult(new AutoOutcome(AutoError.None));
         });
     }
@@ -62,7 +63,15 @@ public class GuardService
         if (request.Order != AutoOrder.Guard) return await _auto.OrderAsync(realm, userId, partyId, request);
         if (request.SharedContractVersion != SharedContract.Version) return Mismatch;
 
-        var outcome = await ChangeAsync(realm, userId, partyId, async (party, regions) =>
+        // What can be refused without the realm's lock is: holding it settles the land and holds everyone else up.
+        var bases = await IsBasesAsync(realm);
+        if (bases == null) return NoWorld;
+        if (bases == false) return new AutoOutcome(AutoError.WrongOrder, GuardRules.WhyNotGuard(null, userId));
+        if (await AskedOfAsync(realm, userId, partyId) is not { } asked) return NoSuchCompany;
+        var chosen = string.IsNullOrEmpty(request.StewardId) ? null : request.StewardId;
+        bool already = asked.AutoMode && asked.AutoOrder == AutoOrder.Guard && asked.AutoRegionId == request.RegionId && asked.AutoStewardId == chosen;
+
+        var outcome = already ? new AutoOutcome(AutoError.None) : await ChangeAsync(realm, userId, partyId, async (party, regions) =>
         {
             if (!party.AutoMode) return new AutoOutcome(AutoError.NotInAutoMode, $"{party.Name} is not in auto mode.");
             var region = regions.FirstOrDefault(r => r.RegionId == request.RegionId);
@@ -81,7 +90,7 @@ public class GuardService
             bool another = party.AutoOrder != AutoOrder.Guard || party.AutoRegionId != region!.RegionId;
             party.AutoOrder = AutoOrder.Guard;
             party.AutoRegionId = region!.RegionId;
-            party.AutoStewardId = string.IsNullOrEmpty(request.StewardId) ? null : request.StewardId;
+            party.AutoStewardId = chosen;
             if (another)
             {
                 party.AutoGuardSince = null;
@@ -111,24 +120,38 @@ public class GuardService
         RealmLock.RunAsync(_context, realm, async held =>
         {
             var world = await held.LoadMapAsync();
-            if (world == null) return new AutoOutcome(AutoError.WorldNotFound, "This realm has no world yet.");
+            if (world == null) return NoWorld;
             var now = _auto.Clock();
-            await _tending.SettleOwnerAsync(realm, userId, world, now);
+            bool changed = await _tending.SettleOwnerAsync(realm, userId, world, now);
 
             var party = await _context.PlayerParties.FirstOrDefaultAsync(p => p.Id == partyId && p.GameInstanceId == realm && p.UserId == userId);
             var outcome = party == null
-                ? new AutoOutcome(AutoError.PartyNotFound, "No such company.")
+                ? NoSuchCompany
                 : await change(party, WorldRegionBlob.ReadAllRegions(world).ToList());
             if (outcome.Succeeded)
             {
                 party!.UpdatedAt = now;
                 await _context.SaveChangesAsync();
-                await _tending.SettleOwnerAsync(realm, userId, world, now);
+                changed |= await _tending.SettleOwnerAsync(realm, userId, world, now);
             }
-            // Refused or not, the settling stands.
-            await held.SaveMapAsync(_hub);
+            // Refused or not, the settling stands. The map is written, and shown to everyone, only when it says something new.
+            if (changed) await held.SaveMapAsync(_hub);
+            else await _context.SaveChangesAsync();
             return outcome;
         });
+
+    /// <summary>Whether the realm is played by the bases rules, or null while it has no world. Read without its lock: a realm's rules never change.</summary>
+    private async Task<bool?> IsBasesAsync(Guid realm)
+    {
+        var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realm).Select(w => w.GameData).FirstOrDefaultAsync();
+        return map == null ? null : WorldRegionBlob.IsBasesText(map);
+    }
+
+    private Task<PlayerParty?> AskedOfAsync(Guid realm, string userId, Guid partyId) =>
+        _context.PlayerParties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == partyId && p.GameInstanceId == realm && p.UserId == userId);
+
+    private static AutoOutcome NoSuchCompany => new(AutoError.PartyNotFound, "No such company.");
+    private static AutoOutcome NoWorld => new(AutoError.WorldNotFound, "This realm has no world yet.");
 
     private static AutoOutcome Mismatch => new(AutoError.ContractMismatch, "Your game is running different rules from the server.");
 }

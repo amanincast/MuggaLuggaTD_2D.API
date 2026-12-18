@@ -372,7 +372,7 @@ public partial class AutoFightService
         public int Fights;
 
         /// <summary>From here on nothing is paid: a guard whose player has been away too long (<see cref="GuardRules.PaidWhileAway"/>).</summary>
-        public DateTime PaidUntil = DateTime.MaxValue;
+        public Func<DateTime, bool> Paid = _ => true;
 
         /// <summary>
         /// Roads already worked out, by where from, where to and the weather: the hour's, or for a walk inside one region whether a storm
@@ -567,6 +567,8 @@ public partial class AutoFightService
             }
         }
         await _context.SaveChangesAsync();
+        // Written once and never changed here; thousands of them still tracked would slow every save below.
+        foreach (var report in day.Reports) _context.Entry(report).State = EntityState.Detached;
         // Through the wallet, so a provision eaten while the player spends the same goods cannot lose either write.
         await _wallet.ConsumeAsync(gameInstanceId, userId, day.Eaten, day.Now);
 
@@ -931,7 +933,7 @@ public partial class AutoFightService
     private static void Pay(AutoFightReport report, Day day, long experience, List<ItemSaveData> items,
         IEnumerable<(string Name, int Quantity)> materials, bool boon = false)
     {
-        if (report.At >= day.PaidUntil) return;
+        if (!day.Paid(report.At)) return;
         var won = materials.Where(m => m.Quantity > 0).ToList();
         report.Experience = experience;
         report.Gold = GoldRules.GoldForClear(experience);
@@ -1015,7 +1017,8 @@ public partial class AutoFightService
     /// </summary>
     private async Task RecordQuestDeedsAsync(Day day)
     {
-        foreach (var report in day.Reports.Where(r => r.Won))
+        // What pays nothing counts for nothing (a guard whose player has been away too long).
+        foreach (var report in day.Reports.Where(r => r.Won && day.Paid(r.At)))
         {
             var regionId = SiteSpec.RegionIdOf(report.SiteId ?? "");
             if (regionId == null || !day.Regions.TryGetValue(regionId, out var region)) continue;

@@ -68,7 +68,7 @@ public class RegionTendingService
         {
             // Held land with no row yet, or a row for land no longer held: only a bases realm's map is read for it.
             var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realm).Select(w => w.GameData).FirstOrDefaultAsync();
-            if (map == null || (rows.Count == 0 && !map.Contains("\"RuleSet\":" + WorldRuleSets.Bases))) return;
+            if (map == null || (rows.Count == 0 && !WorldRegionBlob.IsBasesText(map))) return;
             held = TendedOf(JsonNode.Parse(map), userId).Count;
             due = rows.Count != held;
         }
@@ -83,7 +83,8 @@ public class RegionTendingService
         {
             var world = await lockHeld.LoadMapAsync();
             if (world == null) return 0;
-            bool changed = await SettleOwnerAsync(realm, userId, world, now);
+            // The time is read once the realm is held: another settle may have gone further while this one waited.
+            bool changed = await SettleOwnerAsync(realm, userId, world, Clock());
             if (changed) await lockHeld.SaveMapAsync(_hub);
             else await _context.SaveChangesAsync();
             return 0;
@@ -114,7 +115,7 @@ public class RegionTendingService
                         .Select(t => t.OwnerUserId).Distinct().ToListAsync();
                     bool changed = false;
                     foreach (var owner in owners)
-                        changed |= await SettleOwnerAsync(id, owner, world, now);
+                        changed |= await SettleOwnerAsync(id, owner, world, Clock());
                     if (changed) await lockHeld.SaveMapAsync(_hub);
                     else await _context.SaveChangesAsync();
                     return owners.Count;
@@ -203,8 +204,7 @@ public class RegionTendingService
         var came = new List<(TendedRegion Region, TroubleStanding Trouble)>();
         if (_guards != null && WorldRegionBlob.IsBasesWorld(world))
         {
-            played = await _guards.PlayGuardsAsync(realm, ownerId, world, regions.Values.ToList(), list.Select(l => l.Tended), timeline, now,
-                kingdom.LastSeenAt ?? kingdom.ReportedUpTo);
+            played = await _guards.PlayGuardsAsync(realm, ownerId, world, regions.Values.ToList(), list.Select(l => l.Tended), timeline, now, kingdom);
             came = played.Came;
             mapChanged |= played.StampsChanged;
         }
@@ -402,6 +402,7 @@ public class RegionTendingService
                 int done = await context.KingdomTendings
                     .Where(k => k.GameInstanceId == realm && k.UserId == userId && (k.LastSeenAt == null || k.LastSeenAt < stale))
                     .ExecuteUpdateAsync(s => s
+                        .SetProperty(k => k.AwayFrom, k => k.LastSeenAt != null && k.LastSeenAt < away ? k.LastSeenAt : k.AwayFrom)
                         .SetProperty(k => k.OnlineSince, k => k.LastSeenAt == null || k.LastSeenAt < away ? now : k.OnlineSince)
                         .SetProperty(k => k.LastSeenAt, now));
                 if (done > 0) return;
@@ -412,6 +413,7 @@ public class RegionTendingService
                 // Only the in-memory database of the tests gets here with a row to stamp.
                 if (row.LastSeenAt == null || row.LastSeenAt < stale)
                 {
+                    if (row.LastSeenAt < away) row.AwayFrom = row.LastSeenAt;
                     if (row.LastSeenAt == null || row.LastSeenAt < away) row.OnlineSince = now;
                     row.LastSeenAt = now;
                     await context.SaveChangesAsync();

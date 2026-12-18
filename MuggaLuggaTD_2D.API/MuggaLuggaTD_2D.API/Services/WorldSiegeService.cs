@@ -452,7 +452,7 @@ public class WorldSiegeService
         }
 
         var world = await realm.LoadMapAsync();
-        if (_tending != null) await _tending.SettleHoldersAsync(gameInstanceId, new[] { siege.DefenderUserId }, world, now);
+        bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, new[] { siege.DefenderUserId }, world, now);
         var regionNode = WorldRegionBlob.FindRegion(world, siege.RegionId);
 
         // Re-validated against the live world: the region must still be the defender's to take.
@@ -461,7 +461,8 @@ public class WorldSiegeService
         {
             siege.State = SiegeState.Cancelled;
             siege.ResolvedAt = now;
-            await _context.SaveChangesAsync();
+            if (settled) await realm.SaveMapAsync(_hubContext);
+            else await _context.SaveChangesAsync();
             _sessionLog.Log("SIEGE-ADVANCE",
                 $"instance={gameInstanceId} siege={siege.Id} region={siege.RegionId} state={siege.State} reason=region-changed-hands");
             await BroadcastAsync(siege);
