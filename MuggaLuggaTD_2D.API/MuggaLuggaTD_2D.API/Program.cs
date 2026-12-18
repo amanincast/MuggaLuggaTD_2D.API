@@ -106,6 +106,8 @@ builder.Services.AddScoped<HiringService>();
 builder.Services.AddScoped<FortifyService>();
 builder.Services.AddScoped<RegionBuildService>();
 builder.Services.AddScoped<HuntService>();
+builder.Services.AddScoped<RegionTendingService>();
+builder.Services.Configure<TroubleOptions>(builder.Configuration.GetSection("Trouble"));
 builder.Services.AddScoped<TalentService>();
 builder.Services.AddScoped<PartyService>();
 builder.Services.AddScoped<OtherWorldService>();
@@ -274,6 +276,8 @@ app.UseAuthentication();
 // After authentication, so a player is limited by who they are rather than by their address.
 app.UseRateLimiter();
 app.UseAuthorization();
+// After authorization: only a signed-in player who named a realm is stamped as seen there (bases B3c).
+app.UseMiddleware<PresenceStamp>();
 
 app.MapControllers();
 app.MapHub<GameHub>("/hubs/game");

@@ -71,6 +71,15 @@ namespace MuggaLuggaTD.Shared.World
         public System.Collections.Generic.List<Gameplay.FoundedWork> Works;
 
         /// <summary>
+        /// Trouble in the region, on its way or settled (bases B3c, <see cref="Gameplay.TroubleRules"/>): in the world everyone sees.
+        /// The server writes it when one comes or is beaten; null when none stands.
+        /// </summary>
+        public System.Collections.Generic.List<Gameplay.TroubleStanding> Troubles;
+
+        /// <summary>The region's unrest at one moment (bases B3c); <see cref="Gameplay.TroubleRules.UnrestAt(WorldRegionData, System.DateTime)"/> works it out from there. Null: none.</summary>
+        public Gameplay.UnrestAnchor Unrest;
+
+        /// <summary>
         /// The level works under way will raise it to, or 0 when there are none. Written by the server
         /// when the works start and cleared when they finish or the region changes hands, so every
         /// player sees the scaffolding.

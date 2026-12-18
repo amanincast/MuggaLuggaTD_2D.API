@@ -487,6 +487,9 @@ namespace MuggaLuggaTD.Shared
         //   faction in the middle, and an eruption there only surges; Great Rifts and champions lean to it; no heartland premium.
         //   Every set-1 world is unchanged. (2.37.0 is bases B6, next-direction #40.) Hunts' places in the middle stay open: it is not cleansed land.
         // 2.39.0 - Works (2.37.0) merged after the new map (2.38.0): both together.
-        public const string Version = "2.39.0";
+        // 2.41.0 - Trouble (bases B3c, next-direction #38): TroubleRules; WorldRegionData.Troubles and Unrest; UnrestRules.IsOpen
+        //   with the player and the time opens a settled trouble's place to the land's owner; LetterKind.TroubleCame. Every other
+        //   realm is unchanged.
+        public const string Version = "2.41.0";
     }
 }
