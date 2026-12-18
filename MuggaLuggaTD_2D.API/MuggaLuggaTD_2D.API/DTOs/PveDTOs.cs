@@ -44,7 +44,9 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// </summary>
     PvePayDto? Pay = null,
     /// <summary>The Warlord of the Marches (long-road §5.2): the fight at his camp.</summary>
-    MarchesEncounterDto? Marches = null);
+    MarchesEncounterDto? Marches = null,
+    /// <summary>A hunt's fight (bases B3b): the level it is fought at, not its place's. Null for any other run.</summary>
+    int? HuntLevel = null);
 
 /// <summary>
 /// The Warlord of the Marches' fight: the region his camp is in, the level he is fought at, how far he has eased, and the key his

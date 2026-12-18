@@ -477,6 +477,8 @@ namespace MuggaLuggaTD.Shared
         //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
         // 2.35.0 - The Riftborn's roads (riftborn-world step 3b, next-direction #19): a player's road, its places fought from abroad,
         //   freed, refilled a step stronger and eased by losses (RiftbornWorldRules road section); RiftEncounterDto.Step.
-        public const string Version = "2.35.0";
+        // 2.36.0 - Hunts from the village (bases B3b, next-direction #37): HuntRules, UnrestRules.IsOpen. In a bases realm a cleansed
+        //   region's caves, ruins, camps and portals stand closed but to the player's own open hunts. Every other realm is unchanged.
+        public const string Version = "2.36.0";
     }
 }

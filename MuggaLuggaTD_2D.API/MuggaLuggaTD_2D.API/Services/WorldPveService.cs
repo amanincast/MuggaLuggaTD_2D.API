@@ -38,7 +38,9 @@ public enum PveError
     /// <summary>Too little of a material the fight burns (a delve leg's Glimmer).</summary>
     NotEnoughMaterials,
     /// <summary>A run of a co-op fight that has not been won, or is the pair's to end.</summary>
-    CoopFight
+    CoopFight,
+    /// <summary>Cleansed land in a bases realm: the place stands closed but to the player's own open hunt (bases B3b).</summary>
+    SiteClosed
 }
 
 public record PveOutcome(PveError Error, string? Message = null)
@@ -169,6 +171,11 @@ public partial class WorldPveService
         if (wild != null)
             return (new PveOutcome(PveError.NotPveTarget, wild), Guid.Empty);
 
+        // Cleansed land is clear (bases B3b): its caves, ruins, camps and portals open only to the player's own hunt.
+        var (closed, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
+        if (closed != null)
+            return (closed, Guid.Empty);
+
         // The rotation (SiteRotationRules): a player who has just cleared this site fights elsewhere
         // for ten minutes. Their own clear only - nobody else is locked out by it.
         var clear = await ClearOfAsync(gameInstanceId, userId, request.SiteId);
@@ -197,7 +204,8 @@ public partial class WorldPveService
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
         var started = DateTime.UtcNow;
-        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started);
+        // A hunt's run carries only a plan rolled under this same hunt: one begun before it was taken was another fight.
+        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started, hunt?.OpenedAt);
 
         // It has gone in: what it was sent for is done.
         PartyService.ClearPurpose(company);
@@ -211,7 +219,7 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = started,
             // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's.
-            FightLevel = carried != null && carriedLevel.HasValue ? carriedLevel : FightLevel(resolved),
+            FightLevel = carried != null && carriedLevel.HasValue ? carriedLevel : hunt?.Level ?? FightLevel(resolved),
         };
         if (carried != null)
         {
@@ -427,6 +435,21 @@ public partial class WorldPveService
         if (!check.Succeeded)
             return (check, null, null);
 
+        // A hunt's place is still open to them, and under the hunt the run began in (bases B3b): one dropped, or taken
+        // again after this run began, pays nothing here.
+        var (closed, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
+        // Begun while the horde still held the land (open to everyone) and won after it was cleansed: still paid.
+        if (closed != null && resolved.Region.Horde is { ReclaimedAtUtcTicks: > 0 } horde && run.StartedAt.Ticks < horde.ReclaimedAtUtcTicks)
+            closed = null;
+        if (closed == null && hunt?.OpenedAt > run.StartedAt)
+            closed = new PveOutcome(PveError.SiteClosed, "That hunt was taken after this fight began.");
+        if (closed != null)
+        {
+            run.ClaimedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return (closed, null, null);
+        }
+
         var outcome = ConquestResolver.ResolveOnPlayerVictory(resolved.Site.Type);
 
         if (outcome == ConquestOutcome.None)
@@ -485,6 +508,8 @@ public partial class WorldPveService
             if (worldRewards) clear.WorldRewardsAt = now;
             lockedUntil = SiteRotationRules.LockedUntil(clear.LastClearedAt);
             worldRewardsBackAt = SiteRotationRules.WorldRewardsBackAt(clear.WorldRewardsAt);
+            // A hunt closes when it is cleared: its slot fills again later. Saved with the claim.
+            if (hunt != null) await HuntService.ClearedAsync(_context, gameInstanceId, userId, resolved.Region, run.LocationId, now);
         }
 
         // Clearing a hostile site inside your own region steadies it. This is the defender's half of
@@ -904,6 +929,41 @@ public partial class WorldPveService
         var paid = JsonSerializer.Deserialize<List<MaterialGrant>>(run.RiftEmpowerPaidJson, DropJson);
         if (paid == null || paid.Count == 0) return;
         await _wallet.GrantAsync(gameInstanceId, userId, paid, $"rift-empower-return run={run.Id}");
+    }
+
+    /// <summary>
+    /// Whether a world place is open to this player (<see cref="UnrestRules.IsOpen"/>), and their open hunt there. The outcome is
+    /// null when it is open.
+    /// </summary>
+    private async Task<(PveOutcome? Closed, RegionHunt? Hunt)> HuntAtAsync(Guid gameInstanceId, string userId, SiteResolution resolved)
+    {
+        if (!WorldRuleSets.IsBases(resolved.Region) || !resolved.Site.IsFightable) return (null, null);
+        var hunt = HordeRules.IsOverrun(resolved.Region)
+            ? null
+            : await HuntService.OpenHuntAtAsync(_context, gameInstanceId, userId, resolved.Region, resolved.Site.SiteId);
+        var open = hunt == null ? new HashSet<string>() : new HashSet<string> { hunt.SiteId! };
+        return UnrestRules.IsOpen(resolved.Region, resolved.Site, open)
+            ? (null, hunt)
+            : (new PveOutcome(PveError.SiteClosed, "This land is clear. Take a hunt from its village to open this place."), null);
+    }
+
+    /// <summary>The level a run under a hunt is fought at (bases B3b), for the client to spawn at; null for any other run.</summary>
+    public async Task<int?> HuntLevelOfAsync(Guid runId)
+    {
+        var run = await _context.PveRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId);
+        if (run == null) return null;
+        var map = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == run.GameInstanceId);
+        var resolved = map == null ? null : WorldRegionBlob.ResolveSite(JsonNode.Parse(map.GameData), run.LocationId);
+        if (resolved == null) return null;
+        var (_, hunt) = await HuntAtAsync(run.GameInstanceId, run.UserId, resolved);
+        return hunt == null ? null : run.FightLevel;
+    }
+
+    /// <summary>The level a hunt's place is fought at for this player, or its own fight level (<see cref="FightLevel"/>).</summary>
+    public async Task<int> FightLevelForAsync(Guid gameInstanceId, string userId, SiteResolution resolved)
+    {
+        var (_, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
+        return hunt?.Level ?? FightLevel(resolved);
     }
 
     /// <summary>
