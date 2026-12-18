@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
@@ -16,6 +17,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         // Chapter 5: Hold your ground.
         public const string Land = "r-land", Fortify = "r-fortify", Patrol = "r-patrol";
+        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm or a mine founded, and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
+        public const string Found = "r-found", Walls = "r-walls";
         /// <summary>The Warlord of the Marches: recorded with the win, never read from the realm.</summary>
         public const string Marches = "r-marches";
 
@@ -43,10 +46,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static int LastChapter => FirstChapter + Chapters.Count - 1;
 
-        /// <summary>Every step, in order, with its chapter. A chapter's last is its boss.</summary>
+        /// <summary>
+        /// Every step there is, in order, with its chapter. A chapter's last is its boss. No realm asks for all of them:
+        /// <see cref="StepsIn"/> is the road one realm walks.
+        /// </summary>
         public static readonly IReadOnlyList<(string Key, int Chapter)> Steps = new[]
         {
-            (Land, 5), (Fortify, 5), (Patrol, 5), (Marches, 5),
+            (Land, 5), (Fortify, 5), (Found, 5), (Walls, 5), (Patrol, 5), (Marches, 5),
             (Envoy, 6), (Through, 6), (DepthFive, 6), (Geode, 6), (Foreman, 6),
             (Breach, 7), (Hollow, 7), (Heart, 7),
             (Matriarch, 8), (Gem, 8), (Champion, 8),
@@ -58,11 +64,42 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The depths chapters 6 and 8 ask for. Each but the first is the boss that ends a stratum (<see cref="DelveRules.IsStratumBoss"/>).</summary>
         public const int DepthFiveAt = 5, ForemanAt = 10, MatriarchAt = 20, ChampionAt = 30;
 
+        /// <summary>The road as a realm walks it: one of bases founds and builds where today's fortifies.</summary>
+        public static IEnumerable<(string Key, int Chapter)> StepsIn(bool bases) =>
+            Steps.Where(s => bases ? s.Key != Fortify : s.Key != Found && s.Key != Walls);
+
         public static bool IsStep(string key) => key != null && Steps.Any(s => s.Key == key);
 
         public static int ChapterOf(string key) => Steps.FirstOrDefault(s => s.Key == key).Chapter;
 
-        public static IEnumerable<string> StepsOf(int chapter) => Steps.Where(s => s.Chapter == chapter).Select(s => s.Key);
+        public static IEnumerable<string> StepsOf(int chapter, bool bases) => StepsIn(bases).Where(s => s.Chapter == chapter).Select(s => s.Key);
+
+        /// <summary>
+        /// The steps what is built in one region shows done: <see cref="Found"/> and <see cref="Walls"/>. Broken pieces count, as they
+        /// were built. The server keeps them with the order (<c>RegionBuildService</c>): walls are on no map.
+        /// </summary>
+        public static List<string> BuildingSteps(IEnumerable<BuiltPiece> pieces)
+        {
+            bool work = false, wall = false, tower = false;
+            foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
+            {
+                work |= IsFarmOrMine(piece.Kind);
+                var group = BuildingRules.Of(piece.Kind)?.Group;
+                wall |= group == BuildGroup.Wall;
+                tower |= group == BuildGroup.Tower;
+            }
+            var steps = new List<string>();
+            if (work) steps.Add(Found);
+            if (wall && tower) steps.Add(Walls);
+            return steps;
+        }
+
+        private static bool IsFarmOrMine(BuildKind kind) => kind == BuildKind.Farm || kind == BuildKind.Mine;
+
+        /// <summary>Whether the player has a farm or a mine on land they hold, as the map shows it.</summary>
+        public static bool HasFounded(string userId, IEnumerable<WorldRegionData> regions) =>
+            !string.IsNullOrEmpty(userId) && regions != null
+            && regions.Any(r => r != null && r.IsOwnedByPlayer(userId) && r.Works?.Any(w => IsFarmOrMine(w.Kind)) == true);
 
         /// <summary>What a reader knows of the season. Anything it does not know stays empty.</summary>
         public sealed class Facts
@@ -73,6 +110,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             /// </summary>
             public HashSet<string> Land = new HashSet<string>(StringComparer.Ordinal);
             public bool Fortified;
+            /// <summary>A farm or a mine on land held (<see cref="HasFounded"/>).</summary>
+            public bool Founded;
             public bool Patrolled;
             public bool EarthOpen;
             public bool CompanyInEarth;
@@ -91,6 +130,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             if (f.Land != null && f.Land.Count >= LandNeeded) done.Add(Land);
             if (f.Fortified) done.Add(Fortify);
+            if (f.Founded) done.Add(Found);
             if (f.Patrolled) done.Add(Patrol);
 
             if (f.EarthOpen) done.Add(Envoy);
@@ -120,11 +160,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>The current step: the first not done, in order; null when there is no more road.</summary>
-        public static string Current(ICollection<string> done) =>
-            Steps.Select(s => s.Key).FirstOrDefault(k => done == null || !done.Contains(k));
+        /// <param name="bases">Whether the realm is one of bases (<see cref="StepsIn"/>).</param>
+        public static string Current(ICollection<string> done, bool bases) =>
+            StepsIn(bases).Select(s => s.Key).FirstOrDefault(k => done == null || !done.Contains(k));
 
+        /// <summary>
+        /// Whether a chapter is done, by either kind of realm's steps. It need not be told which: chapter 5's last step, the Warlord, can
+        /// be fought only once <see cref="Current"/> says every step before him in that realm is done.
+        /// </summary>
         public static bool ChapterDone(int chapter, ICollection<string> done) =>
-            done != null && StepsOf(chapter).Any() && StepsOf(chapter).All(done.Contains);
+            done != null && (AllDone(chapter, done, bases: false) || AllDone(chapter, done, bases: true));
+
+        private static bool AllDone(int chapter, ICollection<string> done, bool bases) =>
+            StepsOf(chapter, bases).Any() && StepsOf(chapter, bases).All(done.Contains);
 
         /// <summary>
         /// The furthest chapter finished with none unfinished before it, the path's four included: 0 to <see cref="LastChapter"/>.

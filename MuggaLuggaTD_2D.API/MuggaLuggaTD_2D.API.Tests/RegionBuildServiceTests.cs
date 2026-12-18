@@ -40,11 +40,11 @@ public class RegionBuildServiceTests : IDisposable
         return region;
     }
 
-    private async Task RealmAsync(WorldRegionData? region = null, int goods = 1000)
+    private async Task RealmAsync(WorldRegionData? region = null, int goods = 1000, WorldRegionData? also = null)
     {
         region ??= Land();
         _realm = (await _db.AddInstanceAsync("owner-" + Guid.NewGuid().ToString("N"), "Owner")).Id;
-        await _db.AddWorldAsync(_realm, TestWorld.Blob(region));
+        await _db.AddWorldAsync(_realm, also == null ? TestWorld.Blob(region) : TestWorld.Blob(region, also));
         _open = OpenSquares(region);
         if (goods > 0) await GiveAsync(_db, goods);
     }
@@ -352,6 +352,49 @@ public class RegionBuildServiceTests : IDisposable
 
         await new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance).RegenerateWorldAsync(_realm);
         Assert.Empty(await _db.RegionBuilds.ToListAsync());
+    }
+
+    // ------------------------------------------------ the long road (R6)
+
+    private async Task<string[]> RoadAsync() =>
+        (await _db.FirstStepsProgress.AsNoTracking().SingleOrDefaultAsync(p => p.GameInstanceId == _realm && p.UserId == Player))?.RoadKeys.ToArray() ?? [];
+
+    [Fact]
+    public async Task AWallAndATower_AreRememberedOnTheRoad_WhenTakenDownAgain()
+    {
+        await RealmAsync();
+        await PlaceAsync(At(BuildKind.Palisade, 0));
+        Assert.Empty(await RoadAsync());
+        var both = await PlaceAsync(At(BuildKind.ArcherTower, 1));
+        Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
+
+        Assert.True((await Builds.TakeDownAsync(_realm, Player, "r1", both.Pieces.Select(p => p.Id).ToArray())).Succeeded);
+        Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
+    }
+
+    [Fact]
+    public async Task WallsFromBeforeTheSteps_CountAtTheNextOrder_EvenOneThatTakesThemDown()
+    {
+        await RealmAsync();
+        var placed = await PlaceAsync(At(BuildKind.Palisade, 0), At(BuildKind.ArcherTower, 1));
+        _db.FirstStepsProgress.RemoveRange(_db.FirstStepsProgress);
+        await _db.SaveChangesAsync();
+
+        Assert.True((await Builds.TakeDownAsync(_realm, Player, "r1", new[] { placed.Pieces[0].Id })).Succeeded);
+        Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
+    }
+
+    [Fact]
+    public async Task AWallHere_AndATowerThere_IsNotAWallAndATower()
+    {
+        var other = TestWorld.OwnedBy(Player, "r2", tier: 1);
+        other.RuleSet = WorldRuleSets.Bases;
+        await RealmAsync(also: other);
+
+        await PlaceAsync(At(BuildKind.Palisade, 0));
+        var spot = OpenSquares(other)[0];
+        Assert.True((await Builds.PlaceAsync(_realm, Player, "r2", new[] { new PlacePiece(BuildKind.ArcherTower, spot.X, spot.Y, false) })).Succeeded);
+        Assert.Empty(await RoadAsync());
     }
 
     // ------------------------------------------------ at once
