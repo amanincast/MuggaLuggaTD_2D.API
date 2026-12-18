@@ -74,7 +74,9 @@ public static class RoadRecord
         bool Missing(params string[] steps) => steps.Any(s => !recorded.Contains(s));
 
         if (Missing(RoadRules.Land)) facts.Land = Land(userId, recorded, regions);
-        if (Missing(RoadRules.Fortify))
+        bool bases = WorldRuleSets.IsBases(regions.FirstOrDefault());
+        if (bases) facts.Founded = RoadRules.HasFounded(userId, regions);
+        else if (Missing(RoadRules.Fortify))
             facts.Fortified = await context.RegionFortifications.AnyAsync(f => f.GameInstanceId == realm && f.UserId == userId);
         if (Missing(RoadRules.Patrol))
             facts.Patrolled = await context.PlayerParties.AnyAsync(p =>
@@ -122,10 +124,11 @@ public static class RoadRecord
         IReadOnlyList<WorldRegionData> regions)
     {
         var finished = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool bases = WorldRuleSets.IsBases(regions.FirstOrDefault());
         foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
         {
             var path = PathOf(row);
-            var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList()) == null ? null
+            var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList(), bases) == null ? null
                 : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
             finished[row.UserId] = RoadRules.Finished(path, RoadRules.Done(row.RoadKeys, facts));
         }
