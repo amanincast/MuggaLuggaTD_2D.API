@@ -709,6 +709,8 @@ public class SeasonScoreService
         // Workers, the board and the goods go with the map (Mike, 2026-10-01): hire again.
         await HiringService.ResetRealmAsync(_context, instance.Id, inFull);
         await FortifyService.ResetRealmAsync(_context, instance.Id);
+        // Hunts open places of the old map (bases B3b).
+        await HuntService.ResetRealmAsync(_context, instance.Id);
         // The new map seats its factions anew, at full strength.
         await FactionService.ResetRealmAsync(_context, instance.Id);
         // Rifts open in the old map's regions; an invasion lasts until the season ends (Invasions Q6).
@@ -1075,15 +1077,7 @@ public class SeasonScoreService
         return row == null ? null : JsonNode.Parse(row.GameData);
     }
 
-    private async Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds)
-    {
-        var users = await _context.Users
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.UserName, u.DisplayName })
-            .ToListAsync();
-
-        return users.ToDictionary(u => u.Id, u => PlayerNames.Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
-    }
+    private Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds) => PlayerNames.OfAsync(_context, userIds);
 
     private static string? Trim64(string? text) => text == null ? null : Cut(text, 64);
 

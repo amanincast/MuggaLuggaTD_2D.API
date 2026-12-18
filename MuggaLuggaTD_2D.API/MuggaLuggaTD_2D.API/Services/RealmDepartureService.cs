@@ -151,6 +151,8 @@ public class RealmDepartureService
         // Or they would come back as a new player at their old depth.
         _context.PlayerDelves.RemoveRange(_context.PlayerDelves.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Their road with them (the regions cascade from the traveller, but say so: not every store cascades what it hasn't loaded).
+        // A road walked takes its banner off the realm's star map (#20): told once the leaving is saved.
+        bool hadRoad = await _context.RiftbornTravellers.AnyAsync(t => t.GameInstanceId == id && t.UserId == userId && t.Road > 0);
         _context.RiftbornRegions.RemoveRange(_context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == id && r.Traveller.UserId == userId));
         _context.RiftbornTravellers.RemoveRange(_context.RiftbornTravellers.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.AutoFightReports.RemoveRange(_context.AutoFightReports.Where(r => r.GameInstanceId == id && r.UserId == userId));
@@ -175,12 +177,14 @@ public class RealmDepartureService
         _context.RegionFortifications.RemoveRange(_context.RegionFortifications.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Their land's went with the land above; this is for a row an older server left.
         _context.RegionBuilds.RemoveRange(_context.RegionBuilds.Where(r => r.GameInstanceId == id && r.OwnerUserId == userId));
+        _context.RegionHunts.RemoveRange(_context.RegionHunts.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.HiredCharacters.RemoveRange(_context.HiredCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.TreasureMaps.RemoveRange(_context.TreasureMaps.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Last, the membership itself: from here they are no longer in the realm.
         _context.PlayerGameData.RemoveRange(_context.PlayerGameData.Where(r => r.GameInstanceId == id && r.UserId == userId));
 
         await _context.SaveChangesAsync();
+        if (hadRoad) await RiftbornWorldService.TellStarAsync(_context, _hub, id, await RiftbornWorldService.SeasonAsync(_context, id));
 
         if (_gold != null)
         {

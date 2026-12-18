@@ -100,6 +100,8 @@ public partial class WorldPveService
 
         if (!await RiftbornWorldService.IsOpenAsync(_context, gameInstanceId, userId))
             return (new PveOutcome(PveError.NotPveTarget, "The Riftborn's world is not open to you: pass the trial at its gate first."), Guid.Empty, null);
+        // A road given by this begin is told to the realm only by a path that saves it (#20): a refusal below drops it unsaved.
+        bool given = await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: false) == 0;
         int mine = await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: true);
         if (mine != road)
             return (new PveOutcome(PveError.NotPveTarget, "That road is not yours. Each player walks the road they were given."), Guid.Empty, null);
@@ -141,6 +143,7 @@ public partial class WorldPveService
         if (why != null || here == null)
         {
             await _context.SaveChangesAsync();   // the losses found stand, whatever is refused now
+            if (given) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
             return (new PveOutcome(PveError.NotPveTarget, why ?? "That land is not open to you yet."), Guid.Empty, null);
         }
 
@@ -172,6 +175,7 @@ public partial class WorldPveService
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
+        if (given) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
 
         _logger.LogInformation("Road fight at {Site} opened by {User} with {Company} (run {RunId}, level {Level}, step {Step}, eased {Eased}, {Type}, refill {Refill}).",
             request.SiteId, userId, company.Name, run.Id, fight.Encounter.Level, here.Step, eased, fight.Type, here.Refill);
@@ -283,14 +287,17 @@ public partial class WorldPveService
         var plans = RoadPlansOf(row);
         plans.Remove(data.Place);
         row.DropsJson = plans.Count == 0 ? null : JsonSerializer.Serialize(plans, DropJson);
-        bool lordFell = data.Place == RiftbornWorldRules.SeatIndex, nextOpened = false;
+        bool lordFell = data.Place == RiftbornWorldRules.SeatIndex, nextOpened = false, firstFreed = false;
         if (lordFell)
         {
             row.LordFellAt = now;
-            nextOpened = row.FirstFreedAt == null && data.Region < RiftbornWorldRules.RegionsPerRoad;
+            firstFreed = row.FirstFreedAt == null;
+            nextOpened = firstFreed && data.Region < RiftbornWorldRules.RegionsPerRoad;
             row.FirstFreedAt ??= now;
         }
         await _context.SaveChangesAsync();
+        // The first freeing moves the player's banner on the star (#20), the last region's too; a refill freed again does not.
+        if (firstFreed) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
 
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
 

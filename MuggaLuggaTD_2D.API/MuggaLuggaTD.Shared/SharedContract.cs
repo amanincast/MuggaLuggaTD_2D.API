@@ -477,10 +477,12 @@ namespace MuggaLuggaTD.Shared
         //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
         // 2.35.0 - The Riftborn's roads (riftborn-world step 3b, next-direction #19): a player's road, its places fought from abroad,
         //   freed, refilled a step stronger and eased by losses (RiftbornWorldRules road section); RiftEncounterDto.Step.
-        // 2.37.0 - The new map (bases B2, next-direction #46): in a bases world the middle 19 regions are uninhabitable
+        // 2.36.0 - Hunts from the village (bases B3b, next-direction #37): HuntRules, UnrestRules.IsOpen. In a bases realm a cleansed
+        //   region's caves, ruins, camps and portals stand closed but to the player's own open hunts. Every other realm is unchanged.
+        // 2.38.0 - The new map (bases B2, next-direction #46): in a bases world the middle 19 regions are uninhabitable
         //   (WorldRuleSets.IsInhabitable): tiers 4/3 there, 1-2 round the seats, 3 on the rim; no horde, keep, village, seat or
         //   faction in the middle, and an eruption there only surges; Great Rifts and champions lean to it; no heartland premium.
-        //   Every set-1 world is unchanged. (2.36.0 is bases B3b, next-direction #37.)
-        public const string Version = "2.37.0";
+        //   Every set-1 world is unchanged. (2.37.0 is bases B6, next-direction #40.) Hunts' places in the middle stay open: it is not cleansed land.
+        public const string Version = "2.38.0";
     }
 }

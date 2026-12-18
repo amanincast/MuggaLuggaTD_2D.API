@@ -215,6 +215,20 @@ public class BasesMapTests : IDisposable
     }
 
     [Fact]
+    public void Its_places_stay_open_without_a_hunt()
+    {
+        // Cleansed bases land is clear but to your own hunts (B3b); the middle is never cleansed land.
+        var middle = Middle();
+        var cave = RegionGenerator.Generate(middle).Sites.First(s => s.Type == LocationType.Dungeon);
+        Assert.True(UnrestRules.IsOpen(middle, cave, new List<string>()));
+
+        var held = TestWorld.Region("r9", q: 4, r: 0, tier: 1, ownership: LocationOwnership.Player, ownerUserId: TestIds.Player);
+        held.RuleSet = WorldRuleSets.Bases;
+        var heldCave = RegionGenerator.Generate(held).Sites.First(s => s.Type == LocationType.Dungeon);
+        Assert.False(UnrestRules.IsOpen(held, heldCave, new List<string>()));
+    }
+
+    [Fact]
     public void Its_refusal_is_in_words()
     {
         Assert.Equal(WorldRuleSets.UninhabitableWords, WorldRuleSets.WhyUninhabitable(Middle()));

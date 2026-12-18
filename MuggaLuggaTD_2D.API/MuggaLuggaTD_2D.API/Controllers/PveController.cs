@@ -98,8 +98,9 @@ public class PveController : ControllerBase
                 $"materials={drops.Where(d => d.Item == null).Sum(d => d.Quantity)} " +
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
         // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
-        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches);
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches));
+        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches, userId);
+        var huntLevel = await _pve.HuntLevelOfAsync(runId);
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches, huntLevel));
     }
 
     /// <summary>Opens the run its site's kind calls for. A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.</summary>
@@ -368,7 +369,7 @@ public class PveController : ControllerBase
         PveError.WorldNotFound or PveError.LocationNotFound or PveError.RunNotFound
             => NotFound(new { message = outcome.Message }),
         PveError.ContractMismatch or PveError.RunAlreadyClaimed or PveError.FightersUnavailable or PveError.NoCompanyThere
-            or PveError.SiteLocked or PveError.NotEnoughMaterials or PveError.CoopFight
+            or PveError.SiteLocked or PveError.NotEnoughMaterials or PveError.CoopFight or PveError.SiteClosed
             => Conflict(new { message = outcome.Message }),
         _ => BadRequest(new { message = outcome.Message })
     };
