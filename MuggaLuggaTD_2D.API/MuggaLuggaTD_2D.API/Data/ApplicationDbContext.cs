@@ -49,6 +49,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<HiringState> HiringStates => Set<HiringState>();
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
     public DbSet<RegionBuild> RegionBuilds => Set<RegionBuild>();
+    public DbSet<RegionHunt> RegionHunts => Set<RegionHunt>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
@@ -562,6 +563,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.RegionId }).IsUnique();
             entity.HasIndex(e => e.ShowAt).HasFilter("\"ShowAt\" IS NOT NULL");
+        });
+
+        // A player's hunts in a region: three slots, never two on one place.
+        builder.Entity<RegionHunt>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.Slot }).IsUnique();
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.SiteId }).IsUnique().HasFilter("\"SiteId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.GameInstanceId, e.RegionId });
         });
 
         // Configure RegionFortification (the sweep looks for works under way that are due)

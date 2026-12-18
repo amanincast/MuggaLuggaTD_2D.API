@@ -71,6 +71,7 @@ public class WorldProvisioningService
 
         // Nothing built on an older map stands on this one.
         await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
+        await HuntService.ResetRealmAsync(_context, gameInstanceId);
 
         var world = await GenerateWorldAsync(gameInstanceId, ruleSet ?? _ruleSet);
         var json = world.ToJsonString();
@@ -115,6 +116,7 @@ public class WorldProvisioningService
     public async Task<WorldViewGameData> RegenerateWorldAsync(Guid gameInstanceId)
     {
         await RegionBuildService.ResetRealmAsync(_context, gameInstanceId);
+        await HuntService.ResetRealmAsync(_context, gameInstanceId);
         var world = await GenerateWorldAsync(gameInstanceId, _ruleSet);
         var json = world.ToJsonString();
         int season = await SeasonOfAsync(gameInstanceId);
@@ -220,6 +222,8 @@ public class WorldProvisioningService
         foreach (var region in regions)
         {
             if (region == null) continue;
+            // Never in the wild middle of a bases world, even when the band is full (bases §3).
+            if (!WorldRuleSets.IsInhabitable(WorldRegionBlob.ReadRegion(region))) continue;
             if ((LocationOwnership)(region["Ownership"]?.GetValue<int>() ?? 0) != LocationOwnership.Neutral) continue;
 
             var hex = new HexCoord(
@@ -263,8 +267,8 @@ public class WorldProvisioningService
         // The season is folded into the seed so a realm that resets gets a genuinely new map
         // rather than the same one it just finished, which would make a reset a memory wipe.
         int seed = SeedFor(gameInstanceId, instance?.SeasonNumber ?? 1);
-        var regions = WorldMapGenerator.Generate(seed, seats);
-        foreach (var region in regions) region.RuleSet = ruleSet;
+        // The rule set goes in, not on afterwards: a bases world lays out its tiers, seats and factions its own way (bases §3).
+        var regions = WorldMapGenerator.Generate(seed, seats, ruleSet: ruleSet);
         // Every seat starts overrun, in every season (Reclaiming, Mike 2026-11-10: "the same even when a new season
         // starts"). The ramp starts at the player's level, so a returning roster still has a fight on its hands.
         foreach (var capital in regions.Where(r => r.IsCapital && !string.IsNullOrEmpty(r.OwnerUserId)))

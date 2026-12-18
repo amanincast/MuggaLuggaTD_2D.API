@@ -580,7 +580,9 @@ public class AutoFightService
                 }
                 Arrive(party, at);
                 // Arriving at a site to fight starts the fight; arriving to patrol starts the patrol at the next decision.
-                if (party.AutoOrder == AutoOrder.Roam && FindSite(day, party.AutoTargetSiteId) is SiteSpec site && site.IsFightable)
+                // A place that went quiet while it marched (its land cleansed, bases B3b) is not fought.
+                if (party.AutoOrder == AutoOrder.Roam && FindSite(day, party.AutoTargetSiteId) is SiteSpec site && site.IsFightable
+                    && day.Regions.TryGetValue(SiteSpec.RegionIdOf(site.SiteId), out var siteRegion) && UnrestRules.IsOpen(siteRegion, site, null))
                     BeginFight(party, day, site, at);
                 break;
 
@@ -643,7 +645,9 @@ public class AutoFightService
         // Roam: the next site in its own rotation.
         var plans = new Dictionary<string, RoutePlan?>(StringComparer.Ordinal);
         var candidates = new List<AutoFightCandidate>();
-        foreach (var site in layout.Sites.Where(s => s.IsFightable))
+        // Cleansed land in a bases realm stands clear (bases B3b): auto fights only where the horde holds, until GUARD (B3d).
+        // A hunt is the player's own, never a company's lap.
+        foreach (var site in layout.Sites.Where(s => s.IsFightable && UnrestRules.IsOpen(region, s, null)))
         {
             var plan = string.Equals(site.SiteId, party.SiteId, StringComparison.Ordinal) ? null : PlanTo(party, day, site, t);
             if (plan == null && !string.Equals(site.SiteId, party.SiteId, StringComparison.Ordinal)) continue;

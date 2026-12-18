@@ -59,7 +59,7 @@ public partial class WorldPveService
     /// null when none was kept), so a site's re-begin keeps pricing at the level its drops came from.
     /// </summary>
     private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
-        string siteId, DateTime now)
+        string siteId, DateTime now, DateTime? startedFrom = null)
     {
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null)
@@ -67,7 +67,7 @@ public partial class WorldPveService
         if (open.Count == 0) return (null, null);
         _context.PveRuns.RemoveRange(open);
         var carried = open
-            .Where(r => now - r.StartedAt <= RunExpiry)
+            .Where(r => now - r.StartedAt <= RunExpiry && (startedFrom == null || r.StartedAt >= startedFrom))
             .OrderByDescending(r => r.StartedAt)
             .Select(r => (Plan: DropsOf(r), r.FightLevel))
             .FirstOrDefault(c => c.Plan != null);

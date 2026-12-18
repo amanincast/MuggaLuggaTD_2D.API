@@ -44,7 +44,9 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// </summary>
     PvePayDto? Pay = null,
     /// <summary>The Warlord of the Marches (long-road §5.2): the fight at his camp.</summary>
-    MarchesEncounterDto? Marches = null);
+    MarchesEncounterDto? Marches = null,
+    /// <summary>A hunt's fight (bases B3b): the level it is fought at, not its place's. Null for any other run.</summary>
+    int? HuntLevel = null);
 
 /// <summary>
 /// The Warlord of the Marches' fight: the region his camp is in, the level he is fought at, how far he has eased, and the key his
@@ -205,7 +207,7 @@ public record RiftEncounterDto(
 
 /// <summary>
 /// A road place of the Riftborn's world won (2.35.0): which, what is free in its region now (bits), whether that was its lord,
-/// whether his fall opened the next region, and when the region fills again. Since 2.38.0 (§8), what else the win brought: the
+/// whether his fall opened the next region, and when the region fills again. Since 2.40.0 (§8), what else the win brought: the
 /// lord's influenced piece and the first freeing's chest (ids of pieces in the claim's Items) and season points.
 /// </summary>
 public record RiftbornRoadWinDto(int Region, int Place, int Freed, bool LordFell, bool NextOpened, DateTime? RefillsAt,

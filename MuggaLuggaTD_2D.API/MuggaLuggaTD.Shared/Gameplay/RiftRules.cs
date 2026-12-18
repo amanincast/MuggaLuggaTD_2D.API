@@ -280,6 +280,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>A candidate bordering a player's region is this many times as likely.</summary>
         public const int BordersPlayerWeight = 3;
 
+        /// <summary>A candidate in the wild middle of a bases world is this many times as likely again (bases §3).</summary>
+        public const int UninhabitableWeight = 3;
+
         /// <summary>
         /// Where a Great Rift may open: land of <see cref="GreatLeastTier"/> or higher that is not a capital nor next to one,
         /// weighted toward land that borders a player. With no such land there is no Great Rift.
@@ -295,7 +298,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 !FactionStrengthRules.Holds(FactionId.Riftborn, r));
 
             return pool
-                .Select(r => (r, held.Any(h => HexCoord.Distance(h, r.Hex) == 1) ? BordersPlayerWeight : 1))
+                .Select(r => (r, (held.Any(h => HexCoord.Distance(h, r.Hex) == 1) ? BordersPlayerWeight : 1)
+                                 * (WorldRuleSets.IsInhabitable(r) ? 1 : UninhabitableWeight)))
                 .ToList();
         }
 
@@ -741,6 +745,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (region == null) return RiftEruption.None;
             if (landErupted >= EruptionLandCap || FactionStrengthRules.Holds(FactionId.Riftborn, region)) return RiftEruption.Surged;
+            // The wild middle of a bases world is nobody's, the Riftborn's neither (bases §3): there it only surges.
+            if (!WorldRuleSets.IsInhabitable(region)) return RiftEruption.Surged;
 
             bool player = region.Ownership == LocationOwnership.Player && !string.IsNullOrEmpty(region.OwnerUserId);
             bool faction = FactionStrengthRules.IsFaction(region.Faction) && string.IsNullOrEmpty(region.OwnerUserId);

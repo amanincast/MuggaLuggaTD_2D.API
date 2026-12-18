@@ -179,7 +179,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 .ToList();
             if (land.Count == 0) return path;
 
-            var middle = land.Where(r => HexCoord.Distance(new HexCoord(0, 0), r.Hex) <= StartRing).ToList();
+            // A bases world keeps its champions in the wild middle nobody holds (bases §3); every other world, within StartRing.
+            bool bases = land.Any(WorldRuleSets.IsBases);
+            var middle = bases
+                ? land.Where(r => !WorldRuleSets.IsInhabitable(r)).ToList()
+                : land.Where(r => HexCoord.Distance(new HexCoord(0, 0), r.Hex) <= StartRing).ToList();
             var pool = middle.Count > 0 ? middle : land;
             var random = RandomFor(realmId, slot, "walk");
             var here = pool[random.Next(pool.Count)];
@@ -193,6 +197,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     .OrderBy(r => r.RegionId, StringComparer.Ordinal).ToList();
                 var onward = next.Where(r => r != previous).ToList();
                 var choices = onward.Count > 0 ? onward : next;
+                if (bases && choices.Any(r => !WorldRuleSets.IsInhabitable(r)))
+                    choices = choices.Where(r => !WorldRuleSets.IsInhabitable(r)).ToList();
                 if (choices.Count > 0)
                 {
                     previous = here;

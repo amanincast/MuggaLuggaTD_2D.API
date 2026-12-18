@@ -147,7 +147,7 @@ namespace MuggaLuggaTD.Shared.World
         /// </summary>
         public static IReadOnlyList<FactionId> DrawCast(int worldSeed, IEnumerable<WorldRegionData> regions)
         {
-            var hard = (regions ?? Enumerable.Empty<WorldRegionData>()).Where(r => r != null && r.Tier >= 3).ToList();
+            var hard = (regions ?? Enumerable.Empty<WorldRegionData>()).Where(r => r != null && r.Tier >= 3 && WorldRuleSets.IsInhabitable(r)).ToList();
             int Weight(FactionInfo f) => 1 + hard.Count(r => f.HomeBiomes.Contains(r.Biome));
 
             var pool = All.Where(f => f.Seatable).ToList();

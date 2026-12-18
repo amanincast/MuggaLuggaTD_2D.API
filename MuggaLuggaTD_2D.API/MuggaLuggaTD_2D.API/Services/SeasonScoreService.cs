@@ -710,6 +710,8 @@ public class SeasonScoreService
         // Workers, the board and the goods go with the map (Mike, 2026-10-01): hire again.
         await HiringService.ResetRealmAsync(_context, instance.Id, inFull);
         await FortifyService.ResetRealmAsync(_context, instance.Id);
+        // Hunts open places of the old map (bases B3b).
+        await HuntService.ResetRealmAsync(_context, instance.Id);
         // The new map seats its factions anew, at full strength.
         await FactionService.ResetRealmAsync(_context, instance.Id);
         // Rifts open in the old map's regions; an invasion lasts until the season ends (Invasions Q6).
