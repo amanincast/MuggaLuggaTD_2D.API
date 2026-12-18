@@ -303,21 +303,23 @@ public class RegionBuildServiceTests : IDisposable
     // ------------------------------------------------ where it ends
 
     [Fact]
-    public async Task ACapturedBase_StandsAsItIs_WithNothingToSell_AndTheLeastOfKeeps()
+    public async Task ACapturedRegion_IsBare_AndItsNewHolderBuildsTheirOwn()
     {
         await RealmAsync();
         await PlaceAsync(At(BuildKind.ArcherTower, 0), At(BuildKind.ArcherTower, 1));
-        await Builds.RaiseAsync(_realm, Player, "r1", 2);
 
         await ChangeMapAsync(r => WorldRegionBlob.CaptureWrecked(r, Rival, "Rival", _now));
 
         var region = await RegionAsync();
-        Assert.Equal((1, 150), (region.Entrenchment, region.Built));
-        var theirs = (await Builds.ReadAsync(_realm, Rival, "r1")).Response!.Pieces;
-        Assert.Equal(new[] { 0, 0 }, theirs.Select(p => p.RaisingTo));
-        Assert.All(theirs, p => Assert.Empty(p.Paid!));
-        Assert.Equal(Rival, (await _db.RegionBuilds.SingleAsync()).OwnerUserId);
-        Assert.Empty((await Builds.TakeDownAsync(_realm, Rival, "r1", new[] { 1 })).Response!.Returned);
+        Assert.Equal((1, 0), (region.Entrenchment, region.Built));
+        Assert.Null(region.Works);
+        Assert.Null(region.Halls);
+        Assert.False(await _db.RegionBuilds.AnyAsync(b => b.GameInstanceId == _realm));
+        Assert.Empty((await Builds.ReadAsync(_realm, Rival, "r1")).Response!.Pieces);
+
+        // Taken back, the first holder starts over too.
+        await ChangeMapAsync(r => WorldRegionBlob.CaptureWrecked(r, Player, "Player", _now));
+        Assert.Empty((await Builds.ReadAsync(_realm, Player, "r1")).Response!.Pieces);
     }
 
     [Fact]

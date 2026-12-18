@@ -70,6 +70,9 @@ public class TavernService
     /// <summary>Records the starter piece; optional so tests can build this without it.</summary>
     private readonly ItemLedgerService? _items;
 
+    /// <summary>The time the roster's barracks are read at; tests move it.</summary>
+    public Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
+
     public TavernService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -252,7 +255,7 @@ public class TavernService
     /// </summary>
     public record RosterStanding(
         int Used, int Cap, int RegionsHeld, int FromTerritory, int Purchased,
-        long NextSlotCostGold, bool CanBuyAnother)
+        long NextSlotCostGold, bool CanBuyAnother, int FromBarracks = 0)
     {
         public bool HasRoom => Used < Cap;
     }
@@ -272,17 +275,20 @@ public class TavernService
             t => t.GameInstanceId == gameInstanceId && t.UserId == userId);
 
         int purchased = state?.PurchasedRosterSlots ?? 0;
-        int regionsHeld = RosterCapRules.RegionsHeldBy(
-            userId, WorldRegionBlob.ReadAllRegions(await LoadWorldAsync(gameInstanceId)));
+        var regions = WorldRegionBlob.ReadAllRegions(await LoadWorldAsync(gameInstanceId));
+        int regionsHeld = RosterCapRules.RegionsHeldBy(userId, regions);
+        // A bases realm's fourth source: the barracks on land the player holds (B9a). Always 0 elsewhere.
+        int barracks = HallRules.BarracksRoom(userId, regions, Clock());
 
         return new RosterStanding(
             await RosterCountAsync(gameInstanceId, userId),
-            RosterCapRules.CapFor(regionsHeld, purchased),
+            RosterCapRules.CapFor(regionsHeld, purchased, barracks),
             regionsHeld,
             RosterCapRules.FromTerritory(regionsHeld),
             purchased,
             RosterCapRules.SlotCostFor(purchased),
-            RosterCapRules.CanBuyAnother(purchased));
+            RosterCapRules.CanBuyAnother(purchased),
+            barracks);
     }
 
     /// <summary>
@@ -335,6 +341,10 @@ public class TavernService
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
 
+        // Never fewer than the records: a save is the client's word, and behind a hire until the game next writes it.
+        int hires = await _context.HiredCharacters
+            .CountAsync(h => h.GameInstanceId == gameInstanceId && h.UserId == userId);
+
         if (save != null)
         {
             try
@@ -342,7 +352,7 @@ public class TavernService
                 if (JsonNode.Parse(save.GameData) is JsonObject root &&
                     root["Characters"] is JsonArray characters)
                 {
-                    return characters.Count;
+                    return Math.Max(characters.Count, hires);
                 }
             }
             catch (System.Text.Json.JsonException)
@@ -351,9 +361,6 @@ public class TavernService
                 // which is the conservative direction.
             }
         }
-
-        int hires = await _context.HiredCharacters
-            .CountAsync(h => h.GameInstanceId == gameInstanceId && h.UserId == userId);
 
         // A new player's starters are hires now (ClaimStartersAsync), so the records are the whole roster.
         return hires;
@@ -474,7 +481,8 @@ public class TavernService
     /// </summary>
     public Task<(TavernOutcome Outcome, HiredCharacter? Hired)> HireAsync(
         Guid gameInstanceId, string userId, int slot)
-        => Concurrency.TransactionAsync(_context, () => HireCoreAsync(gameInstanceId, userId, slot));
+        // In turn with the realm's changes: a barracks coming down meanwhile must see this hero, and this the barracks gone (bases §5.3).
+        => RealmLock.QueueAsync(_context, gameInstanceId, () => HireCoreAsync(gameInstanceId, userId, slot));
 
     private async Task<(TavernOutcome Outcome, HiredCharacter? Hired)> HireCoreAsync(
         Guid gameInstanceId, string userId, int slot)

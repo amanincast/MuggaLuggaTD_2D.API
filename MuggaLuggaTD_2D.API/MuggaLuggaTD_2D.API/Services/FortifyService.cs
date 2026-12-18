@@ -88,7 +88,10 @@ public class FortifyService
         if (_hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
 
         int toLevel = region.Entrenchment + 1;
-        var bill = FortifyRules.CostFor(toLevel, region.Tier);
+        // Raising the Keep is building (bases B9a): the cost study takes its share off.
+        double discount = WorldRuleSets.IsBases(region)
+            ? HallRules.CostDiscount(userId, WorldRegionBlob.ReadAllRegions(world), Clock()) : 0;
+        var bill = FortifyRules.CostFor(toLevel, region.Tier, discount);
         var paid = await _wallet.SpendAsync(gameInstanceId, userId,
             bill.Select(b => new MaterialGrant { MaterialName = b.Good, Quantity = b.Quantity }).ToList(),
             $"fortify region={regionId} to={toLevel}");

@@ -24,7 +24,7 @@ public class RegionBuild : IRevisioned
     [MaxLength(32)]
     public string RegionId { get; set; } = string.Empty;
 
-    /// <summary>Whose pieces they are, and who paid for them: what is captured counts as paid by nobody.</summary>
+    /// <summary>Whose pieces they are, and who paid for them. They end with that player's hold on the land.</summary>
     [Required]
     [MaxLength(450)]
     public string OwnerUserId { get; set; } = string.Empty;

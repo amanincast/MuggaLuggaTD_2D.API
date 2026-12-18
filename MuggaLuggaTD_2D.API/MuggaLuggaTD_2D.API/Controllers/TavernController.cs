@@ -245,7 +245,8 @@ public class TavernController : ControllerBase
             standing.Purchased,
             RosterCapRules.MaximumPurchasedSlots,
             standing.NextSlotCostGold,
-            standing.CanBuyAnother);
+            standing.CanBuyAnother,
+            standing.FromBarracks);
 
     private static TavernLureState ToLureState(Models.TavernLure lure)
         => new(
