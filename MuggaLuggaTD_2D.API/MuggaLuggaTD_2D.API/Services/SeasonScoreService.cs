@@ -262,8 +262,9 @@ public class SeasonScoreService
         var crowns = await CrownsAsync(members);
         var wardens = await RiftService.WardensAsync(_context, gameInstanceId, instance.SeasonNumber);
         // The road (long road §7): how far each player has come here this season, and last season for the title.
-        var chapters = await RoadRecord.RecordedAsync(_context, gameInstanceId);
+        var chapters = await RoadRecord.RecordedAsync(_context, gameInstanceId, members);
         int lastSeason = instance.SeasonNumber - 1;
+        // Not read while chapter X does not exist (R7): nobody can hold the title yet.
         var lastRoad = RoadRules.LastChapter < RoadRules.HeraldChapter ? new Dictionary<string, int?>() : await _context.SeasonResults.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == lastSeason && r.RoadChapter != null)
             .GroupBy(r => r.UserId).Select(g => new { g.Key, Chapter = g.Max(r => r.RoadChapter) })

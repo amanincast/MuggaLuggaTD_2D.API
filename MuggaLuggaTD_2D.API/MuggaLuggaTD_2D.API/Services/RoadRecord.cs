@@ -141,10 +141,11 @@ public static class RoadRecord
     /// The chapter each player of the realm has finished this season by the record alone, for the standings: no read of the
     /// realm per player, so it may lag the last deed until the player's own path is read (the bar does, on every screen).
     /// </summary>
-    public static async Task<Dictionary<string, int>> RecordedAsync(ApplicationDbContext context, Guid realm)
+    public static async Task<Dictionary<string, int>> RecordedAsync(ApplicationDbContext context, Guid realm, IReadOnlyCollection<string> members)
     {
         var finished = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
+        foreach (var row in await context.FirstStepsProgress.AsNoTracking()
+                     .Where(p => p.GameInstanceId == realm && members.Contains(p.UserId)).ToListAsync())
             finished[row.UserId] = RoadRules.Finished(PathOf(row), RoadRules.Done(row.RoadKeys, null));
         return finished;
     }
