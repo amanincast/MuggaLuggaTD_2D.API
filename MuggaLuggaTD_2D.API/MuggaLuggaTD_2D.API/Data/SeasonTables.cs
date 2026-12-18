@@ -71,6 +71,7 @@ public static class SeasonTables
         [typeof(RiftContract)] = (SeasonFate.EveryClose, ""),
         [typeof(PlayerDelve)] = (SeasonFate.EveryClose, ""),
         [typeof(RiftbornTraveller)] = (SeasonFate.EveryClose, "the trial is the season's"),
+        [typeof(RiftbornRegion)] = (SeasonFate.EveryClose, "the road is the season's"),
 
         [typeof(HiredCharacter)] = (SeasonFate.Kept, "who the heroes are: without it they lose signature and rarity"),
         [typeof(SeasonResult)] = (SeasonFate.Kept, "the standings and the chest, which opens at tier 1"),

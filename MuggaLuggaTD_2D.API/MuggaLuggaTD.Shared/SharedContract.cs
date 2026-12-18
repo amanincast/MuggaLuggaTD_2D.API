@@ -475,6 +475,8 @@ namespace MuggaLuggaTD.Shared
         // 2.33.0 - The Warlord of the Marches, chapter V's boss (next-direction #25; Mike 2026-12-15): MarchesRules.
         // 2.34.0 - The Riftborn's gate and its trial (riftborn-world step 2, next-direction #18): OtherWorld.Riftborn is offered,
         //   the gate's fights (RiftbornWorldRules.Gate*), LetterKind.RiftbornGate.
-        public const string Version = "2.34.0";
+        // 2.35.0 - The Riftborn's roads (riftborn-world step 3b, next-direction #19): a player's road, its places fought from abroad,
+        //   freed, refilled a step stronger and eased by losses (RiftbornWorldRules road section); RiftEncounterDto.Step.
+        public const string Version = "2.35.0";
     }
 }

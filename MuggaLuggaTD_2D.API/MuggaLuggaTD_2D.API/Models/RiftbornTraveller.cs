@@ -36,6 +36,11 @@ public class RiftbornTraveller : IRevisioned
     /// </summary>
     public string? GateDropsJson { get; set; }
 
+    /// <summary>The road (1 to 6) given at the first STEP THROUGH, the one fewest had; 0 until then (next-direction #19).</summary>
+    public int Road { get; set; }
+
+    public DateTime? RoadGivenAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Raised on every update; two racing writes cannot both land (Hardening 4).</summary>
