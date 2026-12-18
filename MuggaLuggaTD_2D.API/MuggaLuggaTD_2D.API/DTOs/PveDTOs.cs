@@ -199,7 +199,15 @@ public record RiftEncounterDto(
     /// </summary>
     string? SiteId = null,
     string? Key = null,
-    MuggaLuggaTD.Shared.World.BiomeType? Land = null);
+    MuggaLuggaTD.Shared.World.BiomeType? Land = null,
+    /// <summary>A road place of the Riftborn's world (2.35.0): the steps its region stands at, for its strength (<c>RiftbornWorldRules.StrengthOf</c>).</summary>
+    int Step = 0);
+
+/// <summary>
+/// A road place of the Riftborn's world won (2.35.0): which, what is free in its region now (bits), whether that was its lord,
+/// whether his fall opened the next region, and when the region fills again.
+/// </summary>
+public record RiftbornRoadWinDto(int Region, int Place, int Freed, bool LordFell, bool NextOpened, DateTime? RefillsAt);
 
 /// <summary>A fight of the Riftborn's trial won (2.34.0): which, every place this player has won by now (bits), and whether that is all of them.</summary>
 public record RiftbornGateWinDto(int Place, int Won, bool Passed);
@@ -308,6 +316,8 @@ public record PveClaimResponse(
     RiftWinDto? Rift = null,
     /// <summary>A fight at the Riftborn's gate (2.34.0); null for any other run.</summary>
     RiftbornGateWinDto? Gate = null,
+    /// <summary>A place on a road of the Riftborn's world (2.35.0); null for any other run.</summary>
+    RiftbornRoadWinDto? Road = null,
     /// <summary>A wanted champion's win (Active Content A); null for any other run.</summary>
     BountyWinDto? Bounty = null,
     /// <summary>Whether the realm's boon raised this clear's gold (today's goal was reached; Active Content B).</summary>

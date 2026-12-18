@@ -130,7 +130,7 @@ public class BossFightRecordTests : IDisposable
     [InlineData("cache:00000000000000000000000000000000", "cache")]
     [InlineData("world:earth:5", "delve")]
     [InlineData("world:riftborn:3", "gate")]
-    [InlineData("world:riftborn:r1-1:0", null)]
+    [InlineData("world:riftborn:r1-1:0", "road")]
     [InlineData("hordepack:r1:0", null)]
     [InlineData("ambush:abc", null)]
     public void TheFightsKind_ComesFromItsRun(string siteId, string? kind) => Assert.Equal(kind, FightKindOf(siteId));

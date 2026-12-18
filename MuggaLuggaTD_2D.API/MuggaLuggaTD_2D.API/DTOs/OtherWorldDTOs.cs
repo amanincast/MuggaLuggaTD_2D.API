@@ -13,6 +13,22 @@ public record OtherWorldDto(string World, bool Unlocked, DateTime? UnlockedAt, s
 /// </summary>
 public record RiftbornGateDto(bool Open, string? OpenedBy, DateTime? OpenedAt, string? RegionId, string Key, int Won);
 
+/// <summary>
+/// A player's road in the Riftborn's world (riftborn-world §5, 2.35.0): its number (0 until the first STEP THROUGH), the season,
+/// and its six regions from the rim in.
+/// </summary>
+public record RiftbornRoadDto(int Road, int Season, List<RiftbornRoadRegionDto> Regions);
+
+/// <summary>
+/// One region of a road as this player has it: open or not, its places free this refill (bit n is place n, the seat 0), how many
+/// steps stronger it stands, which refill it is in, when its lord first and last fell, when it fills again, and each place's level.
+/// </summary>
+public record RiftbornRoadRegionDto(int Region, string RegionId, bool Open, int Freed, int Step, int Refill, DateTime? FirstFreedAt,
+    DateTime? LordFellAt, DateTime? RefillsAt, List<int> Levels);
+
+/// <summary>Combat Debug: one region of your road: what is free, its step, and whether it fills again at the next look.</summary>
+public record RiftbornRoadDebugRequest(int Region, int Freed, int Step, bool RefillNow);
+
 /// <summary>Combat Debug: how many of the trial's fights this player has won at the gate.</summary>
 public record RiftbornGateDebugRequest(int Won);
 

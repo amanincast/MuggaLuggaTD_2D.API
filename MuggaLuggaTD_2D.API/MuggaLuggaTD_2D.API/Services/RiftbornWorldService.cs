@@ -13,7 +13,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// Great Rift has been sealed this season, read from the season's rifts and stored nowhere else. Passing it is the player's
 /// own: three fights, each won here or at a Great Rift this season. Nothing ticks.
 /// </summary>
-public class RiftbornWorldService
+public partial class RiftbornWorldService
 {
     private readonly ApplicationDbContext _context;
     private readonly ISessionLog _sessionLog;
@@ -87,8 +87,11 @@ public class RiftbornWorldService
     /// <summary>This player's row for the season, made if there is none. Only under the realm's lock, by what will write it.</summary>
     public static async Task<RiftbornTraveller> TravellerAsync(ApplicationDbContext context, Guid gameInstanceId, int season, string userId)
     {
-        var row = await context.RiftbornTravellers.FirstOrDefaultAsync(t =>
-            t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == userId);
+        // One made earlier in this unit of work and not saved yet is the one (a road given, then a begin).
+        var row = context.RiftbornTravellers.Local.FirstOrDefault(t =>
+                      t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == userId)
+                  ?? await context.RiftbornTravellers.FirstOrDefaultAsync(t =>
+                      t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == userId);
         if (row != null) return row;
         row = new RiftbornTraveller { GameInstanceId = gameInstanceId, SeasonNumber = season, UserId = userId };
         context.RiftbornTravellers.Add(row);
@@ -111,6 +114,10 @@ public class RiftbornWorldService
         });
 
     /// <summary>A season's close: every trial starts again. The caller saves.</summary>
-    public static void ResetRealm(ApplicationDbContext context, Guid gameInstanceId) =>
+    public static void ResetRealm(ApplicationDbContext context, Guid gameInstanceId)
+    {
+        // Every road with them (next-direction #19).
+        context.RiftbornRegions.RemoveRange(context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == gameInstanceId));
         context.RiftbornTravellers.RemoveRange(context.RiftbornTravellers.Where(t => t.GameInstanceId == gameInstanceId));
+    }
 }
