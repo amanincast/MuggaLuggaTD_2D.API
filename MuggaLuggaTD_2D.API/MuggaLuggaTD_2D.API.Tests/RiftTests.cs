@@ -505,6 +505,76 @@ public class RiftTests : IDisposable
         Assert.DoesNotContain(await _db.WarLog.AsNoTracking().ToListAsync(), w => w.Kind == "RiftOmen" && w.Detail == "Lesser");
     }
 
+    /// <summary>The player as a newcomer of the long road: a row of their own, arrived <paramref name="arrivedAgo"/> ago.</summary>
+    private async Task NewcomerAsync(TimeSpan arrivedAgo, bool keepsAll = false, int chaptersBefore = 0, string road = "")
+    {
+        _db.FirstStepsProgress.Add(new FirstStepsProgress
+        {
+            GameInstanceId = _realm, UserId = TestIds.Player, KeepsAll = keepsAll, ChaptersBefore = chaptersBefore, Road = road,
+        });
+        _db.SeasonScores.Add(new SeasonScore { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 1, JoinedAt = _now - arrivedAgo });
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ANewcomer_IsSparedLesserRifts_ForTheirFirstWeek()
+    {
+        await RealmAsync();
+        await NewcomerAsync(TimeSpan.FromDays(2));
+        _presence.Joined("c1", _realm, TestIds.Player);
+
+        await Rifts().AdvanceAsync(_realm);
+        Assert.Empty(await RiftsAsync(RiftKind.Lesser));
+    }
+
+    [Theory]
+    [InlineData(8, false, 0, "")]                // a week has gone by
+    [InlineData(2, true, 0, "")]                 // played before the road: nothing they had is taken away
+    [InlineData(2, false, 5, "")]                // chapter V finished in an earlier season
+    [InlineData(2, false, 0, RoadRules.Marches)] // chapter V done this season
+    public async Task ANewcomer_IsNoLongerSpared_OnceAnyWayOutHolds(int arrivedDaysAgo, bool keepsAll, int chaptersBefore, string road)
+    {
+        await RealmAsync();
+        await NewcomerAsync(TimeSpan.FromDays(arrivedDaysAgo), keepsAll, chaptersBefore, road);
+        _presence.Joined("c1", _realm, TestIds.Player);
+
+        await Rifts().AdvanceAsync(_realm);
+        Assert.Equal(TestIds.Player, Assert.Single(await RiftsAsync(RiftKind.Lesser)).TargetUserId);
+    }
+
+    [Fact]
+    public async Task ANewSeason_DoesNotSpareAnyoneAgain_TheWeekCountsFromTheirFirstArrival()
+    {
+        await RealmAsync();
+        await NewcomerAsync(TimeSpan.FromDays(2));
+        // A score from an earlier season: they first came long ago.
+        _db.SeasonScores.Add(new SeasonScore { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 0, JoinedAt = _now.AddDays(-40) });
+        await _db.SaveChangesAsync();
+        _presence.Joined("c1", _realm, TestIds.Player);
+
+        await Rifts().AdvanceAsync(_realm);
+        Assert.Single(await RiftsAsync(RiftKind.Lesser));
+    }
+
+    [Fact]
+    public void SparingANewcomer_EndsAtFourRegions_AndNeedsAKnownArrival()
+    {
+        var now = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(RiftRules.SparesNewcomer(false, 0, false, 3, now.AddDays(-6.9), now));
+        Assert.False(RiftRules.SparesNewcomer(false, 0, false, RiftRules.SparedBelowRegions, now.AddDays(-1), now));
+        Assert.False(RiftRules.SparesNewcomer(false, 0, false, 1, null, now));
+        Assert.False(RiftRules.SparesNewcomer(false, 0, false, 1, now - RiftRules.SparedFor, now));
+    }
+
+    [Fact]
+    public void ASparedPlayer_IsNeverACandidate()
+    {
+        var regions = new List<WorldRegionData> { TestWorld.OwnedBy("new", "a"), TestWorld.OwnedBy("old", "b") };
+        var ids = RiftRules.LesserCandidates(regions, new[] { "new", "old" }, Array.Empty<string>(), new HashSet<string> { "new" })
+            .Select(r => r.RegionId).ToList();
+        Assert.Equal(new[] { "b" }, ids);
+    }
+
     [Fact]
     public async Task APlayerWhoLeftHalfAnHourAgo_IsNoLongerOnline()
     {

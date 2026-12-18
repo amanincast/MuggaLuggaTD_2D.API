@@ -328,7 +328,10 @@ public partial class RiftService
             var online = _presence.SeenSince(instance.Id, now - RiftRules.OnlineWithin);
             var withRift = mine.Where(r => RiftRules.IsLive(r.Stage) && r.TargetUserId != null)
                 .Select(r => r.TargetUserId!).ToHashSet();
-            region = RiftRules.PickLesser(RiftRules.LesserCandidates(regions, online, withRift), realmId, number);
+            var candidates = RiftRules.LesserCandidates(regions, online, withRift);
+            var spared = await SparedNewcomersAsync(instance, candidates, regions, now);
+            if (spared.Count > 0) candidates = RiftRules.LesserCandidates(regions, online, withRift, spared);
+            region = RiftRules.PickLesser(candidates, realmId, number);
         }
         if (region == null) return null;
 
@@ -354,6 +357,41 @@ public partial class RiftService
 
         await AnnounceOmenAsync(rift, regions);
         return rift;
+    }
+
+    /// <summary>
+    /// Who among the owners of <paramref name="candidates"/> a Lesser Rift passes over (long road §6,
+    /// <see cref="RiftRules.SparesNewcomer"/>). Asked only once a rift is due, and only reads: never through
+    /// <c>RoadRecord.RowAsync</c>, which would make a row. A player with no row yet is not spared.
+    /// </summary>
+    private async Task<HashSet<string>> SparedNewcomersAsync(GameInstance instance, List<WorldRegionData> candidates,
+        IReadOnlyList<WorldRegionData> regions, DateTime now)
+    {
+        var spared = new HashSet<string>();
+        var owners = candidates.Select(r => r.OwnerUserId!).Distinct().ToList();
+        if (owners.Count == 0) return spared;
+
+        var rows = await _context.FirstStepsProgress.AsNoTracking()
+            .Where(p => p.GameInstanceId == instance.Id && owners.Contains(p.UserId))
+            .ToListAsync();
+        if (rows.Count == 0) return spared;
+
+        // A week from their first arrival in the realm, in any season: a new season does not spare anyone again.
+        var ids = rows.Select(r => r.UserId).ToList();
+        var arrived = await _context.SeasonScores.AsNoTracking()
+            .Where(s => s.GameInstanceId == instance.Id && ids.Contains(s.UserId) && s.JoinedAt != null)
+            .GroupBy(s => s.UserId)
+            .Select(g => new { UserId = g.Key, First = g.Min(s => s.JoinedAt) })
+            .ToDictionaryAsync(a => a.UserId, a => a.First);
+
+        foreach (var row in rows)
+        {
+            int held = regions.Count(r => RiftRules.IsPlayerHeld(r) && r.OwnerUserId == row.UserId);
+            if (RiftRules.SparesNewcomer(row.KeepsAll, row.ChaptersBefore, row.RoadKeys.Contains(RoadRules.Marches), held,
+                    arrived.TryGetValue(row.UserId, out var first) ? first : null, now))
+                spared.Add(row.UserId);
+        }
+        return spared;
     }
 
     /// <summary>
