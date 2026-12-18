@@ -37,7 +37,13 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<DateTime>(
-                name: "AwayFrom",
+                name: "UnseenFrom",
+                table: "KingdomTendings",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "UnseenUntil",
                 table: "KingdomTendings",
                 type: "timestamp with time zone",
                 nullable: true);
@@ -63,7 +69,11 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 table: "AutoFightReports");
 
             migrationBuilder.DropColumn(
-                name: "AwayFrom",
+                name: "UnseenFrom",
+                table: "KingdomTendings");
+
+            migrationBuilder.DropColumn(
+                name: "UnseenUntil",
                 table: "KingdomTendings");
         }
     }

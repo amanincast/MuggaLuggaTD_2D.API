@@ -397,12 +397,15 @@ public class RegionTendingService
             var stale = now.AddSeconds(-30);
             // Back after being away: a new stretch online begins now.
             var away = now - TroubleRules.OnlineFor;
+            // And after too long, for what guards are paid: the stretch is kept (KingdomTending.IsPaidAt).
+            var unseen = now - GuardRules.PaidWhileAway;
             if (context.Database.IsRelational())
             {
                 int done = await context.KingdomTendings
                     .Where(k => k.GameInstanceId == realm && k.UserId == userId && (k.LastSeenAt == null || k.LastSeenAt < stale))
                     .ExecuteUpdateAsync(s => s
-                        .SetProperty(k => k.AwayFrom, k => k.LastSeenAt != null && k.LastSeenAt < away ? k.LastSeenAt : k.AwayFrom)
+                        .SetProperty(k => k.UnseenFrom, k => k.LastSeenAt < unseen ? k.LastSeenAt : k.UnseenFrom)
+                        .SetProperty(k => k.UnseenUntil, k => k.LastSeenAt < unseen ? now : k.UnseenUntil)
                         .SetProperty(k => k.OnlineSince, k => k.LastSeenAt == null || k.LastSeenAt < away ? now : k.OnlineSince)
                         .SetProperty(k => k.LastSeenAt, now));
                 if (done > 0) return;
@@ -413,7 +416,7 @@ public class RegionTendingService
                 // Only the in-memory database of the tests gets here with a row to stamp.
                 if (row.LastSeenAt == null || row.LastSeenAt < stale)
                 {
-                    if (row.LastSeenAt < away) row.AwayFrom = row.LastSeenAt;
+                    if (row.LastSeenAt < unseen) (row.UnseenFrom, row.UnseenUntil) = (row.LastSeenAt, now);
                     if (row.LastSeenAt == null || row.LastSeenAt < away) row.OnlineSince = now;
                     row.LastSeenAt = now;
                     await context.SaveChangesAsync();

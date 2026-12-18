@@ -61,8 +61,8 @@ public partial class AutoFightService
         var looked = now - LookAgain;
         return context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.AutoMode
             && p.AutoOrder == AutoOrder.Guard
-            && (p.AutoStepEndsAt != null ? p.AutoStepEndsAt <= now
-                : p.AutoStatus == AutoStatus.Ready || p.AutoSettledAt == null || p.AutoSettledAt <= looked));
+            && (p.AutoStepEndsAt <= now
+                || (p.AutoStepEndsAt == null && (p.AutoStatus == AutoStatus.Ready || p.AutoSettledAt == null || p.AutoSettledAt <= looked))));
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ public partial class AutoFightService
 
         var (day, save) = await OpenDayAsync(realm, userId, now, world, regions,
             result.Guards.Where(p => p.AutoGuardSince != null && p.AutoRegionId != null).Select(p => p.AutoRegionId!));
-        day.Paid = at => seen.WasSeenWithin(GuardRules.PaidWhileAway, at);
+        day.Paid = seen.IsPaidAt;
         result.Save = save;
         var since = now - AutoFightRules.MaximumReplay - GuardRules.PlayerHolds;
         var watch = new Watch
@@ -288,10 +288,11 @@ public partial class AutoFightService
     private void SetOut(PlayerParty party, Watch watch, SiteSpec site, DateTime t)
     {
         party.AutoTargetSiteId = site.SiteId;
-        Reserve(watch, party, true);
         var road = RoadTo(party, watch.Day, site, t)!;
         if (road.Duration <= TimeSpan.Zero) BeginFight(party, watch.Day, site, t);
         else StartWalk(party, watch.Day, site, road, t);
+        // Once it is under way, as a settle that begins here finds it.
+        Reserve(watch, party, true);
     }
 
     /// <summary>

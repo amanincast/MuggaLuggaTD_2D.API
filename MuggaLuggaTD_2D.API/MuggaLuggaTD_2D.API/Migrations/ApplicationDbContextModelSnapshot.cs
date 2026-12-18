@@ -1299,7 +1299,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("AwayFrom")
+                    b.Property<DateTime?>("UnseenFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UnseenUntil")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("OnlineSince")

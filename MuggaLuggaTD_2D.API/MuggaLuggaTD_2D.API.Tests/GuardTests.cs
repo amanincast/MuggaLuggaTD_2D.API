@@ -440,14 +440,17 @@ public class GuardTests : IDisposable
         Assert.Contains((await RegionAsync()).Troubles!, t => t.Id == trouble.Id);
     }
 
+    public static IEnumerable<object[]> Realms() =>
+        from companies in new[] { 1, 2 } from realm in Enumerable.Range(1, 3) select new object[] { companies, realm };
+
+    /// <summary>Three fixed realms: where trouble lands against where a guard is bound for differs in each.</summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task ADayCutIntoManySettlesIsTheSameDay_AndIsPaidOnce(int companies)
+    [MemberData(nameof(Realms))]
+    public async Task ADayCutIntoManySettlesIsTheSameDay_AndIsPaidOnce(int companies, int number)
     {
-        var realm = Guid.NewGuid();
-        var company = Guid.NewGuid();
-        var second = Guid.NewGuid();
+        var realm = new Guid(number, 1, 1, new byte[8]);
+        var company = new Guid(number, 2, 2, new byte[8]);
+        var second = new Guid(number, 3, 3, new byte[8]);
         async Task<(List<string> Reports, int Grain, string Land)> Day(int cuts)
         {
             // The same realm and company each time, so every roll is the same: only the cuts differ.
@@ -520,9 +523,13 @@ public class GuardTests : IDisposable
         }
         else _now = _now.AddHours(70);
         var back = _now;
-        // The request that brings them back is stamped before the land is read.
-        await RegionTendingService.SeenAsync(_db, _realm, Player, _now);
-        _db.ChangeTracker.Clear();
+        // The requests that bring them back are stamped before the land is read, and they may leave and come again first.
+        foreach (int minutes in new[] { 0, 60 })
+        {
+            _now = back.AddMinutes(minutes);
+            await RegionTendingService.SeenAsync(_db, _realm, Player, _now);
+            _db.ChangeTracker.Clear();
+        }
         await SettleAsync();
 
         var unseen = (await ReportsAsync()).Where(r => r.At >= unpaidFrom && r.At < back).ToList();
@@ -713,23 +720,68 @@ public class GuardTests : IDisposable
     }
 
     [Fact]
-    public async Task TwelveCompaniesAwayTwoDaysSettleInTime()
+    public async Task NoNewTroubleComesToAPlaceAGuardIsBoundFor()
     {
-        var lands = Enumerable.Range(0, 4).Select(i => Land($"r{i + 1}", at: i)).ToArray();
-        await RealmAsync(60, lands);
-        var save = TestSave.Roster(Enumerable.Range(1, 36).Select(i => TestSave.Character($"hero-{i}", 60)).ToArray());
-        var row = await _db.PlayerGameData.FirstAsync(d => d.UserId == Player);
-        row.GameData = TestSave.ToJson(save);
-        await _db.SaveChangesAsync();
-        for (int c = 0; c < 12; c++)
-            Assert.True((await GuardAsync(await CompanyAsync($"r{c % 4 + 1}", $"Company {c}", c * 3 + 1, c * 3 + 2, c * 3 + 3), $"r{c % 4 + 1}")).Succeeded);
-        await FoodAsync(100000);
-        _now = _now.AddHours(48);
-        var clock = Stopwatch.StartNew();
-        await SettleAsync();
-        clock.Stop();
-        Assert.True((await ReportsAsync()).Count > 500);
-        // Others wait 10 s for the realm at most.
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6), $"took {clock.Elapsed}");
+        await RealmAsync(60, Land());
+        var party = await CompanyAsync();
+        await GuardAsync(party);
+        var moves = new List<AutoStatus>();
+        // From the keep out to a hunt and back to another: the place it has set out for is held, begun in this settle or before it.
+        for (int minute = 0; minute < 40; minute++)
+        {
+            _now = _now.AddMinutes(1);
+            await RealmLock.RunAsync(_db, _realm, async realm =>
+            {
+                var world = (await realm.LoadMapAsync())!;
+                var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
+                var land = new TendedRegion
+                {
+                    Region = regions[0], Layout = RegionGenerator.Generate(regions[0]), InUse = new List<string>(),
+                    State = new TendingState { SettledToUtcTicks = _now.Ticks, Unrest = new UnrestAnchor { AtUtcTicks = _now.Ticks } }
+                };
+                var timeline = new TroubleTimeline(_realm.ToString(), new List<TendedRegion> { land }, new List<long>(), _now, _now, _now, 3, 2);
+                var day = await Auto.PlayGuardsAsync(_realm, Player, world, regions, new[] { land }, timeline, _now, new KingdomTending { LastSeenAt = _now });
+                var guard = day.Guards.Single();
+                moves.Add(guard.AutoStatus);
+                if (guard.AutoStatus is AutoStatus.Walking or AutoStatus.Fighting) Assert.Equal(new[] { guard.AutoTargetSiteId }, land.InUse);
+                else Assert.Empty(land.InUse);
+                return 0;
+            });
+            _db.ChangeTracker.Clear();
+        }
+        Assert.Contains(AutoStatus.Walking, moves);
+        Assert.Contains(AutoStatus.Fighting, moves);
     }
+
+    /// <summary>Timed, so it runs with nothing beside it.</summary>
+    [Collection(Alone)]
+    public class Pace
+    {
+        [Fact]
+        public async Task TwelveCompaniesAwayTwoDaysSettleInTime()
+        {
+            using var day = new GuardTests();
+            var lands = Enumerable.Range(0, 4).Select(i => Land($"r{i + 1}", at: i)).ToArray();
+            await day.RealmAsync(60, lands);
+            var save = TestSave.Roster(Enumerable.Range(1, 36).Select(i => TestSave.Character($"hero-{i}", 60)).ToArray());
+            var row = await day._db.PlayerGameData.FirstAsync(d => d.UserId == Player);
+            row.GameData = TestSave.ToJson(save);
+            await day._db.SaveChangesAsync();
+            for (int c = 0; c < 12; c++)
+                Assert.True((await day.GuardAsync(await day.CompanyAsync($"r{c % 4 + 1}", $"Company {c}", c * 3 + 1, c * 3 + 2, c * 3 + 3), $"r{c % 4 + 1}")).Succeeded);
+            await day.FoodAsync(100000);
+            day._now = day._now.AddHours(48);
+            var clock = Stopwatch.StartNew();
+            await day.SettleAsync();
+            clock.Stop();
+            Assert.True((await day.ReportsAsync()).Count > 500);
+            // Others wait 10 s for the realm at most.
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6), $"took {clock.Elapsed}");
+        }
+    }
+
+    public const string Alone = "Timed alone";
+
+    [CollectionDefinition(Alone, DisableParallelization = true)]
+    public class AloneCollection { }
 }
