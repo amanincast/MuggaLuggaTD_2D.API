@@ -92,6 +92,13 @@ public class PveRun
     public string? RiftbornJson { get; set; }
 
     /// <summary>
+    /// What the player's studies lend this run (bases B9b), as <c>RunStudies</c> JSON: worked out when it began and used at its
+    /// claim, whatever happens to the studies meanwhile. Empty when they lend nothing;
+    /// null outside a bases realm, and always for the delve and co-op.
+    /// </summary>
+    public string? StudiesJson { get; set; }
+
+    /// <summary>
     /// The client's key for this attempt at a rift. A begin whose answer was lost is sent again with the same key and gets
     /// this run back, rather than paying its crystals twice.
     /// </summary>

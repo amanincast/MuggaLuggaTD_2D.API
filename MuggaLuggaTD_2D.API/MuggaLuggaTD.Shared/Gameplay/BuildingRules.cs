@@ -246,6 +246,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (piece?.Kind != BuildKind.Study) return "Only a study teaches.";
             if (!HallRules.IsTaught(subject)) return "Nothing can be taught of that yet.";
+            if (!HallRules.IsTaught(subject, focus)) return "Choose what it teaches that of.";
             if (piece.IsBroken) return "Mend it first.";
             if (LevelAt(piece, now) == 0) return "It is still going up.";
             return piece.Subject == subject && piece.Focus == HallRules.FocusOf(subject, focus) ? "It teaches that already." : null;

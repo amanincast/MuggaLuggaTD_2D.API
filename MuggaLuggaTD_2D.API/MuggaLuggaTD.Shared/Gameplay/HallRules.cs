@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Enums;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
@@ -69,16 +70,42 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ------------------------------------------------ the subjects
 
-        /// <summary>The subjects that do something yet: the rest come with B9b (runs) and B9c (strength).</summary>
-        public static readonly IReadOnlyList<StudySubject> Taught = new[] { StudySubject.WorkersOutput, StudySubject.BuildingCost };
+        /// <summary>The subjects that do something yet, as the build tray lists them: strength comes with B9c.</summary>
+        public static readonly IReadOnlyList<StudySubject> Taught = new[]
+        {
+            StudySubject.WorkersOutput, StudySubject.BuildingCost, StudySubject.Experience, StudySubject.Luck,
+            StudySubject.ClassDamage, StudySubject.AffinityDamage
+        };
 
         public static bool IsTaught(StudySubject subject) => Taught.Contains(subject);
 
         /// <summary>Whether a subject is taught of one thing (a class, an affinity); the rest keep their focus at 0.</summary>
         public static bool HasFocus(StudySubject subject) => subject == StudySubject.ClassDamage || subject == StudySubject.AffinityDamage;
 
+        /// <summary>
+        /// The classes a study of class damage may be taught of. Their place here, from 1, is the number stored on the piece:
+        /// append, never reorder.
+        /// </summary>
+        public static readonly IReadOnlyList<string> Classes = new[] { "Warrior", "Archer", "Mage", "Cleric" };
+
+        private static readonly int[] ClassFocuses = Enumerable.Range(1, Classes.Count).ToArray();
+        private static readonly int[] AffinityFocuses = Enum.GetValues(typeof(AffinityTypes)).Cast<AffinityTypes>().Select(a => (int)a).ToArray();
+        private static readonly int[] NoFocus = { 0 };
+
+        /// <summary>What a study of <paramref name="subject"/> may be taught of: classes from 1, <see cref="AffinityTypes"/> from 0 (Physical); 0 alone for the rest.</summary>
+        public static IReadOnlyList<int> FocusesOf(StudySubject subject) =>
+            subject == StudySubject.ClassDamage ? ClassFocuses : subject == StudySubject.AffinityDamage ? AffinityFocuses : NoFocus;
+
+        /// <summary>Whether a study can be taught this: the subject is taught, and its focus is a class or affinity there is.</summary>
+        public static bool IsTaught(StudySubject subject, int focus) => IsTaught(subject) && FocusesOf(subject).Contains(FocusOf(subject, focus));
+
+        /// <summary>"Warrior", "Fire"; null for a subject without a focus, or one there is not.</summary>
+        public static string FocusName(StudySubject subject, int focus) =>
+            !HasFocus(subject) || !FocusesOf(subject).Contains(focus) ? null
+            : subject == StudySubject.ClassDamage ? Classes[focus - 1] : ((AffinityTypes)focus).ToString();
+
         /// <summary>The focus a study of <paramref name="subject"/> keeps: <paramref name="focus"/>, or 0 for a subject without one.</summary>
-        public static int FocusOf(StudySubject subject, int focus) => HasFocus(subject) ? Math.Max(0, focus) : 0;
+        public static int FocusOf(StudySubject subject, int focus) => HasFocus(subject) ? focus : 0;
 
         public static string NameOf(StudySubject subject)
         {
@@ -113,10 +140,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
-        /// <summary>"Workers' output +9%" / "Building and mending cost -6%".</summary>
-        public static string Describe(StudySubject subject, int level) =>
+        /// <summary>"Workers' output +9%" / "Building and mending cost -6%" / "Warriors' damage +6%" / "Fire damage +6%".</summary>
+        public static string Describe(StudySubject subject, int level, int focus = -1) =>
             subject == StudySubject.None ? NameOf(subject)
-            : $"{NameOf(subject)} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
+            : $"{(FocusName(subject, focus) is string of ? subject == StudySubject.ClassDamage ? $"{of}s' damage" : $"{of} damage" : NameOf(subject))} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
 
         // ------------------------------------------------ over time
 

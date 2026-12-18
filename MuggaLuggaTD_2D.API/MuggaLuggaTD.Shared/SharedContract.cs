@@ -496,6 +496,9 @@ namespace MuggaLuggaTD.Shared
         // 2.42.0 - Halls (bases B9a, next-direction #43): BuildKind Barracks/Storehouse/Study (BuildGroup.Hall), HallRules (timed, one of
         //   each to a region, to V but never above the Keep), WorldRegionData.Halls, studies of workers' output and building cost (the Keep
         //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount. Land that changes hands is bare (Mike, 2026-12-18).
-        public const string Version = "2.42.0";
+        // 2.45.0 - The run studies (bases B9b, next-direction #60; 2.43.0 is #22, 2.44.0 is #39): a study teaches experience, luck in level-up
+        //   picks, a class's damage or an affinity's (HallRules.FocusesOf), frozen as RunStudies when a run begins. Never in the delve, the
+        //   Weekly Trial or co-op. Every realm without studies is unchanged.
+        public const string Version = "2.45.0";
     }
 }

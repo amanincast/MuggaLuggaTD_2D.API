@@ -1684,6 +1684,30 @@ public class PartyServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnAmbushFreezesTheStudies_AndPaysMoreExperience_ButTheSameGold()
+    {
+        var (instance, _, company) = await AmbushedAsync();
+        var world = await _db.ReadWorldAsync(instance);
+        var held = WorldRegionBlob.ReadAllRegions(world).First(r => r.IsOwnedByPlayer(TestIds.Player));
+        WorldRegionBlob.SetHalls(WorldRegionBlob.FindRegion(world, held.RegionId)!, new List<HallStamp>
+        {
+            new() { Kind = BuildKind.Study, Subject = StudySubject.Experience, Level = 5, LevelFromUtcTicks = DateTime.UtcNow.AddDays(-1).Ticks }
+        });
+        (await _db.WorldViewGameData.SingleAsync(w => w.GameInstanceId == instance)).GameData = world!.ToJsonString();
+        await _db.SaveChangesAsync();
+        await _db.CountExperienceAsync(instance);
+
+        var (_, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
+        Assert.Equal(20, opened!.Studies!.Experience);
+        await BackdateAmbushRunAsync(opened.RunId);
+        var (outcome, claim) = await Service.ClaimAmbushAsync(instance, TestIds.Player, company.Id, new AmbushClaimRequest(opened.RunId, true, Contract));
+
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(GoldRules.GoldForClear((long)Math.Round(claim!.Experience / 1.2)), claim.Gold);
+        Assert.Equal(claim.Experience, (await _db.PlayerGold.SingleAsync(g => g.UserId == TestIds.Player)).ExperienceEarned);
+    }
+
+    [Fact]
     public async Task LosingAnAmbushPaysNothing_AndTurnsTheCompanyBack()
     {
         var (instance, keep, company) = await AmbushedAsync();
