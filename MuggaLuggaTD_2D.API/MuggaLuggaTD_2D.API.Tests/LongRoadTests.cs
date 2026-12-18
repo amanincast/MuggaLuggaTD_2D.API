@@ -12,7 +12,7 @@ using MuggaLuggaTD_2D.API.Tests.TestSupport;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// The long road's chapters V to VIII (docs/design/long-road.md, Unity repo): they follow a finished path without unfinishing
+/// The long road's chapters V to X (docs/design/long-road.md, Unity repo): they follow a finished path without unfinishing
 /// it, each step is the server's to say, each chapter pays once, and what an account has learned outlives the season.
 /// </summary>
 public class LongRoadTests
@@ -88,8 +88,8 @@ public class LongRoadTests
             Assert.False(GuidedPathRules.IsStep(key), key);
             Assert.False(GuidedPathRules.MayClientReport(key), key);
         }
-        Assert.Equal(new[] { 5, 6, 7, 8 }, RoadRules.Steps.Select(s => s.Chapter).Distinct());
-        Assert.Equal(8, RoadRules.LastChapter);
+        Assert.Equal(new[] { 5, 6, 7, 8, 9, 10 }, RoadRules.Steps.Select(s => s.Chapter).Distinct());
+        Assert.Equal(RoadRules.HeraldChapter, RoadRules.LastChapter);
         Assert.Null(GuidedPathRules.Current(WholePath));
     }
 
@@ -100,6 +100,7 @@ public class LongRoadTests
         {
             Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Founded = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
             Deepest = RoadRules.ChampionAt, GreatWins = new HashSet<int> { 0, 1, 2 }, GemSet = true,
+            WentBeyond = true, RoadFreed = 0b111111, StoodAgainst = true, SovereignBest = RoadRules.ShareNeeded, SovereignFell = true,
         });
         Assert.Equal(new[] { RoadRules.Walls, RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
         Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
@@ -125,7 +126,7 @@ public class LongRoadTests
     {
         Assert.Equal(new[] { "r-land", "r-fortify", "r-patrol", "r-marches" }, RoadRules.StepsOf(5, bases: false));
         Assert.Equal(new[] { "r-land", "r-found", "r-walls", "r-patrol", "r-marches" }, RoadRules.StepsOf(5, bases: true));
-        foreach (int chapter in new[] { 6, 7, 8 }) Assert.Equal(RoadRules.StepsOf(chapter, false), RoadRules.StepsOf(chapter, true));
+        foreach (int chapter in new[] { 6, 7, 8, 9, 10 }) Assert.Equal(RoadRules.StepsOf(chapter, false), RoadRules.StepsOf(chapter, true));
 
         var done = new List<string> { RoadRules.Land };
         Assert.Equal(RoadRules.Fortify, RoadRules.Current(done, bases: false));
@@ -157,6 +158,234 @@ public class LongRoadTests
         Assert.Empty(Shown(BuildKind.Farm, BuildKind.Quarry));
         Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine, BuildKind.Farm));
         Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Palisade, BuildKind.ArcherTower));
+    }
+
+    // -----------------------------------------------------------------
+    // Chapters IX and X, and passing over VIII (R7)
+    // -----------------------------------------------------------------
+
+    /// <summary>A road walked to the end of <paramref name="chapter"/>, but for chapter VIII.</summary>
+    private static string Skipping(int chapter) =>
+        string.Join(',', RoadRules.StepsIn(false).Where(s => s.Chapter <= chapter && s.Chapter != RoadRules.PassedOver).Select(s => s.Key));
+
+    [Fact]
+    public void TheBar_GoesOnWithoutChapterVIII_OnlyOnceOneHasGoneBeyond_AndComesBackLast()
+    {
+        var done = RoadTo(7).Split(',').ToList();
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done, false));
+
+        // Attempts at the Sovereign are no deed of chapter IX: they alone pass nothing over.
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done.Append(RoadRules.Stand).ToList(), false));
+
+        done.Add(RoadRules.Beyond);
+        Assert.Equal(RoadRules.TierFive, RoadRules.Current(done, false));
+        done = Skipping(9).Split(',').ToList();
+        Assert.Equal(RoadRules.Stand, RoadRules.Current(done, false));
+        done = Skipping(10).Split(',').Append(RoadRules.Matriarch).ToList();
+        Assert.Equal(RoadRules.Gem, RoadRules.Current(done, false));
+        done.AddRange(new[] { RoadRules.Gem, RoadRules.Champion });
+        Assert.Null(RoadRules.Current(done, false));
+    }
+
+    [Fact]
+    public void AChapterPassedOver_HoldsNobodyBack_ButIsNotDone_NorLearned()
+    {
+        var part = Skipping(7).Split(',').Append(RoadRules.Beyond).ToList();
+        Assert.Equal(7, RoadRules.Finished(WholePath, part)); // not past it until the next is whole
+
+        var road = Skipping(9).Split(',');
+        Assert.Equal(9, RoadRules.Finished(WholePath, road));
+        Assert.Equal(7, RoadRules.Learned(WholePath, road));
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 6, 7, 9 }, Enumerable.Range(0, 12).Where(c => RoadRules.Closed(c, WholePath, road)));
+        Assert.Equal(10, RoadRules.Finished(WholePath, Skipping(10).Split(',')));
+
+        var whole = RoadTo(10).Split(',');
+        Assert.Equal((10, 10), (RoadRules.Finished(WholePath, whole), RoadRules.Learned(WholePath, whole)));
+        Assert.True(RoadRules.Closed(8, WholePath, whole));
+        Assert.Equal((8, 8), (RoadRules.Finished(WholePath, RoadTo(8).Split(',')), RoadRules.Learned(WholePath, RoadTo(8).Split(','))));
+        Assert.False(RoadRules.Closed(8, WholePath, RoadTo(8).Split(',').Where(k => k != RoadRules.Marches).ToList()), "one missing before it");
+    }
+
+    [Theory]
+    [InlineData(0b000001, 5, false)]
+    [InlineData(0b000011, 5, true)]
+    [InlineData(0b000111, 6, false)]
+    [InlineData(0b001100, 6, true)]
+    [InlineData(0b110000, 7, true)]
+    public void ATier_IsBothItsRegions(int freed, int tier, bool all) => Assert.Equal(all, RoadRules.TierFreed(freed, tier));
+
+    private static async Task<RiftbornTraveller> TravellerAsync(ApplicationDbContext db, Guid realm, int season, params int[] freed)
+    {
+        var traveller = new RiftbornTraveller { GameInstanceId = realm, SeasonNumber = season, UserId = Player, Road = 1 };
+        db.RiftbornTravellers.Add(traveller);
+        foreach (int region in freed)
+            db.RiftbornRegions.Add(new RiftbornRegion { TravellerId = traveller.Id, Region = region, FirstFreedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        return traveller;
+    }
+
+    private static RiftbornWaking Waking(Guid realm, int season, int number, bool fell) => new()
+    {
+        GameInstanceId = realm, SeasonNumber = season, Number = number, Pool = 1000, Left = fell ? 0 : 1000, WokeAt = DateTime.UtcNow,
+        FellAt = fell ? DateTime.UtcNow : null,
+    };
+
+    private static RiftbornAttempt Attempt(RiftbornWaking waking, long total, string user = Player) => new()
+    {
+        GameInstanceId = waking.GameInstanceId, WakingId = waking.Id, UserId = user, RunId = Guid.NewGuid(), BeganAt = DateTime.UtcNow, Total = total,
+    };
+
+    private static List<string> Beyond(FirstStepsService.PathState path) => path.Road.Where(k => RoadRules.ChapterOf(k) > 8).ToList();
+
+    [Fact]
+    public async Task ACompanyThrough_IsEnough_WithNoRoadReadYet()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(7));
+        Assert.Equal(RoadRules.Matriarch, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        db.PlayerParties.Add(new PlayerParty
+        {
+            GameInstanceId = realm, UserId = Player, Name = "The Vanguard", State = CompanyState.Abroad, WorldId = OtherWorldRules.Key(OtherWorld.Earth),
+        });
+        await db.SaveChangesAsync();
+        Assert.Empty(Beyond(await Steps(db).PathAsync(realm, Player)));
+
+        (await db.PlayerParties.SingleAsync()).WorldId = OtherWorldRules.Key(OtherWorld.Riftborn);
+        await db.SaveChangesAsync();
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(new[] { RoadRules.Beyond }, Beyond(path));
+        Assert.Equal(RoadRules.TierFive, path.RoadCurrent);
+    }
+
+    [Fact]
+    public async Task TheRoadsRegions_CountByTier_ThisSeasonOnly()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(8));
+        await TravellerAsync(db, realm, season: 2, 1, 2, 3, 4, 5, 6);
+        Assert.Empty(Beyond(await Steps(db).PathAsync(realm, Player)));
+
+        var traveller = await TravellerAsync(db, realm, season: 1, 1, 2, 3);
+        db.RiftbornRegions.Add(new RiftbornRegion { TravellerId = traveller.Id, Region = 4, Freed = 0b0110 }); // begun, its lord stands
+        await db.SaveChangesAsync();
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(new[] { RoadRules.Beyond, RoadRules.TierFive }, Beyond(path));
+        Assert.Equal(RoadRules.TierSix, path.RoadCurrent);
+    }
+
+    [Fact]
+    public async Task TheSovereignsSteps_AreReadFromTheAttemptsOfThisSeason()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(9));
+        var old = Waking(realm, 2, 1, fell: true);
+        var first = Waking(realm, 1, 1, fell: true);
+        var second = Waking(realm, 1, 2, fell: false);
+        long half = RoadRules.ShareNeeded / 2;
+        db.AddRange(old, first, second, Attempt(old, 10 * RoadRules.ShareNeeded), Attempt(first, 10 * RoadRules.ShareNeeded, TestIds.Rival), Attempt(first, 0));
+        await db.SaveChangesAsync();
+        Assert.Equal(new[] { RoadRules.Stand }, Beyond(await Steps(db).PathAsync(realm, Player)).Skip(4)); // it fell, but not by them
+
+        db.Add(Attempt(second, half));
+        await db.SaveChangesAsync();
+        Assert.Equal(RoadRules.Share, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+
+        db.Add(Attempt(first, half)); // half in each of two wakings is not all of it in one, but a hand in the first one's fall
+        await db.SaveChangesAsync();
+        Assert.Equal(new[] { RoadRules.Stand, RoadRules.Fall }, Beyond(await Steps(db).PathAsync(realm, Player)).Skip(4));
+
+        db.Add(Attempt(second, RoadRules.ShareNeeded - half));
+        await db.SaveChangesAsync();
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Null(path.RoadCurrent);
+        Assert.Equal(RoadRules.LastChapter, await RoadRecord.WalkedAsync(db, Player));
+    }
+
+    [Fact]
+    public async Task ChapterVIII_PaysLate_AndNeverForBeingPassed()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: Skipping(10));
+
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(RoadRules.Matriarch, path.RoadCurrent);
+        Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(db, GlimmerRules.Name));
+        Assert.Equal(0, await HeldAsync(db, GemRules.DeepGeode));
+        Assert.Equal(7, await RoadRecord.WalkedAsync(db, Player)); // next season still explains it
+
+        db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = realm, UserId = Player, Deepest = RoadRules.ChampionAt });
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Gem);
+        await db.SaveChangesAsync();
+        Assert.Null((await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(1, await HeldAsync(db, GemRules.DeepGeode));
+        Assert.Equal(RoadRules.LastChapter, await RoadRecord.WalkedAsync(db, Player));
+    }
+
+    [Fact]
+    public async Task JoiningAgain_WalksChaptersIXAndXAnew()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(7), land: new[] { Seat(), TestWorld.OwnedBy(Player, "r1") });
+        await db.AddPlayerSaveAsync(realm, Player, "{}");
+        (await db.GameInstances.SingleAsync()).AccessType = GameInstanceAccessType.Public;
+        await TravellerAsync(db, realm, 1, 1, 2, 3, 4, 5, 6);
+        var waking = Waking(realm, 1, 1, fell: true);
+        db.AddRange(waking, Attempt(waking, RoadRules.ShareNeeded),
+            new RiftbornShare { WakingId = waking.Id, UserId = Player, Amount = RoadRules.ShareNeeded, Attempts = 1 });
+        await db.SaveChangesAsync();
+        Assert.Equal(RoadRules.StepsIn(false).Where(s => s.Chapter > 8).Select(s => s.Key), Beyond(await Steps(db).PathAsync(realm, Player)));
+
+        Assert.Equal(RealmLeaveOutcome.Left, await new RealmDepartureService(db, _log, Gold(db), new FakeHubContext()).LeaveAsync(realm, Player));
+        Assert.Equal(JoinOutcome.Joined, await new RealmMembershipService(db).JoinAsync(realm, Player));
+        Assert.Single(await db.RiftbornShares.ToListAsync()); // what they did to it stays done
+        await RoadRecord.NoteAsync(db, realm, Player, RoadTo(7).Split(','));
+        (await db.FirstStepsProgress.SingleAsync()).Done += "," + string.Join(',', WholePath);
+        await TravellerAsync(db, realm, 1); // the gate's first fight, or the first read of the road, makes a new row
+
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Empty(Beyond(path));
+        Assert.Equal(RoadRules.Matriarch, path.RoadCurrent);
+    }
+
+    [Fact]
+    public async Task Debug_CanLeaveChapterVIIIOpen()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db);
+        await Steps(db).DebugCompleteToAsync(realm, Player, RoadRules.Beyond, passOver: true);
+        Assert.Equal(RoadRules.TierFive, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        await Steps(db).DebugCompleteToAsync(realm, Player, RoadRules.Matriarch, passOver: true);
+        Assert.Equal(new[] { RoadRules.Matriarch }, (await RowAsync(db)).RoadKeys.Where(k => RoadRules.ChapterOf(k) == 8));
+    }
+
+    [PostgresFact]
+    public async Task ChapterX_FinishedButNeverRead_GivesTheTitle_ThisSeasonAndTheNext()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var db = scratch.Context())
+        {
+            realm = await RealmAsync(db, road: Skipping(9));
+            var waking = Waking(realm, 1, 1, fell: true);
+            db.AddRange(waking, Attempt(waking, RoadRules.ShareNeeded));
+            await db.AddPlayerSaveAsync(realm, Player, """{"Characters":[{"Id":"a","Level":3}]}""");
+            var instance = await db.GameInstances.SingleAsync();
+            instance.SeasonLengthDays = 7;
+            instance.SeasonStartedAt = DateTime.UtcNow.AddDays(-8);
+            db.SeasonScores.Add(new SeasonScore { GameInstanceId = realm, UserId = Player, SeasonNumber = 1, SettledPoints = 10, JoinedAt = instance.SeasonStartedAt });
+            await db.SaveChangesAsync();
+        }
+        SeasonScoreService Scores(ApplicationDbContext db) => new(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
+            new FakeHubContext(), _log, NullLogger<SeasonScoreService>.Instance);
+        await using (var db = scratch.Context()) Assert.True(await Scores(db).EnsureSeasonCurrentAsync(realm));
+
+        await using var check = scratch.Context();
+        Assert.Equal(10, (await check.SeasonResults.SingleAsync(r => r.UserId == Player)).RoadChapter);
+        Assert.Equal(7, await RoadRecord.WalkedAsync(check, Player));
+        Assert.Empty(await check.RiftbornAttempts.ToListAsync());
+        var mine = Assert.Single((await Scores(check).StandingsAsync(realm)).Standings, e => e.UserId == Player);
+        Assert.Equal((0, RoadRules.HeraldTitle), (mine.Chapter, mine.Title));
     }
 
     private static WorldRegionData InBases(WorldRegionData region)
@@ -307,7 +536,8 @@ public class LongRoadTests
         var path = await Steps(db).PathAsync(realm, Player);
 
         Assert.False(path.Bases);
-        Assert.Equal(RoadRules.StepsIn(bases: false).Select(s => s.Key).Except(new[] { RoadRules.Marches, RoadRules.Geode, RoadRules.Champion }), path.Road);
+        Assert.Equal(RoadRules.StepsIn(bases: false).Where(s => s.Chapter <= 8).Select(s => s.Key)
+            .Except(new[] { RoadRules.Marches, RoadRules.Geode, RoadRules.Champion }), path.Road);
         Assert.Equal(RoadRules.Marches, path.RoadCurrent);
         Assert.Equal(RoadRules.LandNeeded, path.RoadLand);
 
@@ -655,7 +885,7 @@ public class LongRoadTests
     [Fact]
     public void TheTitle_IsForChapterX_ThisSeasonOrTheLast()
     {
-        Assert.Null(RoadRules.TitleFor(RoadRules.LastChapter, null));
+        Assert.Null(RoadRules.TitleFor(RoadRules.HeraldChapter - 1, null));
         Assert.Equal(RoadRules.HeraldTitle, RoadRules.TitleFor(RoadRules.HeraldChapter, null));
         Assert.Equal(RoadRules.HeraldTitle, RoadRules.TitleFor(0, RoadRules.HeraldChapter));
         Assert.Null(RoadRules.TitleFor(3, 9));

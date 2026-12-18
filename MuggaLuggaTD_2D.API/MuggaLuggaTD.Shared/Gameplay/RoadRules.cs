@@ -36,12 +36,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // Chapter 8: Down to the roots.
         public const string Matriarch = "r-matriarch", Gem = "r-gem", Champion = "r-champion";
 
+        // Chapter 9: The world beyond. Both regions of each of the road's tiers, freed once this season.
+        public const string Beyond = "r-beyond", TierFive = "r-tier5", TierSix = "r-tier6", TierSeven = "r-tier7";
+
+        // Chapter 10: The Sovereign Beyond. Its fall counts for who did it any damage.
+        public const string Stand = "r-stand", Share = "r-share", Fall = "r-fall";
+
         public const int FirstChapter = 5;
 
         /// <summary>The road's chapters' names, from <see cref="FirstChapter"/>.</summary>
         public static readonly IReadOnlyList<string> Chapters = new[]
         {
-            "Hold your ground", "Into the deep", "The sky tears", "Down to the roots"
+            "Hold your ground", "Into the deep", "The sky tears", "Down to the roots", "The world beyond",
+            "The Sovereign Beyond"
         };
 
         public static int LastChapter => FirstChapter + Chapters.Count - 1;
@@ -56,6 +63,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             (Envoy, 6), (Through, 6), (DepthFive, 6), (Geode, 6), (Foreman, 6),
             (Breach, 7), (Hollow, 7), (Heart, 7),
             (Matriarch, 8), (Gem, 8), (Champion, 8),
+            (Beyond, 9), (TierFive, 9), (TierSix, 9), (TierSeven, 9),
+            (Stand, 10), (Share, 10), (Fall, 10),
         };
 
         /// <summary>The regions <see cref="Land"/> asks for, the seat among them.</summary>
@@ -63,6 +72,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The depths chapters 6 and 8 ask for. Each but the first is the boss that ends a stratum (<see cref="DelveRules.IsStratumBoss"/>).</summary>
         public const int DepthFiveAt = 5, ForemanAt = 10, MatriarchAt = 20, ChampionAt = 30;
+
+        /// <summary>What <see cref="Share"/> asks for in one waking: half a good attempt.</summary>
+        public const long ShareNeeded = SovereignRules.GoodAttempt / 2;
+
+        /// <summary>
+        /// The one chapter that may be passed over, as it locks nothing (§4.2): from the first deed of the next one the bar goes on there,
+        /// and comes back to it when nothing else is left. It pays whenever it is done.
+        /// </summary>
+        public const int PassedOver = 8;
 
         /// <summary>The road as a realm walks it: one of bases founds and builds where today's fortifies.</summary>
         public static IEnumerable<(string Key, int Chapter)> StepsIn(bool bases) =>
@@ -124,6 +142,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
             /// <summary>The places won at a Great Rift this season, 0 to <see cref="RiftRules.HeartIndex"/>.</summary>
             public HashSet<int> GreatWins = new HashSet<int>();
             public bool GemSet;
+            /// <summary>A company in the Riftborn's world, or any region of the player's road begun.</summary>
+            public bool WentBeyond;
+            /// <summary>The road's regions freed once this season: bit n-1 is region n (<see cref="RiftbornWorldRules.IsRegionOpen"/>'s mask).</summary>
+            public int RoadFreed;
+            /// <summary>An attempt made at the Sovereign this season.</summary>
+            public bool StoodAgainst;
+            /// <summary>The most done to it in one waking.</summary>
+            public long SovereignBest;
+            /// <summary>A waking the player hurt has fallen.</summary>
+            public bool SovereignFell;
         }
 
         /// <summary>The steps the realm shows done.</summary>
@@ -151,8 +179,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 if (f.GreatWins.Contains(RiftRules.HeartIndex)) done.Add(Heart);
             }
             if (f.GemSet) done.Add(Gem);
+
+            if (f.WentBeyond || f.RoadFreed != 0) done.Add(Beyond);
+            if (TierFreed(f.RoadFreed, 5)) done.Add(TierFive);
+            if (TierFreed(f.RoadFreed, 6)) done.Add(TierSix);
+            if (TierFreed(f.RoadFreed, 7)) done.Add(TierSeven);
+            if (f.StoodAgainst) done.Add(Stand);
+            if (f.SovereignBest >= ShareNeeded) done.Add(Share);
+            if (f.SovereignFell) done.Add(Fall);
             return done;
         }
+
+        /// <summary>Whether every region of a tier of the player's road has been freed once.</summary>
+        public static bool TierFreed(int freedRegions, int tier) =>
+            Enumerable.Range(1, RiftbornWorldRules.RegionsPerRoad).Where(n => RiftbornWorldRules.TierOf(n) == tier)
+                .All(n => (freedRegions & (1 << (n - 1))) != 0);
 
         /// <summary>Every step done: those recorded and those the realm shows.</summary>
         public static HashSet<string> Done(IEnumerable<string> recorded, Facts facts)
@@ -163,10 +204,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return done;
         }
 
-        /// <summary>The current step: the first not done, in order; null when there is no more road.</summary>
+        /// <summary>
+        /// The current step: the first not done, in order, but for a chapter passed over (<see cref="PassedOver"/>), which comes last; null
+        /// when there is no more road.
+        /// </summary>
         /// <param name="bases">Whether the realm is one of bases (<see cref="StepsIn"/>).</param>
         public static string Current(ICollection<string> done, bool bases) =>
-            StepsIn(bases).Select(s => s.Key).FirstOrDefault(k => done == null || !done.Contains(k));
+            StepsIn(bases).Where(s => done == null || !done.Contains(s.Key))
+                .OrderBy(s => s.Chapter == PassedOver && IsPassedOver(done) ? 1 : 0).Select(s => s.Key).FirstOrDefault();
+
+        /// <summary>Whether a deed of the chapter after <see cref="PassedOver"/> is done, so that one no longer holds the bar.</summary>
+        public static bool IsPassedOver(ICollection<string> done) =>
+            done != null && Steps.Any(s => s.Chapter == PassedOver + 1 && done.Contains(s.Key));
 
         /// <summary>
         /// Whether a chapter is done, by either kind of realm's steps. It need not be told which: chapter 5's last step, the Warlord, can
@@ -179,15 +228,31 @@ namespace MuggaLuggaTD.Shared.Gameplay
             StepsOf(chapter, bases).Any() && StepsOf(chapter, bases).All(done.Contains);
 
         /// <summary>
-        /// The furthest chapter finished with none unfinished before it, the path's four included: 0 to <see cref="LastChapter"/>.
+        /// The furthest chapter finished with none unfinished before it, the path's four included: 0 to <see cref="LastChapter"/>. The one
+        /// that may be passed over holds nobody back once the chapter after it is done: ask <see cref="Closed"/> for a chapter's own state.
         /// </summary>
         public static int Finished(ICollection<string> pathDone, ICollection<string> roadDone)
         {
             int finished = 0;
             while (finished < GuidedPathRules.Chapters.Count && GuidedPathRules.ChapterDone(finished + 1, pathDone)) finished++;
             if (finished < GuidedPathRules.Chapters.Count) return finished;
-            while (finished < LastChapter && ChapterDone(finished + 1, roadDone)) finished++;
+            while (finished < LastChapter && (ChapterDone(finished + 1, roadDone)
+                                              || finished + 1 == PassedOver && ChapterDone(PassedOver + 1, roadDone))) finished++;
             return finished;
+        }
+
+        /// <summary>Whether a chapter is itself done, with none before it holding it back: when it pays, and is stamped.</summary>
+        public static bool Closed(int chapter, ICollection<string> pathDone, ICollection<string> roadDone) =>
+            chapter >= 1 && chapter <= Finished(pathDone, roadDone) && (chapter != PassedOver || ChapterDone(chapter, roadDone));
+
+        /// <summary>
+        /// The furthest chapter whose lessons were learned: <see cref="Finished"/>, but short of one passed over until it is done, so next
+        /// season still explains it. Those after it teach nothing.
+        /// </summary>
+        public static int Learned(ICollection<string> pathDone, ICollection<string> roadDone)
+        {
+            int finished = Finished(pathDone, roadDone);
+            return finished >= PassedOver && !ChapterDone(PassedOver, roadDone) ? PassedOver - 1 : finished;
         }
 
         /// <summary>A step's count for the bar ("Win three regions · 2 / 3"), or (0, 0) when it has none.</summary>
@@ -251,7 +316,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // The title (§5.3, chapter X): beside the name in that realm's standings for the rest of the season and all of the next.
         // -----------------------------------------------------------------
 
-        /// <summary>The chapter whose end earns the title: X, the Sovereign Beyond (not built yet: until it is, nobody holds it).</summary>
+        /// <summary>The chapter whose end earns the title: X, the Sovereign Beyond.</summary>
         public const int HeraldChapter = 10;
 
         public const string HeraldTitle = "Herald of the Long Road";
