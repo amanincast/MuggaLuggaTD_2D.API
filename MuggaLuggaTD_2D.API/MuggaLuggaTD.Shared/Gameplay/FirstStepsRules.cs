@@ -41,7 +41,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const ItemRarityTypes ChestRarity = ItemRarityTypes.Rare;
         public const int ChestLevel = 5;
 
-        public static bool IsStep(string key) => key != null && Steps.Contains(key);
+        /// <summary>
+        /// Once-only gifts of a bases realm (B6), kept in the same record as the steps so they outlive the land they were given
+        /// on: the first work in the capital founded free, and the worker who comes with the first farm.
+        /// </summary>
+        public const string FreeWork = "free-work", FreeWorker = "free-worker";
+
+        public static readonly IReadOnlyList<string> Marks = new[] { FreeWork, FreeWorker };
+
+        public static bool IsStep(string key) => key != null && (Steps.Contains(key) || Marks.Contains(key));
 
         public static bool MayClientReport(string key) => key != null && ClientReported.Contains(key);
 

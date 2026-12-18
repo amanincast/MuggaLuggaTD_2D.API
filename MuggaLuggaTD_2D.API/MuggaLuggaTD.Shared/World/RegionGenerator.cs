@@ -51,7 +51,9 @@ namespace MuggaLuggaTD.Shared.World
         public static RegionLayout Generate(WorldRegionData region)
         {
             if (region == null) return null;
-            return Generate(region.RegionId, region.Seed, region.Biome, region.Tier, region.RuleSet);
+            var layout = Generate(region.RegionId, region.Seed, region.Biome, region.Tier, region.RuleSet);
+            // A holder's works (bases B6) stand beside the land's sites, never among them: nothing generated moves for one.
+            return region.Works == null || region.Works.Count == 0 ? layout : layout.WithWorks(Gameplay.WorksRules.SitesOf(region));
         }
 
         // -----------------------------------------------------------------

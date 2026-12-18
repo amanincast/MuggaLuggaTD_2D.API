@@ -190,12 +190,24 @@ public class HiringService
         if (resources.Count == 0) return null;
         var freed = region.Horde?.Freed ?? new List<string>();
         var site = resources.OrderBy(s => freed.IndexOf(s.SiteId) is var i && i >= 0 ? i : int.MaxValue).First();
+        return await GrantSkilledAtAsync(gameInstanceId, userId, region, regions, site.SiteId, "HIRING-RECLAIM");
+    }
 
+    /// <summary>
+    /// The first farm's free worker (bases B6, §5.1), in place of reclaiming's: a Skilled farmer already at work at
+    /// <paramref name="siteId"/>. Null when every bed is taken. The map must already carry the farm.
+    /// </summary>
+    public async Task<(HiredWorker Worker, string SiteId)?> GrantFreeWorkerAsync(Guid gameInstanceId, string userId, WorldRegionData region, string siteId) =>
+        await GrantSkilledAtAsync(gameInstanceId, userId, region, await RegionsAsync(gameInstanceId), siteId, "HIRING-FIRST-FARM");
+
+    private async Task<(HiredWorker Worker, string SiteId)?> GrantSkilledAtAsync(Guid gameInstanceId, string userId,
+        WorldRegionData region, IReadOnlyList<WorldRegionData> regions, string siteId, string logAs)
+    {
         int held = RosterCapRules.RegionsHeldBy(userId, regions);
         int used = await _context.HiredWorkers.CountAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId);
         if (used >= HiringRules.BedsFor(held)) return null;
 
-        var trade = ResourceNodeRules.TradeOf(site.SiteId, region.Biome);
+        var trade = ResourceNodeRules.TradeOf(siteId, region.Biome);
         var roll = HiringRules.Roll(Dice, region.Biome);
         var now = Clock();
         var worker = new HiredWorker
@@ -210,15 +222,15 @@ public class HiringService
             Look = roll.Look,
             HiredAt = now,
             LastSettledAt = now,
-            SiteId = site.SiteId,
+            SiteId = siteId,
             AssignedAt = now
         };
         _context.HiredWorkers.Add(worker);
         await _context.SaveChangesAsync();
-        await RerateAsync(gameInstanceId, regions, new[] { site.SiteId });
+        await RerateAsync(gameInstanceId, regions, new[] { siteId });
 
-        _sessionLog.Log("HIRING-RECLAIM", $"user={userId} realm={gameInstanceId} {worker.Name} {worker.Trade}/{worker.Tier} at={site.SiteId}");
-        return (worker, site.SiteId);
+        _sessionLog.Log(logAs, $"user={userId} realm={gameInstanceId} {worker.Name} {worker.Trade}/{worker.Tier} at={siteId}");
+        return (worker, siteId);
     }
 
     // -----------------------------------------------------------------
@@ -248,9 +260,17 @@ public class HiringService
         var sites = new List<HiringSite>();
         foreach (var region in regions)
             // A site the horde holds can't be worked until it is freed (Reclaiming row 1).
-            foreach (var site in RegionGenerator.Generate(region).Sites.Where(s => s.Type == LocationType.ResourceNode && !HordeRules.IsHeld(region, s)))
+        {
+            var layout = RegionGenerator.Generate(region);
+            foreach (var site in layout.Sites.Where(s => s.Type == LocationType.ResourceNode && !HordeRules.IsHeld(region, s)))
                 sites.Add(new HiringSite(site.SiteId, region.RegionId, ResourceNodeRules.TradeOf(site.SiteId, region.Biome),
                     region.Tier, region.Biome, ResourceNodeRules.SlotsFor(region.Tier), used.GetValueOrDefault(site.SiteId)));
+            // Founded works (bases B6): a level adds a place. None stand while the horde holds the land.
+            if (!HordeRules.IsOverrun(region))
+                foreach (var work in region.Works ?? new List<FoundedWork>())
+                    sites.Add(new HiringSite(work.Id, region.RegionId, ResourceNodeRules.TradeOf(work.Id, region.Biome),
+                        region.Tier, region.Biome, WorksRules.PlacesAt(WorksRules.LevelAt(work, Clock())), used.GetValueOrDefault(work.Id)));
+        }
         return sites;
     }
 
@@ -389,8 +409,10 @@ public class HiringService
                 {
                     string good = ResourceNodeRules.GoodOf(trade.Value);
                     goods[good] = goods.GetValueOrDefault(good) + whole;
-                    // Diggers turn up Glimmer as they go (earth-kingdom #4): one in every GlimmerRules.MinedEvery goods.
-                    if (GlimmerRules.MinedBy(trade.Value))
+                    // Diggers turn up Glimmer as they go (earth-kingdom #4): one in every GlimmerRules.MinedEvery goods. Among
+                    // founded works only the region's first mine or quarry does (bases §5.1).
+                    if (GlimmerRules.MinedBy(trade.Value)
+                        && (!WorksRules.IsWorkId(worker.SiteId) || WorksRules.GlimmerWork(siteRegion) == worker.SiteId))
                     {
                         int glimmer = GlimmerRules.Mined(lifetimeBefore, worker.LifetimeOutput);
                         if (glimmer > 0) goods[GlimmerRules.Name] = goods.GetValueOrDefault(GlimmerRules.Name) + glimmer;
@@ -414,7 +436,9 @@ public class HiringService
             // they carry is kept for their next site.
             byId.TryGetValue(SiteSpec.RegionIdOf(worker.SiteId!), out var region);
             // Land a horde took back (Reclaiming row P3-6) stops its workers too: they come home until it is reclaimed.
-            if (region == null || !region.IsOwnedByPlayer(worker.UserId) || (HordeRules.IsReturned(region) && HordeRules.IsOverrun(region)))
+            // A work taken down (bases B6) sends its workers home too.
+            if (region == null || !region.IsOwnedByPlayer(worker.UserId) || (HordeRules.IsReturned(region) && HordeRules.IsOverrun(region))
+                || (WorksRules.IsWorkId(worker.SiteId) && WorksRules.Find(region, worker.SiteId) == null))
             {
                 touched.Add(worker.SiteId);
                 worker.SiteId = null;
@@ -644,6 +668,10 @@ public class HiringService
 
     // -----------------------------------------------------------------
 
+    /// <summary>Works out every rate at the given sites again, on the map as it is saved.</summary>
+    public async Task RerateAsync(Guid gameInstanceId, IEnumerable<string?> siteIds) =>
+        await RerateAsync(gameInstanceId, await RegionsAsync(gameInstanceId), siteIds);
+
     /// <summary>Works out every rate at the given sites again, from who is there now.</summary>
     private async Task RerateAsync(Guid gameInstanceId, IReadOnlyList<WorldRegionData> regions, IEnumerable<string?> siteIds)
     {
@@ -654,12 +682,16 @@ public class HiringService
             byId.TryGetValue(SiteSpec.RegionIdOf(siteId!), out var region);
             var trade = SiteTrade(siteId!, byId);
             var sheets = crew.ToDictionary(w => w.Id, w => w.Sheet());
+            // A founded work beside its land gathers more (bases §5.1), worked out from the ground each time.
+            double fit = 1.0;
+            if (region != null && WorksRules.Find(region, siteId!) is { } work)
+                fit += WorksRules.FitBonus(RegionGenerator.Generate(region), region.Biome, work.Kind, work.X, work.Y) / 100.0;
             foreach (var worker in crew)
             {
                 // A Foreman (or an Overseer) lifts everyone else at the site.
                 double bonus = crew.Where(o => o.Id != worker.Id).Sum(o => WorkerLevelRules.ForemanBonusOf(sheets[o.Id]));
                 worker.RatePerHour = region == null || !trade.HasValue ? 0
-                    : WorkerLevelRules.RateAt(sheets[worker.Id], trade.Value, region.Biome, region.Tier, bonus);
+                    : WorkerLevelRules.RateAt(sheets[worker.Id], trade.Value, region.Biome, region.Tier, bonus) * fit;
             }
         }
         await _context.SaveChangesAsync();

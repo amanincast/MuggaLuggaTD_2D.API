@@ -64,6 +64,13 @@ namespace MuggaLuggaTD.Shared.World
         public int Built;
 
         /// <summary>
+        /// The works its holder founded (bases B6, <see cref="Gameplay.WorksRules"/>), written by the server from the region's
+        /// buildings; null with none, and always under <see cref="WorldRuleSets.Today"/>. They are sites of their own
+        /// (<see cref="RegionLayout.Works"/>), never among the land's.
+        /// </summary>
+        public System.Collections.Generic.List<Gameplay.FoundedWork> Works;
+
+        /// <summary>
         /// The level works under way will raise it to, or 0 when there are none. Written by the server
         /// when the works start and cleared when they finish or the region changes hands, so every
         /// player sees the scaffolding.

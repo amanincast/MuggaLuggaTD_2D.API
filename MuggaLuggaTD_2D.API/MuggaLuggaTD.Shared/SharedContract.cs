@@ -479,6 +479,9 @@ namespace MuggaLuggaTD.Shared
         //   freed, refilled a step stronger and eased by losses (RiftbornWorldRules road section); RiftEncounterDto.Step.
         // 2.36.0 - Hunts from the village (bases B3b, next-direction #37): HuntRules, UnrestRules.IsOpen. In a bases realm a cleansed
         //   region's caves, ruins, camps and portals stand closed but to the player's own open hunts. Every other realm is unchanged.
-        public const string Version = "2.36.0";
+        // 2.37.0 - Works (bases B6, next-direction #40): farms, mines, quarries, timber stands and trapping grounds are built
+        //   pieces (BuildKind 10-14, WorksRules): founded with gold, capped by the Keep, lifted by fitting land, worked as sites
+        //   of their own (RegionLayout.Works). Every other realm is unchanged.
+        public const string Version = "2.37.0";
     }
 }

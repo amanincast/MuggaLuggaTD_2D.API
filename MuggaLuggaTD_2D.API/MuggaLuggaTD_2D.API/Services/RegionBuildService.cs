@@ -29,7 +29,8 @@ public record RegionBuildOutcome(RegionBuildError Error, RegionBaseResponse? Res
 /// <summary>The pieces of one region, as <see cref="RegionBuild.Document"/> keeps them.</summary>
 public sealed class RegionBuildDocument
 {
-    public const int CurrentVersion = 1;
+    /// <summary>2: works (B6), with the gold paid for them.</summary>
+    public const int CurrentVersion = 2;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -75,13 +76,17 @@ public class RegionBuildService
     private readonly IHubContext<GameHub> _hub;
     private readonly ISessionLog _sessionLog;
     private readonly HiringService? _hiring;
+    private readonly GoldService? _gold;
+    private readonly FirstStepsService? _steps;
 
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public RegionBuildService(ApplicationDbContext context, MaterialWalletService wallet, IHubContext<GameHub> hub,
-        ISessionLog sessionLog, HiringService? hiring = null)
+        ISessionLog sessionLog, HiringService? hiring = null, GoldService? gold = null, FirstStepsService? steps = null)
     {
+        _gold = gold;
+        _steps = steps;
         _context = context;
         _wallet = wallet;
         _hub = hub;
@@ -148,6 +153,7 @@ public class RegionBuildService
             {
                 if (place == null) return "Nothing was named to build.";
                 if (BuildingRules.Locked(place.Kind, site.Region) is { } locked) return locked;
+                if (WorksRules.IsWork(place.Kind) && WorksRules.Refuses(site.Region, pieces) is { } capped) return capped;
                 bool turned = place.Turned && BuildingRules.Of(place.Kind)!.IsGate;
                 if (BuildingRules.Refuses(site.Grid, standing, place.Kind, place.X, place.Y, turned, out var givesWay) is { } refusal) return refusal;
 
@@ -159,11 +165,21 @@ public class RegionBuildService
                     if (!BuildingRules.HoldsWhatStands(site.Region)) BuildingRules.Add(order.Returned, BuildingRules.Returned(old));
                 }
                 var price = BuildingRules.PriceOf(place.Kind);
+                // A work is founded with gold; the first in the capital comes free, once (§5.1).
+                int gold = BuildingRules.Of(place.Kind)!.Gold;
+                if (gold > 0 && site.FreeWorkDue)
+                {
+                    gold = 0;
+                    site.FreeWorkDue = false;
+                    order.FreeWorkUsed = true;
+                }
                 var piece = new BuiltPiece
                 {
                     Id = site.Document.NextId++, Kind = place.Kind, X = place.X, Y = place.Y, Turned = turned,
-                    PlacedAtUtcTicks = site.Now.Ticks, Paid = price
+                    PlacedAtUtcTicks = site.Now.Ticks, Paid = price, PaidGold = gold
                 };
+                order.Gold += gold;
+                if (place.Kind == BuildKind.Farm) order.Farms.Add(piece);
                 pieces.Add(piece);
                 foreach (var square in BuildingRules.SquaresOf(piece)) standing[square] = piece;
                 BuildingRules.Add(order.Spent, price);
@@ -227,7 +243,11 @@ public class RegionBuildService
             var ids = (pieceIds ?? Array.Empty<int>()).ToHashSet();
             var going = site.Document.Pieces.Where(p => ids.Contains(p.Id)).ToList();
             if (ids.Count == 0 || going.Count < ids.Count) return Gone;
-            foreach (var piece in going) BuildingRules.Add(order.Returned, BuildingRules.Returned(piece));
+            foreach (var piece in going)
+            {
+                BuildingRules.Add(order.Returned, BuildingRules.Returned(piece));
+                order.GoldReturned += (long)(piece.PaidGold * BuildingRules.TakeDownShare);
+            }
             site.Document.Pieces.RemoveAll(going.Contains);
             return null;
         });
@@ -243,6 +263,16 @@ public class RegionBuildService
     {
         public Dictionary<string, int> Spent { get; } = new();
         public Dictionary<string, int> Returned { get; } = new();
+
+        /// <summary>The gold founding works costs, and what taking them down gives back.</summary>
+        public long Gold { get; set; }
+        public long GoldReturned { get; set; }
+
+        /// <summary>The capital's free first work was given in this order.</summary>
+        public bool FreeWorkUsed { get; set; }
+
+        /// <summary>Farms founded in this order: the first ever brings its worker.</summary>
+        public List<BuiltPiece> Farms { get; } = new();
     }
 
     /// <summary>The region an order is about, as it stands while the realm is held.</summary>
@@ -265,6 +295,9 @@ public class RegionBuildService
         }
 
         public BuiltPiece? Find(int id) => Document.Pieces.FirstOrDefault(p => p.Id == id);
+
+        /// <summary>Whether the next work founded here comes free: the capital's first, never given before.</summary>
+        public bool FreeWorkDue { get; set; }
     }
 
     /// <summary>
@@ -286,18 +319,37 @@ public class RegionBuildService
             var now = Clock();
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
             var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row, now), now);
+            var marks = await MarksAsync(gameInstanceId, userId);
+            site.FreeWorkDue = region.IsCapital && !marks.Contains(FirstStepsRules.FreeWork);
+            string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
             var bill = new Bill();
             if (change(site, bill) is { } refusal) return Fail(RegionBuildError.Refused, refusal);
+            var works = WorksRules.WorksOf(region.RegionId, site.Document.Pieces);
+            bool worksChanged = WorksWords(region.RegionId, site.Document.Pieces) != worksBefore;
 
+            // What the workers have gathered so far is paid first, at the rates that stood: so a bill meets the real stock, and
+            // a work moved, raised or taken down changes nothing already worked.
+            if ((bill.Spent.Count > 0 || worksChanged) && _hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
+            if (bill.Gold > 0)
+            {
+                if (_gold == null) return Fail(RegionBuildError.Refused, "Works can't be founded here.");
+                var paid = await _gold.SpendAsync(gameInstanceId, userId, bill.Gold, $"build {name} region={regionId}");
+                if (!paid.Succeeded) return Fail(RegionBuildError.CannotAfford, paid.Message);
+            }
             if (bill.Spent.Count > 0)
             {
-                // Goods the workers have gathered so far are paid first, so the bill meets the real stock.
-                if (_hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
                 var paid = await _wallet.SpendAsync(gameInstanceId, userId, Goods(bill.Spent), $"build {name} region={regionId}");
-                if (!paid.Succeeded) return Fail(RegionBuildError.CannotAfford, paid.Message);
+                if (!paid.Succeeded)
+                {
+                    // All of it or none: the gold goes back.
+                    if (bill.Gold > 0) await _gold!.CreditAsync(gameInstanceId, userId, bill.Gold, $"build {name} refused region={regionId}");
+                    return Fail(RegionBuildError.CannotAfford, paid.Message);
+                }
             }
             if (bill.Returned.Count > 0)
                 await _wallet.GrantAsync(gameInstanceId, userId, Goods(bill.Returned), $"build {name} region={regionId}");
+            if (bill.GoldReturned > 0 && _gold != null)
+                await _gold.CreditAsync(gameInstanceId, userId, bill.GoldReturned, $"build {name} region={regionId}");
 
             if (row == null)
             {
@@ -310,7 +362,7 @@ public class RegionBuildService
             row.UpdatedAt = now;
 
             int built = DefenceRules.Built(site.Document.Pieces, region.Tier, now);
-            bool changed = built != region.Built;
+            bool changed = built != region.Built || worksChanged;
             // A change not shown yet stays due.
             if (changed) row.ShowAt = now;
             else if (row.ShowAt == null || row.ShowAt > now) row.ShowAt = BuildingRules.NextDone(site.Document.Pieces, now);
@@ -318,15 +370,38 @@ public class RegionBuildService
             if (changed)
             {
                 WorldRegionBlob.SetBuilt(node, built);
+                WorldRegionBlob.SetWorks(node, works);
                 region.Built = built;
+                region.Works = works.Count == 0 ? null : works;
                 await realm.SaveMapAsync(hub: null);
             }
             else await _context.SaveChangesAsync();
+
+            if (bill.FreeWorkUsed && _steps != null) await _steps.RecordAsync(gameInstanceId, userId, FirstStepsRules.FreeWork);
+            if (worksChanged && _hiring != null)
+            {
+                // Workers at a work taken down go home; the rest are rated for where their work stands now.
+                await _hiring.SettlePlayerAsync(gameInstanceId, userId);
+                await _hiring.RerateAsync(gameInstanceId, works.Select(w => w.Id));
+                // The first farm ever founded brings its worker, in place of the one reclaiming gave (§5.1).
+                if (bill.Farms.Count > 0 && !marks.Contains(FirstStepsRules.FreeWorker)
+                    && await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, bill.Farms[0])) != null)
+                    await _steps!.RecordAsync(gameInstanceId, userId, FirstStepsRules.FreeWorker);
+            }
 
             _sessionLog.Log($"BUILD-{name}", $"user={userId} realm={gameInstanceId} region={regionId} pieces={site.Document.Pieces.Count} built={built} " +
                 $"spent={Words(bill.Spent)} returned={Words(bill.Returned)}");
             return Done(region, site.Document.Pieces, now, holder: true, bill);
         });
+
+    /// <summary>The once-only gifts a player has had (<see cref="FirstStepsRules.Marks"/>).</summary>
+    private async Task<HashSet<string>> MarksAsync(Guid gameInstanceId, string userId) =>
+        _steps == null ? new HashSet<string> { FirstStepsRules.FreeWork, FirstStepsRules.FreeWorker }
+        : ((await _steps.ReadAsync(gameInstanceId, userId))?.Done ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+
+    /// <summary>The works as the map carries them, in one line to compare.</summary>
+    private static string WorksWords(string regionId, IEnumerable<BuiltPiece> pieces) =>
+        string.Join(";", WorksRules.WorksOf(regionId, pieces).Select(w => $"{w.Id},{w.X},{w.Y},{w.Level},{w.LevelFromUtcTicks}"));
 
     private static List<MaterialGrant> Goods(Dictionary<string, int> bill) =>
         bill.Select(b => new MaterialGrant { MaterialName = b.Key, Quantity = b.Value }).ToList();
@@ -348,7 +423,8 @@ public class RegionBuildService
                 raising ? p.Level : 0, raising ? new DateTime(p.LevelFromUtcTicks, DateTimeKind.Utc) : null, holder ? p.Paid : null);
         });
         return new RegionBuildOutcome(RegionBuildError.None, new RegionBaseResponse(region.RegionId, BuildingRules.KeepLevelOf(region),
-            region.Built, seen.ToList(), bill?.Spent ?? new(), bill?.Returned ?? new()));
+            region.Built, seen.ToList(), bill?.Spent ?? new(), bill?.Returned ?? new(), (region.Works ?? new()).Select(FoundedWorkView.Of).ToList(),
+            bill?.Gold ?? 0, bill?.GoldReturned ?? 0));
     }
 
     // -----------------------------------------------------------------
@@ -437,6 +513,7 @@ public class RegionBuildService
             {
                 context.RegionBuilds.Remove(row);
                 WorldRegionBlob.SetBuilt(node, 0);
+                WorldRegionBlob.SetWorks(node, null);
                 continue;
             }
             var document = PiecesOn(region, row, now);
@@ -446,6 +523,8 @@ public class RegionBuildService
             row.ShowAt = null;
             row.UpdatedAt = now;
             WorldRegionBlob.SetBuilt(node, DefenceRules.Built(document.Pieces, region.Tier, now));
+            // Works pass with the land (D14); the loser's workers go home at their next settle, the land no longer theirs.
+            WorldRegionBlob.SetWorks(node, WorksRules.WorksOf(region.RegionId, document.Pieces));
         }
     }
 

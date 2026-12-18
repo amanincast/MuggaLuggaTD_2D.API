@@ -102,6 +102,7 @@ public static class WorldRegionBlob
             IsCapital = region["IsCapital"]?.GetValue<bool>() ?? false,
             Entrenchment = region["Entrenchment"]?.GetValue<int>() ?? 0,
             Built = region["Built"]?.GetValue<int>() ?? 0,
+            Works = ReadWorks(region["Works"]),
             FortifyingTo = region["FortifyingTo"]?.GetValue<int>() ?? 0,
             FortifyEndsAtUtcTicks = region["FortifyEndsAtUtcTicks"]?.GetValue<long>() ?? 0,
             Resolve = region["Resolve"]?.GetValue<int>() ?? 100,
@@ -793,6 +794,35 @@ public static class WorldRegionBlob
     public static bool IsBasesWorld(JsonNode world) => GetRegions(world)?.FirstOrDefault() is { } first && IsBases(first);
 
     private static bool IsBases(JsonNode regionNode) => WorldRuleSets.Read(regionNode["RuleSet"]?.GetValue<int>() ?? 0) == WorldRuleSets.Bases;
+
+    /// <summary>The works founded there (bases B6), or null with none.</summary>
+    private static List<FoundedWork>? ReadWorks(JsonNode? works)
+    {
+        if (works is not JsonArray list || list.Count == 0) return null;
+        return list.OfType<JsonObject>().Select(w => new FoundedWork
+        {
+            Id = w["Id"]?.GetValue<string>() ?? string.Empty,
+            Kind = (BuildKind)(w["Kind"]?.GetValue<int>() ?? 0),
+            X = w["X"]?.GetValue<int>() ?? 0,
+            Y = w["Y"]?.GetValue<int>() ?? 0,
+            Level = w["Level"]?.GetValue<int>() ?? 1,
+            LevelFromUtcTicks = w["LevelFromUtcTicks"]?.GetValue<long>() ?? 0
+        }).Where(w => w.Id.Length > 0).ToList();
+    }
+
+    /// <summary>Writes the works founded there (<see cref="RegionBuildService"/>); none is not written, as in every other realm.</summary>
+    public static void SetWorks(JsonNode regionNode, IReadOnlyList<FoundedWork>? works)
+    {
+        if (works == null || works.Count == 0)
+        {
+            (regionNode as JsonObject)?.Remove("Works");
+            return;
+        }
+        regionNode["Works"] = new JsonArray(works.Select(w => (JsonNode)new JsonObject
+        {
+            ["Id"] = w.Id, ["Kind"] = (int)w.Kind, ["X"] = w.X, ["Y"] = w.Y, ["Level"] = w.Level, ["LevelFromUtcTicks"] = w.LevelFromUtcTicks
+        }).ToArray());
+    }
 
     /// <summary>What is built there adds this to its defence (<see cref="RegionBuildService"/>). None is not written, as in every other realm.</summary>
     public static void SetBuilt(JsonNode regionNode, int built)
