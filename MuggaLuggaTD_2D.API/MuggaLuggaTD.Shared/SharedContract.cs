@@ -487,6 +487,9 @@ namespace MuggaLuggaTD.Shared
         //   faction in the middle, and an eruption there only surges; Great Rifts and champions lean to it; no heartland premium.
         //   Every set-1 world is unchanged. (2.37.0 is bases B6, next-direction #40.) Hunts' places in the middle stay open: it is not cleansed land.
         // 2.39.0 - Works (2.37.0) merged after the new map (2.38.0): both together.
-        public const string Version = "2.39.0";
+        // 2.40.0 - What the Riftborn's world pays (riftborn-world step 4, next-direction #21; 2.38.0 on its branch): a lowest gear tier
+        //   through every roller (1, as before, everywhere but here), RiftbornWorldRules.LowestGearTier and DelveRules.LowestGearTier,
+        //   the lords' influences (rift-tear, step-aside, dodge-echo), a region's first freeing (chest, SeasonDeed.RiftbornRegionFreed).
+        public const string Version = "2.40.0";
     }
 }

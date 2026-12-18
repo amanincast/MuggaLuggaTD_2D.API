@@ -64,6 +64,32 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static int Level(int depth) => 10 + Math.Max(1, depth) / 2;
 
+        /// <summary>
+        /// The depths at which the delve's pieces reach each lowest gear tier (riftborn-world §8, D14: the same difficulty pays the
+        /// same gear tier in both worlds). Tier 1 up to depth 34, as before.
+        /// </summary>
+        private static readonly (int Depth, int Tier)[] GearTierDepths =
+            { (34, 1), (40, 2), (45, 3), (50, 4), (55, 5), (105, 6), (165, 7), (240, 8), (320, 9), (500, 10) };
+
+        /// <summary>
+        /// A piece's lowest gear tier on leg <paramref name="depth"/>: between two of <see cref="GearTierDepths"/> it takes the
+        /// higher tier with a chance that grows with every depth (at 80, half way from 55 to 105, half the pieces have 6), so every
+        /// leg pays a little better than the last. Asked per piece; no roll is made where nothing is in between.
+        /// </summary>
+        public static int LowestGearTier(int depth, Random random)
+        {
+            if (depth <= GearTierDepths[0].Depth) return 1;
+            for (int i = 1; i < GearTierDepths.Length; i++)
+            {
+                var (to, tier) = GearTierDepths[i];
+                if (depth >= to) continue;
+                var (from, below) = GearTierDepths[i - 1];
+                double share = (double)(depth - from) / (to - from);
+                return random != null && random.NextDouble() < share ? tier : below;
+            }
+            return GearTierDepths[GearTierDepths.Length - 1].Tier;
+        }
+
         /// <summary>The wave tier: II to depth 10, III to 20, then IV (the waves stop growing at IV; level does the rest).</summary>
         public static int Tier(int depth) => depth <= 10 ? 2 : depth <= 20 ? 3 : 4;
 

@@ -185,6 +185,25 @@ public class OtherWorldController : ControllerBase
         return Ok(piece);
     }
 
+    /// <summary>
+    /// Debug: grants a piece carrying the influence the Riftborn's lords of road tier <c>Tier</c> (5 to 7) leave (riftborn-world
+    /// §8), as a lord's would be: level 30, that tier's rarity floor and lowest gear tier. Combat Debug, Other Worlds.
+    /// </summary>
+    [HttpPost("riftborn/debug/influence")]
+    public async Task<ActionResult<ItemSaveData>> DebugRiftbornInfluence(Guid gameInstanceId, [FromBody] RiftbornInfluenceDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        var influence = BossInfluenceRules.OfRiftbornTier(request?.Tier ?? 0);
+        if (influence == null) return BadRequest("No Riftborn lord leaves an influence at that tier.");
+        int tier = influence.RiftbornTier;
+        var piece = RiftbornWorldRules.LordPiece(tier, 1, _content.DroppableItems.ToList(), Random.Shared);
+        if (piece == null) return NotFound();
+        await _items.GrantAsync(gameInstanceId, userId, new[] { piece }, $"riftborn-debug influence tier={tier}");
+        return Ok(piece);
+    }
+
     private async Task<string?> MemberAsync(Guid gameInstanceId)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);

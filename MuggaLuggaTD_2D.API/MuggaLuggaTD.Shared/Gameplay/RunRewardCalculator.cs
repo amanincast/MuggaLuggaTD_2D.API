@@ -69,7 +69,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             Random random,
             int rarityStepsDown = 0,
             LocationType? site = null,
-            bool forceBoss = false)
+            bool forceBoss = false,
+            int lowestTier = 1)
         {
             var rewards = new RunRewards();
             if (tuning == null)
@@ -108,7 +109,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             // run opens and pass no templates here, so nothing is rolled twice (server-run-drops.md).
             if (itemTemplates != null && itemTemplates.Count > 0)
                 rewards.Items = RunDropPlan.Items(RunDropPlan.Roll(locationLevel, locationTier, tuning, itemTemplates, null,
-                    random, site, rarityStepsDown));
+                    random, site, rarityStepsDown, lowestTier: lowestTier <= 1 ? (Func<Random, int>)null : _ => lowestTier));
 
             rewards.Experience = (long)Math.Round(experience);
 
@@ -163,7 +164,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Builds a persisted item from a content template, running the same rarity/tier/attribute
         /// rolls the client's drop path uses.
         /// </summary>
-        internal static ItemSaveData RollItem(ItemTemplate template, int enemyLevel, int rarityStepsDown, Random random)
+        internal static ItemSaveData RollItem(ItemTemplate template, int enemyLevel, int rarityStepsDown, Random random, int lowestTier = 1)
         {
             if (template == null)
                 return null;
@@ -181,7 +182,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 rarity = (ItemRarityTypes)Math.Max((int)ItemRarityTypes.Common,
                     (int)ItemDropCalculator.CalculateRarity(enemyLevel, random) - rarityStepsDown);
 
-            ItemDropCalculator.ApplyDropProperties(item, enemyLevel, template.ImplicitPool, template.ExplicitPool, rarity, random);
+            ItemDropCalculator.ApplyDropProperties(item, enemyLevel, template.ImplicitPool, template.ExplicitPool, rarity, random, lowestTier);
             return item;
         }
     }

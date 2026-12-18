@@ -207,9 +207,11 @@ public record RiftEncounterDto(
 
 /// <summary>
 /// A road place of the Riftborn's world won (2.35.0): which, what is free in its region now (bits), whether that was its lord,
-/// whether his fall opened the next region, and when the region fills again.
+/// whether his fall opened the next region, and when the region fills again. Since 2.40.0 (§8), what else the win brought: the
+/// lord's influenced piece and the first freeing's chest (ids of pieces in the claim's Items) and season points.
 /// </summary>
-public record RiftbornRoadWinDto(int Region, int Place, int Freed, bool LordFell, bool NextOpened, DateTime? RefillsAt);
+public record RiftbornRoadWinDto(int Region, int Place, int Freed, bool LordFell, bool NextOpened, DateTime? RefillsAt,
+    string? InfluenceItemId = null, List<string>? ChestItemIds = null, double FirstFreedPoints = 0);
 
 /// <summary>A fight of the Riftborn's trial won (2.34.0): which, every place this player has won by now (bits), and whether that is all of them.</summary>
 public record RiftbornGateWinDto(int Place, int Won, bool Passed);
