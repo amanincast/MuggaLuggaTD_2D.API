@@ -378,6 +378,15 @@ public class HiringService
             return fairs[regionId] = steward == 1.0 ? fair : fair == null ? _ => steward : h => fair(h) * steward;
         }
 
+        // A study of workers' output lifts every worker of its player, from the hour it is up and whole (bases B9a). One
+        // factor per player and hour, read from the halls on the map they are paid by.
+        var studies = new Dictionary<(string, long), double>();
+        double StudyAt(string userId, long hour)
+        {
+            if (studies.TryGetValue((userId, hour), out var f)) return f;
+            return studies[(userId, hour)] = HallRules.OutputFactor(userId, regions, new DateTime(hour * TimeSpan.TicksPerHour, DateTimeKind.Utc));
+        }
+
         // Mentors lift the experience of the others at their site; computed before anyone changes.
         var mentorsAt = workers.Where(w => w.PerkList.Contains(WorkerPerk.Mentor))
             .GroupBy(w => w.SiteId!).ToDictionary(g => g.Key, g => g.Select(w => w.Id).ToHashSet());
@@ -395,10 +404,20 @@ public class HiringService
                     : h => RiftRules.IsHarried(realm, regionId, h, patrolled, invaded);
                 byId.TryGetValue(regionId, out var siteRegion);
                 var sheet = worker.Sheet();
-                double gathered = worker.Carry + WorkerLevelRules.Gathered(worker.RatePerHour, worker.LastSettledAt, until,
-                    sheet, worker.Id.ToString(),
-                    harried, worker.AssignedAt, FairsIn(regionId));
+                var fair = FairsIn(regionId);
+                string employer = worker.UserId;
+                double plain = WorkerLevelRules.Gathered(worker.RatePerHour, worker.LastSettledAt, until,
+                    sheet, worker.Id.ToString(), harried, worker.AssignedAt, fair);
+                double studied = plain;
+                if (HallRules.StudyLevel(employer, regions, StudySubject.WorkersOutput, until) > 0
+                    || HallRules.StudyLevel(employer, regions, StudySubject.WorkersOutput, worker.LastSettledAt) > 0)
+                    studied = WorkerLevelRules.Gathered(worker.RatePerHour, worker.LastSettledAt, until,
+                        sheet, worker.Id.ToString(), harried, worker.AssignedAt,
+                        h => (fair?.Invoke(h) ?? 1.0) * StudyAt(employer, h));
+                double gathered = worker.Carry + studied;
                 int whole = (int)Math.Floor(gathered);
+                // Glimmer is never raised by a study (bases §5.1): it is mined on the plain share of what came up.
+                int plainWhole = studied > plain ? (int)Math.Round(whole * plain / studied) : whole;
                 worker.Carry = gathered - whole;
                 long lifetimeBefore = worker.LifetimeOutput;
                 worker.LifetimeOutput += whole;
@@ -414,7 +433,7 @@ public class HiringService
                     if (GlimmerRules.MinedBy(trade.Value)
                         && (!WorksRules.IsWorkId(worker.SiteId) || WorksRules.GlimmerWork(siteRegion) == worker.SiteId))
                     {
-                        int glimmer = GlimmerRules.Mined(lifetimeBefore, worker.LifetimeOutput);
+                        int glimmer = GlimmerRules.Mined(lifetimeBefore, lifetimeBefore + plainWhole);
                         if (glimmer > 0) goods[GlimmerRules.Name] = goods.GetValueOrDefault(GlimmerRules.Name) + glimmer;
                     }
                 }

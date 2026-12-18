@@ -103,6 +103,7 @@ public static class WorldRegionBlob
             Entrenchment = region["Entrenchment"]?.GetValue<int>() ?? 0,
             Built = region["Built"]?.GetValue<int>() ?? 0,
             Works = ReadWorks(region["Works"]),
+            Halls = ReadHalls(region["Halls"]),
             FortifyingTo = region["FortifyingTo"]?.GetValue<int>() ?? 0,
             FortifyEndsAtUtcTicks = region["FortifyEndsAtUtcTicks"]?.GetValue<long>() ?? 0,
             Resolve = region["Resolve"]?.GetValue<int>() ?? 100,
@@ -808,6 +809,36 @@ public static class WorldRegionBlob
             Level = w["Level"]?.GetValue<int>() ?? 1,
             LevelFromUtcTicks = w["LevelFromUtcTicks"]?.GetValue<long>() ?? 0
         }).Where(w => w.Id.Length > 0).ToList();
+    }
+
+    /// <summary>The halls standing there (bases B9a), or null with none.</summary>
+    private static List<HallStamp>? ReadHalls(JsonNode? halls)
+    {
+        if (halls is not JsonArray list || list.Count == 0) return null;
+        return list.OfType<JsonObject>().Select(h => new HallStamp
+        {
+            Kind = (BuildKind)(h["Kind"]?.GetValue<int>() ?? 0),
+            Subject = (StudySubject)(h["Subject"]?.GetValue<int>() ?? 0),
+            Focus = h["Focus"]?.GetValue<int>() ?? 0,
+            Level = h["Level"]?.GetValue<int>() ?? 1,
+            LevelFromUtcTicks = h["LevelFromUtcTicks"]?.GetValue<long>() ?? 0,
+            BrokenAtUtcTicks = h["BrokenAtUtcTicks"]?.GetValue<long>() ?? 0
+        }).Where(h => h.Kind != BuildKind.None).ToList();
+    }
+
+    /// <summary>Writes the halls standing there (<see cref="RegionBuildService"/>); none is not written, as in every other realm.</summary>
+    public static void SetHalls(JsonNode regionNode, IReadOnlyList<HallStamp>? halls)
+    {
+        if (halls == null || halls.Count == 0)
+        {
+            (regionNode as JsonObject)?.Remove("Halls");
+            return;
+        }
+        regionNode["Halls"] = new JsonArray(halls.Select(h => (JsonNode)new JsonObject
+        {
+            ["Kind"] = (int)h.Kind, ["Subject"] = (int)h.Subject, ["Focus"] = h.Focus, ["Level"] = h.Level,
+            ["LevelFromUtcTicks"] = h.LevelFromUtcTicks, ["BrokenAtUtcTicks"] = h.BrokenAtUtcTicks
+        }).ToArray());
     }
 
     /// <summary>Writes the works founded there (<see cref="RegionBuildService"/>); none is not written, as in every other realm.</summary>

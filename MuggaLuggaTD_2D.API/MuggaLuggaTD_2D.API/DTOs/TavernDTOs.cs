@@ -38,7 +38,8 @@ public record TavernRosterState(
     int Purchased,
     int PurchasableTotal,
     long NextSlotCostGold,
-    bool CanBuyAnother);
+    bool CanBuyAnother,
+    int FromBarracks = 0);
 
 /// <summary>
 /// The board, plus what it cannot tell the player itself: how much room they have for characters.

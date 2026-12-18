@@ -71,6 +71,12 @@ namespace MuggaLuggaTD.Shared.World
         public System.Collections.Generic.List<Gameplay.FoundedWork> Works;
 
         /// <summary>
+        /// Its halls (bases B9a, <see cref="Gameplay.HallRules"/>): barracks, storehouse, study, written by the server from the
+        /// region's buildings beside <see cref="Works"/>; null with none. The kingdom-wide rules read them here, never the build rows.
+        /// </summary>
+        public System.Collections.Generic.List<Gameplay.HallStamp> Halls;
+
+        /// <summary>
         /// The level works under way will raise it to, or 0 when there are none. Written by the server
         /// when the works start and cleared when they finish or the region changes hands, so every
         /// player sees the scaffolding.

@@ -93,14 +93,27 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <para>A live function of current holdings, never a stored number. A cap written down is a
         /// cap that can disagree with the map, and the map is the thing the player can see.</para>
         /// </summary>
-        public static int CapFor(int regionsHeld, int purchasedSlots)
+        public static int CapFor(int regionsHeld, int purchasedSlots) => CapFor(regionsHeld, purchasedSlots, 0);
+
+        /// <summary>
+        /// The cap with a bases realm's fourth source (B9a): the room the player's barracks make (<see cref="HallRules.BarracksRoom"/>),
+        /// on top of the three that sum to <see cref="AbsoluteCap"/>, to at most <see cref="MaximumFromBarracks"/> more. Always 0 elsewhere.
+        /// </summary>
+        public static int CapFor(int regionsHeld, int purchasedSlots, int barracksRoom)
         {
             int bought = purchasedSlots < 0 ? 0 : purchasedSlots;
             if (bought > MaximumPurchasedSlots) bought = MaximumPurchasedSlots;
 
             int cap = BaseSlots + FromTerritory(regionsHeld) + bought;
-            return cap > AbsoluteCap ? AbsoluteCap : cap;
+            if (cap > AbsoluteCap) cap = AbsoluteCap;
+            return cap + Math.Max(0, Math.Min(MaximumFromBarracks, barracksRoom));
         }
+
+        /// <summary>The most the barracks add: five full barracks, four heroes each (bases §5.3).</summary>
+        public const int MaximumFromBarracks = HallRules.BarracksCounted * HallRules.BarracksRoomLevels;
+
+        /// <summary>The most a bases realm's player can reach: 50, so twelve companies.</summary>
+        public const int AbsoluteCapWithBarracks = AbsoluteCap + MaximumFromBarracks;
 
         /// <summary>Whether another slot can still be bought.</summary>
         public static bool CanBuyAnother(int purchasedSlots)

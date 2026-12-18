@@ -70,6 +70,9 @@ public class TavernService
     /// <summary>Records the starter piece; optional so tests can build this without it.</summary>
     private readonly ItemLedgerService? _items;
 
+    /// <summary>The time the roster's barracks are read at; tests move it.</summary>
+    public Func<DateTime> Clock { get; init; } = () => DateTime.UtcNow;
+
     public TavernService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -252,7 +255,7 @@ public class TavernService
     /// </summary>
     public record RosterStanding(
         int Used, int Cap, int RegionsHeld, int FromTerritory, int Purchased,
-        long NextSlotCostGold, bool CanBuyAnother)
+        long NextSlotCostGold, bool CanBuyAnother, int FromBarracks = 0)
     {
         public bool HasRoom => Used < Cap;
     }
@@ -272,17 +275,20 @@ public class TavernService
             t => t.GameInstanceId == gameInstanceId && t.UserId == userId);
 
         int purchased = state?.PurchasedRosterSlots ?? 0;
-        int regionsHeld = RosterCapRules.RegionsHeldBy(
-            userId, WorldRegionBlob.ReadAllRegions(await LoadWorldAsync(gameInstanceId)));
+        var regions = WorldRegionBlob.ReadAllRegions(await LoadWorldAsync(gameInstanceId));
+        int regionsHeld = RosterCapRules.RegionsHeldBy(userId, regions);
+        // A bases realm's fourth source: the barracks on land the player holds (B9a). Always 0 elsewhere.
+        int barracks = HallRules.BarracksRoom(userId, regions, Clock());
 
         return new RosterStanding(
             await RosterCountAsync(gameInstanceId, userId),
-            RosterCapRules.CapFor(regionsHeld, purchased),
+            RosterCapRules.CapFor(regionsHeld, purchased, barracks),
             regionsHeld,
             RosterCapRules.FromTerritory(regionsHeld),
             purchased,
             RosterCapRules.SlotCostFor(purchased),
-            RosterCapRules.CanBuyAnother(purchased));
+            RosterCapRules.CanBuyAnother(purchased),
+            barracks);
     }
 
     /// <summary>

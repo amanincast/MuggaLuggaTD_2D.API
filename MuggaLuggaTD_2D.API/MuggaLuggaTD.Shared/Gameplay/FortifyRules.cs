@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
@@ -74,6 +75,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 bill.Add((ResourceNodeRules.GoodOf(ResourceTrade.Miner),
                     (int)Math.Round(BaseOre * (toLevel - OreFromLevel + 1) * factor)));
             return bill;
+        }
+
+        /// <summary>
+        /// As above, less the player's building-cost study (bases B9a: raising the Keep counts as building), rounded up.
+        /// </summary>
+        public static IReadOnlyList<(string Good, int Quantity)> CostFor(int toLevel, int tier, double discount)
+        {
+            var bill = CostFor(toLevel, tier);
+            if (discount <= 0) return bill;
+            double keep = 1 - Math.Min(0.9, discount);
+            return bill.Select(b => (b.Good, (int)Math.Ceiling(b.Quantity * keep))).ToList();
         }
 
         /// <summary>Whether works are under way on the region, as the world says at <paramref name="now"/>.</summary>

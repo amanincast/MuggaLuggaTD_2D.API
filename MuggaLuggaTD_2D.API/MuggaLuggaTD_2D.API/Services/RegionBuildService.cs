@@ -29,8 +29,8 @@ public record RegionBuildOutcome(RegionBuildError Error, RegionBaseResponse? Res
 /// <summary>The pieces of one region, as <see cref="RegionBuild.Document"/> keeps them.</summary>
 public sealed class RegionBuildDocument
 {
-    /// <summary>2: works (B6), with the gold paid for them.</summary>
-    public const int CurrentVersion = 2;
+    /// <summary>2: works (B6), with the gold paid for them. 3: halls (B9a), a study's subject.</summary>
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
 
@@ -78,13 +78,16 @@ public class RegionBuildService
     private readonly HiringService? _hiring;
     private readonly GoldService? _gold;
     private readonly FirstStepsService? _steps;
+    private readonly TavernService? _tavern;
 
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public RegionBuildService(ApplicationDbContext context, MaterialWalletService wallet, IHubContext<GameHub> hub,
-        ISessionLog sessionLog, HiringService? hiring = null, GoldService? gold = null, FirstStepsService? steps = null)
+        ISessionLog sessionLog, HiringService? hiring = null, GoldService? gold = null, FirstStepsService? steps = null,
+        TavernService? tavern = null)
     {
+        _tavern = tavern;
         _gold = gold;
         _steps = steps;
         _context = context;
@@ -113,7 +116,9 @@ public class RegionBuildService
             .FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
         var now = Clock();
         var pieces = row == null ? new List<BuiltPiece>() : PiecesOn(region, row, now).Pieces;
-        return Done(region, pieces, now, region.IsOwnedByPlayer(userId));
+        bool holder = region.IsOwnedByPlayer(userId);
+        var discount = holder ? HallRules.CostDiscount(userId, WorldRegionBlob.ReadAllRegions(world), now) : 0;
+        return Done(region, pieces, now, holder, discount: discount);
     }
 
     /// <summary>
@@ -133,7 +138,12 @@ public class RegionBuildService
     {
         if (row.RegionSeed != region.Seed || string.IsNullOrEmpty(region.OwnerUserId)) return new RegionBuildDocument();
         var document = RegionBuildDocument.Read(row.Document);
-        if (row.OwnerUserId != region.OwnerUserId) BuildingRules.ChangeHands(document.Pieces, now);
+        if (row.OwnerUserId != region.OwnerUserId)
+        {
+            // A hall still going up is lost with the land (§6).
+            document.Pieces.RemoveAll(p => BuildingRules.LostInHandover(p, now));
+            BuildingRules.ChangeHands(document.Pieces, now);
+        }
         return document;
     }
 
@@ -154,6 +164,9 @@ public class RegionBuildService
                 if (place == null) return "Nothing was named to build.";
                 if (BuildingRules.Locked(place.Kind, site.Region) is { } locked) return locked;
                 if (WorksRules.IsWork(place.Kind) && WorksRules.Refuses(site.Region, pieces) is { } capped) return capped;
+                bool hall = BuildingRules.Of(place.Kind)?.IsHall == true;
+                // A study is put up to teach something (§5.2); nothing else has a subject.
+                if (place.Kind == BuildKind.Study && !HallRules.IsTaught(place.Subject)) return "Choose what the study teaches.";
                 bool turned = place.Turned && BuildingRules.Of(place.Kind)!.IsGate;
                 if (BuildingRules.Refuses(site.Grid, standing, place.Kind, place.X, place.Y, turned, out var givesWay) is { } refusal) return refusal;
 
@@ -164,7 +177,7 @@ public class RegionBuildService
                     // Taken down for it, so it gives back what taking down does, and nothing while a horde gathers.
                     if (!BuildingRules.HoldsWhatStands(site.Region)) BuildingRules.Add(order.Returned, BuildingRules.Returned(old));
                 }
-                var price = BuildingRules.PriceOf(place.Kind);
+                var price = BuildingRules.PriceOf(place.Kind, site.Discount);
                 // A work is founded with gold; the first in the capital comes free, once (§5.1).
                 int gold = BuildingRules.Of(place.Kind)!.Gold;
                 if (gold > 0 && site.FreeWorkDue)
@@ -176,7 +189,11 @@ public class RegionBuildService
                 var piece = new BuiltPiece
                 {
                     Id = site.Document.NextId++, Kind = place.Kind, X = place.X, Y = place.Y, Turned = turned,
-                    PlacedAtUtcTicks = site.Now.Ticks, Paid = price, PaidGold = gold
+                    PlacedAtUtcTicks = site.Now.Ticks, Paid = price, PaidGold = gold,
+                    // A hall stands only once it is up (HallRules.PutUp): until then it is level 0 and does nothing.
+                    LevelFromUtcTicks = hall ? (site.Now + BuildingRules.TimeToPutUp(place.Kind)).Ticks : 0,
+                    Subject = place.Kind == BuildKind.Study ? place.Subject : StudySubject.None,
+                    Focus = place.Kind == BuildKind.Study ? HallRules.FocusOf(place.Subject, place.Focus) : 0,
                 };
                 order.Gold += gold;
                 if (place.Kind == BuildKind.Farm) order.Farms.Add(piece);
@@ -206,10 +223,10 @@ public class RegionBuildService
         OrderAsync(gameInstanceId, userId, regionId, "RAISE", (site, order) =>
         {
             if (site.Find(pieceId) is not { } piece) return Gone;
-            if (BuildingRules.RaiseRefuses(piece, site.Now) is { } refusal) return refusal;
+            if (BuildingRules.RaiseRefuses(piece, site.Now, site.Region) is { } refusal) return refusal;
             piece.Level = BuildingRules.LevelAt(piece, site.Now) + 1;
-            piece.LevelFromUtcTicks = (site.Now + BuildingRules.TimeToRaise(piece.Level)).Ticks;
-            var cost = BuildingRules.CostToRaise(piece.Kind, piece.Level);
+            piece.LevelFromUtcTicks = (site.Now + BuildingRules.TimeToRaise(piece.Kind, piece.Level)).Ticks;
+            var cost = BuildingRules.CostToRaise(piece.Kind, piece.Level, site.Discount);
             BuildingRules.Add(piece.Paid, cost);
             BuildingRules.Add(order.Spent, cost);
             return null;
@@ -228,9 +245,21 @@ public class RegionBuildService
             if (broken.Count == 0) return "Nothing there is broken.";
             foreach (var piece in broken)
             {
-                BuildingRules.Add(order.Spent, BuildingRules.CostToMend(piece, site.Now));
+                BuildingRules.Add(order.Spent, BuildingRules.CostToMend(piece, site.Now, site.MendDiscount));
                 piece.BrokenAtUtcTicks = 0;
             }
+            return null;
+        });
+
+    /// <summary>A study takes up another subject (bases §5.2), for half of what its level is worth.</summary>
+    public Task<RegionBuildOutcome> TeachAsync(Guid gameInstanceId, string userId, string regionId, int pieceId, StudySubject subject, int focus) =>
+        OrderAsync(gameInstanceId, userId, regionId, "TEACH", (site, order) =>
+        {
+            if (site.Find(pieceId) is not { } piece) return Gone;
+            if (BuildingRules.TeachRefuses(piece, subject, site.Now, focus) is { } refusal) return refusal;
+            BuildingRules.Add(order.Spent, BuildingRules.CostToTeach(piece, site.Now, site.Discount));
+            piece.Subject = subject;
+            piece.Focus = HallRules.FocusOf(subject, focus);
             return null;
         });
 
@@ -243,6 +272,8 @@ public class RegionBuildService
             var ids = (pieceIds ?? Array.Empty<int>()).ToHashSet();
             var going = site.Document.Pieces.Where(p => ids.Contains(p.Id)).ToList();
             if (ids.Count == 0 || going.Count < ids.Count) return Gone;
+            // A barracks whose room is needed stays (§5.3): nobody hires fifty heroes and sells the barracks.
+            order.BarracksDown = going.Any(p => p.Kind == BuildKind.Barracks);
             foreach (var piece in going)
             {
                 BuildingRules.Add(order.Returned, BuildingRules.Returned(piece));
@@ -273,6 +304,9 @@ public class RegionBuildService
 
         /// <summary>Farms founded in this order: the first ever brings its worker.</summary>
         public List<BuiltPiece> Farms { get; } = new();
+
+        /// <summary>A barracks comes down in this order: its room must not be needed.</summary>
+        public bool BarracksDown { get; set; }
     }
 
     /// <summary>The region an order is about, as it stands while the realm is held.</summary>
@@ -298,6 +332,10 @@ public class RegionBuildService
 
         /// <summary>Whether the next work founded here comes free: the capital's first, never given before.</summary>
         public bool FreeWorkDue { get; set; }
+
+        /// <summary>What the holder's building-cost study takes off (<see cref="HallRules.CostDiscount"/>), and with the storehouse for mending.</summary>
+        public double Discount { get; set; }
+        public double MendDiscount { get; set; }
     }
 
     /// <summary>
@@ -321,15 +359,33 @@ public class RegionBuildService
             var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row, now), now);
             var marks = await MarksAsync(gameInstanceId, userId);
             site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
+            var everyRegion = WorldRegionBlob.ReadAllRegions(world);
+            site.Discount = HallRules.CostDiscount(userId, everyRegion, now);
+            site.MendDiscount = MendDiscountOf(site.Discount, region, now);
             string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
+            string hallsBefore = HallsWords(site.Document.Pieces);
+            int roomBefore = HallRules.BarracksRoom(userId, everyRegion, now);
             var bill = new Bill();
             if (change(site, bill) is { } refusal) return Fail(RegionBuildError.Refused, refusal);
             var works = WorksRules.WorksOf(region.RegionId, site.Document.Pieces);
             bool worksChanged = WorksWords(region.RegionId, site.Document.Pieces) != worksBefore;
+            var halls = HallRules.StampsOf(site.Document.Pieces);
+            bool hallsChanged = HallsWords(site.Document.Pieces) != hallsBefore;
+            if (bill.BarracksDown && _tavern != null)
+            {
+                // The map as it would be without them: this region's halls as the order leaves them.
+                var without = everyRegion.Select(r => r.RegionId == region.RegionId ? region : r).ToList();
+                region.Halls = halls.Count == 0 ? null : halls;
+                int room = HallRules.BarracksRoom(userId, without, now);
+                var standing = await _tavern.RosterStandingAsync(gameInstanceId, userId);
+                if (standing.Used > standing.Cap - (roomBefore - room))
+                    return Fail(RegionBuildError.Refused, $"Your heroes need its room: you hold {standing.Used}, and without it there is room for {standing.Cap - (roomBefore - room)}.");
+            }
 
             // What the workers have gathered so far is paid first, at the rates that stood: so a bill meets the real stock, and
             // a work moved, raised or taken down changes nothing already worked.
-            if ((bill.Spent.Count > 0 || worksChanged) && _hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
+            // A study coming, going or changing (the workers' study) is paid up to now first, too (§8).
+            if ((bill.Spent.Count > 0 || worksChanged || hallsChanged) && _hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
             if (bill.Gold > 0)
             {
                 if (_gold == null) return Fail(RegionBuildError.Refused, "Works can't be founded here.");
@@ -362,7 +418,7 @@ public class RegionBuildService
             row.UpdatedAt = now;
 
             int built = DefenceRules.Built(site.Document.Pieces, region.Tier, now);
-            bool changed = built != region.Built || worksChanged;
+            bool changed = built != region.Built || worksChanged || hallsChanged;
             // A change not shown yet stays due.
             if (changed) row.ShowAt = now;
             else if (row.ShowAt == null || row.ShowAt > now) row.ShowAt = BuildingRules.NextDone(site.Document.Pieces, now);
@@ -374,8 +430,10 @@ public class RegionBuildService
             {
                 WorldRegionBlob.SetBuilt(node, built);
                 WorldRegionBlob.SetWorks(node, works);
+                WorldRegionBlob.SetHalls(node, halls);
                 region.Built = built;
                 region.Works = works.Count == 0 ? null : works;
+                region.Halls = halls.Count == 0 ? null : halls;
                 await realm.SaveMapAsync(hub: null);
             }
             else await _context.SaveChangesAsync();
@@ -396,7 +454,7 @@ public class RegionBuildService
 
             _sessionLog.Log($"BUILD-{name}", $"user={userId} realm={gameInstanceId} region={regionId} pieces={site.Document.Pieces.Count} built={built} " +
                 $"spent={Words(bill.Spent)} returned={Words(bill.Returned)}");
-            return Done(region, site.Document.Pieces, now, holder: true, bill);
+            return Done(region, site.Document.Pieces, now, holder: true, bill, site.Discount, site.MendDiscount);
         });
 
     /// <summary>The once-only gifts a player has had (<see cref="FirstStepsRules.Marks"/>).</summary>
@@ -416,6 +474,14 @@ public class RegionBuildService
         progress.UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>The halls as the map carries them, in one line to compare.</summary>
+    private static string HallsWords(IEnumerable<BuiltPiece> pieces) =>
+        string.Join(";", HallRules.StampsOf(pieces).Select(h => $"{(int)h.Kind},{(int)h.Subject},{h.Focus},{h.Level},{h.LevelFromUtcTicks},{h.BrokenAtUtcTicks}"));
+
+    /// <summary>What mending here takes off: the cost study and the region's storehouse, together at most nine tenths.</summary>
+    internal static double MendDiscountOf(double costDiscount, WorldRegionData region, DateTime now) =>
+        Math.Min(0.9, costDiscount + HallRules.StorehouseSaving(region, now));
+
     /// <summary>The works as the map carries them, in one line to compare.</summary>
     private static string WorksWords(string regionId, IEnumerable<BuiltPiece> pieces) =>
         string.Join(";", WorksRules.WorksOf(regionId, pieces).Select(w => $"{w.Id},{w.X},{w.Y},{w.Level},{w.LevelFromUtcTicks}"));
@@ -431,17 +497,22 @@ public class RegionBuildService
         _ => "Region not found in this world."
     });
 
-    private static RegionBuildOutcome Done(WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime now, bool holder, Bill? bill = null)
+    private static RegionBuildOutcome Done(WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime now, bool holder, Bill? bill = null,
+        double discount = 0, double? mendDiscount = null)
     {
-        var seen = pieces.Where(p => holder || BuildingRules.Of(p.Kind)?.IsTrap != true).Select(p =>
+        // Others see no traps, and no hall before it is up (it would read as standing: they are told nothing of raising).
+        var seen = pieces.Where(p => holder || (BuildingRules.Of(p.Kind)?.IsTrap != true && !BuildingRules.LostInHandover(p, now))).Select(p =>
         {
             bool raising = holder && BuildingRules.IsRaising(p, now);
             return new BuiltPieceView(holder ? p.Id : 0, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, now), p.IsBroken,
-                raising ? p.Level : 0, raising ? new DateTime(p.LevelFromUtcTicks, DateTimeKind.Utc) : null, holder ? p.Paid : null);
+                raising ? p.Level : 0, raising ? new DateTime(p.LevelFromUtcTicks, DateTimeKind.Utc) : null, holder ? p.Paid : null,
+                p.Subject, p.Focus);
         });
+        var halls = HallRules.StampsOf(pieces);
         return new RegionBuildOutcome(RegionBuildError.None, new RegionBaseResponse(region.RegionId, BuildingRules.KeepLevelOf(region),
             region.Built, seen.ToList(), bill?.Spent ?? new(), bill?.Returned ?? new(), (region.Works ?? new()).Select(FoundedWorkView.Of).ToList(),
-            bill?.Gold ?? 0, bill?.GoldReturned ?? 0));
+            bill?.Gold ?? 0, bill?.GoldReturned ?? 0, halls.Select(HallStampView.Of).ToList(),
+            holder ? discount : 0, holder ? mendDiscount ?? MendDiscountOf(discount, region, now) : 0));
     }
 
     // -----------------------------------------------------------------
@@ -531,6 +602,7 @@ public class RegionBuildService
                 context.RegionBuilds.Remove(row);
                 WorldRegionBlob.SetBuilt(node, 0);
                 WorldRegionBlob.SetWorks(node, null);
+                WorldRegionBlob.SetHalls(node, null);
                 continue;
             }
             var document = PiecesOn(region, row, now);
@@ -542,6 +614,8 @@ public class RegionBuildService
             WorldRegionBlob.SetBuilt(node, DefenceRules.Built(document.Pieces, region.Tier, now));
             // Works pass with the land (D14); the loser's workers go home at their next settle, the land no longer theirs.
             WorldRegionBlob.SetWorks(node, WorksRules.WorksOf(region.RegionId, document.Pieces));
+            // Halls pass too, but for one still going up (§6); the loser's studies stop counting at once, as they hold the land no more.
+            WorldRegionBlob.SetHalls(node, HallRules.StampsOf(document.Pieces));
         }
     }
 
