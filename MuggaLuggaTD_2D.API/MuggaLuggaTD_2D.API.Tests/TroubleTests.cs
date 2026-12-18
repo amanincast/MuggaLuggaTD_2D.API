@@ -263,6 +263,29 @@ public class TroubleTests : IDisposable
         _now = _now.AddHours(5);
         await SettleAsync();
         Assert.Equal("{\"v\":9,\"s\":{}}", (await _db.RegionTendings.SingleAsync()).State);
+
+        // Its kingdom too: a newer document, even one this server can't read, is never written back.
+        var kingdom = await _db.KingdomTendings.SingleAsync();
+        kingdom.Arrivals = "{\"v\":2,\"Recent\":\"a new shape\"}";
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        _now = _now.AddHours(5);
+        await SettleAsync();
+        Assert.Equal("{\"v\":2,\"Recent\":\"a new shape\"}", (await _db.KingdomTendings.SingleAsync()).Arrivals);
+    }
+
+    [Fact]
+    public async Task AKingdomLimitSetToNothingStillSettles()
+    {
+        await RealmAsync(Cleansed(), Cleansed("r2", at: 1));
+        var tending = new RegionTendingService(_db, null, Letters,
+            Microsoft.Extensions.Options.Options.Create(new TroubleOptions { KingdomPerHour = 0, KingdomPerHourAway = 0 })) { Clock = () => _now };
+        await tending.SettleIfDueAsync(_realm, Player);
+        _db.ChangeTracker.Clear();
+        _now = _now.AddHours(6);
+        await tending.SettleIfDueAsync(_realm, Player);
+        _db.ChangeTracker.Clear();
+        Assert.NotNull((await RegionAsync()).Troubles);
     }
 
     [Fact]
