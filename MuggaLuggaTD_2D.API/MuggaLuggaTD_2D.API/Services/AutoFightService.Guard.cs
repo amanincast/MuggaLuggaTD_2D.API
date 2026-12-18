@@ -255,13 +255,15 @@ public partial class AutoFightService
         foreach (var place in watch.PlacesOf(region, layout))
         {
             if (!MayHunt(party, watch, region.RegionId, place.SiteId, t)) continue;
+            // With no Hides it still hunts where none are eaten.
+            if (!CanSpend(day, ProvisionRules.CostOfFight(place.Type))) continue;
             if (GuardRules.HuntLevel(level, place.Level) is not { } at || RoadTo(party, day, place, t) is not { } road) continue;
             candidates.Add(new AutoFightCandidate(place.SiteId, place.Type, at, road.Duration));
         }
         var nextId = AutoFightRules.NextSite(candidates, level, ReadRecent(party));
         if (nextId == null) return false;
         var next = layout.FindSite(nextId)!;
-        // Out of Grain it hunts no more, and goes on guarding.
+        // Out of Grain it has no place to choose, and goes on guarding.
         if (!Spend(day, ProvisionRules.CostOfFight(next.Type))) return false;
         SetOut(party, watch, next, t);
         return true;

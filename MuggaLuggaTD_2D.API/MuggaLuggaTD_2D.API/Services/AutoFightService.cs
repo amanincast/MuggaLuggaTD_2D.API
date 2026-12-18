@@ -962,11 +962,13 @@ public partial class AutoFightService
     }
 
     /// <summary>Takes provisions from the wallet, all or none.</summary>
+    private static bool CanSpend(Day day, IEnumerable<(string Good, int Quantity)> cost) =>
+        ProvisionRules.CanAfford(day.Goods.ToDictionary(g => g.Key, g => (long)g.Value, StringComparer.Ordinal), cost.ToList());
+
     private static bool Spend(Day day, IEnumerable<(string Good, int Quantity)> cost)
     {
         var list = cost.Where(c => c.Quantity > 0).ToList();
-        var held = day.Goods.ToDictionary(g => g.Key, g => (long)g.Value, StringComparer.Ordinal);
-        if (!ProvisionRules.CanAfford(held, list)) return false;
+        if (!CanSpend(day, list)) return false;
         foreach (var (good, quantity) in list)
         {
             day.Goods[good] -= quantity;

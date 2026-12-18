@@ -543,6 +543,27 @@ public class GuardTests : IDisposable
     }
 
     [Fact]
+    public async Task WithNoHidesItHuntsWhereNoneAreEaten()
+    {
+        // A land with both a dungeon and another place to hunt.
+        var land = Enumerable.Range(1, 200).Select(seed => { var r = Land(); r.Seed = seed; return r; })
+            .First(r => HuntRules.Places(r, RegionGenerator.Generate(r)) is var p && p.Any(s => s.Type == LocationType.Dungeon) && p.Count(s => s.Type != LocationType.Dungeon) > 0);
+        await RealmAsync(60, land);
+        var hides = await _db.PlayerMaterials.SingleAsync(m => m.GameInstanceId == _realm && m.MaterialName == ResourceNodeRules.Hides);
+        hides.Quantity = 0;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        await GuardAsync(await CompanyAsync());
+        for (int i = 0; i < 6; i++) { _now = _now.AddHours(1); await SettleAsync(); }
+
+        var layout = RegionGenerator.Generate(await RegionAsync());
+        var hunts = (await ReportsAsync()).Where(r => r.Trouble == null && !r.Skirmish).ToList();
+        Assert.NotEmpty(hunts);
+        Assert.All(hunts, h => Assert.NotEqual(LocationType.Dungeon, layout.FindSite(h.SiteId!)!.Type));
+        Assert.Equal(0, (await _db.PlayerMaterials.AsNoTracking().SingleAsync(m => m.Id == hides.Id)).Quantity);
+    }
+
+    [Fact]
     public async Task AnotherOrderOnTheWayToAHuntIsNoFreeHunt()
     {
         await RealmAsync(60, Land(), Land("r2", at: 1));
