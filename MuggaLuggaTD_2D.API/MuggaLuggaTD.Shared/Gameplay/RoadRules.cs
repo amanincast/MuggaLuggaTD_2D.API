@@ -196,6 +196,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private static MaterialGrant Grant(string name, int quantity) => new MaterialGrant { MaterialName = name, Quantity = quantity };
 
         // -----------------------------------------------------------------
+        // The title (§5.3, chapter X): beside the name in that realm's standings for the rest of the season and all of the next.
+        // -----------------------------------------------------------------
+
+        /// <summary>The chapter whose end earns the title: X, the Sovereign Beyond (not built yet: until it is, nobody holds it).</summary>
+        public const int HeraldChapter = 10;
+
+        public const string HeraldTitle = "Herald of the Long Road";
+
+        /// <summary>
+        /// The title beside a player's name in a realm's standings, or null: chapter X finished this season there, or in the
+        /// season before it.
+        /// </summary>
+        public static string TitleFor(int finishedThisSeason, int? finishedLastSeason) =>
+            finishedThisSeason >= HeraldChapter || (finishedLastSeason ?? 0) >= HeraldChapter ? HeraldTitle : null;
+
+
+        // -----------------------------------------------------------------
         // What is hidden until its chapter (§6). The client's alone: the server refuses nothing for it.
         // -----------------------------------------------------------------
 
