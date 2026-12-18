@@ -416,8 +416,6 @@ public class HiringService
                         h => (fair?.Invoke(h) ?? 1.0) * StudyAt(employer, h));
                 double gathered = worker.Carry + studied;
                 int whole = (int)Math.Floor(gathered);
-                // Glimmer is never raised by a study (bases §5.1): it is mined on the plain share of what came up.
-                int plainWhole = studied > plain ? (int)Math.Round(whole * plain / studied) : whole;
                 worker.Carry = gathered - whole;
                 long lifetimeBefore = worker.LifetimeOutput;
                 worker.LifetimeOutput += whole;
@@ -433,7 +431,7 @@ public class HiringService
                     if (GlimmerRules.MinedBy(trade.Value)
                         && (!WorksRules.IsWorkId(worker.SiteId) || WorksRules.GlimmerWork(siteRegion) == worker.SiteId))
                     {
-                        int glimmer = GlimmerRules.Mined(lifetimeBefore, lifetimeBefore + plainWhole);
+                        int glimmer = GlimmerRules.Mined(lifetimeBefore, worker.LifetimeOutput, plain > 0 ? studied / plain : 1);   // a study never raises it
                         if (glimmer > 0) goods[GlimmerRules.Name] = goods.GetValueOrDefault(GlimmerRules.Name) + glimmer;
                     }
                 }

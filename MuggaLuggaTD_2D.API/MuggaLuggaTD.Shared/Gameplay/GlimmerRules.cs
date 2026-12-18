@@ -41,6 +41,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int Mined(long before, long after) =>
             after <= before ? 0 : (int)(Math.Max(0, after) / MinedEvery - Math.Max(0, before) / MinedEvery);
 
+        /// <summary>
+        /// As above, when something that never raises Glimmer (a workers' study, bases §5.1) multiplied the goods by <paramref name="lifted"/>:
+        /// the finds lie that much further apart, so as many turn up in an hour as without it, however small each pay is.
+        /// </summary>
+        public static int Mined(long before, long after, double lifted)
+        {
+            if (lifted <= 1 || after <= before) return Mined(before, after);
+            double every = MinedEvery * lifted;
+            return (int)(Math.Floor(Math.Max(0, after) / every) - Math.Floor(Math.Max(0, before) / every));
+        }
+
         /// <summary>The fewest and most a cleared cave of this tier drops: 1 to tier II, 1-2 at III, 2-3 from IV.</summary>
         public static (int Least, int Most) CaveRange(int tier) => tier <= 2 ? (1, 1) : tier == 3 ? (1, 2) : (2, 3);
 

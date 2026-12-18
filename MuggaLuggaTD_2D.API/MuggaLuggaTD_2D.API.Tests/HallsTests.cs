@@ -4,6 +4,7 @@ using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
 using MuggaLuggaTD_2D.API.Tests.TestSupport;
 
@@ -139,6 +140,52 @@ public class HallsTests : IDisposable
         Assert.True(BuildingRules.LostInHandover(going, now));
         Assert.False(BuildingRules.LostInHandover(up, now));
         Assert.False(BuildingRules.LostInHandover(wall, now));
+    }
+
+    [Fact]
+    public void AStudy_NeverRaisesGlimmer_HoweverSmallEachPayIs()
+    {
+        // The same hours with and without a study of +15%, paid a good at a time.
+        const double lifted = 1.15;
+        int plain = Enumerable.Range(0, 40000).Sum(i => GlimmerRules.Mined(i, i + 1));
+        int studied = Enumerable.Range(0, (int)(40000 * lifted)).Sum(i => GlimmerRules.Mined(i, i + 1, lifted));
+        Assert.Equal(1000, plain);
+        Assert.InRange(studied, plain - 1, plain + 1);
+    }
+
+    [Fact]
+    public async Task TheWorkersStudy_RaisesWhatTheyArePaid_FromWhenItIsUp()
+    {
+        var plainLand = Land();
+        await RealmAsync(plainLand);
+        var from = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc);
+        var id = Guid.NewGuid();
+        string siteId = TestWorld.SitesIn(plainLand).First().SiteId;
+        // One realm, one worker, the same 48 hours each time: every hour's luck and raid is the same, only the study differs.
+        async Task<int> PaidAsync(DateTime? up)
+        {
+            _db.HiredWorkers.RemoveRange(_db.HiredWorkers);
+            await _db.SaveChangesAsync();
+            _db.ChangeTracker.Clear();
+            _db.HiredWorkers.Add(new HiredWorker
+            {
+                Id = id, GameInstanceId = _realm, UserId = Player, Name = "Digger", Trade = ResourceTrade.Miner, Tier = WorkerTier.Skilled,
+                SiteId = siteId, AssignedAt = from, RatePerHour = 100, LastSettledAt = from,
+            });
+            await _db.SaveChangesAsync();
+            var land = Land();
+            if (up is { } at) land.Halls = new List<HallStamp>
+            {
+                new() { Kind = BuildKind.Study, Subject = StudySubject.WorkersOutput, Level = 5, LevelFromUtcTicks = at.Ticks }
+            };
+            await Hiring.SettleAllAsync(_realm, new[] { land }, from.AddHours(48), Player);
+            return _db.HiredWorkers.Single().LifetimeOutput;
+        }
+        int plain = await PaidAsync(null), studied = await PaidAsync(from.AddDays(-1)), late = await PaidAsync(from.AddHours(24));
+        Assert.True(plain > 0);
+        Assert.InRange(studied, (int)(plain * 1.15) - 1, (int)(plain * 1.15) + 1);
+        // Up half way: level IV's +12% stood before it, as a study being raised works on at the level it had.
+        Assert.InRange(late, (int)(plain * 1.12), studied - 1);
     }
 
     // ------------------------------------------------ building them
