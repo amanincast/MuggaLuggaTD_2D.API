@@ -316,7 +316,7 @@ public class RiftbornRoadServiceTests : IDisposable
         int road = await RoadAsync();
         await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0b1111, 4, false));
         var row = await _db.RiftbornRegions.SingleAsync(r => r.Region == 1);
-        row.LordFellAt = DateTime.UtcNow.AddHours(-45);   // two refills' worth
+        row.LordFellAt = DateTime.UtcNow.AddHours(-3);   // three refills' worth
         await _db.SaveChangesAsync();
 
         var seen = await SeenAsync(1);

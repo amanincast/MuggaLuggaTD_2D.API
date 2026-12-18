@@ -47,10 +47,10 @@ public class RiftbornRoadRulesTests
     public void ARegionFillsAgain_TwentyHoursAfterItsLordFell_NotASecondSooner()
     {
         var fell = new DateTime(2026, 12, 17, 10, 0, 0, DateTimeKind.Utc);
-        Assert.False(RiftbornWorldRules.RefillDue(fell, fell.AddHours(20).AddSeconds(-1)));
-        Assert.True(RiftbornWorldRules.RefillDue(fell, fell.AddHours(20)));
+        Assert.False(RiftbornWorldRules.RefillDue(fell, fell.AddHours(1).AddSeconds(-1)));
+        Assert.True(RiftbornWorldRules.RefillDue(fell, fell.AddHours(1)));
         Assert.False(RiftbornWorldRules.RefillDue(null, fell.AddDays(5)));
-        Assert.Equal(fell.AddHours(20), RiftbornWorldRules.RefillsAt(fell));
+        Assert.Equal(fell.AddHours(1), RiftbornWorldRules.RefillsAt(fell));
     }
 
     [Fact]

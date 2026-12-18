@@ -290,8 +290,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return freed;
         }
 
-        /// <summary>How long after its lord falls a freed region fills again (§6.2).</summary>
-        public static readonly TimeSpan RefillAfter = TimeSpan.FromHours(20);
+        /// <summary>How long after its lord falls a freed region fills again (§6.2; Mike 2026-12-18: an hour, so players farming it always have something to do).</summary>
+        public static readonly TimeSpan RefillAfter = TimeSpan.FromHours(1);
 
         /// <summary>When a freed region fills again, or null while its lord stands.</summary>
         public static DateTime? RefillsAt(DateTime? lordFellAt) => lordFellAt + RefillAfter;
@@ -337,9 +337,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The fewest seconds a won road fight can have taken (§6.4): a level 30 party in Legendary gear took 8 to 9 minutes over
-        /// a tier V region in step 1. Faster claims are refused. <i>(tune)</i>
+        /// a tier V region in step 1; the floor is half what was first set (Mike 2026-12-18). Faster claims are refused. <i>(tune)</i>
         /// </summary>
-        public static double MinimumRoadSeconds(int tier) => tier >= 7 ? 240 : tier == 6 ? 210 : 180;
+        public static double MinimumRoadSeconds(int tier) => tier >= 7 ? 120 : tier == 6 ? 105 : 90;
 
         /// <summary>Why a place of an open region can't be fought, or null.</summary>
         public static string WhyNotRoadPlace(bool regionOpen, int freed, int place)
