@@ -41,8 +41,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How far round its cell a work looks for its land, in region cells.</summary>
         public const int FitReach = 2;
 
-        /// <summary>A region cell is this many squares across (<see cref="BuildGrid"/>).</summary>
-        private const int SquaresPerCell = 3;
+        private const int SquaresPerCell = BuildGrid.SquaresPerCell;
 
         public static bool IsWork(BuildKind kind) => BuildingRules.Of(kind)?.Group == BuildGroup.Work;
 
@@ -63,6 +62,26 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return CountIn(pieces) + founding <= cap ? null
                 : cap >= Cap(FortifyRules.MaxLevel) ? $"A region holds no more than {cap} works."
                 : $"The Keep allows {cap} works here. Raise it for more.";
+        }
+
+        /// <summary>
+        /// Whether the next work founded in a region comes free: the capital's first, while the player's free work
+        /// (<see cref="FirstStepsRules.FreeWork"/>) is unused. The server decides; the client only shows it.
+        /// </summary>
+        public static bool FreeWorkDue(WorldRegionData region, IEnumerable<string> marks) =>
+            region != null && region.IsCapital && !(marks ?? Enumerable.Empty<string>()).Contains(FirstStepsRules.FreeWork);
+
+        /// <summary>The land a kind of work is best beside, in words: "water", "mountains".</summary>
+        public static string LandOf(BuildKind kind)
+        {
+            switch (TradeOf(kind))
+            {
+                case ResourceTrade.Farmer: return "water";
+                case ResourceTrade.Miner:
+                case ResourceTrade.Quarrier: return "mountains";
+                case ResourceTrade.Forester: return "woods";
+                default: return "woods or marsh";
+            }
         }
 
         /// <summary>How many workers a work takes at a level: 2, and one more a level.</summary>
@@ -148,8 +167,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             region?.Works?.FirstOrDefault(w => string.Equals(w.Id, siteId, StringComparison.Ordinal));
 
         /// <summary>The level a work stands at now, as <see cref="BuildingRules.LevelAt"/>.</summary>
-        public static int LevelAt(FoundedWork work, DateTime now) =>
-            Math.Max(1, work.LevelFromUtcTicks > now.Ticks ? work.Level - 1 : work.Level);
+        public static int LevelAt(FoundedWork work, DateTime now) => BuildingRules.LevelAt(work.Level, work.LevelFromUtcTicks, now);
 
         /// <summary>The cell a work stands in, as a site.</summary>
         public static GridCell CellOf(FoundedWork work) => new GridCell(work.X / SquaresPerCell, work.Y / SquaresPerCell);

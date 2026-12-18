@@ -190,6 +190,65 @@ public class WorksTests : IDisposable
         Assert.Equal(90, back.Response!.GoldReturned);
     }
 
+    [Fact]
+    public async Task GoodsShortAfterTheGold_GivesTheGoldBack()
+    {
+        await RealmAsync(Land(keep: 3), gold: 1000);
+        // Spend the timber, so the archer tower beside the farm can't be paid for.
+        await Wallet.SpendAsync(_realm, Player, new List<MaterialGrant> { new() { MaterialName = "Timber", Quantity = 500 } }, "test");
+        var order = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 0), At(BuildKind.ArcherTower, 1) });
+        Assert.Equal(RegionBuildError.CannotAfford, order.Error);
+        Assert.Equal(1000, await GoldAsync());
+        Assert.Null((await RegionAsync()).Works);
+    }
+
+    [Fact]
+    public async Task OneOrderOverTheCap_IsRefusedWhole()
+    {
+        await RealmAsync(Land(keep: 1));
+        var order = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 0), At(BuildKind.Mine, 1), At(BuildKind.Quarry, 2) });
+        Assert.Equal(RegionBuildError.Refused, order.Error);
+        Assert.Equal(1000, await GoldAsync());
+    }
+
+    [Fact]
+    public async Task RaisingAWork_CostsGoods_AndAddsAPlaceOnceDone()
+    {
+        await RealmAsync(Land(keep: 3));
+        var farm = (await FoundAsync(At(BuildKind.Farm, 0))).Pieces.Single();
+        var raised = await Builds.RaiseAsync(_realm, Player, "r1", farm.Id);
+        Assert.True(raised.Succeeded, raised.Message);
+        Assert.Equal(new Dictionary<string, int> { ["Timber"] = 30, ["Stone"] = 10 }, raised.Response!.Spent);
+        Assert.Equal(0, raised.Response.Gold);
+        Assert.Equal(2, Assert.Single(await Hiring.SitesAsync(_realm, Player)).Slots);
+
+        _now = _now.AddHours(1);
+        Assert.Equal(3, Assert.Single(await Hiring.SitesAsync(_realm, Player)).Slots);
+    }
+
+    [Fact]
+    public async Task MovingAWork_KeepsItsWorker_AndRatesThemForTheNewLand()
+    {
+        await RealmAsync(Land(keep: 3));
+        var region = Land();
+        var layout = RegionGenerator.Generate(region);
+        // The farm's best and worst open squares for water.
+        var ranked = _open.OrderBy(s => WorksRules.FitBonus(layout, region.Biome, BuildKind.Farm, s.X, s.Y)).ToList();
+        var worst = ranked.First();
+        var best = ranked.Last();
+        Assert.True(WorksRules.FitBonus(layout, region.Biome, BuildKind.Farm, best.X, best.Y) > WorksRules.FitBonus(layout, region.Biome, BuildKind.Farm, worst.X, worst.Y));
+
+        var farm = (await FoundAsync(new PlacePiece(BuildKind.Farm, worst.X, worst.Y))).Pieces.Single();
+        _db.ChangeTracker.Clear();
+        var before = Assert.Single(await Hiring.WorkersAsync(_realm, Player));
+        var moved = await Builds.MoveAsync(_realm, Player, "r1", farm.Id, best.X, best.Y, false);
+        Assert.True(moved.Succeeded, moved.Message);
+        _db.ChangeTracker.Clear();
+        var after = Assert.Single(await Hiring.WorkersAsync(_realm, Player));
+        Assert.Equal(before.SiteId, after.SiteId);
+        Assert.True(after.RatePerHour > before.RatePerHour, $"{after.RatePerHour} after, {before.RatePerHour} before");
+    }
+
     // ------------------------------------------------ workers
 
     [Fact]

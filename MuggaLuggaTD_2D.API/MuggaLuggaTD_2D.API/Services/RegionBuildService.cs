@@ -320,7 +320,7 @@ public class RegionBuildService
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
             var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row, now), now);
             var marks = await MarksAsync(gameInstanceId, userId);
-            site.FreeWorkDue = region.IsCapital && !marks.Contains(FirstStepsRules.FreeWork);
+            site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
             string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
             var bill = new Bill();
             if (change(site, bill) is { } refusal) return Fail(RegionBuildError.Refused, refusal);
@@ -367,6 +367,9 @@ public class RegionBuildService
             if (changed) row.ShowAt = now;
             else if (row.ShowAt == null || row.ShowAt > now) row.ShowAt = BuildingRules.NextDone(site.Document.Pieces, now);
 
+            // The free work's mark is saved with the order, never after it: a lost write would hand it out again.
+            if (bill.FreeWorkUsed) await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWork);
+
             if (changed)
             {
                 WorldRegionBlob.SetBuilt(node, built);
@@ -377,7 +380,6 @@ public class RegionBuildService
             }
             else await _context.SaveChangesAsync();
 
-            if (bill.FreeWorkUsed && _steps != null) await _steps.RecordAsync(gameInstanceId, userId, FirstStepsRules.FreeWork);
             if (worksChanged && _hiring != null)
             {
                 // Workers at a work taken down go home; the rest are rated for where their work stands now.
@@ -386,7 +388,10 @@ public class RegionBuildService
                 // The first farm ever founded brings its worker, in place of the one reclaiming gave (§5.1).
                 if (bill.Farms.Count > 0 && !marks.Contains(FirstStepsRules.FreeWorker)
                     && await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, bill.Farms[0])) != null)
-                    await _steps!.RecordAsync(gameInstanceId, userId, FirstStepsRules.FreeWorker);
+                {
+                    await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWorker);
+                    await _context.SaveChangesAsync();
+                }
             }
 
             _sessionLog.Log($"BUILD-{name}", $"user={userId} realm={gameInstanceId} region={regionId} pieces={site.Document.Pieces.Count} built={built} " +
@@ -398,6 +403,18 @@ public class RegionBuildService
     private async Task<HashSet<string>> MarksAsync(Guid gameInstanceId, string userId) =>
         _steps == null ? new HashSet<string> { FirstStepsRules.FreeWork, FirstStepsRules.FreeWorker }
         : ((await _steps.ReadAsync(gameInstanceId, userId))?.Done ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+
+    /// <summary>
+    /// Adds a once-only gift's mark to the player's steps (<see cref="FirstStepsRules.Marks"/>), saved with whatever the caller
+    /// saves next. Unlike <see cref="FirstStepsService.RecordAsync"/> it never lets one go: a lost mark would give the gift again.
+    /// </summary>
+    private async Task MarkAsync(Guid gameInstanceId, string userId, string mark)
+    {
+        var progress = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
+        if (progress.DoneSteps.Contains(mark)) return;
+        progress.Done = string.Join(',', progress.DoneSteps.Append(mark).Distinct());
+        progress.UpdatedAt = DateTime.UtcNow;
+    }
 
     /// <summary>The works as the map carries them, in one line to compare.</summary>
     private static string WorksWords(string regionId, IEnumerable<BuiltPiece> pieces) =>

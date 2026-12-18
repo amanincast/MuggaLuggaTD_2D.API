@@ -207,7 +207,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // ------------------------------------------------ over time
 
         /// <summary>The level a piece stands at now: a raise counts from the moment it is done, whether anyone has looked or not.</summary>
-        public static int LevelAt(BuiltPiece piece, DateTime now) => Math.Max(1, IsRaising(piece, now) ? piece.Level - 1 : piece.Level);
+        public static int LevelAt(BuiltPiece piece, DateTime now) => LevelAt(piece.Level, piece.LevelFromUtcTicks, now);
+
+        /// <summary>The same for anything kept as a level and the moment it is reached (a work on the map, <see cref="FoundedWork"/>).</summary>
+        public static int LevelAt(int level, long levelFromUtcTicks, DateTime now) => Math.Max(1, levelFromUtcTicks > now.Ticks ? level - 1 : level);
 
         public static bool IsRaising(BuiltPiece piece, DateTime now) => piece.LevelFromUtcTicks > now.Ticks;
 
