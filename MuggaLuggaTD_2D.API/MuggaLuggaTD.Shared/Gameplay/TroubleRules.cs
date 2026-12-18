@@ -201,87 +201,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
             List<long> kingdomArrivals, DateTime onlineFrom, DateTime onlineUntil, DateTime now,
             int capOnline = KingdomPerHour, int capAway = KingdomPerHourAway)
         {
-            var online = new Online(onlineFrom, onlineUntil);
+            var timeline = new TroubleTimeline(realmId, regions, kingdomArrivals, onlineFrom, onlineUntil, now, capOnline, capAway);
             var came = new List<(TendedRegion, TroubleStanding)>();
-            var floor = (now - MostReplayed).Ticks;
-            var live = new List<TendedRegion>();
-            foreach (var r in regions.OrderBy(r => r.Region.RegionId, StringComparer.Ordinal))
-            {
-                var s = r.State;
-                if (!IsTended(r.Region, r.Layout)) { Reset(s, now); continue; }
-                long since = TendedSinceTicks(r.Region);
-                // The land became this holder's, or clear, after it was last settled: what stood before is gone.
-                if (since > s.SettledToUtcTicks) Reset(s, new DateTime(Math.Min(since, now.Ticks), DateTimeKind.Utc));
-                if (s.SettledToUtcTicks < floor) s.SettledToUtcTicks = floor;
-                if (s.SettledToUtcTicks > now.Ticks) s.SettledToUtcTicks = now.Ticks;
-                live.Add(r);
-            }
-
-            var blocked = new HashSet<TendedRegion>();
-            while (true)
-            {
-                TendedRegion next = null;
-                long nextAt = long.MaxValue, nextKey = long.MaxValue;
-                foreach (var r in live)
-                {
-                    if (blocked.Contains(r)) continue;
-                    long due = DueAt(r.State, online);
-                    if (due > now.Ticks) continue;
-                    // Oldest due first (a waiting one by when it first became due); ties by region id (live is in id order).
-                    long key = r.State.DueSinceUtcTicks != 0 ? r.State.DueSinceUtcTicks : due;
-                    if (next == null || key < nextKey) { next = r; nextAt = due; nextKey = key; }
-                }
-                if (next == null) break;
-
-                var at = new DateTime(nextAt, DateTimeKind.Utc);
-                kingdomArrivals.RemoveAll(t => t <= (at - CapWindow).Ticks);
-                int cap = online.Contains(at) ? capOnline : capAway;
-                if (kingdomArrivals.Count(t => t <= at.Ticks) >= cap)
-                {
-                    // Full this hour: it waits for the oldest arrival to leave the window.
-                    long free = kingdomArrivals.Where(t => t <= at.Ticks).Min() + CapWindow.Ticks;
-                    MarkDue(next.State, at);
-                    next.State.SettledToUtcTicks = Math.Min(free, now.Ticks);
-                    if (free > now.Ticks) blocked.Add(next);
-                    continue;
-                }
-
-                var trouble = Roll(realmId, next, at);
-                if (trouble == null)
-                {
-                    // The region is full, or no place is free: it waits, due, until one is.
-                    MarkDue(next.State, at);
-                    blocked.Add(next);
-                    continue;
-                }
-                next.State.Troubles.Add(trouble);
-                next.State.Arrivals++;
-                next.State.Progress = 0;
-                next.State.DueSinceUtcTicks = 0;
-                next.State.SettledToUtcTicks = at.Ticks;
-                kingdomArrivals.Add(at.Ticks);
-                came.Add((next, trouble));
-            }
-
-            foreach (var r in live)
-            {
-                var s = r.State;
-                // Anything that came due by now was taken above, so a region not waiting is still short of 1 here.
-                if (s.DueSinceUtcTicks == 0)
-                    s.Progress = Math.Min(1, s.Progress + Gained(new DateTime(s.SettledToUtcTicks, DateTimeKind.Utc), now, online));
-                s.SettledToUtcTicks = now.Ticks;
-            }
+            while (timeline.Advance(now) is { } arrival) came.Add((arrival.Region, arrival.Trouble));
             return came;
         }
 
-        private static void MarkDue(TendingState state, DateTime at)
-        {
-            state.Progress = 1;
-            if (state.DueSinceUtcTicks == 0) state.DueSinceUtcTicks = at.Ticks;
-        }
-
         /// <summary>The one stretch the owner is counted online in a replay; every other moment is away.</summary>
-        private readonly struct Online
+        internal readonly struct Online
         {
             public readonly DateTime From, Until;
             public Online(DateTime from, DateTime until) { From = from; Until = until > from ? until : from; }
@@ -297,7 +224,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>When a region's next trouble is due: at once if it is waiting, else when its progress reaches 1.</summary>
-        private static long DueAt(TendingState state, Online online)
+        internal static long DueAt(TendingState state, Online online)
         {
             var at = new DateTime(state.SettledToUtcTicks, DateTimeKind.Utc);
             if (state.Progress >= 1) return at.Ticks;
@@ -313,7 +240,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>Progress gained from <paramref name="from"/> to <paramref name="to"/>.</summary>
-        private static double Gained(DateTime from, DateTime to, Online online)
+        internal static double Gained(DateTime from, DateTime to, Online online)
         {
             double gained = 0;
             var at = from;
