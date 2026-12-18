@@ -195,7 +195,7 @@ faction per realm, and `FactionRaid` rows for what they do.
   (`WonAsync`, the one answer to "has this player beaten a Heart this season"). The gate's own wins and each fight's fixed drops are in `RiftbornTravellers`,
   cleared at the season's close. `OtherWorldService.IsOpenAsync` answers for any world: no `PlayerOtherWorlds` row is ever written for this one. Debug:
   `POST worlds/riftborn/debug/gate {won}`. Unity `docs/systems/riftborn-world.md`.
-- **The Sovereign Beyond** (`SovereignService`, `WorldPveService.Sovereign`, next-direction #22, shared 2.48.0): the realm's one boss, with one pool of
+- **The Sovereign Beyond** (`SovereignService`, `WorldPveService.Sovereign`, next-direction #22, shared 2.50.0): the realm's one boss, with one pool of
   health (`RiftbornWakings`, `RiftbornAttempts`, `RiftbornShares`). `pve/begin` on `world:riftborn:sovereign` spends an attempt; `POST
   worlds/riftborn/sovereign/report` is its claim, a running total held to the server's clock and caps (`Sovereign:MostGoodAttempts`,
   `Sovereign:MostShares`). Weeks, the next waking and overdue attempts settle when somebody looks. Rules in `SovereignRules`.
