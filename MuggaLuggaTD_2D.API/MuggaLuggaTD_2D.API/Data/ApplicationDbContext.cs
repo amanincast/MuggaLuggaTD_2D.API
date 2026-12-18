@@ -569,7 +569,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         builder.Entity<RiftbornAttempt>(entity =>
         {
             entity.HasIndex(e => e.RunId).IsUnique();
-            entity.HasIndex(e => new { e.WakingId, e.UserId, e.BeganAt });
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.BeganAt });
             entity.HasOne(e => e.Waking).WithMany().HasForeignKey(e => e.WakingId).OnDelete(DeleteBehavior.Cascade);
             entity.Property(e => e.Total).HasDefaultValue(0L);
             entity.Property(e => e.Shards).HasDefaultValue(0);

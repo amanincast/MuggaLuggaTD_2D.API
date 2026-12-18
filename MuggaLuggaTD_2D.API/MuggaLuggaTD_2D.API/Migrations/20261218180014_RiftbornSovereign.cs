@@ -96,15 +96,20 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 });
 
             migrationBuilder.CreateIndex(
+                name: "IX_RiftbornAttempts_GameInstanceId_UserId_BeganAt",
+                table: "RiftbornAttempts",
+                columns: new[] { "GameInstanceId", "UserId", "BeganAt" });
+
+            migrationBuilder.CreateIndex(
                 name: "IX_RiftbornAttempts_RunId",
                 table: "RiftbornAttempts",
                 column: "RunId",
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_RiftbornAttempts_WakingId_UserId_BeganAt",
+                name: "IX_RiftbornAttempts_WakingId",
                 table: "RiftbornAttempts",
-                columns: new[] { "WakingId", "UserId", "BeganAt" });
+                column: "WakingId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RiftbornShares_WakingId_UserId",

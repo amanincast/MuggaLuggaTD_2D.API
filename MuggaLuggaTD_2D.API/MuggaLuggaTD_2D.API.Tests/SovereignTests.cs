@@ -448,6 +448,49 @@ public class SovereignTests : IDisposable
     }
 
     [Fact]
+    public async Task SpentAttempts_StaySpent_WhenItWakesAgainSoonAfter()
+    {
+        await RealmAsync();
+        await FinishAsync(TestIds.Player);
+        await SeenAsync();
+        _now = (await _db.RiftbornWakings.SingleAsync()).WokeAt.AddDays(7).AddHours(-2);
+        for (int i = 0; i < 3; i++) await FightAsync(1000);
+        await LeftAsync(1);
+        var waking = await _db.RiftbornWakings.SingleAsync();
+        (waking.Left, waking.FellAt) = (0, _now);
+        await _db.SaveChangesAsync();
+        _now = _now.AddHours(3);
+        var seen = await SeenAsync();
+        Assert.Equal((2, 0), (seen.Number, seen.Mine.AttemptsLeft));
+    }
+
+    [Theory]
+    [InlineData(long.MinValue)]
+    [InlineData(long.MinValue + 1)]
+    [InlineData(-1)]
+    public async Task ATotalBelowNothing_TakesNothing_AfterARealOne(long total)
+    {
+        await RealmAsync();
+        await FinishAsync(TestIds.Player);
+        var run = await BeginAsync();
+        _now = _now.AddSeconds(30);
+        long left = (await ReportAsync(run, 1000)).Left;
+        var after = await ReportAsync(run, total);
+        Assert.Equal((1000L, left), (after.Accepted, after.Left));
+    }
+
+    [Fact]
+    public async Task ACap_IsLoggedWhenItIsMet_NotEachTimeItIsAskedAgain()
+    {
+        await RealmAsync();
+        await FinishAsync(TestIds.Player);
+        var run = await BeginAsync();
+        _now = _now.AddMinutes(3);
+        for (int i = 0; i < 5; i++) await ReportAsync(run, long.MaxValue);
+        Assert.Single(_log.Lines.Where(l => l.Category == "SOVEREIGN-CAP"));
+    }
+
+    [Fact]
     public async Task APlayersMost_InAWeek_IsKept_AndStartsAgainWithTheNext()
     {
         await RealmAsync();

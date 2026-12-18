@@ -205,20 +205,23 @@ public class SeasonScoreService
         });
     }
 
-    /// <summary>As above, for one deed of many players: the realm is brought up to date once, not once for each.</summary>
-    public async Task AwardManyAsync(Guid gameInstanceId, IReadOnlyCollection<(string UserId, double Points)> awards, SeasonDeed deed)
+    /// <summary>
+    /// As above, for one deed of many players: the realm is brought up to date once, not once for each. <paramref name="at"/>: when the
+    /// deed was accepted, by a caller that has held the realm since, so the bell ringing meanwhile does not lose it.
+    /// </summary>
+    public async Task AwardManyAsync(Guid gameInstanceId, IReadOnlyCollection<(string UserId, double Points)> awards, SeasonDeed deed, DateTime? at = null)
     {
         var due = awards.Where(a => a.Points > 0 && !string.IsNullOrEmpty(a.UserId)).ToList();
         if (due.Count == 0) return;
         await SettleAllAsync(gameInstanceId);
         await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
         {
-            foreach (var (user, points) in due) await AwardNowAsync(gameInstanceId, user, deed, points);
+            foreach (var (user, points) in due) await AwardNowAsync(gameInstanceId, user, deed, points, at);
             return true;
         });
     }
 
-    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points)
+    private async Task AwardNowAsync(Guid gameInstanceId, string userId, SeasonDeed deed, double points, DateTime? at = null)
     {
         await Concurrency.RefreshAsync<SeasonScore>(_context, s => s.GameInstanceId == gameInstanceId);
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
@@ -226,7 +229,7 @@ public class SeasonScoreService
 
         // Past the closing time nothing more is earned. Without this a deed done after the bell -
         // by a client that had not yet been told - would change a settled result.
-        if (instance.SeasonHasExpired(DateTime.UtcNow)) return;
+        if (instance.SeasonHasExpired(at ?? DateTime.UtcNow)) return;
 
         var score = await FindOrCreateAsync(instance, userId, DateTime.UtcNow);
 

@@ -96,14 +96,15 @@ public class SovereignService
         long most = SovereignRules.MostByPlayer(_settings.MostShares);
         if (waking == null) return new SovereignPartDto(may, SovereignRules.AttemptsPerWindow, null, 0, 0, most, 0);
         var share = await ShareAsync(waking.Id, userId);
-        var (left, again) = await AttemptsAsync(waking.Id, userId, Clock());
+        var (left, again) = await AttemptsAsync(realm, userId, Clock());
         return new SovereignPartDto(may, left, Utc(again), share?.Amount ?? 0, share != null && share.Week == waking.Weeks ? share.WeekAmount : 0,
             most, share?.Attempts ?? 0);
     }
 
-    private async Task<(int Left, DateTime? AllAgainAt)> AttemptsAsync(Guid waking, string userId, DateTime now) =>
+    /// <summary>The player's own clock, so one waking's spent attempts still count when the next comes soon after (§9.2).</summary>
+    private async Task<(int Left, DateTime? AllAgainAt)> AttemptsAsync(Guid realm, string userId, DateTime now) =>
         SovereignRules.Attempts(await _context.RiftbornAttempts.AsNoTracking()
-            .Where(a => a.WakingId == waking && a.UserId == userId).Select(a => a.BeganAt).ToListAsync(), now);
+            .Where(a => a.GameInstanceId == realm && a.UserId == userId).Select(a => a.BeganAt).ToListAsync(), now);
 
     /// <summary>The season's latest waking, or null while it has not woken.</summary>
     private Task<RiftbornWaking?> LastAsync(Guid realm, int season, bool tracked)
@@ -209,6 +210,8 @@ public class SovereignService
         int season = instance.SeasonNumber;
         var waking = await LastAsync(realm, season, tracked: true);
         if (instance.SeasonHasExpired(now)) return waking;
+        // Most looks and reports find nothing due, and must not hold everyone's companies.
+        if (!await IsDueAsync(realm)) return waking;
         // What it pays comes after the companies, as everywhere: their own settling takes them first too.
         await AutoFightService.HoldCompaniesAsync(_context, realm);
 
@@ -305,11 +308,12 @@ public class SovereignService
         if (waking == null) return (null, "The Sovereign sleeps.");
         if (waking.FellAt != null) return (null, "The Sovereign has fallen. It will wake again.");
 
-        foreach (var open in await _context.RiftbornAttempts
-                     .Where(a => a.GameInstanceId == realm && a.UserId == userId && a.ClosedAt == null).ToListAsync())
-            await CloseAsync(open, now);
+        var unfinished = await _context.RiftbornAttempts
+            .Where(a => a.GameInstanceId == realm && a.UserId == userId && a.ClosedAt == null).ToListAsync();
+        if (unfinished.Count > 0) await AutoFightService.HoldCompaniesAsync(_context, realm);   // before what closing one pays
+        foreach (var open in unfinished) await CloseAsync(open, now);
 
-        var (left, again) = await AttemptsAsync(waking.Id, userId, now);
+        var (left, again) = await AttemptsAsync(realm, userId, now);
         if (left > 0) return (waking, null);
         var wait = again!.Value - now;
         return (null, $"All {SovereignRules.AttemptsPerWindow} attempts are spent. You have them again in " +
@@ -334,10 +338,16 @@ public class SovereignService
     /// long the attempt has gone on, by the player's most for the week and by what is left, and is nothing once the Sovereign has
     /// fallen or the season's bell has rung. The same report twice adds nothing, and one after the end answers with what it was.
     /// </summary>
-    public Task<(SovereignError Error, SovereignReportResponse? Response)> ReportAsync(Guid realm, string userId, Guid runId, long total, bool final) =>
-        RealmLock.QueueAsync(_context, realm, async () =>
+    public async Task<(SovereignError Error, SovereignReportResponse? Response)> ReportAsync(Guid realm, string userId, Guid runId, long total, bool final)
+    {
+        // Asked before the queue: a made-up run must not hold the realm.
+        var known = await _context.RiftbornAttempts.AsNoTracking().Include(a => a.Waking)
+            .FirstOrDefaultAsync(a => a.RunId == runId && a.GameInstanceId == realm && a.UserId == userId);
+        if (known == null) return (SovereignError.NoSuchAttempt, null);
+        if (known.ClosedAt != null) return (SovereignError.None, await AnswerAsync(known));
+        return await RealmLock.QueueAsync(_context, realm, async () =>
         {
-            var current = await SettleAsync(realm);
+            await SettleAsync(realm);
             var attempt = await _context.RiftbornAttempts.Include(a => a.Waking)
                 .FirstOrDefaultAsync(a => a.RunId == runId && a.GameInstanceId == realm && a.UserId == userId);
             if (attempt == null) return (SovereignError.NoSuchAttempt, (SovereignReportResponse?)null);
@@ -347,25 +357,35 @@ public class SovereignService
             var instance = await _context.GameInstances.AsNoTracking().FirstAsync(g => g.Id == realm);
             if (attempt.ClosedAt == null)
             {
+                bool first = attempt.ReportedAt == null;
                 attempt.ReportedAt ??= now;
-                if (waking.FellAt == null && !instance.SeasonHasExpired(now)) await TakeAsync(waking, attempt, total, now);
+                if (waking.FellAt == null && !instance.SeasonHasExpired(now)) await TakeAsync(waking, attempt, total, now, first);
                 if (final) await CloseAsync(attempt, now);
                 await _context.SaveChangesAsync();
             }
 
-            var share = await ShareAsync(waking.Id, userId);
-            return (SovereignError.None, new SovereignReportResponse(attempt.Total, attempt.ClosedAt != null, attempt.Shards,
-                waking.Number, waking.Pool, waking.Left, Utc(waking.FellAt),
-                await PartAsync(realm, instance.SeasonNumber, userId, current ?? waking), share?.ChestRarity));
+            return (SovereignError.None, (SovereignReportResponse?)await AnswerAsync(attempt));
         }, ofThisSeason: true);
+    }
+
+    /// <summary>How an attempt stands: all of it about its own waking.</summary>
+    private async Task<SovereignReportResponse> AnswerAsync(RiftbornAttempt attempt)
+    {
+        var waking = attempt.Waking;
+        var share = await ShareAsync(waking.Id, attempt.UserId);
+        return new SovereignReportResponse(attempt.Total, attempt.ClosedAt != null, attempt.Shards, waking.Number, waking.Pool, waking.Left,
+            Utc(waking.FellAt), await PartAsync(attempt.GameInstanceId, waking.SeasonNumber, attempt.UserId, waking), share?.ChestRarity);
+    }
 
     /// <summary>Takes what is believed of <paramref name="total"/> off the pool, and fells the Sovereign with the last of it.</summary>
-    private async Task TakeAsync(RiftbornWaking waking, RiftbornAttempt attempt, long total, DateTime now)
+    private async Task TakeAsync(RiftbornWaking waking, RiftbornAttempt attempt, long total, DateTime now, bool first)
     {
         double seconds = (now - attempt.BeganAt).TotalSeconds;
         long most = SovereignRules.MostBy(seconds, _settings.MostGoodAttempts);
-        long asked = Math.Max(0, Math.Min(total, most) - attempt.Total);
-        if (total > most)
+        // Held to what can be believed before anything is taken from it: long.MinValue less the total so far would wrap round to a fortune.
+        long asked = Math.Max(0, Math.Clamp(total, 0, most) - attempt.Total);
+        // A cap is told of when it is met, not each time it is asked again.
+        if (total > most && (asked > 0 || first))
             _sessionLog.Log("SOVEREIGN-CAP", $"realm={waking.GameInstanceId} user={attempt.UserId} run={attempt.RunId} attempt reported={total} " +
                 $"most={most} after={seconds:F0}s");
 
@@ -373,7 +393,7 @@ public class SovereignService
         if (share == null) _context.RiftbornShares.Add(share = new RiftbornShare { WakingId = waking.Id, UserId = attempt.UserId });
         if (share.Week != waking.Weeks) (share.Week, share.WeekAmount) = (waking.Weeks, 0);
         long room = Math.Max(0, SovereignRules.MostByPlayer(_settings.MostShares) - share.WeekAmount);
-        if (asked > room)
+        if (asked > room && (room > 0 || first))
             _sessionLog.Log("SOVEREIGN-CAP", $"realm={waking.GameInstanceId} user={attempt.UserId} run={attempt.RunId} week={share.WeekAmount} asked={asked} room={room}");
 
         long taken = Math.Min(asked, Math.Min(room, waking.Left));
@@ -434,7 +454,7 @@ public class SovereignService
         var members = (await MembersAsync(waking.GameInstanceId)).ToHashSet(StringComparer.Ordinal);
         var here = shares.Where(s => members.Contains(s.UserId)).ToList();
         if (_scores != null)
-            await _scores.AwardManyAsync(waking.GameInstanceId, here.Select(s => (s.UserId, SovereignRules.Points(s.Amount))).ToList(), SeasonDeed.SovereignHurt);
+            await _scores.AwardManyAsync(waking.GameInstanceId, here.Select(s => (s.UserId, SovereignRules.Points(s.Amount))).ToList(), SeasonDeed.SovereignHurt, waking.FellAt);
         if (_warLog != null)
             await _warLog.RecordAsync(waking.GameInstanceId, WarLogKind.SovereignFell, by, null, null, waking.Number.ToString(), waking.FellAt);
         if (_letters != null)
@@ -514,11 +534,11 @@ public class SovereignService
     {
         var open = await context.RiftbornAttempts.AsNoTracking().Where(a => a.GameInstanceId == realm && a.ClosedAt == null && a.Total > 0)
             .Select(a => new { a.UserId, a.RunId, a.Total }).ToListAsync();
+        var wallet = new MaterialWalletService(context, log, Microsoft.Extensions.Logging.Abstractions.NullLogger<MaterialWalletService>.Instance);
         foreach (var attempt in open)
         {
             int shards = SovereignRules.Shards(attempt.Total);
             if (shards == 0) continue;
-            var wallet = new MaterialWalletService(context, log, Microsoft.Extensions.Logging.Abstractions.NullLogger<MaterialWalletService>.Instance);
             await wallet.GrantAsync(realm, attempt.UserId, ShardsOf(shards), $"sovereign run={attempt.RunId} (season closed)");
         }
     }

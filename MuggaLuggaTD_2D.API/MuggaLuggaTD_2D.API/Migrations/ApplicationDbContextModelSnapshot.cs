@@ -2774,7 +2774,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.HasIndex("RunId")
                         .IsUnique();
 
-                    b.HasIndex("WakingId", "UserId", "BeganAt");
+                    b.HasIndex("WakingId");
+
+                    b.HasIndex("GameInstanceId", "UserId", "BeganAt");
 
                     b.ToTable("RiftbornAttempts");
                 });

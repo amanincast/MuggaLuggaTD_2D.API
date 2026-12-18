@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MuggaLuggaTD_2D.API.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261218172539_RiftbornSovereign")]
+    [Migration("20261218180014_RiftbornSovereign")]
     partial class RiftbornSovereign
     {
         /// <inheritdoc />
@@ -2755,7 +2755,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.HasIndex("RunId")
                         .IsUnique();
 
-                    b.HasIndex("WakingId", "UserId", "BeganAt");
+                    b.HasIndex("WakingId");
+
+                    b.HasIndex("GameInstanceId", "UserId", "BeganAt");
 
                     b.ToTable("RiftbornAttempts");
                 });
