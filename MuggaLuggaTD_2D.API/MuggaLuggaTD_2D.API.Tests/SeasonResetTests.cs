@@ -271,7 +271,8 @@ public class SeasonResetTests : IDisposable
         Assert.Equal(900, (await _db.PlayerMaterials.SingleAsync(m => m.MaterialName == "Glimmer")).Quantity);
         Assert.True((await _db.PlayerGold.SingleAsync(g => g.UserId == Player)).SettledGold >= 5030);
         Assert.Null((await _db.PlayerGold.SingleAsync(g => g.UserId == Player)).ExperienceEarned);
-        Assert.Single(await _db.PlayerOtherWorlds.ToListAsync());
+        // The one thing an ordinary close does take: the other worlds lock again (Mike, 2026-12-18, long-road §8).
+        Assert.Empty(await _db.PlayerOtherWorlds.ToListAsync());
         Assert.Contains(await _db.HiredWorkers.ToListAsync(), w => w.Level > 1);
     }
 

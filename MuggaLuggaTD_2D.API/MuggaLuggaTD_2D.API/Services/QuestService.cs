@@ -212,7 +212,7 @@ public class QuestService
         await _items.GrantAsync(gameInstanceId, userId, pieces, source);
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
         long balance = await _gold.GrantAsync(gameInstanceId, userId, gold, source);
-        // The Envoy's hand-in opens her world, for good (kept through the season's end).
+        // The Envoy's hand-in opens her world until the season ends (long-road §8).
         if (offer.Kind == QuestKind.Seek && _worlds != null && OtherWorldRules.TryParseKey(offer.Target, out var world)
             && OtherWorldRules.Info(world).KeepsUnlock)
             await _worlds.UnlockAsync(gameInstanceId, userId, world, $"envoy {quest.Id}");

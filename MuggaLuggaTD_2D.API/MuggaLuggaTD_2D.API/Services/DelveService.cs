@@ -122,7 +122,7 @@ public class DelveService
         return deepest;
     }
 
-    /// <summary>The season's end (design §5.2): every depth in the realm goes back to the gate. The unlock is kept.</summary>
+    /// <summary>The season's end (design §5.2): every depth in the realm goes back to the gate. The unlock goes too (OtherWorldService.ResetRealmAsync).</summary>
     public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId)
     {
         var rows = await context.PlayerDelves.Where(d => d.GameInstanceId == realmId).ToListAsync();
