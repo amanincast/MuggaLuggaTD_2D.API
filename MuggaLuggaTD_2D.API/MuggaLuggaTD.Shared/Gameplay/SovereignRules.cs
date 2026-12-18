@@ -11,8 +11,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// Riftborn's world: when it wakes, how much the realm must take off it, how often a player may try, and how far the server
     /// believes what a client says it did. The fight's own numbers (half damage, the pulses) are in <see cref="RiftbornWorldRules"/>.
     ///
-    /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), measured in step 1 (§7.1): what a level 30
-    /// party in Legendary gear takes off it before it falls. A player's <b>fair share</b> is twenty of them.</para>
+    /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), measured on the bench (§7.2): what a level 30
+    /// party in Celestial gear of tier 8 to 10, who hit for about 1,000, takes off it before it falls. A player's <b>fair share</b> is twenty of them.</para>
     /// Pure functions: both sides ask here.
     /// </summary>
     public static class SovereignRules
@@ -32,8 +32,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // The pool (§9.1)
         // -----------------------------------------------------------------
 
-        /// <summary>The damage of one good attempt, as it lands: after the half it lets through (§7.1).</summary>
-        public const long GoodAttempt = 15_000;
+        /// <summary>The damage of one good attempt, as it lands: after the half it lets through (§7.2).</summary>
+        public const long GoodAttempt = 75_000;
 
         /// <summary>The good attempts the pool holds for each player counted.</summary>
         public const int GoodAttemptsEach = 20;
