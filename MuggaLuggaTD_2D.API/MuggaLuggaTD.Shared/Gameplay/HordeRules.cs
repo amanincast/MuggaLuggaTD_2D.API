@@ -92,10 +92,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Whether the site is there yet. In a bases region (<see cref="WorldRuleSets.Bases"/>) the village returns when the land
         /// is cleansed: until then its place is kept, and it is not drawn, fought over or asked for quests. Every other site
-        /// always stands.
+        /// always stands. The wild middle of a bases world has no keep and no village at all (bases §3): nobody lives or rules
+        /// there, so only its caves, camps, ruins and portals stand.
         /// </summary>
         public static bool IsStanding(WorldRegionData region, SiteSpec site) =>
-            site != null && !(IsOverrun(region) && LeavesWithTheLand(region.RuleSet, site));
+            site != null && !(IsOverrun(region) && LeavesWithTheLand(region.RuleSet, site))
+            && !(!WorldRuleSets.IsInhabitable(region) && IsSettlement(site));
+
+        /// <summary>A keep or a village: what the wild middle of a bases world never has.</summary>
+        private static bool IsSettlement(SiteSpec site) => site.Type == LocationType.Castle || site.Type == LocationType.NeutralHome;
 
         /// <summary>The sites a player may be sent to, shown or given work at now (<see cref="IsStanding"/>), in the layout's order.</summary>
         public static List<SiteSpec> StandingSites(WorldRegionData region, RegionLayout layout) =>
@@ -479,7 +484,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whether a region is wild land, which starts overrun (row P2-1): unowned, nobody's seat, no faction's.</summary>
         public static bool IsWildLand(WorldRegionData region) =>
             region != null && region.Ownership == LocationOwnership.Neutral && string.IsNullOrEmpty(region.OwnerUserId)
-            && region.Faction == FactionId.None && !region.IsCapital;
+            && region.Faction == FactionId.None && !region.IsCapital
+            // A bases world's middle is never the horde's: it starts open and stays so (bases §3).
+            && WorldRuleSets.IsInhabitable(region);
 
         public static bool IsWild(WorldRegionData region) => region?.Horde?.Wild == true;
 

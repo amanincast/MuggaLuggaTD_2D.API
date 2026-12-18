@@ -106,6 +106,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (site == null) return false;
             if (!WorldRuleSets.IsBases(region) || !site.IsFightable) return true;
+            // The wild middle is not cleansed land: nobody holds it, and its places are always awake (bases B2, §3).
+            if (!WorldRuleSets.IsInhabitable(region)) return true;
             if (HordeRules.IsOverrun(region)) return true;
             return myOpenHunts != null && myOpenHunts.Contains(site.SiteId);
         }

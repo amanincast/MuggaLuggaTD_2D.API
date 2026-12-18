@@ -482,6 +482,11 @@ namespace MuggaLuggaTD.Shared
         // 2.37.0 - Works (bases B6, next-direction #40): farms, mines, quarries, timber stands and trapping grounds are built
         //   pieces (BuildKind 10-14, WorksRules): founded with gold, capped by the Keep, lifted by fitting land, worked as sites
         //   of their own (RegionLayout.Works). Every other realm is unchanged.
-        public const string Version = "2.37.0";
+        // 2.38.0 - The new map (bases B2, next-direction #46): in a bases world the middle 19 regions are uninhabitable
+        //   (WorldRuleSets.IsInhabitable): tiers 4/3 there, 1-2 round the seats, 3 on the rim; no horde, keep, village, seat or
+        //   faction in the middle, and an eruption there only surges; Great Rifts and champions lean to it; no heartland premium.
+        //   Every set-1 world is unchanged. (2.37.0 is bases B6, next-direction #40.) Hunts' places in the middle stay open: it is not cleansed land.
+        // 2.39.0 - Works (2.37.0) merged after the new map (2.38.0): both together.
+        public const string Version = "2.39.0";
     }
 }

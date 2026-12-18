@@ -39,6 +39,7 @@ public class HuntTests : IDisposable
     private static WorldRegionData Cleansed(string owner = Player, int ruleSet = WorldRuleSets.Bases)
     {
         var region = TestWorld.OwnedBy(owner, "r1", tier: 2);
+        region.Hex = new HexCoord(4, 0);   // in the seats' band: the centre of a bases world is the wild middle (B2)
         region.RuleSet = ruleSet;
         return region;
     }
