@@ -102,6 +102,7 @@ public static class WorldRegionBlob
             IsCapital = region["IsCapital"]?.GetValue<bool>() ?? false,
             Entrenchment = region["Entrenchment"]?.GetValue<int>() ?? 0,
             Built = region["Built"]?.GetValue<int>() ?? 0,
+            Toughened = region["Toughened"]?.GetValue<int>() ?? 0,
             Works = ReadWorks(region["Works"]),
             Halls = ReadHalls(region["Halls"]),
             Troubles = ReadTroubles(region["Troubles"]),
@@ -918,10 +919,13 @@ public static class WorldRegionBlob
     }
 
     /// <summary>What is built there adds this to its defence (<see cref="RegionBuildService"/>). None is not written, as in every other realm.</summary>
-    public static void SetBuilt(JsonNode regionNode, int built)
+    /// <param name="toughened">The part of it a strength study lifts (<see cref="DefenceRules.Toughened"/>).</param>
+    public static void SetBuilt(JsonNode regionNode, int built, int toughened)
     {
         if (built > 0) regionNode["Built"] = built;
         else (regionNode as JsonObject)?.Remove("Built");
+        if (toughened > 0) regionNode["Toughened"] = toughened;
+        else (regionNode as JsonObject)?.Remove("Toughened");
     }
 
     /// <summary>Every champion stationed in the region becomes a prisoner where they stood. Returns how many.</summary>
@@ -1009,7 +1013,7 @@ public static class WorldRegionBlob
             ["SiteOverrides"] = new JsonObject()
         };
         if (WorldRuleSets.IsBases(region)) node["RuleSet"] = region.RuleSet;
-        if (region.Built > 0) node["Built"] = region.Built;
+        SetBuilt(node, region.Built, region.Toughened);
         if (region.Horde != null) node["Horde"] = WriteHorde(region.Horde);
         if (region.StewardNeeded) node["StewardNeeded"] = true;
         if (!string.IsNullOrEmpty(region.StewardId)) SetSteward(node, region.StewardId, region.StewardClass, region.StewardLevel);

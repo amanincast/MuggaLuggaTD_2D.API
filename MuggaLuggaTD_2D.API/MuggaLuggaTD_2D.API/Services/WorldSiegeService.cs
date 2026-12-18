@@ -199,7 +199,7 @@ public class WorldSiegeService
                 "None of those champions can march — they may be garrisoned, captured or already committed.");
         }
 
-        var assessment = RegionHoldCalculator.AssessRegion(region, allRegions, army.Power);
+        var assessment = RegionHoldCalculator.AssessRegion(region, allRegions, army.Power, now);
         var refusal = SiegeRules.CheckDeclare(
             region, attackerUserId, army.Power, assessment.Hold, now, instance.SeasonEndsAt);
 
@@ -602,7 +602,7 @@ public class WorldSiegeService
             {
                 // The defender's window has shut. Whatever they mustered is what the attacker faces,
                 // however long the attacker then takes to come.
-                siege.FrozenHold = RegionHoldCalculator.AssessRegion(region, allRegions, siege.MarchingPower).Hold;
+                siege.FrozenHold = RegionHoldCalculator.AssessRegion(region, allRegions, siege.MarchingPower, siege.MusterEndsAt).Hold;
                 siege.State = SiegeState.Assault;
                 changed.Add(siege);
             }

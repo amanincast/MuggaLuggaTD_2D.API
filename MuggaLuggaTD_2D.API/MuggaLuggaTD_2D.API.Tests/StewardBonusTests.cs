@@ -104,10 +104,10 @@ public class StewardBonusTests : IDisposable
         var plain = Stewarded("Mage", 9);
         var warden = Stewarded("Warrior", 19);
         var all = new List<WorldRegionData> { warden };
-        long hold = RegionHoldCalculator.AssessRegion(plain, new List<WorldRegionData> { plain }, 0).Hold;
-        long lifted = RegionHoldCalculator.AssessRegion(warden, all, 0).Hold;
+        long hold = RegionHoldCalculator.AssessRegion(plain, new List<WorldRegionData> { plain }, 0, DateTime.UtcNow).Hold;
+        long lifted = RegionHoldCalculator.AssessRegion(warden, all, 0, DateTime.UtcNow).Hold;
         Assert.InRange(lifted, (long)(hold * 1.20) - 1, (long)(hold * 1.20) + 1);
-        Assert.True(HordeReturnRules.Hold(warden, all, 0) > HordeReturnRules.Hold(plain, new List<WorldRegionData> { plain }, 0));
+        Assert.True(HordeReturnRules.Hold(warden, all, 0, DateTime.UtcNow) > HordeReturnRules.Hold(plain, new List<WorldRegionData> { plain }, 0, DateTime.UtcNow));
     }
 
     [Fact]

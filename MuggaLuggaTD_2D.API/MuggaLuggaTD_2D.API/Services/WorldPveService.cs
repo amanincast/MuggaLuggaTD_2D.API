@@ -328,6 +328,7 @@ public partial class WorldPveService
         return await RealmLock.RunAsync(_context, gameInstanceId, async realm =>
         {
             var claimed = await ClaimCoreAsync(realm, gameInstanceId, userId, displayName, request);
+            claimed.Item2 = await LiftByStudiesAsync(gameInstanceId, userId, request.RunId, claimed.Item2);
             // Here and nowhere else: every kind of run is claimed through this.
             await _gold.AddExperienceAsync(gameInstanceId, userId, claimed.Item2?.Experience ?? 0);
             // Only once it is committed can anyone else read what the win did to the rift.

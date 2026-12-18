@@ -255,7 +255,7 @@ public class RiftbornTests : IDisposable
     {
         await RealmAsync();
         var before = await RegionsAsync();
-        long hold = RegionHoldCalculator.AssessRegion(before.Single(r => r.RegionId == "r2"), before, 0).Hold;
+        long hold = RegionHoldCalculator.AssessRegion(before.Single(r => r.RegionId == "r2"), before, 0, DateTime.UtcNow).Hold;
 
         var rift = await EruptAsync("r2");
         Assert.Equal(RiftEruption.Besieged, rift.Eruption);

@@ -1014,6 +1014,8 @@ public partial class PartyService
         // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them.
         var drops = PlanAmbushDrops(ambush, IsCaravan(party));
         WorldPveService.StoreDrops(run, drops);
+        var studies = RunStudies.Of(userId, WorldRegionBlob.ReadAllRegions(world).ToList(), now);
+        WorldPveService.StoreStudies(run, studies);
         _context.PveRuns.Add(run);
 
         party.AmbushRunId = run.Id;
@@ -1024,7 +1026,7 @@ public partial class PartyService
         _sessionLog.Log("AMBUSH-FIGHT", $"user={userId} party={party.Id} run={run.Id} level={ambush.Level} waves={ambush.Waves} " +
             $"drops={drops.Count(d => d.Item != null)}+{drops.Count(d => d.Item == null)}");
         return (new PartyOutcome(PartyError.None),
-            new AmbushFightResponse(run.Id, ambush, await ResponseAsync(gameInstanceId, userId, world), drops));
+            new AmbushFightResponse(run.Id, ambush, await ResponseAsync(gameInstanceId, userId, world), drops, studies));
     }
 
     private static bool IsCaravan(PlayerParty party) => party.CaravanQuestId != null && party.CaravanWagons > 0;
@@ -1206,6 +1208,8 @@ public partial class PartyService
                 AmbushRegionOf(party, world), party.HaltedAt ?? now, WorldRegionBlob.ReadAllRegions(world)));
             experience = (long)Math.Round(full.Experience * AmbushRules.RewardShare * hunt);
             gold = GoldRules.GoldForClear(experience);
+            // The experience study, as it was when the fight began (bases B9b): after the gold, which never changes with it.
+            experience = RunStudies.Lift(experience, WorldPveService.StudiesOf(run)?.Experience ?? 0);
             // Gear and materials (ClickUp 32, phase 2): the fight's plan up to the kills made, already cut to the share.
             // A fight opened before 1.98.0 has none and is rolled here as before.
             var plan = WorldPveService.DropsOf(run);

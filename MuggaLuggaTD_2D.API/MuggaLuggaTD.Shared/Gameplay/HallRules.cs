@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Enums;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
@@ -64,21 +65,51 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The barracks that count towards the hero limit, best first (§5.3: "your best five").</summary>
         public const int BarracksCounted = 5;
 
-        /// <summary>Levels I to IV each make room for a hero; V brings no more room (its soldiers come with B9c).</summary>
+        /// <summary>Levels I to IV each make room for a hero; V brings no more room, only its soldiers (<see cref="SoldierRules"/>).</summary>
         public const int BarracksRoomLevels = 4;
 
         // ------------------------------------------------ the subjects
 
-        /// <summary>The subjects that do something yet: the rest come with B9b (runs) and B9c (strength).</summary>
-        public static readonly IReadOnlyList<StudySubject> Taught = new[] { StudySubject.WorkersOutput, StudySubject.BuildingCost };
+        /// <summary>The subjects, as the build tray lists them.</summary>
+        public static readonly IReadOnlyList<StudySubject> Taught = new[]
+        {
+            StudySubject.WorkersOutput, StudySubject.BuildingCost, StudySubject.Experience, StudySubject.Luck,
+            StudySubject.ClassDamage, StudySubject.AffinityDamage, StudySubject.Strength
+        };
 
         public static bool IsTaught(StudySubject subject) => Taught.Contains(subject);
 
         /// <summary>Whether a subject is taught of one thing (a class, an affinity); the rest keep their focus at 0.</summary>
         public static bool HasFocus(StudySubject subject) => subject == StudySubject.ClassDamage || subject == StudySubject.AffinityDamage;
 
+        /// <summary>
+        /// The classes a study of class damage may be taught of. Their place here, from 1, is the number stored on the piece:
+        /// append, never reorder.
+        /// </summary>
+        public static readonly IReadOnlyList<string> Classes = new[] { "Warrior", "Archer", "Mage", "Cleric" };
+
+        private static readonly int[] ClassFocuses = Enumerable.Range(1, Classes.Count).ToArray();
+        private static readonly int[] AffinityFocuses = Enum.GetValues(typeof(AffinityTypes)).Cast<AffinityTypes>().Select(a => (int)a).ToArray();
+        private static readonly int[] NoFocus = { 0 };
+
+        /// <summary>What a study of <paramref name="subject"/> may be taught of: classes from 1, <see cref="AffinityTypes"/> from 0 (Physical); 0 alone for the rest.</summary>
+        public static IReadOnlyList<int> FocusesOf(StudySubject subject) =>
+            subject == StudySubject.ClassDamage ? ClassFocuses : subject == StudySubject.AffinityDamage ? AffinityFocuses : NoFocus;
+
+        /// <summary>Whether a study can be taught this: the subject is taught, and its focus is a class or affinity there is.</summary>
+        public static bool IsTaught(StudySubject subject, int focus) => IsTaught(subject) && FocusesOf(subject).Contains(FocusOf(subject, focus));
+
+        /// <summary>"Warrior", "Fire"; null for a subject without a focus, or one there is not.</summary>
+        public static string FocusName(StudySubject subject, int focus) =>
+            !HasFocus(subject) || !FocusesOf(subject).Contains(focus) ? null
+            : subject == StudySubject.ClassDamage ? Classes[focus - 1] : ((AffinityTypes)focus).ToString();
+
+        /// <summary>What a subject of one thing strengthens, "Warriors' damage" / "Fire damage"; any other subject's name.</summary>
+        public static string NameOf(StudySubject subject, int focus) =>
+            !(FocusName(subject, focus) is string of) ? NameOf(subject) : subject == StudySubject.ClassDamage ? of + "s' damage" : of + " damage";
+
         /// <summary>The focus a study of <paramref name="subject"/> keeps: <paramref name="focus"/>, or 0 for a subject without one.</summary>
-        public static int FocusOf(StudySubject subject, int focus) => HasFocus(subject) ? Math.Max(0, focus) : 0;
+        public static int FocusOf(StudySubject subject, int focus) => HasFocus(subject) ? focus : 0;
 
         public static string NameOf(StudySubject subject)
         {
@@ -113,10 +144,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
-        /// <summary>"Workers' output +9%" / "Building and mending cost -6%".</summary>
-        public static string Describe(StudySubject subject, int level) =>
+        /// <summary>"Workers' output +9%" / "Building and mending cost -6%" / "Warriors' damage +6%" / "Fire damage +6%".</summary>
+        public static string Describe(StudySubject subject, int level, int focus = -1) =>
             subject == StudySubject.None ? NameOf(subject)
-            : $"{NameOf(subject)} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
+            : $"{NameOf(subject, focus)} {(subject == StudySubject.BuildingCost ? "-" : "+")}{Percent(subject, level)}%";
 
         // ------------------------------------------------ over time
 
@@ -131,6 +162,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whether a hall's work is in hand: it was whole then, and up.</summary>
         private static int Working(HallStamp hall, DateTime at) =>
             hall.BrokenAtUtcTicks > 0 && hall.BrokenAtUtcTicks <= at.Ticks ? 0 : LevelAt(hall, at);
+
+        /// <summary>The level a region's hall of <paramref name="kind"/> is at work at then: 0 with none, while broken, or still going up.</summary>
+        public static int WorkingLevel(IEnumerable<HallStamp> halls, BuildKind kind, DateTime at) =>
+            (halls ?? Enumerable.Empty<HallStamp>()).Where(h => h.Kind == kind).Select(h => Working(h, at)).DefaultIfEmpty(0).Max();
 
         /// <summary>The stamps for a region's pieces (only its halls).</summary>
         public static List<HallStamp> StampsOf(IEnumerable<BuiltPiece> pieces) =>
@@ -166,6 +201,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static double OutputFactor(string userId, IEnumerable<WorldRegionData> regions, DateTime at) =>
             1.0 + Percent(StudySubject.WorkersOutput, StudyLevel(userId, regions, StudySubject.WorkersOutput, at)) / 100.0;
 
+        /// <summary>How much stronger the player's towers and walls are at <paramref name="at"/>, in percent, wherever they stand (the strength study).</summary>
+        public static int StrengthPercent(string userId, IEnumerable<WorldRegionData> regions, DateTime at) =>
+            Percent(StudySubject.Strength, StudyLevel(userId, regions, StudySubject.Strength, at));
+
         /// <summary>The most any bill comes down by, whatever adds up.</summary>
         public const double MostDiscount = 0.9;
 
@@ -178,7 +217,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The share mending in this region costs less from its storehouse, 0 to 0.5.</summary>
         public static double StorehouseSaving(WorldRegionData region, DateTime at) =>
-            StorehouseSavingAt(region?.Halls?.Where(h => h.Kind == BuildKind.Storehouse).Select(h => Working(h, at)).DefaultIfEmpty(0).Max() ?? 0);
+            StorehouseSavingAt(WorkingLevel(region?.Halls, BuildKind.Storehouse, at));
 
         /// <summary>
         /// The heroes the player's barracks make room for (§5.3): I to IV a hero each, the best five barracks, on land they hold

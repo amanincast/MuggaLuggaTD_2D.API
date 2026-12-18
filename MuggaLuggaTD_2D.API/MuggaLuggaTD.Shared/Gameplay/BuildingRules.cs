@@ -246,6 +246,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (piece?.Kind != BuildKind.Study) return "Only a study teaches.";
             if (!HallRules.IsTaught(subject)) return "Nothing can be taught of that yet.";
+            if (!HallRules.IsTaught(subject, focus)) return "Choose what it teaches that of.";
             if (piece.IsBroken) return "Mend it first.";
             if (LevelAt(piece, now) == 0) return "It is still going up.";
             return piece.Subject == subject && piece.Focus == HallRules.FocusOf(subject, focus) ? "It teaches that already." : null;
@@ -387,20 +388,53 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// The points everything standing in a tier <paramref name="tier"/> region adds. Broken pieces add nothing, one being
         /// raised counts at its old level, and walls count for no more than the towers and traps behind them: walls alone
-        /// stop nobody, and rows of cheap palisade would otherwise price every attacker out.
+        /// stop nobody, and rows of cheap palisade would otherwise price every attacker out. A barracks counts by its soldiers
+        /// (B9c), who stand behind the walls as the towers do. Without the holder's strength study: ask <see cref="BuiltAt"/> for
+        /// what a region's defence is worth.
         /// </summary>
         public static int Built(IEnumerable<BuiltPiece> pieces, int tier, DateTime now)
         {
-            double walls = 0, strikes = 0;
-            foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
+            var (towers, others, walls) = Standing(pieces, now);
+            return Points(towers + others + walls, tier);
+        }
+
+        /// <summary>The part of <see cref="Built"/> the holder's strength study lifts: the towers, and the walls that count. Not traps or soldiers.</summary>
+        public static int Toughened(IEnumerable<BuiltPiece> pieces, int tier, DateTime now)
+        {
+            var (towers, _, walls) = Standing(pieces, now);
+            return Points(towers + walls, tier);
+        }
+
+        /// <summary>
+        /// What is built in a region adds this to its defence at <paramref name="at"/>, its holder's strength study with it (bases B9c).
+        /// The study is worked out here and never written on the map: it reaches every region of the kingdom, and starts or stops
+        /// when a study far away is finished, broken or lost. It may lift capped walls past what stands behind them, by its 10% at most.
+        /// </summary>
+        public static int BuiltAt(WorldRegionData region, IEnumerable<WorldRegionData> regions, DateTime at) =>
+            region == null ? 0 : region.Toughened <= 0 ? region.Built
+            : Lifted(region.Built, region.Toughened, HallRules.StrengthPercent(region.OwnerUserId, regions, at));
+
+        /// <summary>A rating with a strength study of <paramref name="percent"/> on the part it lifts.</summary>
+        public static int Lifted(int built, int toughened, int percent) =>
+            built + (int)Math.Round(toughened * percent / 100.0, MidpointRounding.AwayFromZero);
+
+        private static int Points(double points, int tier) =>
+            (int)Math.Round(points * (RegionHoldCalculator.HoldFloor(tier) / RegionHoldCalculator.HoldFloorPerTier), MidpointRounding.AwayFromZero);
+
+        /// <summary>What stands, in a tier 1 region's points: the towers, the traps and soldiers, and the walls that count.</summary>
+        private static (double Towers, double Others, double Walls) Standing(IEnumerable<BuiltPiece> pieces, DateTime now)
+        {
+            var all = (pieces ?? Enumerable.Empty<BuiltPiece>()).ToList();
+            double walls = 0, towers = 0, others = SoldierRules.Defence(SoldierRules.LevelOf(HallRules.StampsOf(all), now));
+            foreach (var piece in all)
             {
                 var info = BuildingRules.Of(piece.Kind);
                 if (info == null || piece.IsBroken || !info.Fights) continue;
                 if (info.IsWall) walls += info.Defence;
-                else strikes += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
+                else if (info.IsTrap) others += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
+                else towers += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
             }
-            double land = RegionHoldCalculator.HoldFloor(tier) / RegionHoldCalculator.HoldFloorPerTier;
-            return (int)Math.Round((strikes + Math.Min(walls, strikes)) * land, MidpointRounding.AwayFromZero);
+            return (towers, others, Math.Min(walls, towers + others));
         }
     }
 }

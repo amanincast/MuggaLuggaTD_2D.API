@@ -164,10 +164,10 @@ public class HordeReturnTests : IDisposable
         var empty = Unruly();
         var all = new List<WorldRegionData> { Seat(), empty };
         double strength = HordeReturnRules.Strength(empty.Tier);
-        long emptyHold = HordeReturnRules.Hold(empty, all, 0);
+        long emptyHold = HordeReturnRules.Hold(empty, all, 0, DateTime.UtcNow);
         Assert.True(HordeReturnRules.Settle(strength, emptyHold, 3).Fell, $"hold {emptyHold} vs {strength}");
 
-        long patrolled = HordeReturnRules.Hold(empty, all, strength * 2);
+        long patrolled = HordeReturnRules.Hold(empty, all, strength * 2, DateTime.UtcNow);
         var turned = HordeReturnRules.Settle(strength, patrolled, 20);
         Assert.False(turned.Fell, $"hold {patrolled} vs {strength}");
     }
@@ -436,7 +436,7 @@ public class HordeReturnTests : IDisposable
         var instance = await SeedAsync(Seat(), region);
         var all = new List<WorldRegionData> { Seat(), region };
         double left = HordeReturnRules.StrengthOf(region);
-        long emptyHold = HordeReturnRules.Hold(region, all, 0);
+        long emptyHold = HordeReturnRules.Hold(region, all, 0, DateTime.UtcNow);
         _dice.D20 = 10;
         Assert.True(HordeReturnRules.Settle(HordeReturnRules.Strength(region.Tier), emptyHold, 10).Fell);
         Assert.False(HordeReturnRules.Settle(left, emptyHold, 10).Fell, $"{left} vs {emptyHold}");
