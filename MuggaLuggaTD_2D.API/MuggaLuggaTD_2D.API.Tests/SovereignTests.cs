@@ -454,20 +454,19 @@ public class SovereignTests : IDisposable
     }
 
     [Fact]
-    public async Task SpentAttempts_StaySpent_WhenItWakesAgainSoonAfter()
+    public async Task WhenItWakesAgain_EveryoneHasAllTheirAttempts()
     {
         await RealmAsync();
         await FinishAsync(TestIds.Player);
-        await SeenAsync();
-        _now = (await _db.RiftbornWakings.SingleAsync()).WokeAt.AddDays(7).AddHours(-2);
-        for (int i = 0; i < 3; i++) await FightAsync(1000);
+        for (int i = 0; i < 2; i++) await FightAsync(1000);
         await LeftAsync(1);
-        var waking = await _db.RiftbornWakings.SingleAsync();
-        (waking.Left, waking.FellAt) = (0, _now);
-        await _db.SaveChangesAsync();
-        _now = _now.AddHours(3);
+        Assert.NotNull((await FightAsync(1000)).FellAt);
+        Assert.Equal(0, (await SeenAsync()).Mine.AttemptsLeft);
+
+        Assert.True(SovereignRules.LiesFor > SovereignRules.Window);   // it lies longer than a spent window lasts
+        _now = _now + SovereignRules.LiesFor;
         var seen = await SeenAsync();
-        Assert.Equal((2, 0), (seen.Number, seen.Mine.AttemptsLeft));
+        Assert.Equal((2, 3), (seen.Number, seen.Mine.AttemptsLeft));
     }
 
     [Theory]
@@ -606,23 +605,27 @@ public class SovereignTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task FallenItWakesAgainAWeekAfterItWoke_Stronger_WithAFreshPool()
+    public async Task FallenItWakesAgainEighteenHoursLater_Stronger_WithAFreshPool()
     {
         await RealmAsync();
         var woke = _now;
         await FinishAsync(TestIds.Player);
         await SeenAsync();
         await LeftAsync(1);
+        _now = woke.AddDays(5);   // when it woke does not matter, only when it fell
         await FightAsync(100);
+        var fell = (await _db.RiftbornWakings.SingleAsync()).FellAt!.Value;
+        Assert.Equal(fell.AddHours(18), (await SeenAsync()).NextAt);
 
-        _now = woke.AddDays(6.9);
+        _now = fell.AddHours(17.9);
         Assert.Equal(1, (await SeenAsync()).Number);
-        _now = woke.AddDays(8);
+        _now = fell.AddHours(30);
         (await _db.PlayerGameData.SingleAsync(p => p.UserId == TestIds.Player)).UpdatedAt = _now;
         await _db.SaveChangesAsync();
         var second = await SeenAsync();
-        Assert.Equal((2, SovereignRules.Pool(3), (DateTime?)woke.AddDays(7), (DateTime?)null), (second.Number, second.Left, second.WokeAt, second.FellAt));
+        Assert.Equal((2, SovereignRules.Pool(3), (DateTime?)fell.AddHours(18), (DateTime?)null), (second.Number, second.Left, second.WokeAt, second.FellAt));
         Assert.Equal((3, 0L), (second.Mine.AttemptsLeft, second.Mine.Amount));
+        Assert.Equal(fell.AddHours(18).AddDays(7), second.NextAt);   // standing, it goes by its week
         Assert.Equal(2, (await _db.Letters.CountAsync(l => l.Kind == nameof(LetterKind.SovereignWoke) && l.UserId == TestIds.Player)));
     }
 

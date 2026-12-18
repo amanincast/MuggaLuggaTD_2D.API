@@ -121,9 +121,13 @@ public class SovereignService
     private static DateTime? NextOf(RiftbornWaking? waking, DateTime seasonEnds)
     {
         if (waking == null) return null;
-        var next = SovereignRules.NextDay(waking.WokeAt, waking.Weeks);
-        bool comes = waking.FellAt == null ? next < seasonEnds : SovereignRules.MayWake(next, seasonEnds);
-        return comes ? next : null;
+        if (waking.FellAt is { } fell)
+        {
+            var again = SovereignRules.WakesAgain(fell);
+            return SovereignRules.MayWake(again, seasonEnds) ? again : null;
+        }
+        var goesOn = SovereignRules.NextDay(waking.WokeAt, waking.Weeks);
+        return goesOn < seasonEnds ? goesOn : null;
     }
 
     // -----------------------------------------------------------------
@@ -589,7 +593,8 @@ public class SovereignService
                     await _context.SaveChangesAsync();
                     break;
                 case "week" when waking != null:
-                    waking.WokeAt -= SovereignRules.Week;
+                    if (waking.FellAt != null) waking.FellAt -= SovereignRules.LiesFor;
+                    else waking.WokeAt -= SovereignRules.Week;
                     await _context.SaveChangesAsync();
                     await SettleAsync(realm);
                     break;

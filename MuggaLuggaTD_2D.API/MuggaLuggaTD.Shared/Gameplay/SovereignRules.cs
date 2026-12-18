@@ -57,7 +57,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // Its weeks (§9.1, §9.3)
         // -----------------------------------------------------------------
 
-        /// <summary>From one waking to the next day it may wake.</summary>
+        /// <summary>How long it lies before it wakes again, from the moment it fell (Mike, 2026-12-18: 18 hours, for now).</summary>
+        public static readonly TimeSpan LiesFor = TimeSpan.FromHours(18);
+
+        /// <summary>When it wakes again after falling at <paramref name="fellAt"/>.</summary>
+        public static DateTime WakesAgain(DateTime fellAt) => fellAt + LiesFor;
+
+        /// <summary>A week of standing: then what is left of it is cut (<see cref="AfterAWeek"/>) and every player's cap starts again.</summary>
         public static readonly TimeSpan Week = TimeSpan.FromDays(7);
 
         /// <summary>It does not wake in the last of a season.</summary>
@@ -66,7 +72,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whether it may wake at <paramref name="at"/> in a season that ends at <paramref name="seasonEnds"/>.</summary>
         public static bool MayWake(DateTime at, DateTime seasonEnds) => at <= seasonEnds - NoWakingBefore;
 
-        /// <summary>The next day to wake: a week after it last woke, or after it last went on. <paramref name="weeks"/>: how often it has.</summary>
+        /// <summary>When one still standing goes on: a week after it woke, or after it last went on. <paramref name="weeks"/>: how often it has.</summary>
         public static DateTime NextDay(DateTime wokeAt, int weeks) => wokeAt + TimeSpan.FromTicks(Week.Ticks * (Math.Max(0, weeks) + 1));
 
         /// <summary>
