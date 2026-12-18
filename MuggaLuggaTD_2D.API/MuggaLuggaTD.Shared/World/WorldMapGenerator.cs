@@ -36,10 +36,14 @@ namespace MuggaLuggaTD.Shared.World
 
         /// <summary>
         /// Builds a world. <paramref name="players"/> maps user id to display name; each gets a
-        /// capital region, placed as far from the others as the map allows.
+        /// capital region, placed as far from the others as the map allows. <paramref name="ruleSet"/> is stamped on every
+        /// region before anyone is seated, since a bases world's map is laid out differently (bases §3); the random stream
+        /// is the same for both, so biomes, seeds and seats never depend on it.
         /// </summary>
-        public static List<WorldRegionData> Generate(int worldSeed, IReadOnlyList<PlayerSeat> players, int regionCount = DefaultRegionCount)
+        public static List<WorldRegionData> Generate(int worldSeed, IReadOnlyList<PlayerSeat> players, int regionCount = DefaultRegionCount,
+            int ruleSet = WorldRuleSets.Today)
         {
+            ruleSet = WorldRuleSets.Read(ruleSet);
             if (regionCount < 1) regionCount = 1;
 
             var hexes = HexCoord.Spiral(regionCount);
@@ -59,7 +63,8 @@ namespace MuggaLuggaTD.Shared.World
                     // region's interior never shifts because another was added or removed.
                     Seed = (int)(uint)DeterministicRandom.ForSubject((ulong)(uint)worldSeed, HexKey(hex)).NextUInt64(),
                     Biome = BiomeFor(hex, distance, ref random),
-                    Tier = TierFor(distance),
+                    Tier = ruleSet == WorldRuleSets.Bases ? BasesTierFor(distance) : TierFor(distance),
+                    RuleSet = ruleSet,
                     Ownership = LocationOwnership.Neutral,
                     Faction = FactionId.None,
                     Entrenchment = 0,
@@ -129,6 +134,19 @@ namespace MuggaLuggaTD.Shared.World
             if (distanceFromCentre <= 3) return 2;
             if (distanceFromCentre <= 5) return 3;
             return 4;
+        }
+
+        /// <summary>
+        /// A bases world turns the map inside out (bases §3): the hard land is the uninhabitable middle, tier 4 at its heart and
+        /// 3 round it; the seats' band is gentle, 1 in its own middle ring and 2 at its edges; the rim, the factions' land, is 3.
+        /// </summary>
+        private static int BasesTierFor(int distanceFromCentre)
+        {
+            if (distanceFromCentre <= 1) return 4;
+            if (distanceFromCentre <= WorldRuleSets.UninhabitableRing) return 3;
+            if (distanceFromCentre == SettlementBandInner || distanceFromCentre == SettlementBandOuter) return 2;
+            if (distanceFromCentre < SettlementBandOuter) return 1;
+            return 3;
         }
 
         private static BiomeType BiomeFor(HexCoord hex, int distance, ref DeterministicRandom random)
@@ -233,7 +251,9 @@ namespace MuggaLuggaTD.Shared.World
         private static void SoftenAroundCapitals(List<WorldRegionData> regions)
         {
             foreach (var region in regions)
-                if (!region.IsCapital && region.Tier > CapitalNeighbourMaxTier && BordersCapital(region, regions))
+                // The middle stays as hard as it is: nobody lives there, so it is no seat's first step (bases §3).
+                if (!region.IsCapital && region.Tier > CapitalNeighbourMaxTier && WorldRuleSets.IsInhabitable(region) &&
+                    BordersCapital(region, regions))
                     region.Tier = CapitalNeighbourMaxTier;
         }
 
@@ -278,6 +298,7 @@ namespace MuggaLuggaTD.Shared.World
             {
                 if (region.Ownership != LocationOwnership.Neutral) continue;
                 if (region.Tier < 3) continue;
+                if (!WorldRuleSets.IsInhabitable(region)) continue; // the middle is nobody's, a faction's neither (bases §3)
                 if (BordersCapital(region, regions)) continue; // no banner on a seat's doorstep
                 eligible.Add(region);
 

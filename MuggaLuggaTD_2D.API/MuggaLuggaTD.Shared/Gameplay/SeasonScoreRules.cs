@@ -100,6 +100,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool IsHeartland(WorldRegionData region)
         {
             if (region == null) return false;
+            // A bases world's middle can't be held, and its rates go by tier and Keep level alone (bases §3).
+            if (WorldRuleSets.IsBases(region)) return false;
             return HexCoord.Distance(region.Hex, new HexCoord(0, 0)) <= HeartlandRadius;
         }
 
