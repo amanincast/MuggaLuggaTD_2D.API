@@ -65,16 +65,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The barracks that count towards the hero limit, best first (§5.3: "your best five").</summary>
         public const int BarracksCounted = 5;
 
-        /// <summary>Levels I to IV each make room for a hero; V brings no more room (its soldiers come with B9c).</summary>
+        /// <summary>Levels I to IV each make room for a hero; V brings no more room, only its soldiers (<see cref="SoldierRules"/>).</summary>
         public const int BarracksRoomLevels = 4;
 
         // ------------------------------------------------ the subjects
 
-        /// <summary>The subjects that do something yet, as the build tray lists them: strength comes with B9c.</summary>
+        /// <summary>The subjects, as the build tray lists them.</summary>
         public static readonly IReadOnlyList<StudySubject> Taught = new[]
         {
             StudySubject.WorkersOutput, StudySubject.BuildingCost, StudySubject.Experience, StudySubject.Luck,
-            StudySubject.ClassDamage, StudySubject.AffinityDamage
+            StudySubject.ClassDamage, StudySubject.AffinityDamage, StudySubject.Strength
         };
 
         public static bool IsTaught(StudySubject subject) => Taught.Contains(subject);
@@ -163,6 +163,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private static int Working(HallStamp hall, DateTime at) =>
             hall.BrokenAtUtcTicks > 0 && hall.BrokenAtUtcTicks <= at.Ticks ? 0 : LevelAt(hall, at);
 
+        /// <summary>The level a region's hall of <paramref name="kind"/> is at work at then: 0 with none, while broken, or still going up.</summary>
+        public static int WorkingLevel(IEnumerable<HallStamp> halls, BuildKind kind, DateTime at) =>
+            (halls ?? Enumerable.Empty<HallStamp>()).Where(h => h.Kind == kind).Select(h => Working(h, at)).DefaultIfEmpty(0).Max();
+
         /// <summary>The stamps for a region's pieces (only its halls).</summary>
         public static List<HallStamp> StampsOf(IEnumerable<BuiltPiece> pieces) =>
             (pieces ?? Enumerable.Empty<BuiltPiece>())
@@ -197,6 +201,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static double OutputFactor(string userId, IEnumerable<WorldRegionData> regions, DateTime at) =>
             1.0 + Percent(StudySubject.WorkersOutput, StudyLevel(userId, regions, StudySubject.WorkersOutput, at)) / 100.0;
 
+        /// <summary>How much stronger the player's towers and walls are at <paramref name="at"/>, in percent, wherever they stand (the strength study).</summary>
+        public static int StrengthPercent(string userId, IEnumerable<WorldRegionData> regions, DateTime at) =>
+            Percent(StudySubject.Strength, StudyLevel(userId, regions, StudySubject.Strength, at));
+
         /// <summary>The most any bill comes down by, whatever adds up.</summary>
         public const double MostDiscount = 0.9;
 
@@ -209,7 +217,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The share mending in this region costs less from its storehouse, 0 to 0.5.</summary>
         public static double StorehouseSaving(WorldRegionData region, DateTime at) =>
-            StorehouseSavingAt(region?.Halls?.Where(h => h.Kind == BuildKind.Storehouse).Select(h => Working(h, at)).DefaultIfEmpty(0).Max() ?? 0);
+            StorehouseSavingAt(WorkingLevel(region?.Halls, BuildKind.Storehouse, at));
 
         /// <summary>
         /// The heroes the player's barracks make room for (§5.3): I to IV a hero each, the best five barracks, on land they hold

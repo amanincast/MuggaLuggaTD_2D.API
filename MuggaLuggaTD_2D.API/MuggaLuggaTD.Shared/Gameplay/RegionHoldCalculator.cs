@@ -179,18 +179,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static SiegeAssessment AssessRegion(
             WorldRegionData region,
             IReadOnlyCollection<WorldRegionData> allRegions,
-            double marchingPower)
+            double marchingPower,
+            DateTime at)
         {
             if (region == null) return new SiegeAssessment();
 
             double supply = SupplyCalculator.SupplyFor(region, allRegions);
 
             var assessment = Assess(
-                DefencePowerOf(region), region.Tier, region.Entrenchment, supply, region.Resolve, marchingPower,
+                DefencePowerOf(region, allRegions, at), region.Tier, region.Entrenchment, supply, region.Resolve, marchingPower,
                 StewardBonusRules.HoldFactor(region), StewardBonusRules.ResolveLossFactor(region));
 
             assessment.GarrisonPower = GarrisonPowerOf(region);
-            assessment.Built = region.Built;
+            assessment.Built = DefenceRules.BuiltAt(region, allRegions, at);
             assessment.GarrisonCount = GarrisonCountOf(region);
             return assessment;
         }
@@ -216,9 +217,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// What defends a region beside the land itself: its garrison and what is built there (bases B4,
-        /// <see cref="WorldRegionData.Built"/>: 0 in a realm on today's rules). What every hold is worked out from.
+        /// <see cref="DefenceRules.BuiltAt"/>: 0 in a realm on today's rules). What every hold is worked out from.
         /// </summary>
-        public static double DefencePowerOf(WorldRegionData region) => GarrisonPowerOf(region) + (region?.Built ?? 0);
+        /// <param name="allRegions">The whole map: the holder's strength study may stand in any land of theirs.</param>
+        /// <param name="at">The moment judged: a study counts from when it is done.</param>
+        public static double DefencePowerOf(WorldRegionData region, IEnumerable<WorldRegionData> allRegions, DateTime at) =>
+            GarrisonPowerOf(region) + DefenceRules.BuiltAt(region, allRegions, at);
 
         /// <summary>How many characters are stationed in a region, across all its sites.</summary>
         public static int GarrisonCountOf(WorldRegionData region)
@@ -252,7 +256,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Combined power of everything stationed in the region.</summary>
         public double GarrisonPower;
 
-        /// <summary>What the holder's walls, towers and traps add (<see cref="DefenceRules.Built"/>); 0 where nothing is built.</summary>
+        /// <summary>What the holder's walls, towers, traps and soldiers add, their strength study with it (<see cref="DefenceRules.BuiltAt"/>); 0 where nothing is built.</summary>
         public int Built;
 
         /// <summary>How many characters are stationed there.</summary>

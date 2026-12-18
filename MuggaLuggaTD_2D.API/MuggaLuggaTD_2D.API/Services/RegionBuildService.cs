@@ -417,7 +417,8 @@ public class RegionBuildService
             row.UpdatedAt = now;
 
             int built = DefenceRules.Built(site.Document.Pieces, region.Tier, now);
-            bool changed = built != region.Built || worksChanged || hallsChanged;
+            int toughened = DefenceRules.Toughened(site.Document.Pieces, region.Tier, now);
+            bool changed = built != region.Built || toughened != region.Toughened || worksChanged || hallsChanged;
             // A change not shown yet stays due.
             if (changed) row.ShowAt = now;
             else if (row.ShowAt == null || row.ShowAt > now) row.ShowAt = BuildingRules.NextDone(site.Document.Pieces, now);
@@ -427,10 +428,11 @@ public class RegionBuildService
 
             if (changed)
             {
-                WorldRegionBlob.SetBuilt(node, built);
+                WorldRegionBlob.SetBuilt(node, built, toughened);
                 WorldRegionBlob.SetWorks(node, works);
                 WorldRegionBlob.SetHalls(node, halls);
                 region.Built = built;
+                region.Toughened = toughened;
                 region.Works = works.Count == 0 ? null : works;
                 region.Halls = halls.Count == 0 ? null : halls;
                 await realm.SaveMapAsync(hub: null);
@@ -516,7 +518,7 @@ public class RegionBuildService
         }
         return new RegionBuildOutcome(RegionBuildError.None, new RegionBaseResponse(region.RegionId, BuildingRules.KeepLevelOf(region),
             region.Built, seen.ToList(), bill?.Spent ?? new(), bill?.Returned ?? new(), (region.Works ?? new()).Select(FoundedWorkView.Of).ToList(),
-            bill?.Gold ?? 0, bill?.GoldReturned ?? 0, halls.Select(HallStampView.Of).ToList()));
+            bill?.Gold ?? 0, bill?.GoldReturned ?? 0, halls.Select(HallStampView.Of).ToList(), region.Toughened));
     }
 
     // -----------------------------------------------------------------
@@ -567,7 +569,7 @@ public class RegionBuildService
     {
         var region = WorldRegionBlob.ReadRegion(node);
         var pieces = PiecesOn(region, row).Pieces;
-        WorldRegionBlob.SetBuilt(node, DefenceRules.Built(pieces, region.Tier, now));
+        WorldRegionBlob.SetBuilt(node, DefenceRules.Built(pieces, region.Tier, now), DefenceRules.Toughened(pieces, region.Tier, now));
         return pieces;
     }
 
@@ -598,7 +600,7 @@ public class RegionBuildService
         foreach (var regionId in regionIds)
         {
             if (WorldRegionBlob.FindRegion(world, regionId) is not { } node) continue;
-            WorldRegionBlob.SetBuilt(node, 0);
+            WorldRegionBlob.SetBuilt(node, 0, 0);
             WorldRegionBlob.SetWorks(node, null);
             WorldRegionBlob.SetHalls(node, null);
         }

@@ -58,10 +58,14 @@ namespace MuggaLuggaTD.Shared.World
         public int Entrenchment;
 
         /// <summary>
-        /// What the holder's walls, towers and traps add to its defence (<see cref="Gameplay.DefenceRules.Built"/>), written by the
-        /// server from the region's buildings. 0 with none, and always under <see cref="WorldRuleSets.Today"/>.
+        /// What the holder's walls, towers, traps and soldiers add to its defence (<see cref="Gameplay.DefenceRules.Built"/>), written by the
+        /// server from the region's buildings. 0 with none, and always under <see cref="WorldRuleSets.Today"/>. Without the holder's
+        /// strength study: <see cref="Gameplay.DefenceRules.BuiltAt"/> is what defends the region.
         /// </summary>
         public int Built;
+
+        /// <summary>The part of <see cref="Built"/> a strength study lifts, its towers and walls (bases B9c, <see cref="Gameplay.DefenceRules.Toughened"/>).</summary>
+        public int Toughened;
 
         /// <summary>
         /// The works its holder founded (bases B6, <see cref="Gameplay.WorksRules"/>), written by the server from the region's

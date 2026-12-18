@@ -126,7 +126,7 @@ public class WorldRaidService
 
         // Hold is recomputed from the live world under the shared rules, so it is the same number the
         // dossier showed the attacker when they decided to march.
-        var assessment = RegionHoldCalculator.AssessRegion(region, allRegions, marchingPower);
+        var assessment = RegionHoldCalculator.AssessRegion(region, allRegions, marchingPower, DateTime.UtcNow);
 
         if (!RaidResolver.ClearsBar(marchingPower, assessment.Hold))
         {

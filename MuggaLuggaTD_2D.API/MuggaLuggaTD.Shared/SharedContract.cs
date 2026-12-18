@@ -499,6 +499,10 @@ namespace MuggaLuggaTD.Shared
         // 2.45.0 - The run studies (bases B9b, next-direction #60; 2.43.0 is #22, 2.44.0 is #39): a study teaches experience, luck in level-up
         //   picks, a class's damage or an affinity's (HallRules.FocusesOf), frozen as RunStudies when a run begins. Never in the delve, the
         //   Weekly Trial or co-op. Every realm without studies is unchanged.
-        public const string Version = "2.45.0";
+        // 2.46.0 - Soldiers and the strength study (bases B9c, next-direction #61): a barracks sends SoldierRules' guards to its own region, who
+        //   count in DefenceRules.Built; a study teaches strength (towers and walls +2% a level, the whole kingdom), worked out when a hold is
+        //   read (DefenceRules.BuiltAt, WorldRegionData.Toughened). AssessRegion and HordeReturnRules.Hold ask for the moment.
+        //   Every realm where nothing is built is unchanged.
+        public const string Version = "2.46.0";
     }
 }
