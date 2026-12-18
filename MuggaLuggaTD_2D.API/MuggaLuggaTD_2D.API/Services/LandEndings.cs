@@ -41,6 +41,8 @@ public static class LandEndings
         await RegionBuildService.ChangeHandsAsync(context, realm, world, lost);
         // Hunts are the holder's, from its village: none survive the land changing hands (bases B3b).
         await HuntService.ChangeHandsAsync(context, realm, lost);
+        // So is its trouble, from the row and the map (bases B3c).
+        await RegionTendingService.ChangeHandsAsync(context, realm, world, lost);
 
         // Land held this season counts on the long road however it was lost.
         foreach (var theirs in lost.GroupBy(id => before[id].UserId, RoadRules.LandKey))

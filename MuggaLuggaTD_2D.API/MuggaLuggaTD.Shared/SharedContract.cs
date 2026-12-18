@@ -490,6 +490,9 @@ namespace MuggaLuggaTD.Shared
         // 2.40.0 - What the Riftborn's world pays (riftborn-world step 4, next-direction #21; 2.38.0 on its branch): a lowest gear tier
         //   through every roller (1, as before, everywhere but here), RiftbornWorldRules.LowestGearTier and DelveRules.LowestGearTier,
         //   the lords' influences (rift-tear, step-aside, dodge-echo), a region's first freeing (chest, SeasonDeed.RiftbornRegionFreed).
-        public const string Version = "2.40.0";
+        // 2.41.0 - Trouble (bases B3c, next-direction #38): TroubleRules; WorldRegionData.Troubles and Unrest; UnrestRules.IsOpen
+        //   with the player and the time opens a settled trouble's place to the land's owner; LetterKind.TroubleCame. Every other
+        //   realm is unchanged.
+        public const string Version = "2.41.0";
     }
 }

@@ -106,6 +106,8 @@ public partial class WorldPveService
 
     private readonly RiftSettings _riftSettings;
 
+    private readonly RegionTendingService? _tending;
+
     public WorldPveService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -121,8 +123,10 @@ public partial class WorldPveService
         BountyService? bounties = null,
         TreasureMapService? maps = null,
         RiftSettings? riftSettings = null,
-        IHubContext<GameHub>? hub = null)
+        IHubContext<GameHub>? hub = null,
+        RegionTendingService? tending = null)
     {
+        _tending = tending;
         _hub = hub;
         _riftSettings = riftSettings ?? new RiftSettings();
         _maps = maps;
@@ -171,7 +175,8 @@ public partial class WorldPveService
         if (wild != null)
             return (new PveOutcome(PveError.NotPveTarget, wild), Guid.Empty);
 
-        // Cleansed land is clear (bases B3b): its caves, ruins, camps and portals open only to the player's own hunt.
+        // Cleansed land is clear (bases B3b): its caves, ruins, camps and portals open only to the player's own hunt, or to trouble
+        // settled on their own land (B3c).
         var (closed, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
         if (closed != null)
             return (closed, Guid.Empty);
@@ -204,7 +209,7 @@ public partial class WorldPveService
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
         var started = DateTime.UtcNow;
-        // A hunt's run carries only a plan rolled under this same hunt: one begun before it was taken was another fight.
+        // A hunt's run carries only a plan rolled under this same hunt (or trouble): one begun before it opened was another fight.
         var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started, hunt?.OpenedAt);
 
         // It has gone in: what it was sent for is done.
@@ -442,7 +447,9 @@ public partial class WorldPveService
         if (closed != null && resolved.Region.Horde is { ReclaimedAtUtcTicks: > 0 } horde && run.StartedAt.Ticks < horde.ReclaimedAtUtcTicks)
             closed = null;
         if (closed == null && hunt?.OpenedAt > run.StartedAt)
-            closed = new PveOutcome(PveError.SiteClosed, "That hunt was taken after this fight began.");
+            closed = new PveOutcome(PveError.SiteClosed, hunt.Trouble != null
+                ? "That trouble came after this fight began."
+                : "That hunt was taken after this fight began.");
         if (closed != null)
         {
             run.ClaimedAt = DateTime.UtcNow;
@@ -509,7 +516,10 @@ public partial class WorldPveService
             lockedUntil = SiteRotationRules.LockedUntil(clear.LastClearedAt);
             worldRewardsBackAt = SiteRotationRules.WorldRewardsBackAt(clear.WorldRewardsAt);
             // A hunt closes when it is cleared: its slot fills again later. Saved with the claim.
-            if (hunt != null) await HuntService.ClearedAsync(_context, gameInstanceId, userId, resolved.Region, run.LocationId, now);
+            if (hunt?.Hunt != null) await HuntService.ClearedAsync(_context, gameInstanceId, userId, resolved.Region, run.LocationId, now);
+            // Trouble beaten goes, from its row and the map, and the region's unrest begins to ease (B3c). Saved with the claim.
+            if (hunt?.Trouble != null && _tending != null)
+                await _tending.BeatenAsync(gameInstanceId, userId, world, resolved.Region.RegionId, run.LocationId, run.StartedAt, now);
         }
 
         // Clearing a hostile site inside your own region steadies it. This is the defender's half of
@@ -942,19 +952,38 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Whether a world place is open to this player (<see cref="UnrestRules.IsOpen"/>), and their open hunt there. The outcome is
-    /// null when it is open.
+    /// Whether a world place is open to this player (<see cref="UnrestRules.IsOpen"/>), and what opened it: their open hunt there, or
+    /// trouble settled on their own land (bases B3c). The outcome is null when it is open; the opening is null when the place is open
+    /// anyway (not bases land, or overrun). The claim checks the opening came before its run (<see cref="Opening.OpenedAt"/>).
     /// </summary>
-    private async Task<(PveOutcome? Closed, RegionHunt? Hunt)> HuntAtAsync(Guid gameInstanceId, string userId, SiteResolution resolved)
+    private async Task<(PveOutcome? Closed, Opening? Hunt)> HuntAtAsync(Guid gameInstanceId, string userId, SiteResolution resolved)
     {
         if (!WorldRuleSets.IsBases(resolved.Region) || !resolved.Site.IsFightable) return (null, null);
         var hunt = HordeRules.IsOverrun(resolved.Region)
             ? null
             : await HuntService.OpenHuntAtAsync(_context, gameInstanceId, userId, resolved.Region, resolved.Site.SiteId);
         var open = hunt == null ? new HashSet<string>() : new HashSet<string> { hunt.SiteId! };
-        return UnrestRules.IsOpen(resolved.Region, resolved.Site, open)
-            ? (null, hunt)
-            : (new PveOutcome(PveError.SiteClosed, "This land is clear. Take a hunt from its village to open this place."), null);
+        var now = DateTime.UtcNow;
+        if (!UnrestRules.IsOpen(resolved.Region, resolved.Site, userId, open, now))
+        {
+            // Trouble on someone else's land is theirs to deal with.
+            bool theirs = TroubleRules.SettledAt(resolved.Region, resolved.Site.SiteId, now) != null;
+            return (new PveOutcome(PveError.SiteClosed, theirs
+                ? "Only the land's owner may fight it."
+                : "This land is clear. Take a hunt from its village to open this place."), null);
+        }
+        if (hunt != null) return (null, new Opening(hunt, null));
+        var trouble = HordeRules.IsOverrun(resolved.Region) ? null : TroubleRules.SettledAt(resolved.Region, resolved.Site.SiteId, now);
+        return (null, trouble == null ? null : new Opening(null, trouble));
+    }
+
+    /// <summary>What opened a cleansed place to a player: a hunt or a trouble (bases B3b, B3c).</summary>
+    private sealed record Opening(RegionHunt? Hunt, TroubleStanding? Trouble)
+    {
+        public int? Level => Hunt?.Level ?? Trouble?.Level;
+
+        /// <summary>When it opened: the hunt taken, the trouble settled.</summary>
+        public DateTime? OpenedAt => Hunt?.OpenedAt ?? (Trouble == null ? null : new DateTime(Trouble.ArrivesAtUtcTicks, DateTimeKind.Utc));
     }
 
     /// <summary>The level a run under a hunt is fought at (bases B3b), for the client to spawn at; null for any other run.</summary>

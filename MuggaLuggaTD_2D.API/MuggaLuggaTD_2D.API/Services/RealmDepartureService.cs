@@ -178,6 +178,7 @@ public class RealmDepartureService
         // Their land's went with the land above; this is for a row an older server left.
         _context.RegionBuilds.RemoveRange(_context.RegionBuilds.Where(r => r.GameInstanceId == id && r.OwnerUserId == userId));
         _context.RegionHunts.RemoveRange(_context.RegionHunts.Where(r => r.GameInstanceId == id && r.UserId == userId));
+        await RegionTendingService.DepartAsync(_context, id, userId);
         _context.HiredCharacters.RemoveRange(_context.HiredCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.TreasureMaps.RemoveRange(_context.TreasureMaps.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Last, the membership itself: from here they are no longer in the realm.

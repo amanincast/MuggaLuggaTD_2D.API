@@ -64,6 +64,8 @@ public static class SeasonTables
         [typeof(RegionFortification)] = (SeasonFate.EveryClose, ""),
         [typeof(RegionBuild)] = (SeasonFate.EveryClose, "stands on the map that is replaced"),
         [typeof(RegionHunt)] = (SeasonFate.EveryClose, "opens places of the map that is replaced"),
+        [typeof(RegionTending)] = (SeasonFate.EveryClose, "trouble in land of the map that is replaced"),
+        [typeof(KingdomTending)] = (SeasonFate.EveryClose, "the pace and the hour's arrivals of land that is replaced"),
         [typeof(FactionState)] = (SeasonFate.EveryClose, ""),
         [typeof(FactionRaid)] = (SeasonFate.EveryClose, ""),
         [typeof(FactionSiege)] = (SeasonFate.EveryClose, ""),
