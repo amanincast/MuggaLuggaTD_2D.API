@@ -120,7 +120,7 @@ public class RegionBuildService
         var row = await _context.RegionBuilds.AsNoTracking()
             .FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
         var now = Clock();
-        var pieces = row == null ? new List<BuiltPiece>() : PiecesOn(region, row, now).Pieces;
+        var pieces = row == null ? new List<BuiltPiece>() : PiecesOn(region, row).Pieces;
         bool holder = region.IsOwnedByPlayer(userId);
         return Done(region, pieces, now, holder);
     }
@@ -136,19 +136,13 @@ public class RegionBuildService
 
     /// <summary>
     /// A row's pieces as they stand on this region. A server that doesn't know the table may have changed the map since: what
-    /// was built on other land is nothing, and what another player held was captured.
+    /// was built on other land is nothing, and what another player built went with their hold on it.
     /// </summary>
-    private static RegionBuildDocument PiecesOn(WorldRegionData region, RegionBuild row, DateTime now)
+    private static RegionBuildDocument PiecesOn(WorldRegionData region, RegionBuild row)
     {
-        if (row.RegionSeed != region.Seed || string.IsNullOrEmpty(region.OwnerUserId)) return new RegionBuildDocument();
-        var document = RegionBuildDocument.Read(row.Document);
-        if (row.OwnerUserId != region.OwnerUserId)
-        {
-            // A hall still going up is lost with the land (§6).
-            document.Pieces.RemoveAll(p => BuildingRules.LostInHandover(p, now));
-            BuildingRules.ChangeHands(document.Pieces, now);
-        }
-        return document;
+        if (row.RegionSeed != region.Seed || string.IsNullOrEmpty(region.OwnerUserId) || row.OwnerUserId != region.OwnerUserId)
+            return new RegionBuildDocument();
+        return RegionBuildDocument.Read(row.Document);
     }
 
     // -----------------------------------------------------------------
@@ -360,7 +354,7 @@ public class RegionBuildService
 
             var now = Clock();
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
-            var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row, now), now);
+            var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row), now);
             var marks = await MarksAsync(gameInstanceId, userId);
             site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
             var everyRegion = WorldRegionBlob.ReadAllRegions(world);
@@ -502,7 +496,7 @@ public class RegionBuildService
     private static RegionBuildOutcome Done(WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime now, bool holder, Bill? bill = null)
     {
         // Others see no traps, and no hall before it is up (it would read as standing: they are told nothing of raising).
-        var seen = pieces.Where(p => holder || (BuildingRules.Of(p.Kind)?.IsTrap != true && !BuildingRules.LostInHandover(p, now))).Select(p =>
+        var seen = pieces.Where(p => holder || (BuildingRules.Of(p.Kind)?.IsTrap != true && !BuildingRules.IsGoingUp(p, now))).Select(p =>
         {
             bool raising = holder && BuildingRules.IsRaising(p, now);
             return new BuiltPieceView(holder ? p.Id : 0, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, now), p.IsBroken,
@@ -572,7 +566,7 @@ public class RegionBuildService
     private static List<BuiltPiece> Rate(JsonNode node, RegionBuild row, DateTime now)
     {
         var region = WorldRegionBlob.ReadRegion(node);
-        var pieces = PiecesOn(region, row, now).Pieces;
+        var pieces = PiecesOn(region, row).Pieces;
         WorldRegionBlob.SetBuilt(node, DefenceRules.Built(pieces, region.Tier, now));
         return pieces;
     }
@@ -594,38 +588,19 @@ public class RegionBuildService
     // -----------------------------------------------------------------
 
     /// <summary>
-    /// The land has a new holder, or none (<see cref="LandEndings"/>). A player who took it has it as it stands (D14), though
-    /// nobody paid for it any more; with a faction or the wild it is gone. What the loser is owed for it (B10b) must be read
-    /// before this. Saves nothing itself.
+    /// The land has a new holder, or none (<see cref="LandEndings"/>): what was built there is gone, whoever took it, and they build
+    /// their own (D14, Mike 2026-12-18). What the loser is owed for it (B10b) must be read before this. Saves nothing itself.
     /// </summary>
     public static async Task ChangeHandsAsync(ApplicationDbContext context, Guid realm, JsonNode world, IReadOnlyCollection<string> regionIds)
     {
         if (regionIds.Count == 0) return;
-        var now = DateTime.UtcNow;
-        var rows = await context.RegionBuilds.Where(b => b.GameInstanceId == realm && regionIds.Contains(b.RegionId)).ToListAsync();
-        foreach (var row in rows)
+        context.RegionBuilds.RemoveRange(await context.RegionBuilds.Where(b => b.GameInstanceId == realm && regionIds.Contains(b.RegionId)).ToListAsync());
+        foreach (var regionId in regionIds)
         {
-            if (WorldRegionBlob.FindRegion(world, row.RegionId) is not { } node) continue;
-            var region = WorldRegionBlob.ReadRegion(node);
-            if (region.Ownership != LocationOwnership.Player || string.IsNullOrEmpty(region.OwnerUserId))
-            {
-                context.RegionBuilds.Remove(row);
-                WorldRegionBlob.SetBuilt(node, 0);
-                WorldRegionBlob.SetWorks(node, null);
-                WorldRegionBlob.SetHalls(node, null);
-                continue;
-            }
-            var document = PiecesOn(region, row, now);
-            row.Document = document.Write();
-            row.OwnerUserId = region.OwnerUserId;
-            row.RegionSeed = region.Seed;
-            row.ShowAt = null;
-            row.UpdatedAt = now;
-            WorldRegionBlob.SetBuilt(node, DefenceRules.Built(document.Pieces, region.Tier, now));
-            // Works pass with the land (D14); the loser's workers go home at their next settle, the land no longer theirs.
-            WorldRegionBlob.SetWorks(node, WorksRules.WorksOf(region.RegionId, document.Pieces));
-            // Halls pass too, but for one still going up (§6); the loser's studies stop counting at once, as they hold the land no more.
-            WorldRegionBlob.SetHalls(node, HallRules.StampsOf(document.Pieces));
+            if (WorldRegionBlob.FindRegion(world, regionId) is not { } node) continue;
+            WorldRegionBlob.SetBuilt(node, 0);
+            WorldRegionBlob.SetWorks(node, null);
+            WorldRegionBlob.SetHalls(node, null);
         }
     }
 

@@ -106,10 +106,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public bool IsBroken => BrokenAtUtcTicks > 0;
 
-        /// <summary>The goods its holder really paid for it. Empty on what was captured, so taking that down gives nothing.</summary>
+        /// <summary>The goods its holder really paid for it. Half of it comes back when it is taken down.</summary>
         public Dictionary<string, int> Paid = new Dictionary<string, int>();
 
-        /// <summary>The gold its holder really paid to found it (a work): 0 when it came free, or was captured.</summary>
+        /// <summary>The gold its holder really paid to found it (a work): 0 when it came free.</summary>
         public int PaidGold;
 
         /// <summary>A study's subject (B9a), and its class or affinity where the subject has one; 0 on everything else.</summary>
@@ -221,7 +221,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// What mending a broken piece costs: a quarter of everything its level is worth, each good rounded up. By its worth and
-        /// not by what was paid, or a captured base would be mended for nothing. <paramref name="discount"/>: the cost study and
+        /// not by what was paid, or a work that came free would be mended for nothing. <paramref name="discount"/>: the cost study and
         /// the region's storehouse together (<see cref="HallRules.StorehouseSaving"/>).
         /// </summary>
         public static Dictionary<string, int> CostToMend(BuiltPiece piece, DateTime now, double discount = 0)
@@ -294,26 +294,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return next == 0 ? (DateTime?)null : new DateTime(next, DateTimeKind.Utc);
         }
 
-        /// <summary>A hall still going up when the land changes hands is lost (§6: "Buildings still going up are lost").</summary>
-        public static bool LostInHandover(BuiltPiece piece, DateTime now) => Of(piece.Kind)?.IsHall == true && LevelAt(piece, now) == 0;
-
-        /// <summary>
-        /// The pieces pass to another holder (bases D14): they stand as they are, what was being raised stays at the level it had,
-        /// and nothing counts as paid any more, so selling a conquest earns nothing. Drop <see cref="LostInHandover"/> first.
-        /// </summary>
-        public static void ChangeHands(IEnumerable<BuiltPiece> pieces, DateTime now)
-        {
-            foreach (var piece in pieces)
-            {
-                if (IsRaising(piece, now))
-                {
-                    piece.Level = LevelAt(piece, now);
-                    piece.LevelFromUtcTicks = 0;
-                }
-                piece.Paid = new Dictionary<string, int>();
-                piece.PaidGold = 0;
-            }
-        }
+        /// <summary>A hall not up yet (bases B9a): it does nothing, and others are not shown it.</summary>
+        public static bool IsGoingUp(BuiltPiece piece, DateTime now) => Of(piece.Kind)?.IsHall == true && LevelAt(piece, now) == 0;
 
         // ------------------------------------------------ where it may stand
 

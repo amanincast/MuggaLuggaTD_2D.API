@@ -144,14 +144,14 @@ public class BuildingRulesTests
         Assert.Equal(new Dictionary<string, int> { ["Timber"] = 40, ["Stone"] = 20 }, BuildingRules.CostToMend(tower, Now));
         Assert.Equal(new Dictionary<string, int> { ["Timber"] = 20, ["Stone"] = 10 }, BuildingRules.Returned(tower));
 
-        BuildingRules.ChangeHands(new[] { tower }, Now);
+        // Mended by its worth, not by what was paid.
+        tower.Paid = new Dictionary<string, int>();
         Assert.Empty(BuildingRules.Returned(tower));
-        Assert.Equal(3, BuildingRules.LevelAt(tower, Now));
         Assert.Equal(40, BuildingRules.CostToMend(tower, Now)["Timber"]);
     }
 
     [Fact]
-    public void ARaise_CountsFromItsMoment_AndIsLostWhenTheLandIsTaken()
+    public void ARaise_CountsFromItsMoment()
     {
         var tower = Piece(BuildKind.ArcherTower, level: 2);
         tower.LevelFromUtcTicks = Now.AddMinutes(10).Ticks;
@@ -161,9 +161,6 @@ public class BuildingRulesTests
         Assert.Equal(2, BuildingRules.LevelAt(tower, Now.AddMinutes(10)));
         // What stood earlier can still be told once it is done.
         Assert.Equal(1, BuildingRules.LevelAt(tower, Now.AddMinutes(9)));
-
-        BuildingRules.ChangeHands(new[] { tower }, Now);
-        Assert.Equal(1, BuildingRules.LevelAt(tower, Now.AddDays(1)));
     }
 
     // ------------------------------------------------ the rating

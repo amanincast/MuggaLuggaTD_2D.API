@@ -495,7 +495,7 @@ namespace MuggaLuggaTD.Shared
         //   realm is unchanged.
         // 2.42.0 - Halls (bases B9a, next-direction #43): BuildKind Barracks/Storehouse/Study (BuildGroup.Hall), HallRules (timed, one of
         //   each to a region, to V but never above the Keep), WorldRegionData.Halls, studies of workers' output and building cost (the Keep
-        //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount.
+        //   too), barracks room in RosterCapRules.CapFor, storehouse mending; prices take a discount. Land that changes hands is bare (Mike, 2026-12-18).
         public const string Version = "2.42.0";
     }
 }

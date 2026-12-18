@@ -131,15 +131,15 @@ public class HallsTests : IDisposable
     }
 
     [Fact]
-    public void AHallNotUpYet_IsLostWithTheLand()
+    public void AHallNotUpYet_IsGoingUp_AsNoWallEverIs()
     {
         var now = new DateTime(2026, 12, 18, 12, 0, 0, DateTimeKind.Utc);
         var going = new BuiltPiece { Kind = BuildKind.Storehouse, Level = 1, LevelFromUtcTicks = now.AddMinutes(5).Ticks };
         var up = new BuiltPiece { Kind = BuildKind.Storehouse, Level = 1, LevelFromUtcTicks = now.AddMinutes(-5).Ticks };
         var wall = new BuiltPiece { Kind = BuildKind.Palisade, Level = 1, LevelFromUtcTicks = now.AddMinutes(5).Ticks };
-        Assert.True(BuildingRules.LostInHandover(going, now));
-        Assert.False(BuildingRules.LostInHandover(up, now));
-        Assert.False(BuildingRules.LostInHandover(wall, now));
+        Assert.True(BuildingRules.IsGoingUp(going, now));
+        Assert.False(BuildingRules.IsGoingUp(up, now));
+        Assert.False(BuildingRules.IsGoingUp(wall, now));
     }
 
     [Fact]
@@ -341,15 +341,13 @@ public class HallsTests : IDisposable
         Assert.Equal(3, RegionBuildDocument.Read(old.Write()).Version);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task LandChangingHands_PaysTheHoursBefore_ByTheStudiesOfThen(bool lost)
+    [Fact]
+    public async Task LandLost_PaysTheHoursBefore_ByItsStudy_WhichNobodyInherits()
     {
         // The study stands in r1; the worker digs in r2, which is the player's throughout.
         const string rival = "rival";
         var from = new DateTime(2026, 12, 18, 0, 0, 0, DateTimeKind.Utc);
-        var seat = TestWorld.OwnedBy(lost ? Player : rival, "r1", tier: 1);
+        var seat = TestWorld.OwnedBy(Player, "r1", tier: 1);
         seat.RuleSet = WorldRuleSets.Bases;
         seat.Halls = new List<HallStamp> { new() { Kind = BuildKind.Study, Subject = StudySubject.WorkersOutput, Level = 5, LevelFromUtcTicks = from.AddDays(-1).Ticks } };
         var mine = TestWorld.OwnedBy(Player, "r2", tier: 1);
@@ -377,17 +375,17 @@ public class HallsTests : IDisposable
             return _db.HiredWorkers.Single().LifetimeOutput;
         }
         int asItWas = await PaidAsync(() => Task.CompletedTask, land);
-        var taken = TestWorld.OwnedBy(lost ? rival : Player, "r1", tier: 1);
+        var taken = TestWorld.OwnedBy(rival, "r1", tier: 1);
         taken.RuleSet = WorldRuleSets.Bases;
-        taken.Halls = seat.Halls;
         int afterwards = await PaidAsync(() => RealmLock.RunAsync(_db, _realm, async realm =>
         {
             var world = await realm.LoadMapAsync();
-            WorldRegionBlob.FindRegion(world!, "r1")!["OwnerUserId"] = lost ? rival : Player;
+            WorldRegionBlob.FindRegion(world!, "r1")!["OwnerUserId"] = rival;
             await realm.SaveMapAsync(hub: null);
         }), new[] { taken, mine });
         Assert.Equal(asItWas, afterwards);
-        // From then on the new map's studies count.
+        Assert.Null(TestWorld.ReadRegion(await _db.ReadWorldAsync(_realm), "r1").Halls);
+        // From then on the study is gone, for the loser and for whoever took the land.
         Assert.NotEqual(asItWas, await PaidAsync(() => Task.CompletedTask, new[] { taken, mine }));
     }
 
