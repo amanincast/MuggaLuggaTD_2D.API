@@ -713,8 +713,10 @@ public class SeasonScoreService
         await FactionService.ResetRealmAsync(_context, instance.Id);
         // Rifts open in the old map's regions; an invasion lasts until the season ends (Invasions Q6).
         await RiftService.ResetRealmAsync(_context, instance.Id);
-        // The delve goes back to the gate (earth-kingdom §5.2); the Earth Kingdom stays open.
+        // The delve goes back to the gate (earth-kingdom §5.2), and the other worlds lock again: each season they are earned
+        // again (Mike, 2026-12-18, long-road §8). The road's facts above have already read who had one open.
         await DelveService.ResetRealmAsync(_context, instance.Id);
+        await OtherWorldService.ResetRealmAsync(_context, instance.Id);
         RiftbornWorldService.ResetRealm(_context, instance.Id);
 
         // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.

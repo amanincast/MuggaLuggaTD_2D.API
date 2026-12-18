@@ -497,7 +497,7 @@ public class LongRoadTests
     // -----------------------------------------------------------------
 
     [PostgresFact]
-    public async Task TheClose_ReadsTheOpenEarthKingdomForTheRoad_AndOnlyAFullResetClosesIt()
+    public async Task TheClose_ReadsTheOpenEarthKingdomForTheRoad_ThenLocksItAgain()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         Guid realm;
@@ -523,8 +523,8 @@ public class LongRoadTests
         var result = await check.SeasonResults.SingleAsync(r => r.UserId == Player);
         Assert.False(result.FullReset);
         Assert.Equal(6, result.RoadChapter);
-        // An ordinary close keeps it (Mike, 2026-12-06 Q1); a full reset clears it (season-reset D5, SeasonResetService).
-        Assert.Single(await check.PlayerOtherWorlds.ToListAsync());
+        // Even an ordinary close locks it again: each season it is earned again (Mike, 2026-12-18, long-road §8).
+        Assert.Empty(await check.PlayerOtherWorlds.ToListAsync());
     }
 
     [PostgresFact]
