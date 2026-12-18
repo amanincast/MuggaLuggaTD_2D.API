@@ -67,8 +67,8 @@ public class LongRoadTests
         return realm.Id;
     }
 
-    private static string RoadTo(int chapter) =>
-        string.Join(',', RoadRules.Steps.Where(s => s.Chapter <= chapter).Select(s => s.Key));
+    private static string RoadTo(int chapter, bool bases = false) =>
+        string.Join(',', RoadRules.StepsIn(bases).Where(s => s.Chapter <= chapter).Select(s => s.Key));
 
     private static async Task<int> HeldAsync(ApplicationDbContext db, string material) =>
         await db.PlayerMaterials.AsNoTracking().Where(m => m.UserId == Player && m.MaterialName == material).SumAsync(m => m.Quantity);
@@ -94,14 +94,14 @@ public class LongRoadTests
     }
 
     [Fact]
-    public void EveryStepButTheTwoOnlyARecordShows_IsReadFromTheRealm()
+    public void EveryStepButThoseOnlyARecordShows_IsReadFromTheRealm()
     {
         var all = RoadRules.Derived(new RoadRules.Facts
         {
-            Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
+            Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Founded = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
             Deepest = RoadRules.ChampionAt, GreatWins = new HashSet<int> { 0, 1, 2 }, GemSet = true,
         });
-        Assert.Equal(new[] { RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
+        Assert.Equal(new[] { RoadRules.Walls, RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
         Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
 
         // A company may have been recalled: having gone down at all says it stepped through.
@@ -118,6 +118,108 @@ public class LongRoadTests
         Assert.Equal(4, RoadRules.Finished(WholePath, road.Where(k => k != RoadRules.Marches).ToList()));
         Assert.Equal(2, RoadRules.Finished(GuidedPathRules.StepsOf(1).Concat(GuidedPathRules.StepsOf(2)).ToList(), road));
         Assert.Equal(0, RoadRules.Finished(null, null));
+    }
+
+    [Fact]
+    public void ABasesRealm_FoundsAndBuilds_WhereTodaysFortifies()
+    {
+        Assert.Equal(new[] { "r-land", "r-fortify", "r-patrol", "r-marches" }, RoadRules.StepsOf(5, bases: false));
+        Assert.Equal(new[] { "r-land", "r-found", "r-walls", "r-patrol", "r-marches" }, RoadRules.StepsOf(5, bases: true));
+        foreach (int chapter in new[] { 6, 7, 8 }) Assert.Equal(RoadRules.StepsOf(chapter, false), RoadRules.StepsOf(chapter, true));
+
+        var done = new List<string> { RoadRules.Land };
+        Assert.Equal(RoadRules.Fortify, RoadRules.Current(done, bases: false));
+        Assert.Equal(RoadRules.Found, RoadRules.Current(done, bases: true));
+    }
+
+    [Fact]
+    public void AChapter_IsDoneByEitherList_AndNotByPartsOfBoth()
+    {
+        foreach (bool bases in new[] { false, true })
+        {
+            Assert.True(RoadRules.ChapterDone(5, RoadRules.StepsOf(5, bases).ToList()));
+            Assert.Equal(8, RoadRules.Finished(WholePath, RoadTo(8, bases).Split(',')));
+        }
+        Assert.False(RoadRules.ChapterDone(5, new[] { RoadRules.Land, RoadRules.Found, RoadRules.Patrol, RoadRules.Marches }));
+        Assert.False(RoadRules.ChapterDone(5, new[] { RoadRules.Land, RoadRules.Patrol, RoadRules.Marches }));
+    }
+
+    [Fact]
+    public void WhatStandsInOneRegion_ShowsAWork_AndAWallWithATower()
+    {
+        static List<string> Shown(params BuildKind[] kinds) => RoadRules.BuildingSteps(kinds.Select(k => new BuiltPiece { Kind = k, Level = 1 }));
+        Assert.Empty(Shown());
+        Assert.Empty(RoadRules.BuildingSteps(null));
+        Assert.Empty(Shown(BuildKind.Palisade, BuildKind.Gate, BuildKind.Barracks, BuildKind.Spikes));
+        Assert.Empty(Shown(BuildKind.ArcherTower, BuildKind.Quarry));
+        Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Gate));
+        Assert.Empty(Shown(BuildKind.Mine, BuildKind.Mine));
+        Assert.Empty(Shown(BuildKind.Farm, BuildKind.Quarry));
+        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine, BuildKind.Farm));
+        Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Palisade, BuildKind.ArcherTower));
+    }
+
+    private static WorldRegionData InBases(WorldRegionData region)
+    {
+        region.RuleSet = WorldRuleSets.Bases;
+        return region;
+    }
+
+    private static WorldRegionData[] ThreeOfBases() => new[]
+    {
+        InBases(Seat()), InBases(TestWorld.OwnedBy(Player, "won-1")), InBases(TestWorld.OwnedBy(Player, "won-2")),
+    };
+
+    [Fact]
+    public async Task InABasesRealm_TheCampWaitsForItsOwnSteps()
+    {
+        using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: "r-patrol", land: ThreeOfBases());
+
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.True(path.Bases);
+        Assert.Equal(new[] { RoadRules.Land, RoadRules.Patrol }, path.Road);
+        Assert.Equal(RoadRules.Found, path.RoadCurrent);
+        Assert.Null(path.Marches);
+
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Found);
+        await db.SaveChangesAsync();
+        Assert.Equal(RoadRules.Walls, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Walls);
+        await db.SaveChangesAsync();
+        path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(RoadRules.Marches, path.RoadCurrent);
+        Assert.NotNull(path.Marches);
+    }
+
+    [Fact]
+    public async Task AFarmAndAMineOnTheMap_CountInABasesRealmOnly_InOneRegionOrTwo()
+    {
+        foreach (var (bases, mine) in new[] { (true, true), (true, false), (false, true) })
+        {
+            using var db = TestDb.Create();
+            var land = ThreeOfBases();
+            if (!bases) foreach (var region in land) region.RuleSet = default;
+            var realm = await RealmAsync(db, land: land);
+            await RealmLock.RunAsync(db, realm, async it =>
+            {
+                WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-1")!, new[] { new FoundedWork { Id = "won-1:w1", Kind = BuildKind.Farm } });
+                if (mine) WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-2")!, new[] { new FoundedWork { Id = "won-2:w1", Kind = BuildKind.Mine } });
+                await it.SaveMapAsync(null);
+            });
+            Assert.Equal(!bases ? RoadRules.Fortify : mine ? RoadRules.Walls : RoadRules.Found, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        }
+    }
+
+    [Fact]
+    public async Task Debug_JumpsAlongTheRealmsOwnRoad()
+    {
+        using var db = TestDb.Create();
+        var realm = await RealmAsync(db, land: ThreeOfBases());
+        Assert.Equal(0, await Steps(db).DebugCompleteToAsync(realm, Player, RoadRules.Fortify));
+        Assert.Equal(4, await Steps(db).DebugCompleteToAsync(realm, Player, RoadRules.Patrol));
+        Assert.Equal(new[] { RoadRules.Land, RoadRules.Found, RoadRules.Walls, RoadRules.Patrol }, (await RowAsync(db)).RoadKeys);
     }
 
     [Fact]
@@ -204,7 +306,8 @@ public class LongRoadTests
 
         var path = await Steps(db).PathAsync(realm, Player);
 
-        Assert.Equal(RoadRules.Steps.Select(s => s.Key).Except(new[] { RoadRules.Marches, RoadRules.Geode, RoadRules.Champion }), path.Road);
+        Assert.False(path.Bases);
+        Assert.Equal(RoadRules.StepsIn(bases: false).Select(s => s.Key).Except(new[] { RoadRules.Marches, RoadRules.Geode, RoadRules.Champion }), path.Road);
         Assert.Equal(RoadRules.Marches, path.RoadCurrent);
         Assert.Equal(RoadRules.LandNeeded, path.RoadLand);
 

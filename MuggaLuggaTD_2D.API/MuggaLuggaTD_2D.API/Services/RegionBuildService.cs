@@ -363,6 +363,7 @@ public class RegionBuildService
             string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
             string hallsBefore = HallsWords(site.Document.Pieces);
             int roomBefore = HallRules.BarracksRoom(userId, everyRegion, now);
+            var roadBefore = RoadRules.BuildingSteps(site.Document.Pieces);
             var bill = new Bill();
             if (change(site, bill) is { } refusal) return Fail(RegionBuildError.Refused, refusal);
             var works = WorksRules.WorksOf(region.RegionId, site.Document.Pieces);
@@ -425,6 +426,10 @@ public class RegionBuildService
 
             // The free work's mark is saved with the order, never after it: a lost write would hand it out again.
             if (bill.FreeWorkUsed) await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWork);
+            // So is the long road's word for what stands here: taken down or lost, it was built. After the spends, whose retry would
+            // read the row again and lose it; with what stood before, for a base older than these steps.
+            var road = roadBefore.Union(RoadRules.BuildingSteps(site.Document.Pieces)).ToArray();
+            if (road.Length > 0) await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
 
             if (changed)
             {

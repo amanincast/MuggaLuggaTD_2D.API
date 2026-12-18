@@ -59,7 +59,7 @@ public class EnvoyTests : IDisposable
         {
             GameInstanceId = instance.Id, UserId = TestIds.Player,
             Done = string.Join(',', GuidedPathRules.Steps.Select(s => s.Key)),
-            Road = string.Join(',', RoadRules.StepsOf(5).Where(s => marchesWon || s != RoadRules.Marches))
+            Road = string.Join(',', RoadRules.StepsOf(5, bases: false).Where(s => marchesWon || s != RoadRules.Marches))
         });
         await _db.SaveChangesAsync();
         var (_, list) = await Parties.ListAsync(instance.Id, TestIds.Player);
@@ -111,8 +111,8 @@ public class EnvoyTests : IDisposable
         Assert.Equal("earth", offer.Target);
         Assert.False(QuestRules.IsDone(offer, 1));
         Assert.Equal(0, QuestRules.Advance(offer, 0, new QuestDeed { RegionId = "r5a", ClearedSiteId = "r5a:1", AmbushWon = true }));
-        Assert.True(EnvoyRules.Due(RoadRules.StepsOf(5).ToList()));
-        Assert.False(EnvoyRules.Due(RoadRules.StepsOf(5).Where(s => s != RoadRules.Land).ToList()));
+        Assert.True(EnvoyRules.Due(RoadRules.StepsOf(5, bases: false).ToList()));
+        Assert.False(EnvoyRules.Due(RoadRules.StepsOf(5, bases: false).Where(s => s != RoadRules.Land).ToList()));
         Assert.False(EnvoyRules.Due(null));
     }
 
