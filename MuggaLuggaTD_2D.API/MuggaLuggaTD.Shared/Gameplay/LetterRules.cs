@@ -141,6 +141,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// §4.2). Actor: who sealed it. Region: where.
         /// </summary>
         RiftbornGate,
+
+        /// <summary>
+        /// Trouble came to your land while you were away and still stands (bases B3c). Region and subject: the first one's region and
+        /// place. Detail: "{came}:{standing}:{region},{kind},{siteId}|..." (up to five).
+        /// </summary>
+        TroubleCame,
     }
 
     /// <summary>The Letters book's filter chips.</summary>

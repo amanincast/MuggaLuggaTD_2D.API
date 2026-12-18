@@ -104,6 +104,8 @@ public static class WorldRegionBlob
             Built = region["Built"]?.GetValue<int>() ?? 0,
             Works = ReadWorks(region["Works"]),
             Halls = ReadHalls(region["Halls"]),
+            Troubles = ReadTroubles(region["Troubles"]),
+            Unrest = ReadUnrest(region["Unrest"]),
             FortifyingTo = region["FortifyingTo"]?.GetValue<int>() ?? 0,
             FortifyEndsAtUtcTicks = region["FortifyEndsAtUtcTicks"]?.GetValue<long>() ?? 0,
             Resolve = region["Resolve"]?.GetValue<int>() ?? 100,
@@ -839,6 +841,42 @@ public static class WorldRegionBlob
             ["Kind"] = (int)h.Kind, ["Subject"] = (int)h.Subject, ["Focus"] = h.Focus, ["Level"] = h.Level,
             ["LevelFromUtcTicks"] = h.LevelFromUtcTicks, ["BrokenAtUtcTicks"] = h.BrokenAtUtcTicks
         }).ToArray());
+    }
+
+    private static List<TroubleStanding>? ReadTroubles(JsonNode? troubles)
+    {
+        if (troubles is not JsonArray list || list.Count == 0) return null;
+        return list.OfType<JsonObject>().Select(t => new TroubleStanding
+        {
+            Id = t["Id"]?.GetValue<int>() ?? 0,
+            Kind = (TroubleKind)(t["Kind"]?.GetValue<int>() ?? 0),
+            Level = t["Level"]?.GetValue<int>() ?? 1,
+            Tier = t["Tier"]?.GetValue<int>() ?? 1,
+            SiteId = t["SiteId"]?.GetValue<string>() ?? string.Empty,
+            ArrivesAtUtcTicks = t["ArrivesAtUtcTicks"]?.GetValue<long>() ?? 0
+        }).Where(t => t.SiteId.Length > 0).ToList();
+    }
+
+    private static UnrestAnchor? ReadUnrest(JsonNode? unrest) => unrest is not JsonObject o ? null : new UnrestAnchor
+    {
+        Value = o["Value"]?.GetValue<double>() ?? 0,
+        AtUtcTicks = o["AtUtcTicks"]?.GetValue<long>() ?? 0
+    };
+
+    /// <summary>
+    /// Writes a region's trouble and unrest (<see cref="RegionTendingService"/>), for everyone to see. None standing and no unrest left
+    /// is not written, as in every other realm.
+    /// </summary>
+    public static void SetTending(JsonNode regionNode, IReadOnlyList<TroubleStanding>? troubles, UnrestAnchor? unrest)
+    {
+        var o = regionNode as JsonObject;
+        if (troubles == null || troubles.Count == 0) o?.Remove("Troubles");
+        else regionNode["Troubles"] = new JsonArray(troubles.Select(t => (JsonNode)new JsonObject
+        {
+            ["Id"] = t.Id, ["Kind"] = (int)t.Kind, ["Level"] = t.Level, ["Tier"] = t.Tier, ["SiteId"] = t.SiteId, ["ArrivesAtUtcTicks"] = t.ArrivesAtUtcTicks
+        }).ToArray());
+        if (unrest == null || (unrest.Value <= 0 && (troubles == null || troubles.Count == 0))) o?.Remove("Unrest");
+        else regionNode["Unrest"] = new JsonObject { ["Value"] = unrest.Value, ["AtUtcTicks"] = unrest.AtUtcTicks };
     }
 
     /// <summary>Writes the works founded there (<see cref="RegionBuildService"/>); none is not written, as in every other realm.</summary>

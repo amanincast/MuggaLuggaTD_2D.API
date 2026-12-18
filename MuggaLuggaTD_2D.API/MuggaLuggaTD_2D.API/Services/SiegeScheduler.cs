@@ -64,6 +64,9 @@ public class SiegeScheduler : BackgroundService
             // Rifts are announced, opened and run out on the same sweep (Invasions spec §5.2).
             await SweepAsync("Rift", "{Count} rift(s) announced or moved on", s => s.GetRequiredService<RiftService>().AdvanceAllAsync());
 
+            // Trouble comes to held land and settles there, before the horde's step (bases B3c). Only realms with something due.
+            await SweepAsync("Trouble", "{Count} kingdom(s) settled", s => s.GetRequiredService<RegionTendingService>().SettleAllDueAsync(_logger));
+
             // The horde returns to neglected land (Reclaiming phase 3): gatherings start, scatter, strike and lapse.
             await SweepAsync("Horde", "{Count} thing(s) done", s => s.GetRequiredService<HordeReturnService>().SweepAllAsync());
 

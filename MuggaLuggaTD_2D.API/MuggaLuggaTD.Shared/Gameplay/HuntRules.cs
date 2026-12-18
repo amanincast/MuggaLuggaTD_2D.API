@@ -97,11 +97,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// <summary>
     /// Whether a place stands open to a player (bases §8: "one IsOpen that auto mode, quests and the cards all ask"). In a bases region
     /// cleansed land is clear (D15): a cave, ruin, camp or portal is open only while the horde holds the land (it is fought to
-    /// reclaim it) or the player has an open hunt there. Trouble that settled opens its place too, in B3c. Realms on today's rules
-    /// are unchanged: every place is open.
+    /// reclaim it) or the player has an open hunt there. Trouble that has settled opens its place too, to the land's owner alone
+    /// (B3c, <see cref="TroubleRules"/>). Realms on today's rules are unchanged: every place is open.
     /// </summary>
     public static class UnrestRules
     {
+        /// <summary>
+        /// Whether a place stands open to <paramref name="userId"/> at <paramref name="now"/>: as <see cref="IsOpen(WorldRegionData, SiteSpec, ICollection{string})"/>,
+        /// or a settled trouble stands there and the land is theirs.
+        /// </summary>
+        public static bool IsOpen(WorldRegionData region, SiteSpec site, string userId, ICollection<string> myOpenHunts, DateTime now) =>
+            IsOpen(region, site, myOpenHunts)
+            || (site != null && region != null && !string.IsNullOrEmpty(userId) && region.IsOwnedByPlayer(userId)
+                && TroubleRules.SettledAt(region, site.SiteId, now) != null);
+
+        /// <summary>
+        /// Whether a place stands open, leaving trouble out: a horde's land, the wild middle or the player's open hunt. Auto mode asks
+        /// this one, so a company on ROAM never fights trouble (it is the owner's to clear, and GUARD takes it on in B3d).
+        /// </summary>
         public static bool IsOpen(WorldRegionData region, SiteSpec site, ICollection<string> myOpenHunts)
         {
             if (site == null) return false;

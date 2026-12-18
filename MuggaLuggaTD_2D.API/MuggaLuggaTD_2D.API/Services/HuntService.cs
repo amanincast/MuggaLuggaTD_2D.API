@@ -218,6 +218,8 @@ public class HuntService
         var locked = await _context.PlayerSiteClears.AsNoTracking()
             .Where(c => c.GameInstanceId == realm && c.UserId == userId && c.LastClearedAt > lockedSince && places.Contains(c.SiteId))
             .Select(c => c.SiteId).ToListAsync();
+        // Nor a place trouble stands on, or marches to (bases B3c): that fight is already there. Trouble never picks a hunt's place.
+        locked.AddRange(TroubleRules.PlacesHeld(region));
 
         for (int slot = 0; slot < HuntRules.Slots; slot++)
         {

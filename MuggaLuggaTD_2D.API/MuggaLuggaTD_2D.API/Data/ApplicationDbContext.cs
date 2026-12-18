@@ -50,6 +50,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
     public DbSet<RegionBuild> RegionBuilds => Set<RegionBuild>();
     public DbSet<RegionHunt> RegionHunts => Set<RegionHunt>();
+    public DbSet<RegionTending> RegionTendings => Set<RegionTending>();
+    public DbSet<KingdomTending> KingdomTendings => Set<KingdomTending>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
     public DbSet<PlayerParty> PlayerParties => Set<PlayerParty>();
     public DbSet<PlayerOtherWorld> PlayerOtherWorlds => Set<PlayerOtherWorld>();
@@ -577,6 +579,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.Slot }).IsUnique();
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.SiteId }).IsUnique().HasFilter("\"SiteId\" IS NOT NULL");
             entity.HasIndex(e => new { e.GameInstanceId, e.RegionId });
+        });
+
+        // Trouble (bases B3c): one row per held region, the sweep looks for what is due; one per player's kingdom.
+        builder.Entity<RegionTending>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.RegionId }).IsUnique();
+            entity.HasIndex(e => new { e.GameInstanceId, e.OwnerUserId });
+            entity.HasIndex(e => e.NextAt);
+        });
+        builder.Entity<KingdomTending>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique();
         });
 
         // Configure RegionFortification (the sweep looks for works under way that are due)

@@ -22,6 +22,7 @@ public class WorldViewGameDataController : ControllerBase
     private readonly WorldProvisioningService _provisioning;
     private readonly SeasonScoreService _seasons;
     private readonly FortifyService? _fortify;
+    private readonly RegionTendingService? _tending;
     private readonly IWebHostEnvironment _environment;
     private readonly ISessionLog _sessionLog;
 
@@ -32,9 +33,11 @@ public class WorldViewGameDataController : ControllerBase
         SeasonScoreService seasons,
         IWebHostEnvironment environment,
         ISessionLog sessionLog,
-        FortifyService? fortify = null)
+        FortifyService? fortify = null,
+        RegionTendingService? tending = null)
     {
         _fortify = fortify;
+        _tending = tending;
         _environment = environment;
         _sessionLog = sessionLog;
         _context = context;
@@ -73,6 +76,9 @@ public class WorldViewGameDataController : ControllerBase
         // rather than from whenever they first do something that scores. A capital held from day one
         // has to earn from day one.
         await _seasons.SettleAllAsync(gameInstanceId);
+
+        // The caller's trouble, when anything of theirs is due (bases B3c): it reads before it writes.
+        if (_tending != null) await _tending.SettleIfDueAsync(gameInstanceId, userId);
 
         // Re-read: seating a late joiner rewrites the map, and settling may have waited for somebody's change to it. Untracked,
         // or it would be the map this request first saw.

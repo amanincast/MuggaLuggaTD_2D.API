@@ -1280,6 +1280,48 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("ItemLedgerStates");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.KingdomTending", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Arrivals")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("OnlineSince")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ReportedUpTo")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("KingdomTendings");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.LeaderboardSnapshot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2436,6 +2478,54 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.HasIndex("GameInstanceId", "UserId", "RegionId", "RaidedAt");
 
                     b.ToTable("RegionRaids");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionTending", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("NextAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("OwnerUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("RegionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("RegionSeed")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextAt");
+
+                    b.HasIndex("GameInstanceId", "OwnerUserId");
+
+                    b.HasIndex("GameInstanceId", "RegionId")
+                        .IsUnique();
+
+                    b.ToTable("RegionTendings");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Rift", b =>
@@ -3668,6 +3758,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.KingdomTending", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Letter", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
@@ -3918,6 +4019,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.RegionTending", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Rift", b =>
