@@ -88,6 +88,13 @@ public class OtherWorldService
         return true;
     }
 
+    /// <summary>
+    /// The season's close: every other world in the realm locks again, to be earned again through the road and the Deep
+    /// Envoy (Mike, 2026-12-18; long-road §8). Companies abroad were already brought home by the party reset.
+    /// </summary>
+    public static async Task ResetRealmAsync(ApplicationDbContext context, Guid realmId) =>
+        context.PlayerOtherWorlds.RemoveRange(await context.PlayerOtherWorlds.Where(w => w.GameInstanceId == realmId).ToListAsync());
+
     /// <summary>Seals <paramref name="world"/> again (Combat Debug only). Companies there stay until recalled.</summary>
     public async Task<bool> SealAsync(Guid gameInstanceId, string userId, OtherWorld world)
     {

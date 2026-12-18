@@ -261,6 +261,14 @@ public class SeasonScoreService
         var names = await DisplayNamesAsync(members);
         var crowns = await CrownsAsync(members);
         var wardens = await RiftService.WardensAsync(_context, gameInstanceId, instance.SeasonNumber);
+        // The road (long road §7): how far each player has come here this season, and last season for the title.
+        var chapters = await RoadRecord.RecordedAsync(_context, gameInstanceId, members);
+        int lastSeason = instance.SeasonNumber - 1;
+        // Not read while chapter X does not exist (R7): nobody can hold the title yet.
+        var lastRoad = RoadRules.LastChapter < RoadRules.HeraldChapter ? new Dictionary<string, int?>() : await _context.SeasonResults.AsNoTracking()
+            .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == lastSeason && r.RoadChapter != null)
+            .GroupBy(r => r.UserId).Select(g => new { g.Key, Chapter = g.Max(r => r.RoadChapter) })
+            .ToDictionaryAsync(g => g.Key, g => g.Chapter);
 
         var rows = new List<StandingRow>();
 
@@ -323,7 +331,9 @@ public class SeasonScoreService
                 Math.Round(row.Rate, 1),
                 row.RegionsHeld,
                 crowns.TryGetValue(row.UserId, out var won) ? won : 0,
-                wardens.TryGetValue(row.UserId, out var warden) ? warden : 0));
+                wardens.TryGetValue(row.UserId, out var warden) ? warden : 0,
+                chapters.GetValueOrDefault(row.UserId),
+                RoadRules.TitleFor(chapters.GetValueOrDefault(row.UserId), lastRoad.TryGetValue(row.UserId, out var last) ? last : null)));
         }
 
         return new SeasonStandingsResponse(
@@ -705,8 +715,10 @@ public class SeasonScoreService
         await FactionService.ResetRealmAsync(_context, instance.Id);
         // Rifts open in the old map's regions; an invasion lasts until the season ends (Invasions Q6).
         await RiftService.ResetRealmAsync(_context, instance.Id);
-        // The delve goes back to the gate (earth-kingdom §5.2); the Earth Kingdom stays open.
+        // The delve goes back to the gate (earth-kingdom §5.2), and the other worlds lock again: each season they are earned
+        // again (Mike, 2026-12-18, long-road §8). The road's facts above have already read who had one open.
         await DelveService.ResetRealmAsync(_context, instance.Id);
+        await OtherWorldService.ResetRealmAsync(_context, instance.Id);
         RiftbornWorldService.ResetRealm(_context, instance.Id);
 
         // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.
@@ -1065,15 +1077,7 @@ public class SeasonScoreService
         return row == null ? null : JsonNode.Parse(row.GameData);
     }
 
-    private async Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds)
-    {
-        var users = await _context.Users
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.UserName, u.DisplayName })
-            .ToListAsync();
-
-        return users.ToDictionary(u => u.Id, u => PlayerNames.Of(u.DisplayName, u.UserName), StringComparer.Ordinal);
-    }
+    private Task<Dictionary<string, string>> DisplayNamesAsync(IReadOnlyList<string> userIds) => PlayerNames.OfAsync(_context, userIds);
 
     private static string? Trim64(string? text) => text == null ? null : Cut(text, 64);
 
@@ -1105,5 +1109,6 @@ public class SeasonScoreService
         EndedMonth = result.EndedMonth,
         GameInstanceId = result.GameInstanceId,
         DelveDepth = result.DelveDepth,
+        RoadChapter = result.RoadChapter,
     };
 }

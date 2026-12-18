@@ -109,4 +109,35 @@ public class RiftbornRoadRulesTests
         Assert.Contains("3 more", RiftbornWorldRules.WhyNotRoadPlace(true, 0, RiftbornWorldRules.SeatIndex));
         Assert.Null(RiftbornWorldRules.WhyNotRoadPlace(true, 0b1110, RiftbornWorldRules.SeatIndex));
     }
+
+    [Fact]
+    public void TheStar_Is37Hexes_SixStraightRoadsToOneCentre()
+    {
+        var centre = new HexCoord(0, 0);
+        Assert.Equal(centre, RiftbornWorldRules.StarHex(3, 0));
+        var all = new HashSet<HexCoord> { centre };
+        for (int road = 1; road <= RiftbornWorldRules.Roads; road++)
+        {
+            Assert.Equal(1, HexCoord.Distance(centre, RiftbornWorldRules.StarHex(road, RiftbornWorldRules.RegionsPerRoad)));
+            Assert.Equal(RiftbornWorldRules.RegionsPerRoad, HexCoord.Distance(centre, RiftbornWorldRules.StarHex(road, 1)));
+            for (int region = 1; region <= RiftbornWorldRules.RegionsPerRoad; region++)
+            {
+                Assert.True(all.Add(RiftbornWorldRules.StarHex(road, region)));
+                if (region > 1)
+                    Assert.Equal(1, HexCoord.Distance(RiftbornWorldRules.StarHex(road, region - 1), RiftbornWorldRules.StarHex(road, region)));
+            }
+        }
+        Assert.Equal(37, all.Count);
+        Assert.Throws<ArgumentOutOfRangeException>(() => RiftbornWorldRules.StarHex(7, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RiftbornWorldRules.StarHex(1, 7));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(0b1, 2)]
+    [InlineData(0b11, 3)]
+    [InlineData(0b101, 2)]   // a gap stops the banner where the road is open
+    [InlineData(0b111111, 6)]
+    public void ABanner_StandsOnTheFurthestRegionOpen(int firstFreed, int reached) =>
+        Assert.Equal(reached, RiftbornWorldRules.ReachedRegion(firstFreed));
 }

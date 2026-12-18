@@ -32,6 +32,24 @@ public record RiftbornRoadDebugRequest(int Region, int Freed, int Step, bool Ref
 /// <summary>Combat Debug: how many of the trial's fights this player has won at the gate.</summary>
 public record RiftbornGateDebugRequest(int Won);
 
+/// <summary>
+/// The Riftborn's star map (riftborn-world §5, next-direction #20): who walks which road and how far, for the whole realm. Others'
+/// steps, losses, drops and refills are their own and are not sent. <paramref name="MyRoad"/>: 0 until yours is given.
+/// </summary>
+public record RiftbornStarDto(int Season, int MyRoad, List<RiftbornStarTravellerDto> Travellers, List<RiftbornStarRegionDto> Regions);
+
+/// <summary>
+/// A player who has a road: where their banner stands (<paramref name="Reached"/>, the furthest region open to them) and which
+/// regions they have freed at least once (<paramref name="FirstFreed"/>, bit n-1 for region n).
+/// </summary>
+public record RiftbornStarTravellerDto(string UserId, string Name, int Road, int Reached, int FirstFreed);
+
+/// <summary>A region someone has freed: who, in the order they first freed it.</summary>
+public record RiftbornStarRegionDto(int Road, int Region, List<string> FreedBy);
+
+/// <summary>The hub's "RiftbornStarChanged": someone's banner moved (or a road was given, or a player left). Read the star again.</summary>
+public record RiftbornStarChangedDto(int Season);
+
 /// <summary>Every other world, in order (<c>OtherWorldRules.All</c>).</summary>
 public record OtherWorldsResponse(List<OtherWorldDto> Worlds);
 

@@ -119,6 +119,19 @@ public class OtherWorldController : ControllerBase
         return Ok(await _riftborn.RoadAsync(gameInstanceId, userId));
     }
 
+    /// <summary>
+    /// The Riftborn's star map (next-direction #20): every road's players, where their banners stand and who freed what. Only once
+    /// the world is open to you; it gives no road.
+    /// </summary>
+    [HttpGet("riftborn/star")]
+    public async Task<ActionResult<RiftbornStarDto>> Star(Guid gameInstanceId)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        var star = await _riftborn.StarAsync(gameInstanceId, userId);
+        return star == null ? Forbid() : Ok(star);
+    }
+
     /// <summary>Debug: sets one region of your road (Combat Debug → Other Worlds).</summary>
     [HttpPost("riftborn/debug/road")]
     public async Task<ActionResult<RiftbornRoadDto>> DebugRoad(Guid gameInstanceId, [FromBody] RiftbornRoadDebugRequest request)

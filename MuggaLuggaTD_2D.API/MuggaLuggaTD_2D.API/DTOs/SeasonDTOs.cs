@@ -22,7 +22,11 @@ public record SeasonStandingEntry(
     /// <summary>Seasons this player has won, anywhere: the crown beside their name. Factions have none.</summary>
     int Crowns = 0,
     /// <summary>Great Rifts this player sealed this season: the Rift Warden mark (Invasions row 6).</summary>
-    int Wardens = 0
+    int Wardens = 0,
+    /// <summary>The chapters of the season's road this player has finished here (long road §7), by the record; 0 for factions.</summary>
+    int Chapter = 0,
+    /// <summary>The road's title beside the name (long road §5.3, chapter X), or null.</summary>
+    string? Title = null
 );
 
 /// <summary>The table, plus the clock it is being played against.</summary>
@@ -87,6 +91,9 @@ public record SeasonResultEntry(
 
     /// <summary>The deepest checkpoint of the delve that season (earth-kingdom #6), kept by the Chronicles; 0 for none.</summary>
     public int DelveDepth { get; init; }
+
+    /// <summary>How far the season's road went (long road §7): chapters finished by the close; null when not known (older rows).</summary>
+    public int? RoadChapter { get; init; }
 
     /// <summary>The keepsake: the player's strongest hero at the close, in words. Only ever sent to that player.</summary>
     public string? BestHero { get; init; }
