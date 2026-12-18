@@ -153,8 +153,10 @@ public class LongRoadTests
         Assert.Empty(Shown(BuildKind.Palisade, BuildKind.Gate, BuildKind.Barracks, BuildKind.Spikes));
         Assert.Empty(Shown(BuildKind.ArcherTower, BuildKind.Quarry));
         Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Gate));
-        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine));
-        Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Palisade, BuildKind.ArcherTower));
+        Assert.Empty(Shown(BuildKind.Mine, BuildKind.Mine));
+        Assert.Empty(Shown(BuildKind.Farm, BuildKind.Quarry));
+        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine, BuildKind.Farm));
+        Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Palisade, BuildKind.ArcherTower));
     }
 
     private static WorldRegionData InBases(WorldRegionData region)
@@ -192,9 +194,9 @@ public class LongRoadTests
     }
 
     [Fact]
-    public async Task AFarmOnTheMap_CountsInABasesRealmOnly()
+    public async Task AFarmAndAMineOnTheMap_CountInABasesRealmOnly_InOneRegionOrTwo()
     {
-        foreach (bool bases in new[] { true, false })
+        foreach (var (bases, mine) in new[] { (true, true), (true, false), (false, true) })
         {
             using var db = TestDb.Create();
             var land = ThreeOfBases();
@@ -203,9 +205,10 @@ public class LongRoadTests
             await RealmLock.RunAsync(db, realm, async it =>
             {
                 WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-1")!, new[] { new FoundedWork { Id = "won-1:w1", Kind = BuildKind.Farm } });
+                if (mine) WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-2")!, new[] { new FoundedWork { Id = "won-2:w1", Kind = BuildKind.Mine } });
                 await it.SaveMapAsync(null);
             });
-            Assert.Equal(bases ? RoadRules.Walls : RoadRules.Fortify, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+            Assert.Equal(!bases ? RoadRules.Fortify : mine ? RoadRules.Walls : RoadRules.Found, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
         }
     }
 

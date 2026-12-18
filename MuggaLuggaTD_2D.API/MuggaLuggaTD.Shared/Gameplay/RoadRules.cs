@@ -17,7 +17,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         // Chapter 5: Hold your ground.
         public const string Land = "r-land", Fortify = "r-fortify", Patrol = "r-patrol";
-        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm or a mine founded, and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
+        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm and a mine founded, and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
         public const string Found = "r-found", Walls = "r-walls";
         /// <summary>The Warlord of the Marches: recorded with the win, never read from the realm.</summary>
         public const string Marches = "r-marches";
@@ -76,30 +76,34 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The steps what is built in one region shows done: <see cref="Found"/> and <see cref="Walls"/>. Broken pieces count, as they
-        /// were built. The server keeps them with the order (<c>RegionBuildService</c>): walls are on no map.
+        /// were built. The server keeps them with the order (<c>RegionBuildService</c>): walls are on no map. A farm in one region and a
+        /// mine in another count too, read from the map (<see cref="HasFounded"/>).
         /// </summary>
         public static List<string> BuildingSteps(IEnumerable<BuiltPiece> pieces)
         {
-            bool work = false, wall = false, tower = false;
+            bool farm = false, mine = false, wall = false, tower = false;
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
-                work |= IsFarmOrMine(piece.Kind);
+                farm |= piece.Kind == BuildKind.Farm;
+                mine |= piece.Kind == BuildKind.Mine;
                 var group = BuildingRules.Of(piece.Kind)?.Group;
                 wall |= group == BuildGroup.Wall;
                 tower |= group == BuildGroup.Tower;
             }
             var steps = new List<string>();
-            if (work) steps.Add(Found);
+            if (farm && mine) steps.Add(Found);
             if (wall && tower) steps.Add(Walls);
             return steps;
         }
 
-        private static bool IsFarmOrMine(BuildKind kind) => kind == BuildKind.Farm || kind == BuildKind.Mine;
+        /// <summary>Whether the player has both a farm and a mine, on any land they hold, as the map shows it.</summary>
+        public static bool HasFounded(string userId, IReadOnlyCollection<WorldRegionData> regions) =>
+            HasFounded(userId, regions, BuildKind.Farm) && HasFounded(userId, regions, BuildKind.Mine);
 
-        /// <summary>Whether the player has a farm or a mine on land they hold, as the map shows it.</summary>
-        public static bool HasFounded(string userId, IEnumerable<WorldRegionData> regions) =>
+        /// <summary>Whether the player has a work of this kind on land they hold.</summary>
+        public static bool HasFounded(string userId, IEnumerable<WorldRegionData> regions, BuildKind kind) =>
             !string.IsNullOrEmpty(userId) && regions != null
-            && regions.Any(r => r != null && r.IsOwnedByPlayer(userId) && r.Works?.Any(w => IsFarmOrMine(w.Kind)) == true);
+            && regions.Any(r => r != null && r.IsOwnedByPlayer(userId) && r.Works?.Any(w => w.Kind == kind) == true);
 
         /// <summary>What a reader knows of the season. Anything it does not know stays empty.</summary>
         public sealed class Facts
@@ -110,7 +114,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             /// </summary>
             public HashSet<string> Land = new HashSet<string>(StringComparer.Ordinal);
             public bool Fortified;
-            /// <summary>A farm or a mine on land held (<see cref="HasFounded"/>).</summary>
+            /// <summary>A farm and a mine on land held (<see cref="HasFounded"/>).</summary>
             public bool Founded;
             public bool Patrolled;
             public bool EarthOpen;

@@ -503,7 +503,7 @@ namespace MuggaLuggaTD.Shared
         //   count in DefenceRules.Built; a study teaches strength (towers and walls +2% a level, the whole kingdom), worked out when a hold is
         //   read (DefenceRules.BuiltAt, WorldRegionData.Toughened). AssessRegion and HordeReturnRules.Hold ask for the moment.
         //   Every realm where nothing is built is unchanged.
-        // 2.47.0 - The long road's chapter V in a bases realm (R6, next-direction #29): RoadRules.StepsIn. There "Found a farm or mine" and
+        // 2.47.0 - The long road's chapter V in a bases realm (R6, next-direction #29): RoadRules.StepsIn. There "Found a farm and a mine" and
         //   "Build a wall and a tower" stand in place of "Fortify a region"; StepsOf and Current ask which realm. Every other realm's road is unchanged.
         public const string Version = "2.47.0";
     }
