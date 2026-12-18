@@ -324,7 +324,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             int tier = Math.Max(1, region.Tier);
             var fightable = layout.Sites.Where(s => s.IsFightable).ToList();
             var folk = PeoplesOf(region.Biome, peoples, FactionCatalog.PeopleHolderOf(region));
-            var trades = layout.Sites.Where(s => s.Type == LocationType.ResourceNode)
+            var trades = layout.SitesAndWorks.Where(s => s.Type == LocationType.ResourceNode)
                 .Select(s => ResourceNodeRules.GoodOf(ResourceNodeRules.TradeOf(s.SiteId, region.Biome)))
                 .Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
 
@@ -360,7 +360,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (region == null) return null;
             var layout = RegionGenerator.Generate(region);
             var village = HordeRules.StandingVillage(region, layout);
-            var trades = layout.Sites.Where(s => s.Type == LocationType.ResourceNode)
+            var trades = layout.SitesAndWorks.Where(s => s.Type == LocationType.ResourceNode)
                 .Select(s => ResourceNodeRules.GoodOf(ResourceNodeRules.TradeOf(s.SiteId, region.Biome)))
                 .Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
             var destinations = EscortDestinations(region, world, userId);
@@ -381,7 +381,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The goods a region's resource sites trade in, once each.</summary>
         private static List<string> TradesOf(WorldRegionData region, RegionLayout layout) =>
-            layout.Sites.Where(s => s.Type == LocationType.ResourceNode)
+            layout.SitesAndWorks.Where(s => s.Type == LocationType.ResourceNode)
                 .Select(s => ResourceNodeRules.GoodOf(ResourceNodeRules.TradeOf(s.SiteId, region.Biome)))
                 .Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
 
@@ -484,7 +484,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             int tier = Math.Max(1, region.Tier);
             var fightable = layout.Sites.Where(s => s.IsFightable).ToList();
             var folk = PeoplesOf(region.Biome, peoples, FactionCatalog.PeopleHolderOf(region));
-            var trades = layout.Sites.Where(s => s.Type == LocationType.ResourceNode)
+            var trades = layout.SitesAndWorks.Where(s => s.Type == LocationType.ResourceNode)
                 .Select(s => ResourceNodeRules.GoodOf(ResourceNodeRules.TradeOf(s.SiteId, region.Biome)))
                 .Where(g => !string.IsNullOrEmpty(g)).Distinct().ToList();
 

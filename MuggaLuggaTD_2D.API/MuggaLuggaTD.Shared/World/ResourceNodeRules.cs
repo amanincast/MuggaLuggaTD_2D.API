@@ -68,6 +68,8 @@ namespace MuggaLuggaTD.Shared.World
         /// <summary>The trade a resource site is worked by.</summary>
         public static ResourceTrade TradeOf(string siteId, BiomeType biome)
         {
+            // A founded work (bases B6) carries its trade in its id.
+            if (Gameplay.WorksRules.TradeIn(siteId) is ResourceTrade worked) return worked;
             var weights = WeightsFor(biome);
             int total = 0;
             foreach (int w in weights) total += w;

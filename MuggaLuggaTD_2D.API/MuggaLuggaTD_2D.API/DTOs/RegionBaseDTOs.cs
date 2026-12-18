@@ -29,5 +29,14 @@ public record BuiltPieceView(int Id, BuildKind Kind, int X, int Y, bool Turned, 
 /// <summary>A region's base after an order, or as read.</summary>
 /// <param name="Built">What it adds to the region's defence, as <c>WorldRegionData.Built</c>: newer than the map's, which follows within a minute.</param>
 /// <param name="Spent">The goods this order cost, and <paramref name="Returned"/> what it gave back. Empty on a read.</param>
+/// <param name="Works">The works founded there, as <c>WorldRegionData.Works</c>: newer than the map's, like <paramref name="Built"/>.</param>
+/// <param name="Gold">The gold the order cost (founding works).</param>
+/// <param name="GoldReturned">The gold taking works down gave back.</param>
 public record RegionBaseResponse(string RegionId, int KeepLevel, int Built, List<BuiltPieceView> Pieces,
-    Dictionary<string, int> Spent, Dictionary<string, int> Returned);
+    Dictionary<string, int> Spent, Dictionary<string, int> Returned, List<FoundedWorkView> Works, long Gold = 0, long GoldReturned = 0);
+
+/// <summary>A founded work as the map carries it (<see cref="FoundedWork"/>, whose fields the API's JSON would not write).</summary>
+public record FoundedWorkView(string Id, BuildKind Kind, int X, int Y, int Level, long LevelFromUtcTicks)
+{
+    public static FoundedWorkView Of(FoundedWork w) => new(w.Id, w.Kind, w.X, w.Y, w.Level, w.LevelFromUtcTicks);
+}

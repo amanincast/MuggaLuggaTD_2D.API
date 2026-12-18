@@ -5,7 +5,7 @@ using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
-    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Works, halls and dressing join later.</summary>
+    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Halls and dressing join later.</summary>
     public enum BuildKind
     {
         None = 0,
@@ -17,10 +17,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         MageTower = 6,
         Ballista = 7,
         Spikes = 8,
-        FireTrap = 9
+        FireTrap = 9,
+
+        // Works (B6, WorksRules): founded with gold, raised with goods, worked by hired locals.
+        Farm = 10,
+        Mine = 11,
+        Quarry = 12,
+        TimberStand = 13,
+        TrappingGround = 14
     }
 
-    public enum BuildGroup { Wall, Tower, Trap }
+    public enum BuildGroup { Wall, Tower, Trap, Work }
 
     /// <summary>One kind of piece: what it asks for and what it is worth.</summary>
     public sealed class BuildInfo
@@ -38,15 +45,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The Keep's level it is unlocked at (<see cref="BuildingRules.KeepLevelOf"/>).</summary>
         public int KeepLevel = 1;
 
+        /// <summary>The goods it costs; for a work, what each level after the first costs (it is founded with <see cref="Gold"/>).</summary>
         public IReadOnlyList<(string Good, int Quantity)> Price;
+
+        /// <summary>The gold founding a work costs; 0 for everything else.</summary>
+        public int Gold;
+
+        /// <summary>The trade that works it, for a work.</summary>
+        public ResourceTrade? Trade;
 
         /// <summary>What it adds to the defence rating at level 1 in a tier 1 region (<see cref="DefenceRules"/>).</summary>
         public int Defence;
 
         public bool IsWall => Group == BuildGroup.Wall;
         public bool IsTrap => Group == BuildGroup.Trap;
+        public bool IsWork => Group == BuildGroup.Work;
 
-        /// <summary>Towers and traps rise to <see cref="BuildingRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
+        /// <summary>Towers, traps and works rise to <see cref="BuildingRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
         public bool CanRise => !IsWall;
     }
 
@@ -81,6 +96,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The goods its holder really paid for it. Empty on what was captured, so taking that down gives nothing.</summary>
         public Dictionary<string, int> Paid = new Dictionary<string, int>();
+
+        /// <summary>The gold its holder really paid to found it (a work): 0 when it came free, or was captured.</summary>
+        public int PaidGold;
     }
 
     /// <summary>
@@ -117,6 +135,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
             new BuildInfo { Kind = BuildKind.Ballista, Name = "Ballista", Group = BuildGroup.Tower, Price = new[] { (Timber, 60), (Ore, 40), (Hides, 20) }, Defence = 150, KeepLevel = 3 },
             new BuildInfo { Kind = BuildKind.Spikes, Name = "Spikes", Group = BuildGroup.Trap, Price = new[] { (Timber, 10), (Ore, 6) }, Defence = 20 },
             new BuildInfo { Kind = BuildKind.FireTrap, Name = "Fire trap", Group = BuildGroup.Trap, Price = new[] { (Hides, 14), (Ore, 10) }, Defence = 30, KeepLevel = 2 },
+            new BuildInfo { Kind = BuildKind.Farm, Name = "Farm", Group = BuildGroup.Work, Trade = ResourceTrade.Farmer, Gold = 120, Price = new[] { (Timber, 30), (Stone, 10) } },
+            new BuildInfo { Kind = BuildKind.Mine, Name = "Mine", Group = BuildGroup.Work, Trade = ResourceTrade.Miner, Gold = 180, Price = new[] { (Timber, 30), (Stone, 20) } },
+            new BuildInfo { Kind = BuildKind.Quarry, Name = "Quarry", Group = BuildGroup.Work, Trade = ResourceTrade.Quarrier, Gold = 180, Price = new[] { (Timber, 30), (Ore, 10) } },
+            new BuildInfo { Kind = BuildKind.TimberStand, Name = "Timber stand", Group = BuildGroup.Work, Trade = ResourceTrade.Forester, Gold = 120, Price = new[] { (Stone, 20), (Ore, 10) } },
+            new BuildInfo { Kind = BuildKind.TrappingGround, Name = "Trapping ground", Group = BuildGroup.Work, Trade = ResourceTrade.Trapper, Gold = 120, Price = new[] { (Timber, 30), (Ore, 10) } },
         }.ToDictionary(i => i.Kind);
 
         public static IEnumerable<BuildInfo> All => Infos.Values;
@@ -154,7 +177,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How long raising to <paramref name="toLevel"/> takes. Putting up, moving, mending and taking down are at once.</summary>
         public static TimeSpan TimeToRaise(int toLevel) => toLevel >= 3 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(10);
 
-        public static Dictionary<string, int> PriceOf(BuildKind kind) => Times(Of(kind), 1);
+        /// <summary>The goods putting a piece up costs. A work is founded with gold alone (<see cref="BuildInfo.Gold"/>).</summary>
+        public static Dictionary<string, int> PriceOf(BuildKind kind) => Of(kind)?.IsWork == true ? new Dictionary<string, int>() : Times(Of(kind), 1);
 
         /// <summary>
         /// What mending a broken piece costs: a quarter of everything its level is worth, each good rounded up. By its worth and
@@ -183,7 +207,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // ------------------------------------------------ over time
 
         /// <summary>The level a piece stands at now: a raise counts from the moment it is done, whether anyone has looked or not.</summary>
-        public static int LevelAt(BuiltPiece piece, DateTime now) => Math.Max(1, IsRaising(piece, now) ? piece.Level - 1 : piece.Level);
+        public static int LevelAt(BuiltPiece piece, DateTime now) => LevelAt(piece.Level, piece.LevelFromUtcTicks, now);
+
+        /// <summary>The same for anything kept as a level and the moment it is reached (a work on the map, <see cref="FoundedWork"/>).</summary>
+        public static int LevelAt(int level, long levelFromUtcTicks, DateTime now) => Math.Max(1, levelFromUtcTicks > now.Ticks ? level - 1 : level);
 
         public static bool IsRaising(BuiltPiece piece, DateTime now) => piece.LevelFromUtcTicks > now.Ticks;
 
@@ -208,6 +235,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     piece.LevelFromUtcTicks = 0;
                 }
                 piece.Paid = new Dictionary<string, int>();
+                piece.PaidGold = 0;
             }
         }
 
@@ -306,7 +334,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
                 var info = BuildingRules.Of(piece.Kind);
-                if (info == null || piece.IsBroken) continue;
+                if (info == null || piece.IsBroken || info.IsWork) continue;
                 if (info.IsWall) walls += info.Defence;
                 else strikes += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
             }
