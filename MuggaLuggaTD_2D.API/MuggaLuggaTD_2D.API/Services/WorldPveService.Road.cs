@@ -107,19 +107,8 @@ public partial class WorldPveService
         if (mine != road)
             return (new PveOutcome(PveError.NotPveTarget, "That road is not yours. Each player walks the road they were given."), Guid.Empty, null);
 
-        string world = OtherWorldRules.Key(OtherWorld.Riftborn);
-        var company = request.PartyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
-            p.Id == request.PartyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
-        if (company == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "Send a company through the Riftborn's gate first."), Guid.Empty, null);
-        if (!string.Equals(company.WorldId, world, StringComparison.Ordinal))
-            return (new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not beyond the Riftborn's gate."), Guid.Empty, null);
-        if (company.State != CompanyState.Abroad)
-            return (new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not ready to fight."), Guid.Empty, null);
-        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
-            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
-        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
-        if (cannot != null) return (new PveOutcome(PveError.FightersUnavailable, cannot), Guid.Empty, null);
+        var (company, fighters, unready) = await BeyondTheGateAsync(gameInstanceId, userId, request.PartyId);
+        if (company == null) return (unready!, Guid.Empty, null);
 
         var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
         var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
@@ -181,6 +170,25 @@ public partial class WorldPveService
         _logger.LogInformation("Road fight at {Site} opened by {User} with {Company} (run {RunId}, level {Level}, step {Step}, eased {Eased}, {Type}, refill {Refill}).",
             request.SiteId, userId, company.Name, run.Id, fight.Encounter.Level, here.Step, eased, fight.Type, here.Refill);
         return (new PveOutcome(PveError.None), run.Id, fight.Encounter);
+    }
+
+    /// <summary>The player's company beyond the Riftborn's gate and who of it fights, or why it can't.</summary>
+    private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> BeyondTheGateAsync(Guid gameInstanceId,
+        string userId, Guid? partyId)
+    {
+        var none = new List<string>();
+        var company = partyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
+            p.Id == partyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        if (company == null)
+            return (null, none, new PveOutcome(PveError.NoCompanyThere, "Send a company through the Riftborn's gate first."));
+        if (!string.Equals(company.WorldId, OtherWorldRules.Key(OtherWorld.Riftborn), StringComparison.Ordinal))
+            return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not beyond the Riftborn's gate."));
+        if (company.State != CompanyState.Abroad)
+            return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not ready to fight."));
+        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
+            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
+        return cannot == null ? (company, fighters, null) : (null, none, new PveOutcome(PveError.FightersUnavailable, cannot));
     }
 
     private static readonly string RoadPlacePrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
@@ -301,6 +309,8 @@ public partial class WorldPveService
         await _context.SaveChangesAsync();
         // The first freeing moves the player's banner on the star (#20), the last region's too; a refill freed again does not.
         if (firstFreed) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
+        // The first road finished wakes the Sovereign (§9.1). Its own look would too, but the realm should hear of it now.
+        if (firstFreed && data.Region == RiftbornWorldRules.RegionsPerRoad && _sovereign != null) await _sovereign.SettleAsync(gameInstanceId);
 
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
         var prizes = RoadPrizes(data.Region, tier, data.Step, lordFell, firstFreed);

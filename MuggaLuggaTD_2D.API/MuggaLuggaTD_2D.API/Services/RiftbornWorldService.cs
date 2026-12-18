@@ -120,7 +120,11 @@ public partial class RiftbornWorldService
     /// <summary>A season's close: every trial starts again. The caller saves.</summary>
     public static void ResetRealm(ApplicationDbContext context, Guid gameInstanceId)
     {
-        // Every road with them (next-direction #19).
+        // The Sovereign's wakings, with their shares and attempts (next-direction #22)...
+        context.RiftbornAttempts.RemoveRange(context.RiftbornAttempts.Where(a => a.GameInstanceId == gameInstanceId));
+        context.RiftbornShares.RemoveRange(context.RiftbornShares.Where(s => s.Waking.GameInstanceId == gameInstanceId));
+        context.RiftbornWakings.RemoveRange(context.RiftbornWakings.Where(w => w.GameInstanceId == gameInstanceId));
+        // ...and every road (next-direction #19).
         context.RiftbornRegions.RemoveRange(context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == gameInstanceId));
         context.RiftbornTravellers.RemoveRange(context.RiftbornTravellers.Where(t => t.GameInstanceId == gameInstanceId));
     }

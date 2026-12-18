@@ -505,10 +505,13 @@ namespace MuggaLuggaTD.Shared
         //   Every realm where nothing is built is unchanged.
         // 2.47.0 - The long road's chapter V in a bases realm (R6, next-direction #29): RoadRules.StepsIn. There "Found a farm and a mine" and
         //   "Build a wall and a tower" stand in place of "Fortify a region"; StepsOf and Current ask which realm. Every other realm's road is unchanged.
-        // 2.49.0 - GUARD (bases B3d, next-direction #39; 2.48.0 is #22): AutoOrder.Guard and GuardRules, the one order of a
+        // 2.49.0 - GUARD (bases B3d, next-direction #39): AutoOrder.Guard and GuardRules, the one order of a
         //   bases realm in place of ROAM, PATROL and garrisons; WorldRegionData.GuardId; the steward is a hero of the guarding company
         //   (StewardRules.HasSteward); LetterKind.TroubleAbove and GuardDriven. TroubleTimeline: trouble comes strictly in order of time,
         //   so a kingdom's hour never goes over its limit. Every other realm is unchanged.
-        public const string Version = "2.49.0";
+        // 2.50.0 - The Sovereign Beyond (riftborn-world step 5, next-direction #22): SovereignRules
+        //   (its pool, weeks, attempts, what the server believes, what it pays), the long-vigil influence on leg armour,
+        //   SeasonDeed.SovereignHurt, LetterKind.SovereignWoke and SovereignFell.
+        public const string Version = "2.50.0";
     }
 }

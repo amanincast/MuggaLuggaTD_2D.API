@@ -68,7 +68,13 @@ public enum WarLogKind
     BountyClaimed,
 
     /// <summary>The realm's first Great Rift of the season was sealed, which opens the Riftborn's gate. The actor sealed it.</summary>
-    RiftbornGateOpened
+    RiftbornGateOpened,
+
+    /// <summary>The Sovereign Beyond woke. Actor: who finished their road, for the first waking of a season. Detail: its number.</summary>
+    SovereignWoke,
+
+    /// <summary>The Sovereign Beyond fell. Actor: whose blow it was. Detail: its number.</summary>
+    SovereignFell
 }
 
 /// <summary>

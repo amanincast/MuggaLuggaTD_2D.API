@@ -50,6 +50,42 @@ public record RiftbornStarRegionDto(int Road, int Region, List<string> FreedBy);
 /// <summary>The hub's "RiftbornStarChanged": someone's banner moved (or a road was given, or a player left). Read the star again.</summary>
 public record RiftbornStarChangedDto(int Season);
 
+/// <summary>
+/// The Sovereign Beyond as the whole realm sees it (riftborn-world §9, next-direction #22). <paramref name="Number"/>: its waking
+/// this season, 0 while it sleeps. <paramref name="NextAt"/>: the next day it may wake, or go on if it still stands; null when the
+/// season has none left. <paramref name="Chests"/>: yours from its falls, still shut.
+/// </summary>
+public record RiftbornSovereignDto(int Season, int Number, long Pool, long Left, DateTime? WokeAt, DateTime? NextAt, DateTime? FellAt,
+    SovereignPartDto Mine, List<SovereignChestDto> Chests);
+
+/// <summary>
+/// A player's part in the waking. <paramref name="MayFight"/>: they have finished their road. <paramref name="AllAgainAt"/>: when
+/// they have three attempts again, null while none is spent. <paramref name="WeekAmount"/> of <paramref name="WeekMost"/>: what counts
+/// toward the most one player can do in a week of it.
+/// </summary>
+public record SovereignPartDto(bool MayFight, int AttemptsLeft, DateTime? AllAgainAt, long Amount, long WeekAmount, long WeekMost, int Attempts);
+
+public record SovereignChestDto(int Number, Enums.ItemRarityTypes Rarity, long Amount);
+
+/// <summary>How far an attempt has come: its damage so far. <paramref name="Final"/>: it is over.</summary>
+public record SovereignReportRequest(Guid RunId, long Total, bool Final = false);
+
+/// <summary>
+/// What the server has of an attempt (<paramref name="Accepted"/>), whether it is over and the Rift Shards it paid, the realm's pool
+/// now, and this player's part. <paramref name="Chest"/>: what its fall gave them, if it has fallen.
+/// </summary>
+public record SovereignReportResponse(long Accepted, bool Closed, int Shards, int Number, long Pool, long Left, DateTime? FellAt,
+    SovereignPartDto Mine, Enums.ItemRarityTypes? Chest);
+
+/// <summary>A chest from its fall, opened: its pieces, the leg armour among them by id when it held one.</summary>
+public record SovereignChestResponse(Enums.ItemRarityTypes Rarity, List<StateManagement.Models.ItemSaveData> Items, string? InfluenceItemId);
+
+/// <summary>The hub's "RiftbornSovereignChanged": it woke, was hurt, went on or fell.</summary>
+public record RiftbornSovereignChangedDto(int Season, int Number, long Pool, long Left, DateTime? FellAt);
+
+/// <summary>Debug: <paramref name="Action"/> is wake, left (to <paramref name="Left"/>), attempts (all again) or week (seven days pass).</summary>
+public record SovereignDebugRequest(string Action, long Left = 0);
+
 /// <summary>Every other world, in order (<c>OtherWorldRules.All</c>).</summary>
 public record OtherWorldsResponse(List<OtherWorldDto> Worlds);
 
