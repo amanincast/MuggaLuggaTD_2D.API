@@ -372,9 +372,9 @@ public partial class WorldPveService
         if (gathering)
         {
             WorldRegionBlob.BreakGatheringPack(regionNode, packId);
-            if (HordeReturnRules.AllBroken(WorldRegionBlob.ReadRegion(regionNode)))
+            if (WorldRegionBlob.ReadRegion(regionNode) is var weakened && HordeReturnRules.AllBroken(weakened))
             {
-                WorldRegionBlob.EndGathering(regionNode, DateTime.UtcNow + HordeReturnRules.SafeFor);
+                WorldRegionBlob.EndGathering(regionNode, DateTime.UtcNow + HordeReturnRules.SafeAfterBeating(weakened));
                 scattered = true;
             }
         }

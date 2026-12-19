@@ -143,10 +143,10 @@ public class HordeReturnService
                 continue;
             }
 
-            // Every warband broken on foot (phase 3b): it scatters, and the land is safe a day as if it held.
+            // Every warband broken on foot (phase 3b): it scatters, and the land is safe as if it held.
             if (HordeReturnRules.AllBroken(region))
             {
-                WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeFor);
+                WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeAfterBeating(region));
                 changed = true;
                 letters.Add(new(gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "broken"));
                 done.Add($"The horde at {region.RegionId} scattered: its warbands were broken.");
@@ -183,7 +183,7 @@ public class HordeReturnService
             }
             else
             {
-                WorldRegionBlob.EndGathering(node, at + HordeReturnRules.SafeFor);
+                WorldRegionBlob.EndGathering(node, at + HordeReturnRules.SafeAfterBeating(region));
                 letters.Add(new(gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "held"));
                 done.Add($"{region.RegionId} held against the horde (strength {strength:N0} vs hold {hold:N0}, patrol {patrol:N0}, " +
                          $"{(result.BelowGate ? "below the gate" : $"d20 {result.D20Roll}")}).");

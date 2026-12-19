@@ -66,7 +66,7 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.None), run.Id);
         });
 
-    /// <summary>The horde was beaten at the walls: it is gone, the land is safe a day, and the fight pays a camp's clear, as much of it as still stood.</summary>
+    /// <summary>The horde was beaten at the walls: it is gone, the land is safe for a while, and the fight pays a camp's clear, as much of it as still stood.</summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimUprisingAsync(
         RealmLock realm, Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
@@ -99,7 +99,7 @@ public partial class WorldPveService
         var (items, materials) = DropsForClaim(run, reached, planned, UprisingRules.LevelOf(region), Math.Max(1, region.Tier), HordeRules.SiteType);
         rewards.Items = items;
 
-        WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeFor);
+        WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeAfterBeating(region));
         await _context.SaveChangesAsync();
 
         string source = $"uprising-claim run={run.Id}";

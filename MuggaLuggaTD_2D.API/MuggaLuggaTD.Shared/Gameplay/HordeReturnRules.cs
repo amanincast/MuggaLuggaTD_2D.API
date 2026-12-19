@@ -21,7 +21,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// tier, with the dice a faction's siege uses.</item>
     /// <item><b>The fall</b> (P3-6): the land stays its holder's but overrun by a horde of its tier, which only they take
     /// back; after three days it lapses to the wild.</item>
-    /// <item><b>Limits</b> (P3-9): one gathering per player, a region that held is safe a day, none in the season's last day.</item>
+    /// <item><b>Limits</b> (P3-9): one gathering per player, a region that held is safe a day (4 hours in a bases realm), none in the season's last day.</item>
     /// </list>
     /// In a bases realm full unrest is the cause in place of the steward, a seat may be struck too, and the holder may fight it at their
     /// walls (bases B8b, <see cref="UprisingRules"/>).
@@ -37,6 +37,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A region that turned a horde away is safe this long (row P3-9).</summary>
         public static readonly TimeSpan SafeFor = TimeSpan.FromHours(24);
+
+        /// <summary>In a bases realm land that beat a horde is left alone only this long (Mike, 2026-12-19). A seat broken into still has <see cref="SafeFor"/>.</summary>
+        public static readonly TimeSpan SafeAfterBeatingInBases = TimeSpan.FromHours(4);
+
+        /// <summary>How long land that beat a horde is safe from the next, however it beat it.</summary>
+        public static TimeSpan SafeAfterBeating(WorldRegionData region) => WorldRuleSets.IsBases(region) ? SafeAfterBeatingInBases : SafeFor;
 
         /// <summary>Fallen land not reclaimed in this long goes back to the wild (row P3-6).</summary>
         public static readonly TimeSpan LapsesAfter = TimeSpan.FromDays(3);

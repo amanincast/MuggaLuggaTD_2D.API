@@ -427,7 +427,7 @@ public class UprisingTests : IDisposable
         Assert.False(paid.WorldRewards);
         var region = await RegionAsync();
         Assert.Null(region.Gathering);
-        Assert.True(HordeReturnRules.IsSafe(region, _now.AddHours(23)));
+        Assert.Equal(_now.AddHours(4).Ticks, region.HordeSafeUntilUtcTicks);
         Assert.DoesNotContain(await PiecesAsync(), p => p.IsBroken);
         Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);
     }
@@ -495,6 +495,21 @@ public class UprisingTests : IDisposable
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
         Assert.Equal(PveError.SiteClosed, (await FaceAsync(company)).Outcome.Error);
+    }
+
+    [Fact]
+    public async Task LandThatTurnedItAway_CanBeStruckAgainFourHoursLater()
+    {
+        await RealmAsync(new[] { Land() });
+        await RiseAsync();
+        await SweepAsync("r1", "hold");
+        Assert.Equal(_now.AddHours(4).Ticks, (await RegionAsync()).HordeSafeUntilUtcTicks);
+        _now = _now.AddHours(4).AddMinutes(-1);
+        await RiseAsync();   // its unrest still full
+        Assert.Null((await RegionAsync()).Gathering);
+        _now = _now.AddMinutes(2);
+        await RiseAsync();
+        Assert.Equal(HordeCause.Uprising, (await RegionAsync()).Gathering?.Cause);
     }
 
     [Fact]
