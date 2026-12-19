@@ -137,7 +137,7 @@ public class WarLogService
             .FirstOrDefaultAsync();
 
         var name = user?.DisplayName ?? user?.UserName;
-        return name != null && name.Length > 64 ? name[..64] : name;
+        return name != null && name.Length > 64 ? SeasonScoreService.Cut(name, 64) : name;
     }
 
     private static WarLogEntryResponse ToResponse(WarLogEntry e) => new(

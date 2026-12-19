@@ -15,6 +15,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         public const string Won = "won", Lost = "lost", Held = "held", Failed = "failed";
 
+        /// <summary>The third part of a <see cref="LetterKind.GuardDriven"/> letter, for a company that only hunted in the land that fell.</summary>
+        public const string Unhurt = "unhurt";
+
         /// <summary>A letter's detail holds no more.</summary>
         public const int MostLength = 200;
 

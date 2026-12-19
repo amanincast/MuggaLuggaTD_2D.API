@@ -65,7 +65,7 @@ public class BaseSiegeEndings
         var walked = new List<string>();
 
         if (won) walked = await TakeAsync(realm, siege, world, report, now);
-        else await SendHomeAsync(siege, world, now);
+        else await SendHomeAsync(_context, siege, world, now);
         siege.ReportJson = report.Write();
 
         int points = BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
@@ -107,13 +107,13 @@ public class BaseSiegeEndings
 
         if (report.Returned.Count > 0)
             await _wallet.GrantAsync(siege.GameInstanceId, siege.DefenderUserId,
-                report.Returned.Select(g => new MaterialGrant { MaterialName = g.Key, Quantity = g.Value }).ToList(), $"land lost region={siege.RegionId} siege={siege.Id}");
+                BaseSiegeService.Goods(report.Returned), $"land lost region={siege.RegionId} siege={siege.Id}");
         _sessionLog.Log("BASE-SIEGE-TAKEN", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId} from={siege.DefenderUserId} " +
             $"to={siege.AttackerUserId} returned={string.Join(",", report.Returned.Select(g => $"{g.Key}:{g.Value}"))} walked={walked.Count}");
         return walked;
     }
 
-    /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-19), so it can be left to guard it at once.</summary>
+    /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-18), so it can be left to guard it at once.</summary>
     private async Task StandAtKeepAsync(BaseSiege siege, JsonNode node, DateTime now)
     {
         var company = await _context.PlayerParties.FirstOrDefaultAsync(p => p.Id == siege.CompanyId && p.UserId == siege.AttackerUserId);
@@ -124,10 +124,13 @@ public class BaseSiegeEndings
         company.UpdatedAt = now;
     }
 
-    /// <summary>Attackers thrown back rest where they set out from; if another player took that land meanwhile, they walk to the nearest of their own.</summary>
-    private async Task SendHomeAsync(BaseSiege siege, JsonNode world, DateTime now)
+    /// <summary>
+    /// Attackers thrown back, or whose siege was called off, rest where they set out from; if another player took that land meanwhile, they walk to the
+    /// nearest of their own. Saves nothing itself.
+    /// </summary>
+    internal static async Task SendHomeAsync(ApplicationDbContext context, BaseSiege siege, JsonNode world, DateTime now)
     {
-        var company = await _context.PlayerParties.FirstOrDefaultAsync(p => p.Id == siege.CompanyId && p.UserId == siege.AttackerUserId);
+        var company = await context.PlayerParties.FirstOrDefaultAsync(p => p.Id == siege.CompanyId && p.UserId == siege.AttackerUserId);
         if (company?.RegionId == null || company.State != CompanyState.Idle || WorldRegionBlob.FindRegion(world, company.RegionId) is not { } node) return;
         var stands = WorldRegionBlob.ReadRegion(node);
         if (stands.Ownership == LocationOwnership.Player && !stands.IsOwnedByPlayer(siege.AttackerUserId)) GuardEndings.WalkAway(company, world, now);
@@ -183,11 +186,13 @@ public class BaseSiegeEndings
             .Select(p => new SiegePieceDto(p.Id, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, siege.BeganAt))).ToList();
         return new BaseSiegeReportDto(siege.Id, siege.RegionId, siege.State.ToString(), attacked, await NameOfAsync(siege.AttackerUserId),
             await NameOfAsync(siege.DefenderUserId), frozen.Side, frozen.KeepLevel, siege.BeganAt, siege.ResolvedAt ?? siege.HoldEndsAt, pieces, fell, report.Blows,
-            report.Returned.Select(g => new SiegeGoodDto(g.Key, g.Value)).ToList(), (attacked ? siege.AttackerPoints : siege.DefenderPoints) ?? 0);
+            // What its holder was given back is between them and the realm.
+            attacked ? new() : report.Returned.Select(g => new SiegeGoodDto(g.Key, g.Value)).ToList(), (attacked ? siege.AttackerPoints : siege.DefenderPoints) ?? 0);
     }
 
     private Task<string?> NameOfAsync(string userId) => NameOfAsync(_context, userId);
 
-    private static Task<string?> NameOfAsync(ApplicationDbContext context, string userId) =>
-        context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync();
+    /// <summary>What a player is called, short enough for wherever it is written: nothing limits what they may call themselves.</summary>
+    internal static async Task<string?> NameOfAsync(ApplicationDbContext context, string userId) =>
+        await context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync() is { } name ? SeasonScoreService.Cut(name, 64) : null;
 }

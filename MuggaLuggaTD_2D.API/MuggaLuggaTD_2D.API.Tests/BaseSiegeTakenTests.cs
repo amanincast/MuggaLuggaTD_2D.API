@@ -232,6 +232,74 @@ public partial class BaseSiegeTests
         Assert.True(goods.GetValueOrDefault(GlimmerRules.Name) > 0, string.Join(",", goods));
     }
 
+    [Fact]
+    public async Task Taken_OneWithNowhereToGo_Stays_AndIsNotSaidToWalk()
+    {
+        await SetUpAsync();
+        var resting = await HolderCompanyAsync("Second", p => { p.RegionId = "r1"; p.SiteId = Keep("r1"); });
+        await ChangeWorldAsync(world =>
+        {
+            foreach (var id in new[] { "r2", "r9" }) WorldRegionBlob.CaptureRegion(WorldRegionBlob.FindRegion(world, id)!, "third", "Third", _now);
+        });
+        var won = await WinAsync(1);
+        Assert.Equal((CompanyState.Idle, "r1"), ((await CompanyAsync(resting.Id)).State, (await CompanyAsync(resting.Id)).RegionId));
+        var letter = await _db.Letters.AsNoTracking().SingleAsync(l => l.SubjectId == won.SiegeId.ToString() && l.Kind == nameof(LetterKind.SiegeResultOnYou));
+        Assert.Empty(SiegeLetter.Read(letter.Detail).Walked);
+    }
+
+    [Fact]
+    public async Task CalledOff_BesiegersWhoseOwnLandFell_WalkHome()
+    {
+        await SetUpAsync();
+        await ChangeWorldAsync(world => WorldRegionBlob.CaptureRegion(WorldRegionBlob.FindRegion(world, "r2")!, Attacker, "Ann", _now));
+        await BegunAsync();
+        await ChangeWorldAsync(world => WorldRegionBlob.CaptureRegion(WorldRegionBlob.FindRegion(world, "r0")!, "third", "Third", _now));
+        Assert.Equal(CompanyState.Idle, (await CompanyAsync(_company)).State);
+        await ChangeWorldAsync(world => WorldRegionBlob.CaptureRegion(WorldRegionBlob.FindRegion(world, "r1")!, "third", "Third", _now));
+        Assert.Equal(BaseSiegeState.CalledOff, (await RowAsync()).State);
+        var home = await CompanyAsync(_company);
+        Assert.Equal((CompanyState.Travelling, "r2"), (home.State, SiteSpec.RegionIdOf(home.ToSiteId)));
+    }
+
+    /// <summary>The database refuses half an emoji, and the letters are written with the ending: a name cut there would keep the siege from ever being over.</summary>
+    [PostgresFact]
+    public async Task NamesThatAreCutInsideAnEmoji_KeepNoSiegeFromEnding()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm, company, siege;
+        await using (var db = scratch.Context()) (realm, company) = await SeedAsync(db, _now);
+        await using (var db = scratch.Context())
+        {
+            foreach (var user in await db.Users.Where(u => u.Id == Attacker || u.Id == Holder).ToListAsync()) user.DisplayName = new string('x', 63) + "\U0001F600 and more";
+            await db.SaveChangesAsync();
+        }
+        async Task<Guid> Begin(string region, string request)
+        {
+            await using var db = scratch.Context();
+            var begun = await Sieges(db, _hub, () => _now).BeginAsync(realm, Attacker, new BaseSiegeBeginRequest(region, company, request, MuggaLuggaTD.Shared.SharedContract.Version));
+            Assert.True(begun.Ok, begun.Message);
+            return begun.Value!.SiegeId;
+        }
+        siege = await Begin("r1", "one");
+        _now = _now.AddMinutes(20);
+        await using (var db = scratch.Context()) await Sieges(db, _hub, () => _now).SweepAsync();
+        await using (var db = scratch.Context()) Assert.Equal(BaseSiegeState.Lapsed, (await db.BaseSieges.SingleAsync(s => s.Id == siege)).State);
+
+        await using (var db = scratch.Context()) await Sieges(db, _hub, () => _now).RestedAsync(realm, Attacker);
+        await using (var db = scratch.Context())
+        {
+            db.BloodiedCharacters.RemoveRange(await db.BloodiedCharacters.ToListAsync());
+            await db.SaveChangesAsync();
+        }
+        siege = await Begin("r1", "two");
+        _now = _now.AddMinutes(10);
+        await using (var db = scratch.Context())
+            Assert.Equal("Won", (await Sieges(db, _hub, () => _now).ClaimAsync(realm, Attacker, siege, new BaseSiegeClaimRequest(true, new List<int> { 2 }))).Value!.State);
+        await using var check = scratch.Context();
+        Assert.Equal(4, await check.Letters.CountAsync(l => l.Kind == nameof(LetterKind.SiegeResultOnYou) || l.Kind == nameof(LetterKind.YourSiegeResult)));
+        Assert.Equal(2, await check.WarLog.CountAsync());
+    }
+
     [PostgresFact]
     public async Task ToldWonManyTimesAtOnce_TheLoserIsPaidOnce()
     {

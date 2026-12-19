@@ -44,17 +44,14 @@ public static class GuardEndings
             if (drivenOff) await AutoFightService.BloodyAsync(context, realm, party.UserId, MarchingArmy.ReadIds(party.CharacterIdsJson), now);
             var to = WalkAway(party, regions, byHex, now);
             context.Letters.Add(LetterService.Write(realm, party.UserId, LetterKind.GuardDriven, now, $"guard-driven:{party.Id}:{now.Ticks}",
-                lost, party.Id.ToString(), null, $"{party.Name}|{to}{(drivenOff ? "" : "|" + Unhurt)}", null));
+                lost, party.Id.ToString(), null, $"{party.Name}|{to}{(drivenOff ? "" : "|" + SiegeLetter.Unhurt)}", null));
         }
     }
-
-    /// <summary>The third part of the letter's detail for a company that only hunted there.</summary>
-    private const string Unhurt = "unhurt";
 
     /// <summary>
     /// Land taken by siege (bases B10b): the loser's other companies in it walk to the nearest land still theirs, unhurt. One only crossing it walks on;
     /// one out with a caravan keeps to its road; one besieging from there stays until that siege is over (<see cref="BaseSiegeEndings"/>). Returns their
-    /// names. Saves nothing itself.
+    /// names, but for one with nowhere to go, which stays. Saves nothing itself.
     /// </summary>
     public static async Task<List<string>> WalkOffAsync(ApplicationDbContext context, Guid realm, JsonNode world, string regionId, string userId, DateTime now)
     {
@@ -72,9 +69,8 @@ public static class GuardEndings
                 _ => false
             };
             if (!there) continue;
-            WalkAway(party, world, now);
             party.UpdatedAt = now;
-            walked.Add(party.Name);
+            if (WalkAway(party, world, now) != null) walked.Add(party.Name);
         }
         return walked;
     }

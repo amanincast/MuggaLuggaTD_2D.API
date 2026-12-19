@@ -50,6 +50,7 @@ public class BaseSiegeController : ControllerBase
 
     /// <summary>Says how the fight went; giving up is not having won.</summary>
     [HttpPost("{siegeId:guid}/claim")]
+    [RequestSizeLimit(64 * 1024)]   // a thousand pieces and as many blows
     public async Task<IActionResult> Claim(Guid gameInstanceId, Guid siegeId, [FromBody] BaseSiegeClaimRequest request) =>
         await RefusedAsync(gameInstanceId) ?? Answer(await _sieges.ClaimAsync(gameInstanceId, Me, siegeId, request));
 
