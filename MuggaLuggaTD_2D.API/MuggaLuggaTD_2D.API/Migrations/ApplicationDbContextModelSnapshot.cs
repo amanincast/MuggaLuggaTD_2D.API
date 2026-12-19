@@ -1299,12 +1299,6 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateTime?>("UnseenFrom")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("UnseenUntil")
-                        .HasColumnType("timestamp with time zone");
-
                     b.Property<DateTime?>("OnlineSince")
                         .HasColumnType("timestamp with time zone");
 
@@ -1314,6 +1308,12 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UnseenFrom")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("UnseenUntil")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -3073,6 +3073,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<int>("RegionsHeld")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("RiftbornRoad")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("RoadChapter")
                         .HasColumnType("integer");
 
@@ -3090,6 +3093,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<DateTime?>("SeenAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("SovereignFalls")
+                        .HasColumnType("integer");
 
                     b.Property<double>("TotalPoints")
                         .HasColumnType("double precision");

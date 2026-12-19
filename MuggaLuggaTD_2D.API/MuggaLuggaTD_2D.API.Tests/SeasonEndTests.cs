@@ -190,6 +190,58 @@ public class SeasonEndTests : IDisposable
     }
 
     [Fact]
+    public async Task TheChronicles_KeepTheRoadBeyondTheGate_AndTheSovereignsFalls_OfThatSeasonAlone()
+    {
+        var realm = await SeedAsync(TestWorld.OwnedBy(TestIds.Player, "p1", tier: 4), TestWorld.OwnedBy(TestIds.Player, "p2", tier: 4));
+        await Seasons.SettleAllAsync(realm, at: SeasonStart);
+        int season = (await _db.GameInstances.AsNoTracking().SingleAsync(g => g.Id == realm)).SeasonNumber;
+        var at = SeasonStart.AddDays(1);
+        RiftbornTraveller Walker(int of) => new() { GameInstanceId = realm, SeasonNumber = of, UserId = TestIds.Player, Road = 2, RoadGivenAt = at };
+        var now = Walker(season);
+        var before = Walker(season - 1);   // a row an older server left behind
+        _db.RiftbornTravellers.AddRange(now, before);
+        _db.RiftbornRegions.AddRange(
+            new RiftbornRegion { TravellerId = now.Id, Region = 1, FirstFreedAt = at },
+            new RiftbornRegion { TravellerId = now.Id, Region = 2, FirstFreedAt = at },
+            new RiftbornRegion { TravellerId = now.Id, Region = 3, Freed = 3 },   // begun, its lord still up
+            new RiftbornRegion { TravellerId = before.Id, Region = 4, FirstFreedAt = at });
+        RiftbornWaking Waking(int number, bool fell) => new()
+        {
+            GameInstanceId = realm, SeasonNumber = season, Number = number, PlayersCounted = 1, Pool = 100, Left = fell ? 0 : 50, WokeAt = at,
+            FellAt = fell ? at.AddHours(1) : null,
+        };
+        var wakings = new[] { Waking(1, true), Waking(2, true), Waking(3, false) };
+        _db.RiftbornWakings.AddRange(wakings);
+        _db.RiftbornShares.AddRange(
+            new RiftbornShare { WakingId = wakings[0].Id, UserId = TestIds.Player, Amount = 100 },
+            new RiftbornShare { WakingId = wakings[1].Id, UserId = TestIds.Player, Amount = 0 },    // stood before it, did nothing
+            new RiftbornShare { WakingId = wakings[2].Id, UserId = TestIds.Player, Amount = 50 });  // it still stands
+        await _db.SaveChangesAsync();
+
+        await CloseAsync(realm);
+
+        var result = await _db.SeasonResults.AsNoTracking().SingleAsync(r => r.UserId == TestIds.Player);
+        Assert.Equal((2, 1), (result.RiftbornRoad, result.SovereignFalls));
+        Assert.False(await _db.RiftbornTravellers.AnyAsync(t => t.GameInstanceId == realm));
+    }
+
+    [Fact]
+    public async Task TheChronicles_SayNothingOfTheRiftbornsWorld_ToWhoNeverWentThere()
+    {
+        var realm = await SeedAsync(TestWorld.OwnedBy(TestIds.Player, "p1", tier: 4));
+        await Seasons.SettleAllAsync(realm, at: SeasonStart);
+        int season = (await _db.GameInstances.AsNoTracking().SingleAsync(g => g.Id == realm)).SeasonNumber;
+        _db.RiftbornTravellers.Add(new RiftbornTraveller { GameInstanceId = realm, SeasonNumber = season, UserId = TestIds.Player, GateWon = 1 });   // at the gate only
+        await _db.SaveChangesAsync();
+
+        await CloseAsync(realm);
+
+        var result = await _db.SeasonResults.AsNoTracking().SingleAsync(r => r.UserId == TestIds.Player);
+        Assert.Null(result.RiftbornRoad);
+        Assert.Null(result.SovereignFalls);
+    }
+
+    [Fact]
     public async Task ALonePlayersFirstPlace_InASeasonWithNobodyElseRanked_IsNoCrown()
     {
         // A realm closed before the factions were scored had one row: winning it beat nobody.
