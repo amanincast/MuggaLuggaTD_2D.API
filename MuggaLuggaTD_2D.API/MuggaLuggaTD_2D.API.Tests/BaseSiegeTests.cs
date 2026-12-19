@@ -15,7 +15,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// Sieges between players (bases B10a). What is pinned: a siege is paid for once and frozen as it began, its price and its numbers are the server's,
 /// every way it can end leaves the row, the land, the wallet and the heroes as they should be, and nobody is besieged twice or asleep.
 /// </summary>
-public class BaseSiegeTests : IDisposable
+public partial class BaseSiegeTests : IDisposable
 {
     private const string Attacker = TestIds.Player, Holder = TestIds.Rival;
     private const int Rich = 100_000;
@@ -30,11 +30,26 @@ public class BaseSiegeTests : IDisposable
     private static BaseSiegeService Sieges(ApplicationDbContext db, FakeHubContext hub, Func<DateTime> now)
     {
         var log = new FakeSessionLog();
+        var (wallet, gold, hiring, letters) = Purses(db, hub, now);
+        return new BaseSiegeService(db, new FakeGameContent(), wallet, gold, hiring, new RegionTendingService(db, null, letters) { Clock = now }, letters, hub, log,
+            NullLogger<BaseSiegeService>.Instance, EndingsOf(db, hub, now)) { Clock = now };
+    }
+
+    private static (MaterialWalletService Wallet, GoldService Gold, HiringService Hiring, LetterService Letters) Purses(ApplicationDbContext db, FakeHubContext hub, Func<DateTime> now)
+    {
+        var log = new FakeSessionLog();
         var wallet = new MaterialWalletService(db, log, NullLogger<MaterialWalletService>.Instance);
         var gold = new GoldService(db, log, NullLogger<GoldService>.Instance);
-        var letters = new LetterService(db, hub, NullLogger<LetterService>.Instance, new FakeClock(now()));
-        return new BaseSiegeService(db, new FakeGameContent(), wallet, gold, new HiringService(db, wallet, gold, log) { Clock = now },
-            new RegionTendingService(db, null, letters) { Clock = now }, letters, hub, log, NullLogger<BaseSiegeService>.Instance) { Clock = now };
+        return (wallet, gold, new HiringService(db, wallet, gold, log) { Clock = now }, new LetterService(db, hub, NullLogger<LetterService>.Instance, new FakeClock(now())));
+    }
+
+    private static BaseSiegeEndings EndingsOf(ApplicationDbContext db, FakeHubContext hub, Func<DateTime> now)
+    {
+        var log = new FakeSessionLog();
+        var (wallet, gold, hiring, letters) = Purses(db, hub, now);
+        var seasons = new SeasonScoreService(db, gold, new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), hub, log,
+            NullLogger<SeasonScoreService>.Instance, hiring);
+        return new BaseSiegeEndings(db, wallet, seasons, letters, new WarLogService(db, hub, NullLogger<WarLogService>.Instance, new FakeClock(now()), letters), hub, log);
     }
 
     private BaseSiegeService Service => Sieges(_db, _hub, () => _now);
@@ -219,7 +234,7 @@ public class BaseSiegeTests : IDisposable
     // ------------------------------------------------ over
 
     [Fact]
-    public async Task Won_ChangesNoLandYet_AndAWinToldTooSoonWaits()
+    public async Task Won_TheLandIsTheirs_AndAWinToldTooSoonWaits()
     {
         await SetUpAsync();
         var run = await BegunAsync();
@@ -229,7 +244,7 @@ public class BaseSiegeTests : IDisposable
         _now = run.WinFrom;
         var won = await ClaimAsync(run.SiegeId, true, 1);
         Assert.Equal("Won", won.State);
-        Assert.True((await RegionAsync()).IsOwnedByPlayer(Holder));
+        Assert.True((await RegionAsync()).IsOwnedByPlayer(Attacker));
         Assert.Null(won.ShieldUntil);
         Assert.Equal(0, await BloodiedAsync());
         Assert.Equal("Won", (await ClaimAsync(run.SiegeId, false)).State);   // told once
@@ -305,8 +320,6 @@ public class BaseSiegeTests : IDisposable
         _now = _now.AddMinutes(10);
         Assert.Equal("Won", (await ClaimAsync(run.SiegeId, true)).State);
         _now = _now.AddHours(5);
-        Assert.Null((await QuoteAsync("r2")).Refusal);   // a win that took nothing keeps nobody off
-        await ChangeWorldAsync(world => WorldRegionBlob.Abandon(WorldRegionBlob.FindRegion(world, "r1")!, 1));
         Assert.Contains("is away", (await QuoteAsync("r2")).Refusal);
 
         var seen = await _db.KingdomTendings.SingleOrDefaultAsync(k => k.UserId == Holder);

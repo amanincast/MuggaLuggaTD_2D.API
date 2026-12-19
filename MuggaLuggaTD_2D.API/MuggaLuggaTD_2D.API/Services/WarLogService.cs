@@ -35,6 +35,7 @@ public class WarLogService
         _clock = clock;
     }
 
+    /// <param name="lettersWritten">The players' letters of it were written with the change itself: none is sent from here.</param>
     public async Task RecordAsync(
         Guid gameInstanceId,
         WarLogKind kind,
@@ -44,7 +45,8 @@ public class WarLogService
         string? detail = null,
         DateTime? at = null,
         string? actorName = null,
-        string? subjectName = null)
+        string? subjectName = null,
+        bool lettersWritten = false)
     {
         WarLogEntry? entry = null;
         try
@@ -87,7 +89,7 @@ public class WarLogService
         }
 
         // A line with a player on either side is that player's letter (the inbox). It never fails here.
-        if (_letters != null && entry != null) await _letters.FromWarLogAsync(entry);
+        if (_letters != null && entry != null && !lettersWritten) await _letters.FromWarLogAsync(entry);
     }
 
     /// <summary>The current season's log, newest first.</summary>
@@ -135,7 +137,7 @@ public class WarLogService
             .FirstOrDefaultAsync();
 
         var name = user?.DisplayName ?? user?.UserName;
-        return name != null && name.Length > 64 ? name[..64] : name;
+        return name != null && name.Length > 64 ? SeasonScoreService.Cut(name, 64) : name;
     }
 
     private static WarLogEntryResponse ToResponse(WarLogEntry e) => new(

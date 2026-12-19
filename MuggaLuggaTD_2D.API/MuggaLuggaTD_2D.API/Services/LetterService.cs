@@ -116,12 +116,12 @@ public class LetterService
     /// committed hands what this returned to <see cref="DeliverAsync"/>. Null when it was written before.
     /// </summary>
     public async Task<Letter?> AddAsync(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
-        string? subjectId = null, string? detail = null, string? regionId = null)
+        string? subjectId = null, string? detail = null, string? regionId = null, string? actorName = null)
     {
         if (!IsPlayer(userId)) return null;
         if (await _context.Letters.AnyAsync(l => l.UserId == userId && l.GameInstanceId == gameInstanceId && l.DedupKey == dedupKey))
             return null;
-        var letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, regionId, subjectId, null, detail, null);
+        var letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, regionId, subjectId, actorName, detail, null);
         _context.Letters.Add(letter);
         return letter;
     }
@@ -508,5 +508,6 @@ public class LetterService
         l.Id, l.GameInstanceId, l.Kind, l.OccurredAt, l.RegionId, l.SubjectId, l.ActorName, l.Detail, l.Count, l.ReadAt != null, flagged,
         SplitIds(l.ItemIds));
 
-    private static string? Clip(string? s, int max) => s == null ? null : s.Length > max ? s[..max] : s;
+    /// <summary>Cut between whole characters: the database refuses half an emoji, and a letter refused takes back whatever it was written with.</summary>
+    private static string? Clip(string? s, int max) => s == null ? null : s.Length > max ? SeasonScoreService.Cut(s, max) : s;
 }

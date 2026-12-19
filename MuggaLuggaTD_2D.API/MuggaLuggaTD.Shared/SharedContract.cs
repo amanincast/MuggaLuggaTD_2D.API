@@ -527,6 +527,8 @@ namespace MuggaLuggaTD.Shared
         // 2.55.0 - Sieges between players in a bases realm (bases B10a, next-direction #44): BaseSiegeRules (who may besiege what and when, the
         //   price, the side, which broken pieces are believed, rests and shields), BuildingRules.OwedForLoss, DefenceRules.PointsOf,
         //   UprisingRules.WhyNot asks about a siege, LetterKind.BaseBesieged. Every other realm is unchanged.
-        public const string Version = "2.55.0";
+        // 2.56.0 - A siege won takes the land (bases B10b, next-direction #45), bare: BaseSiegeRules.PointsFor and WorstBlows, SiegeLetter, and the report.
+        //   Taken land beyond the seat's ring needs a steward as claimed land does. Every other realm is unchanged.
+        public const string Version = "2.56.0";
     }
 }

@@ -74,14 +74,16 @@ public class BaseSiegeService
     private readonly ISessionLog _sessionLog;
     private readonly ILogger<BaseSiegeService> _logger;
     private readonly RealmPresence? _presence;
+    private readonly BaseSiegeEndings _endings;
 
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public BaseSiegeService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet, GoldService gold,
         HiringService hiring, RegionTendingService tending, LetterService letters, IHubContext<GameHub> hub, ISessionLog sessionLog,
-        ILogger<BaseSiegeService> logger, RealmPresence? presence = null)
+        ILogger<BaseSiegeService> logger, BaseSiegeEndings endings, RealmPresence? presence = null)
     {
+        _endings = endings;
         _context = context;
         _content = content;
         _wallet = wallet;
@@ -400,9 +402,17 @@ public class BaseSiegeService
                 else if (request.Won && now < winFrom && WhyCalledOff(siege, world) == null)
                     return new SiegeAnswer<BaseSiegeResultDto>(ResultOf(siege) with { AskAgainAt = winFrom });
                 else
+                {
+                    var stood = FrozenBase.Read(siege.Frozen).Pieces;
+                    siege.ReportJson = new BaseSiegeReportDocument
+                    {
+                        Blows = BaseSiegeRules.WorstBlows(stood, request.Blows?.Take(BuildingRules.MostPieces).Where(b => b != null).Select(b => (b.Id, b.Damage)))
+                            .Select(b => new SiegeBlowDto(b.Id, b.Damage)).ToList()
+                    }.Write();
                     await EndAsync(realm, siege, world, request.Won ? BaseSiegeState.Won : BaseSiegeState.Held,
-                        BaseSiegeRules.Believed(FrozenBase.Read(siege.Frozen).Pieces, request.BrokenPieceIds?.Take(BuildingRules.MostPieces), siege.BeganAt,
+                        BaseSiegeRules.Believed(stood, request.BrokenPieceIds?.Take(BuildingRules.MostPieces), siege.BeganAt,
                             now - siege.BeganAt, siege.Power, siege.Strength), now);
+                }
             }
             await PayBackAsync(realm);
             return new SiegeAnswer<BaseSiegeResultDto>(ResultOf(siege));
@@ -422,7 +432,7 @@ public class BaseSiegeService
         Tell(realm);
         if (WhyCalledOff(siege, world) is { } why)
         {
-            await CallOffAsync(_context, siege, Clock());
+            await CallOffAsync(_context, siege, world, Clock());
             await _context.SaveChangesAsync();
             _sessionLog.Log("BASE-SIEGE-OFF", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId}: {why}");
             return;
@@ -433,13 +443,22 @@ public class BaseSiegeService
         siege.ResolvedAt = at;
         siege.BrokenPieceIds = JsonSerializer.Serialize(broken);
         await ResolveAsync(realm, siege, world, broken, at);
+        await _endings.ApplyAsync(realm, siege, world, at);
         await realm.SaveMapAsync(_hub);
         _sessionLog.Log("BASE-SIEGE-OVER", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId} {state} broken={broken.Count} " +
             $"took={(at - siege.BeganAt).TotalSeconds:F0}s shield={siege.ShieldUntil:u}");
-        // The win is the attacker's word. One that broke nothing that stands and fights may be honest, by an open road, so it is only noted.
-        if (state == BaseSiegeState.Won && broken.Count == 0 && FrozenBase.Read(siege.Frozen).Pieces.Count > 0)
-            _sessionLog.Log("BASE-SIEGE-DOUBT", $"instance={siege.GameInstanceId} siege={siege.Id} attacker={siege.AttackerUserId} won with nothing broken, " +
+        // The win is the attacker's word. A strange one may be honest, by an open road, so it is only noted.
+        if (state == BaseSiegeState.Won && WhyDoubt(siege, broken) is { } doubt)
+            _sessionLog.Log("BASE-SIEGE-DOUBT", $"instance={siege.GameInstanceId} siege={siege.Id} attacker={siege.AttackerUserId} won {doubt}, " +
                 $"power={siege.Power:F0} strength={siege.Strength} took={(at - siege.BeganAt).TotalSeconds:F0}s");
+    }
+
+    private static string? WhyDoubt(BaseSiege siege, IReadOnlyCollection<int> broken)
+    {
+        var stood = FrozenBase.Read(siege.Frozen).Pieces;
+        if (stood.Count > 0 && broken.Count == 0) return "with nothing broken";
+        return stood.Any(p => p.Kind is BuildKind.ArcherTower or BuildKind.MageTower or BuildKind.Ballista)
+               && BaseSiegeReportDocument.Read(siege.ReportJson).Blows.Count == 0 ? "with no tower's blow told" : null;
     }
 
     private static async Task ResolveAsync(RealmLock realm, BaseSiege siege, JsonNode world, IReadOnlyCollection<int> broken, DateTime at)
@@ -456,7 +475,6 @@ public class BaseSiegeService
             }
             await AutoFightService.BloodyAsync(context, siege.GameInstanceId, siege.AttackerUserId, MarchingArmy.ReadIds(siege.HeroIdsJson), at);
         }
-        await BaseSiegeEndings.ApplyAsync(realm, siege, world, at);
     }
 
     private static async Task BreakAsync(ApplicationDbContext context, Guid realm, JsonNode world, WorldRegionData land, IReadOnlyCollection<int> broken, DateTime at)
@@ -470,24 +488,25 @@ public class BaseSiegeService
     }
 
     /// <summary>The land was lost another way: nobody's doing, so the price goes back and its heroes needn't rest. Saves nothing itself.</summary>
-    private static async Task CallOffAsync(ApplicationDbContext context, BaseSiege siege, DateTime now)
+    private static async Task CallOffAsync(ApplicationDbContext context, BaseSiege siege, JsonNode world, DateTime now)
     {
         siege.State = BaseSiegeState.CalledOff;
         siege.ResolvedAt = now;
         siege.RefundDue = true;
         context.BaseSiegeHeroes.RemoveRange(await context.BaseSiegeHeroes.Where(h => h.SiegeId == siege.Id).ToListAsync());
+        await BaseSiegeEndings.SendHomeAsync(context, siege, world, now);
     }
 
     /// <summary>
     /// For <see cref="LandEndings"/>: calls off the sieges of land its holder has just lost, or a horde has overrun. The price is paid back by the next
     /// to look at the realm's sieges, the sweep at the latest. Saves nothing itself.
     /// </summary>
-    public static async Task LandLostAsync(ApplicationDbContext context, Guid realm, IReadOnlyCollection<string> regionIds, DateTime now)
+    public static async Task LandLostAsync(ApplicationDbContext context, Guid realm, JsonNode world, IReadOnlyCollection<string> regionIds, DateTime now)
     {
         if (regionIds.Count == 0) return;
         var sieges = await context.BaseSieges.Where(s => s.GameInstanceId == realm && s.State == BaseSiegeState.Live && regionIds.Contains(s.RegionId)).ToListAsync();
         // Asked again of the rows in hand: the one that took this land is over, though not saved yet.
-        foreach (var siege in sieges.Where(s => s.State == BaseSiegeState.Live)) await CallOffAsync(context, siege, now);
+        foreach (var siege in sieges.Where(s => s.State == BaseSiegeState.Live)) await CallOffAsync(context, siege, world, now);
     }
 
     /// <summary>
@@ -509,6 +528,7 @@ public class BaseSiegeService
             siege.ResolvedAt = now;
             if (world == null) continue;
             await ResolveAsync(realm, siege, world, Array.Empty<int>(), now);
+            await BaseSiegeEndings.TellHeldAsync(context, siege, now);
             ended = true;
         }
         context.BaseSiegeHeroes.RemoveRange(await context.BaseSiegeHeroes.Where(h => h.GameInstanceId == realm.Realm && h.UserId == userId).ToListAsync());
@@ -598,9 +618,9 @@ public class BaseSiegeService
         context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.RegionId == land.RegionId && s.RegionSeed == land.Seed
             && s.DefenderUserId == land.OwnerUserId && s.ShieldUntil != null).MaxAsync(s => s.ShieldUntil);
 
-    private Task<string?> NameOfAsync(string userId) => _context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync();
+    private Task<string?> NameOfAsync(string userId) => BaseSiegeEndings.NameOfAsync(_context, userId);
 
-    private static List<MaterialGrant> Goods(Dictionary<string, int> bill) =>
+    internal static List<MaterialGrant> Goods(Dictionary<string, int> bill) =>
         bill.Select(b => new MaterialGrant { MaterialName = b.Key, Quantity = b.Value }).ToList();
 
     private void Tell(RealmLock realm) => Tell(realm, _hub);

@@ -29,6 +29,8 @@ public static class GuardEndings
 
         var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
         var byHex = regions.GroupBy(r => r.Hex).ToDictionary(g => g.Key, g => g.First());
+        // Who guards each is asked before any order ends: a second company under the same order only hunted there.
+        var keepers = ids.Select(id => AutoFightService.GuardOf(guards, id)?.Id).OfType<Guid>().ToHashSet();
         foreach (var party in guards)
         {
             var lost = party.AutoRegionId!;
@@ -38,11 +40,45 @@ public static class GuardEndings
             // Still on its way there: it walks on, and waits for its player where it ends.
             if (!there) continue;
 
-            await AutoFightService.BloodyAsync(context, realm, party.UserId, MarchingArmy.ReadIds(party.CharacterIdsJson), now);
+            bool drivenOff = keepers.Contains(party.Id);
+            if (drivenOff) await AutoFightService.BloodyAsync(context, realm, party.UserId, MarchingArmy.ReadIds(party.CharacterIdsJson), now);
             var to = WalkAway(party, regions, byHex, now);
             context.Letters.Add(LetterService.Write(realm, party.UserId, LetterKind.GuardDriven, now, $"guard-driven:{party.Id}:{now.Ticks}",
-                lost, party.Id.ToString(), null, $"{party.Name}|{to}", null));
+                lost, party.Id.ToString(), null, $"{party.Name}|{to}{(drivenOff ? "" : "|" + SiegeLetter.Unhurt)}", null));
         }
+    }
+
+    /// <summary>
+    /// Land taken by siege (bases B10b): the loser's other companies in it walk to the nearest land still theirs, unhurt. One only crossing it walks on;
+    /// one out with a caravan keeps to its road; one besieging from there stays until that siege is over (<see cref="BaseSiegeEndings"/>). Returns their
+    /// names, but for one with nowhere to go, which stays. Saves nothing itself.
+    /// </summary>
+    public static async Task<List<string>> WalkOffAsync(ApplicationDbContext context, Guid realm, JsonNode world, string regionId, string userId, DateTime now)
+    {
+        var besieging = await context.BaseSieges.Where(s => s.GameInstanceId == realm && s.AttackerUserId == userId && s.State == BaseSiegeState.Live)
+            .Select(s => s.CompanyId).ToListAsync();
+        var theirs = await context.PlayerParties.Where(p => p.GameInstanceId == realm && p.UserId == userId && p.WorldId == null).OrderBy(p => p.SortOrder).ToListAsync();
+        var walked = new List<string>();
+        foreach (var party in theirs.Where(p => p.CaravanQuestId == null && !besieging.Contains(p.Id)))
+        {
+            bool there = party.State switch
+            {
+                CompanyState.Idle => party.RegionId == regionId,
+                CompanyState.Travelling or CompanyState.Returning =>
+                    SiteSpec.RegionIdOf(party.FromSiteId) == regionId && SiteSpec.RegionIdOf(party.ToSiteId) == regionId,
+                _ => false
+            };
+            if (!there) continue;
+            party.UpdatedAt = now;
+            if (WalkAway(party, world, now) != null) walked.Add(party.Name);
+        }
+        return walked;
+    }
+
+    internal static string? WalkAway(PlayerParty party, JsonNode world, DateTime now)
+    {
+        var regions = WorldRegionBlob.ReadAllRegions(world).ToList();
+        return WalkAway(party, regions, regions.GroupBy(r => r.Hex).ToDictionary(g => g.Key, g => g.First()), now);
     }
 
     /// <summary>Sets it walking to the keep of the nearest land still its player's, by the road; where there is none it stays. Returns the region.</summary>
@@ -51,7 +87,10 @@ public static class GuardEndings
         // Caught between two places of the land, it walks from the one it set out from.
         var from = party.SiteId ?? party.FromSiteId ?? party.ToSiteId;
         var here = regions.FirstOrDefault(r => r.RegionId == SiteSpec.RegionIdOf(from));
-        if (here == null || RegionGenerator.Generate(here).FindSite(from) is not { } stands) return null;
+        if (here == null) return null;
+        // The works are cleared before this: one that stood at a farm sets out from the Keep.
+        var layout = RegionGenerator.Generate(here);
+        if ((layout.FindSite(from) ?? layout.Sites.FirstOrDefault(s => s.Type == LocationType.Castle)) is not { } stands) return null;
 
         var roads = new List<(WorldRegionData Region, SiteSpec Keep, RoutePlan Road)>();
         foreach (var region in regions.Where(r => r.IsOwnedByPlayer(party.UserId) && r.RegionId != here.RegionId && !HordeRules.IsOverrun(r)))
