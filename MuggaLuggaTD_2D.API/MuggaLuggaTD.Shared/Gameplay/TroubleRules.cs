@@ -15,8 +15,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     }
 
     /// <summary>
-    /// A trouble in a region, as the map carries it for everyone to see (bases §8). It comes in by a road and reaches its place at
-    /// <see cref="ArrivesAtUtcTicks"/>; from then it has settled there. Settled is never stored: it is worked out from the time.
+    /// A trouble in a region, as the map carries it for everyone to see (bases §8). It comes in by a road and marches on something built
+    /// (<see cref="Target"/>). At <see cref="SettlesAtUtcTicks"/> it is weighed against what stands there (<see cref="TroubleStrikes"/>), and if it
+    /// gets through it has settled in its place from then. Settled is never stored: it is worked out from the time.
     /// </summary>
     public sealed class TroubleStanding
     {
@@ -27,10 +28,34 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public int Tier;
         /// <summary>The place it settles in.</summary>
         public string SiteId;
-        /// <summary>When it reaches its place, <see cref="TroubleRules.MarchTime"/> after it came in by the road.</summary>
+        /// <summary>When its march ends, <see cref="TroubleRules.MarchTime"/> after it came in by the road, unless a fight holds it.</summary>
         public long ArrivesAtUtcTicks;
 
-        public bool HasSettled(DateTime now) => ArrivesAtUtcTicks <= now.Ticks;
+        /// <summary>What it marches on, and for a work or a hall which one and where (its build square).</summary>
+        public TroubleTarget Target;
+        public int TargetId;
+        public BuildKind TargetKind;
+        public int TargetX, TargetY;
+
+        /// <summary>
+        /// Its owner went out to meet it and holds it until then (<see cref="TroubleRoad"/>); 0 when they never did. Moved to the moment the fight
+        /// is lost or given up, never cleared: they may meet it once.
+        /// </summary>
+        public long MetUntilUtcTicks;
+
+        /// <summary>The company that guards the land is fighting it until then: it is judged only after.</summary>
+        public long GuardUntilUtcTicks;
+
+        /// <summary>It has been weighed against what is built: it stands in its place.</summary>
+        public bool Judged;
+
+        /// <summary>When it gets there, or got there: the march's end, or the end of the fight that held it longer.</summary>
+        public long SettlesAtUtcTicks => Math.Max(ArrivesAtUtcTicks, Math.Max(MetUntilUtcTicks, GuardUntilUtcTicks));
+
+        public bool HasSettled(DateTime now) => SettlesAtUtcTicks <= now.Ticks;
+
+        /// <summary>Whether its owner is fighting it on the road then.</summary>
+        public bool IsHeldByPlayer(DateTime at) => !Judged && at.Ticks < MetUntilUtcTicks;
         public DateTime CameAt => new DateTime(ArrivesAtUtcTicks, DateTimeKind.Utc) - TroubleRules.MarchTime;
     }
 
@@ -67,6 +92,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public TendingState State;
         /// <summary>Places the owner holds otherwise: their hunts (offered or open) and places they have just cleared.</summary>
         public ICollection<string> InUse;
+
+        /// <summary>What is built there, the very pieces the server keeps: a strike breaks them. None: bare land.</summary>
+        public List<BuiltPiece> Pieces = new List<BuiltPiece>();
     }
 
     /// <summary>
@@ -75,7 +103,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// at once, and at most <see cref="KingdomPerHour"/> an hour across their land (<see cref="KingdomPerHourAway"/> away). It comes in by a
     /// road and settles in one of the region's places, which then stands open to the owner alone until they clear it. While it stands,
     /// unrest rises; with none standing it drains. The server replays it all lazily with <see cref="Settle"/>.
-    /// Until B8a nothing meets it on the road and nothing breaks; until B8b unrest starts no horde.
+    /// What happens when it gets there is <see cref="TroubleStrikes"/>. Until B8b unrest starts no horde.
     /// </summary>
     public static class TroubleRules
     {
@@ -137,7 +165,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             double value = anchor?.Value ?? 0;
             long from = anchor?.AtUtcTicks ?? now.Ticks;
             if (now.Ticks <= from) return Clamp(value);
-            var settles = (troubles ?? Enumerable.Empty<TroubleStanding>()).Select(t => t.ArrivesAtUtcTicks).OrderBy(t => t).ToList();
+            var settles = (troubles ?? Enumerable.Empty<TroubleStanding>()).Select(t => t.SettlesAtUtcTicks).OrderBy(t => t).ToList();
             long at = from;
             int standing = settles.Count(t => t <= at);
             foreach (var next in settles.Where(t => t > at && t < now.Ticks).Concat(new[] { now.Ticks }))
@@ -205,7 +233,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             var timeline = new TroubleTimeline(realmId, regions, kingdomArrivals, onlineFrom, onlineUntil, now, capOnline, capAway);
             var came = new List<(TendedRegion, TroubleStanding)>();
-            while (timeline.Advance(now) is { } arrival) came.Add((arrival.Region, arrival.Trouble));
+            while (timeline.Advance(now) is { } moment)
+                if (moment.Strike == null) came.Add((moment.Region, moment.Trouble));
             return came;
         }
 
@@ -258,13 +287,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The moment a kingdom's region next needs settling, taken at the online rate (so never late): the sweep reads it. Waiting
-        /// trouble is looked at again in a few minutes.
+        /// trouble is looked at again in a few minutes, and one on the march is judged as it gets there.
         /// </summary>
         public static DateTime NextAt(TendingState state, DateTime now)
         {
-            if (state.Progress >= 1 || state.DueSinceUtcTicks != 0) return now + TimeSpan.FromMinutes(5);
             var from = new DateTime(Math.Max(state.SettledToUtcTicks, 0), DateTimeKind.Utc);
-            return from + TimeSpan.FromHours((1 - state.Progress) / RatePerHourOnline);
+            var next = state.Progress >= 1 || state.DueSinceUtcTicks != 0 ? now + TimeSpan.FromMinutes(5)
+                : from + TimeSpan.FromHours((1 - state.Progress) / RatePerHourOnline);
+            foreach (var t in state.Troubles.Where(t => !t.Judged && t.SettlesAtUtcTicks < next.Ticks)) next = new DateTime(t.SettlesAtUtcTicks, DateTimeKind.Utc);
+            return next;
         }
 
         /// <summary>

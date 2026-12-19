@@ -59,26 +59,7 @@ public class RegionTendingService
     /// </summary>
     public async Task SettleIfDueAsync(Guid realm, string userId)
     {
-        var now = Clock();
-        var rows = await _context.RegionTendings.AsNoTracking().Where(t => t.GameInstanceId == realm && t.OwnerUserId == userId)
-            .Select(t => t.NextAt).ToListAsync();
-        bool due = rows.Any(n => n <= now);
-        int held = rows.Count;
-        if (!due)
-        {
-            // Held land with no row yet, or a row for land no longer held: only a bases realm's map is read for it.
-            var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realm).Select(w => w.GameData).FirstOrDefaultAsync();
-            if (map == null || (rows.Count == 0 && !WorldRegionBlob.IsBasesText(map))) return;
-            held = TendedOf(JsonNode.Parse(map), userId).Count;
-            due = rows.Count != held;
-        }
-        if (!due && held > 0)
-        {
-            var kingdom = await _context.KingdomTendings.AsNoTracking().FirstOrDefaultAsync(k => k.GameInstanceId == realm && k.UserId == userId);
-            due = kingdom != null && ReadKingdom(kingdom.Arrivals)?.Untold.Count > 0;
-        }
-        if (!due && _guards != null) due = await AutoFightService.GuardsDueAsync(_context, realm, userId, now);
-        if (!due) return;
+        if (!await IsDueAsync(realm, userId, Clock(), null)) return;
         await RealmLock.RunAsync(_context, realm, async lockHeld =>
         {
             var world = await lockHeld.LoadMapAsync();
@@ -89,6 +70,44 @@ public class RegionTendingService
             else await _context.SaveChangesAsync();
             return 0;
         });
+    }
+
+    /// <summary>
+    /// The same for a caller that holds the realm already, on its map, saved at once: before anything that goes by what the land is like now.
+    /// Read the map's regions and the rows after it.
+    /// </summary>
+    public async Task SettleHeldAsync(RealmLock held, string userId, JsonNode world)
+    {
+        if (!WorldRegionBlob.IsBasesWorld(world) || !await IsDueAsync(held.Realm, userId, Clock(), world)) return;
+        if (await SettleOwnerAsync(held.Realm, userId, world, Clock())) await held.SaveMapAsync(_hub);
+        else await _context.SaveChangesAsync();
+    }
+
+    private async Task<bool> IsDueAsync(Guid realm, string userId, DateTime now, JsonNode? world)
+    {
+        var rows = await _context.RegionTendings.AsNoTracking().Where(t => t.GameInstanceId == realm && t.OwnerUserId == userId)
+            .Select(t => t.NextAt).ToListAsync();
+        bool due = rows.Any(n => n <= now);
+        int held = rows.Count;
+        if (!due)
+        {
+            // Held land with no row yet, or a row for land no longer held: only a bases realm's map is read for it.
+            if (world == null)
+            {
+                var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realm).Select(w => w.GameData).FirstOrDefaultAsync();
+                if (map == null || (rows.Count == 0 && !WorldRegionBlob.IsBasesText(map))) return false;
+                world = JsonNode.Parse(map);
+            }
+            held = TendedOf(WorldRegionBlob.ReadAllRegions(world), userId).Count;
+            due = rows.Count != held;
+        }
+        if (!due && held > 0)
+        {
+            var kingdom = await _context.KingdomTendings.AsNoTracking().FirstOrDefaultAsync(k => k.GameInstanceId == realm && k.UserId == userId);
+            due = kingdom != null && ReadKingdom(kingdom.Arrivals)?.Untold.Count > 0;
+        }
+        if (!due && _guards != null) due = await AutoFightService.GuardsDueAsync(_context, realm, userId, now);
+        return due;
     }
 
     /// <summary>
@@ -133,12 +152,14 @@ public class RegionTendingService
 
     /// <summary>
     /// Settles one owner's land to <paramref name="now"/> on a map already held: their rows (made when missing, reset when another
-    /// season's or holder's), the kingdom's limit, the map's stamps. Saves nothing itself. Returns whether the map changed.
+    /// season's or holder's), the kingdom's limit, what broke at the walls, the map's stamps. The map is the caller's to save. Returns
+    /// whether it changed.
     /// </summary>
     public async Task<bool> SettleOwnerAsync(Guid realm, string ownerId, JsonNode world, DateTime now)
     {
         var regions = WorldRegionBlob.ReadAllRegions(world).ToDictionary(r => r.RegionId);
-        var tended = TendedOf(world, ownerId);
+        // The very objects the whole replay goes by: what breaks in one region counts for the next strike anywhere.
+        var tended = TendedOf(regions.Values, ownerId);
         var tendedIds = tended.Select(t => t.RegionId).ToList();
         // Their rows, and any row (an older holder's an ending missed) on land they now tend: one row per region, reset below.
         var rows = await _context.RegionTendings
@@ -166,6 +187,9 @@ public class RegionTendingService
         }
 
         var inUse = await InUseAsync(realm, ownerId, now);
+        var builds = await _context.RegionBuilds.Where(b => b.GameInstanceId == realm && tendedIds.Contains(b.RegionId))
+            .ToDictionaryAsync(b => b.RegionId, StringComparer.Ordinal);
+        var buildings = new Dictionary<string, RegionBuildDocument>(StringComparer.Ordinal);
         var list = new List<(RegionTending Row, TendedRegion Tended)>();
         foreach (var region in tended)
         {
@@ -181,6 +205,11 @@ public class RegionTendingService
             }
             var state = ReadState(row.State);
             if (state == null) continue; // written by a newer server: left alone
+            if (builds.TryGetValue(region.RegionId, out var build))
+            {
+                try { buildings[region.RegionId] = RegionBuildService.PiecesOn(region, build); }
+                catch (InvalidOperationException) { continue; } // and so is land whose buildings one wrote
+            }
             if (row.RegionSeed != region.Seed || row.OwnerUserId != ownerId)
             {
                 TroubleRules.Reset(state, now);
@@ -189,7 +218,8 @@ public class RegionTendingService
             }
             var layout = RegionGenerator.Generate(region);
             inUse.TryGetValue(region.RegionId, out var mine);
-            list.Add((row, new TendedRegion { Region = region, Layout = layout, State = state, InUse = mine ?? new List<string>() }));
+            list.Add((row, new TendedRegion { Region = region, Layout = layout, State = state, InUse = mine ?? new List<string>(),
+                Pieces = buildings.GetValueOrDefault(region.RegionId)?.Pieces ?? new List<BuiltPiece>() }));
         }
 
         // A kingdom a newer server wrote is settled against nothing and never written back.
@@ -199,21 +229,68 @@ public class RegionTendingService
         var onlineFrom = kingdom.OnlineSince ?? kingdom.LastSeenAt ?? DateTime.MinValue;
         // Trouble and the companies that guard against it, in one order of time (§8).
         var timeline = new TroubleTimeline(realm.ToString(), list.Select(l => l.Tended).ToList(), arrivals.Recent, onlineFrom, onlineUntil, now,
-            Math.Max(1, _options.KingdomPerHour), Math.Max(1, _options.KingdomPerHourAway));
+            Math.Max(1, _options.KingdomPerHour), Math.Max(1, _options.KingdomPerHourAway), arrivals.BrokenAway, regions.Values);
         AutoFightService.GuardDay? played = null;
         var came = new List<(TendedRegion Region, TroubleStanding Trouble)>();
+        var strikes = new List<TroubleEvent>();
         if (_guards != null && WorldRegionBlob.IsBasesWorld(world))
         {
             played = await _guards.PlayGuardsAsync(realm, ownerId, world, regions.Values.ToList(), list.Select(l => l.Tended), timeline, now, kingdom);
             came = played.Came;
+            strikes = played.Strikes;
             mapChanged |= played.StampsChanged;
         }
         else
         {
-            while (timeline.Advance(now) is { } arrival) came.Add((arrival.Region, arrival.Trouble));
+            while (timeline.Advance(now) is { } moment)
+                if (moment.Strike == null) came.Add((moment.Region, moment.Trouble));
+                else strikes.Add(moment);
         }
+        // Back since: what broke in the absence before is done with, now the replay has gone past it.
+        if (now >= onlineFrom) arrivals.BrokenAway.RemoveAll(t => t < onlineFrom.Ticks);
+
+        // What happened while they were away goes into the one report (§4.1).
+        bool Away(DateTime at) => at < onlineFrom || at >= onlineUntil;
         foreach (var (region, trouble) in came)
-            if (trouble.CameAt < onlineFrom || trouble.CameAt >= onlineUntil) arrivals.Untold.Add(new Untold { RegionId = region.Region.RegionId, Id = trouble.Id });
+            if (Away(trouble.CameAt)) arrivals.Tell(region.Region.RegionId, trouble.Id);
+        var wallPay = new List<AutoFightService.WallPay>();
+        foreach (var moment in strikes)
+        {
+            bool away = Away(moment.At);
+            if (away) arrivals.Tell(moment.Region.Region.RegionId, moment.Trouble.Id);
+            if (moment.Strike.Stopped)
+            {
+                var pay = kingdom.IsPaidAt(moment.At) ? _guards?.RollWallPay(moment.Region, moment.Trouble) : null;
+                if (pay != null) wallPay.Add(pay);
+                if (!away) continue;
+                arrivals.Walls++;
+                arrivals.Gold += pay?.Gold ?? 0;
+                arrivals.Goods += pay?.Goods.Sum(g => (long)g.Quantity) ?? 0;
+            }
+            else if (moment.Strike.Broke != null && away)
+                arrivals.Broken.Add(new Breakage { RegionId = moment.Region.Region.RegionId, Kind = (int)moment.Strike.Broke.Kind });
+        }
+        foreach (var beaten in played?.Beaten ?? new())
+        {
+            if (!Away(beaten.At)) continue;
+            arrivals.Tell(beaten.RegionId, beaten.Trouble.Id);
+            arrivals.Beaten[beaten.Company] = arrivals.Beaten.GetValueOrDefault(beaten.Company) + 1;
+        }
+
+        // What broke is written on the land and on the map together.
+        foreach (var land in strikes.Where(s => s.Strike.Broke != null).Select(s => s.Region).Distinct())
+        {
+            var region = land.Region;
+            var row = builds[region.RegionId];
+            row.Document = buildings[region.RegionId].Write();
+            row.UpdatedAt = now;
+            TroubleStrikes.Restamp(region, land.Pieces, now);
+            if (WorldRegionBlob.FindRegion(world, region.RegionId) is not { } node) continue;
+            WorldRegionBlob.SetBuilt(node, region.Built, region.Toughened);
+            WorldRegionBlob.SetWorks(node, region.Works);
+            WorldRegionBlob.SetHalls(node, region.Halls);
+            mapChanged = true;
+        }
 
         foreach (var (row, t) in list)
         {
@@ -235,7 +312,8 @@ public class RegionTendingService
         }
         if (_letters != null && played != null)
         {
-            foreach (var above in played.Above.Where(a => list.Any(l => l.Tended.State.Troubles.Contains(a.Trouble))))
+            // One that came while they were away is in the report.
+            foreach (var above in played.Above.Where(a => !Away(a.Trouble.CameAt) && list.Any(l => l.Tended.State.Troubles.Contains(a.Trouble))))
                 if (await _letters.AddAsync(realm, ownerId, LetterKind.TroubleAbove, above.Trouble.CameAt,
                         $"trouble:above:{above.RegionId}:{above.Trouble.Id}:{above.Trouble.ArrivesAtUtcTicks}", above.Trouble.SiteId,
                         $"{(int)above.Trouble.Kind}:{above.Trouble.Level}:{above.Level}:{above.Company}", above.RegionId) is { } told)
@@ -245,24 +323,48 @@ public class RegionTendingService
         {
             var standing = list.SelectMany(l => l.Tended.State.Troubles.Select(t => (l.Tended.Region, Trouble: t)))
                 .Where(x => arrivals.Untold.Any(u => u.RegionId == x.Region.RegionId && u.Id == x.Trouble.Id)).ToList();
-            int cameCount = arrivals.Untold.Count;
-            var key = $"trouble:return:{kingdom.ReportedUpTo.Ticks}";
-            arrivals.Untold.Clear();
-            kingdom.ReportedUpTo = now;
-            if (_letters != null && standing.Count > 0)
+            var report = new TroubleReport
             {
-                var first = standing[0];
-                var detail = $"{cameCount}:{standing.Count}:" + string.Join("|", standing.Take(5).Select(s =>
-                    s.Region.RegionId + "," + (int)s.Trouble.Kind + "," + s.Trouble.SiteId));
-                // Written with the settle, or not at all; shown to the player once that is committed.
-                var letter = await _letters.AddAsync(realm, ownerId, LetterKind.TroubleCame, now, key, first.Trouble.SiteId, detail, first.Region.RegionId);
-                if (letter != null) Deliver(new[] { letter });
-            }
+                Came = arrivals.Untold.Count, AtTheWalls = arrivals.Walls, Standing = standing.Count, Gold = arrivals.Gold, Goods = arrivals.Goods,
+                Beaten = arrivals.Beaten.OrderByDescending(b => b.Value).ThenBy(b => b.Key, StringComparer.Ordinal).Select(b => (b.Key, b.Value)).ToList(),
+                Broken = arrivals.Broken.Select(b => (b.RegionId, (BuildKind)b.Kind)).ToList(),
+                Places = standing.Select(s => (s.Trouble.Kind, s.Trouble.SiteId)).ToList(),
+            };
+            var where = standing.Select(s => s.Region.RegionId).Concat(arrivals.Broken.Select(b => b.RegionId)).Concat(arrivals.Untold.Select(u => u.RegionId)).First();
+            var key = $"trouble:return:{kingdom.ReportedUpTo.Ticks}";
+            arrivals.Told();
+            kingdom.ReportedUpTo = now;
+            // Written with the settle, or not at all; shown to the player once that is committed.
+            if (_letters != null && await _letters.AddAsync(realm, ownerId, LetterKind.TroubleReport, now, key,
+                    standing.Select(s => s.Trouble.SiteId).FirstOrDefault(), report.Write(), where) is { } letter)
+                Deliver(new[] { letter });
         }
+        // Something broke while they were there: told at once, each by itself.
+        if (_letters != null)
+            foreach (var moment in strikes.Where(s => s.Strike.Broke != null && !Away(s.At)))
+            {
+                var (land, trouble) = (moment.Region.Region.RegionId, moment.Trouble);
+                var report = new TroubleReport { Watched = true, Came = 1 };
+                report.Broken.Add((land, moment.Strike.Broke.Kind));
+                if (moment.Region.State.Troubles.Contains(trouble))
+                {
+                    report.Standing = 1;
+                    report.Places.Add((trouble.Kind, trouble.SiteId));
+                }
+                if (await _letters.AddAsync(realm, ownerId, LetterKind.TroubleReport, moment.At, $"trouble:broke:{land}:{trouble.Id}:{trouble.ArrivesAtUtcTicks}",
+                        trouble.SiteId, report.Write(), land) is { } told)
+                    Deliver(new[] { told });
+            }
         if (read != null)
         {
             kingdom.Arrivals = WriteKingdom(arrivals);
             kingdom.UpdatedAt = now;
+        }
+        // All of it is down before anything is paid: a grant that loses a race reads its rows again.
+        if (wallPay.Count > 0)
+        {
+            await _context.SaveChangesAsync();
+            await _guards!.PayWallsAsync(realm, ownerId, wallPay);
         }
         // What land earns changes with who keeps it (a steward gone or come): everyone is paid to now and rated again by the map as it is.
         if (played?.StampsChanged == true && _seasons != null) await _seasons.SettleAllAsync(realm, world, now);
@@ -314,7 +416,12 @@ public class RegionTendingService
                 kingdom.Arrivals = WriteKingdom(doc);
                 break;
             case "settle":
-                foreach (var t in state.Troubles) t.ArrivesAtUtcTicks = Math.Min(t.ArrivesAtUtcTicks, now.Ticks);
+                foreach (var t in state.Troubles.Where(t => !t.Judged))
+                {
+                    t.ArrivesAtUtcTicks = Math.Min(t.ArrivesAtUtcTicks, now.Ticks);
+                    t.MetUntilUtcTicks = Math.Min(t.MetUntilUtcTicks, now.Ticks);
+                    t.GuardUntilUtcTicks = Math.Min(t.GuardUntilUtcTicks, now.Ticks);
+                }
                 break;
             case "fill":
                 state.Unrest = new UnrestAnchor { Value = TroubleRules.Full, AtUtcTicks = now.Ticks };
@@ -344,13 +451,31 @@ public class RegionTendingService
         await SettleOwnerAsync(realm, userId, world, now);
         var row = _context.RegionTendings.Local.FirstOrDefault(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId);
         var state = row == null ? null : ReadState(row.State);
-        var trouble = state?.Troubles.FirstOrDefault(t => t.SiteId == siteId && t.ArrivesAtUtcTicks <= runStartedAt.Ticks);
+        var trouble = state?.Troubles.FirstOrDefault(t => t.SiteId == siteId && t.SettlesAtUtcTicks <= runStartedAt.Ticks);
         if (row == null || state == null || trouble == null) return null;
         TroubleRules.Clear(state, trouble.Id, now);
         row.State = WriteState(state);
         row.NextAt = TroubleRules.NextAt(state, now);
         if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
         return trouble;
+    }
+
+    /// <summary>
+    /// Changes one trouble of the owner's (met, let go, beaten on the road), in its row and on the map given, under the realm's lock. The land
+    /// is settled already. Saves nothing itself. False when its row doesn't have it, and nothing changed.
+    /// </summary>
+    public async Task<bool> ChangeTroubleAsync(Guid realm, string userId, JsonNode world, string regionId, int troubleId, DateTime now,
+        Action<TendingState, TroubleStanding> change)
+    {
+        var row = _context.RegionTendings.Local.FirstOrDefault(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId)
+                  ?? await _context.RegionTendings.FirstOrDefaultAsync(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId);
+        var state = row == null ? null : ReadState(row.State);
+        if (row == null || state?.Troubles.FirstOrDefault(t => t.Id == troubleId) is not { } trouble) return false;
+        change(state, trouble);
+        row.State = WriteState(state);
+        row.NextAt = TroubleRules.NextAt(state, now);
+        if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
+        return true;
     }
 
     // -----------------------------------------------------------------
@@ -439,9 +564,8 @@ public class RegionTendingService
     // -----------------------------------------------------------------
 
     /// <summary>The regions of the map trouble comes to for this owner.</summary>
-    private static List<WorldRegionData> TendedOf(JsonNode? world, string ownerId) =>
-        WorldRegionBlob.ReadAllRegions(world)
-            .Where(r => r.OwnerUserId == ownerId && WorldRuleSets.IsBases(r) && TroubleRules.IsTended(r, RegionGenerator.Generate(r)))
+    private static List<WorldRegionData> TendedOf(IEnumerable<WorldRegionData> regions, string ownerId) =>
+        regions.Where(r => r.OwnerUserId == ownerId && WorldRuleSets.IsBases(r) && TroubleRules.IsTended(r, RegionGenerator.Generate(r)))
             .ToList();
 
     /// <summary>The owner's places held otherwise, by region: their hunts (offered or open) and places they cleared within the lockout.</summary>
@@ -485,14 +609,20 @@ public class RegionTendingService
     {
         if ((a?.Count ?? 0) != b.Count) return false;
         if (a == null) return true;
-        return a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.SiteId == p.Second.SiteId && p.First.ArrivesAtUtcTicks == p.Second.ArrivesAtUtcTicks);
+        return a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.SiteId == p.Second.SiteId && p.First.ArrivesAtUtcTicks == p.Second.ArrivesAtUtcTicks
+            && p.First.Judged == p.Second.Judged && p.First.MetUntilUtcTicks == p.Second.MetUntilUtcTicks && p.First.GuardUntilUtcTicks == p.Second.GuardUntilUtcTicks
+            && p.First.Target == p.Second.Target && p.First.TargetId == p.Second.TargetId);
     }
 
     // -----------------------------------------------------------------
     // The documents
     // -----------------------------------------------------------------
 
-    private const int StateVersion = 1;
+    /// <summary>2: what trouble marches on, its holds, and whether it has been judged (B8a).</summary>
+    private const int StateVersion = 2;
+
+    /// <summary>The kingdom's document counts for itself. 2: what its one report tells (B8a); a 1 is read as it is.</summary>
+    private const int KingdomVersion = 2;
     private static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
 
     private sealed class StateDocument
@@ -519,6 +649,9 @@ public class RegionTendingService
             if (doc.v > StateVersion) return null;
             doc.s.Troubles ??= new List<TroubleStanding>();
             doc.s.Unrest ??= new UnrestAnchor();
+            // Settled before trouble was ever judged: it stands, and broke nothing. One still on the march is given something to march on.
+            if (doc.v < 2)
+                foreach (var t in doc.s.Troubles.Where(t => t.ArrivesAtUtcTicks <= doc.s.SettledToUtcTicks)) t.Judged = true;
             return doc.s;
         }
         catch (JsonException)
@@ -536,9 +669,40 @@ public class RegionTendingService
         public int Id { get; set; }
     }
 
+    internal sealed class Breakage
+    {
+        public string RegionId { get; set; } = string.Empty;
+        public int Kind { get; set; }
+    }
+
     internal sealed class KingdomDocument
     {
-        public int v { get; set; } = StateVersion;
+        public int v { get; set; } = KingdomVersion;
+
+        /// <summary>When pieces broke in the absence under way (<see cref="TroubleStrikes.MostBroken"/>).</summary>
+        public List<long> BrokenAway { get; set; } = new();
+
+        // What the next report tells, besides the troubles themselves (Untold).
+        public int Walls { get; set; }
+        public long Gold { get; set; }
+        public long Goods { get; set; }
+        public Dictionary<string, int> Beaten { get; set; } = new();
+        public List<Breakage> Broken { get; set; } = new();
+
+        public void Tell(string regionId, int troubleId)
+        {
+            if (!Untold.Any(u => u.RegionId == regionId && u.Id == troubleId)) Untold.Add(new Untold { RegionId = regionId, Id = troubleId });
+        }
+
+        /// <summary>The report has gone out.</summary>
+        public void Told()
+        {
+            Untold.Clear();
+            Walls = 0;
+            Gold = Goods = 0;
+            Beaten.Clear();
+            Broken.Clear();
+        }
         public List<long> Recent { get; set; } = new();
         public List<Untold> Untold { get; set; } = new();
     }
@@ -546,11 +710,13 @@ public class RegionTendingService
     /// <summary>The kingdom's document, empty for a missing or older one; null for one a newer server wrote, which is left alone.</summary>
     internal static KingdomDocument? ReadKingdom(string json)
     {
-        if (VersionOf(json) > StateVersion) return null;
+        int version = VersionOf(json);
+        if (version > KingdomVersion) return null;
         try
         {
             var doc = JsonSerializer.Deserialize<KingdomDocument>(string.IsNullOrWhiteSpace(json) ? "{}" : json);
-            if (doc == null || doc.v != StateVersion) return new KingdomDocument();
+            if (doc == null || version == 0) return new KingdomDocument();
+            doc.v = KingdomVersion;
             return doc;
         }
         catch (JsonException)

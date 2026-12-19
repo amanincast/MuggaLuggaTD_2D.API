@@ -22,6 +22,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public int Level = 1;
 
         public long LevelFromUtcTicks;
+
+        /// <summary>When it was broken; 0 while whole. Its workers are paid up to then, and again from its mending.</summary>
+        public long BrokenAtUtcTicks;
     }
 
     /// <summary>
@@ -160,7 +163,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static List<FoundedWork> WorksOf(string regionId, IEnumerable<BuiltPiece> pieces) =>
             (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => IsWork(p.Kind)).OrderBy(p => p.Id).Select(p => new FoundedWork
             {
-                Id = SiteIdOf(regionId, p), Kind = p.Kind, X = p.X, Y = p.Y, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks
+                Id = SiteIdOf(regionId, p), Kind = p.Kind, X = p.X, Y = p.Y, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks,
+                BrokenAtUtcTicks = p.BrokenAtUtcTicks
             }).ToList();
 
         public static FoundedWork Find(WorldRegionData region, string siteId) =>

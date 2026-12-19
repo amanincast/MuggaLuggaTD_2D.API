@@ -514,6 +514,10 @@ namespace MuggaLuggaTD.Shared
         //   SeasonDeed.SovereignHurt, LetterKind.SovereignWoke and SovereignFell.
         // 2.52.0 - The long road's chapters IX and X (R7, next-direction #30): the player's road in the Riftborn's world, then the Sovereign.
         //   Chapter VIII may be passed over: RoadRules.Current and Finished go on without it, and Closed says whether a chapter is itself done.
-        public const string Version = "2.52.0";
+        // 2.53.0 - Trouble against what you built (bases B8a, next-direction #41): TroubleStrikes. A trouble marches on a work, a hall
+        //   or the Keep (its own dice: the place and kind roll as before), is weighed there against the defence rating, and is killed or breaks
+        //   what it came for; TroubleStanding's target, hold and Judged; SettlesAt in place of ArrivesAt; FoundedWork.BrokenAtUtcTicks;
+        //   trouble met on the road (TroubleRoad); LetterKind.TroubleReport. Every other realm is unchanged.
+        public const string Version = "2.53.0";
     }
 }

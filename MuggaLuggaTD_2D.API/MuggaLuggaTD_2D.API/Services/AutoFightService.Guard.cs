@@ -21,6 +21,18 @@ public partial class AutoFightService
     {
         public List<(TendedRegion Region, TroubleStanding Trouble)> Came { get; } = new();
 
+        /// <summary>What got to the walls, and how it fared there.</summary>
+        public List<TroubleEvent> Strikes { get; } = new();
+
+        /// <summary>Trouble a guard beat, on the road or where it had settled.</summary>
+        public List<(string RegionId, TroubleStanding Trouble, string Company, DateTime At)> Beaten { get; } = new();
+
+        internal void Note(TroubleEvent moment)
+        {
+            if (moment.Strike == null) Came.Add((moment.Region, moment.Trouble));
+            else Strikes.Add(moment);
+        }
+
         /// <summary>Trouble that came to guarded land and is too strong for its guard.</summary>
         public List<(string RegionId, TroubleStanding Trouble, string Company, int Level)> Above { get; } = new();
 
@@ -84,7 +96,7 @@ public partial class AutoFightService
 
         if (result.Guards.Count == 0)
         {
-            while (timeline.Advance(now) is { } only) result.Came.Add((only.Region, only.Trouble));
+            while (timeline.Advance(now) is { } only) result.Note(only);
             result.StampsChanged = StampGuards(world, regions, userId, result);
             return result;
         }
@@ -152,10 +164,11 @@ public partial class AutoFightService
                 .OrderBy(p => p.AutoStepEndsAt).ThenBy(p => p.Id).FirstOrDefault();
             var until = next == null ? now : next.AutoStepEndsAt!.Value < floor ? floor : next.AutoStepEndsAt.Value;
 
-            if (timeline.Advance(until) is { } arrival)
+            // At one moment a guard's step ends first: a fight won as the march ends is won (TroubleTimeline).
+            if (timeline.Advance(until, upTo: next != null) is { } moment)
             {
-                watch.Result.Came.Add((arrival.Region, arrival.Trouble));
-                Called(watch, arrival.Region.Region.RegionId, arrival.Trouble, arrival.At);
+                watch.Result.Note(moment);
+                if (moment.Strike == null) Called(watch, moment.Region.Region.RegionId, moment.Trouble, moment.At);
                 continue;
             }
             if (next == null) return;
@@ -163,7 +176,7 @@ public partial class AutoFightService
             if (!IsStep(next.AutoStatus)) DecideGuard(next, watch, until);
         }
         // Never reached; the timeline is still owed its end.
-        while (timeline.Advance(now) is { } rest) watch.Result.Came.Add((rest.Region, rest.Trouble));
+        while (timeline.Advance(now) is { } rest) watch.Result.Note(rest);
     }
 
     /// <summary>Trouble has come: a company walking that land's roads and up to it goes at once. Its guard not being up to it is told.</summary>
@@ -275,10 +288,14 @@ public partial class AutoFightService
         && !(watch.Tended.TryGetValue(regionId, out var land) && land.State.Troubles.Any(x => x.SiteId == siteId))
         && !watch.Guards.Any(o => o != party && o.AutoTargetSiteId == siteId && o.AutoStatus is AutoStatus.Walking or AutoStatus.Fighting);
 
-    /// <summary>A fight the player has begun against this trouble holds it for them, once, for <see cref="GuardRules.PlayerHolds"/>.</summary>
+    /// <summary>
+    /// A fight the player has begun against this trouble holds it for them, once, for <see cref="GuardRules.PlayerHolds"/>: on the road
+    /// (<see cref="TroubleRoad"/>), or where it settled.
+    /// </summary>
     private static bool PlayerHolds(Watch watch, TroubleStanding trouble, DateTime at)
     {
-        var fights = watch.PlayerFights.Where(f => f.SiteId == trouble.SiteId && f.At.Ticks >= trouble.ArrivesAtUtcTicks).Select(f => f.At).ToList();
+        if (trouble.IsHeldByPlayer(at)) return true;
+        var fights = watch.PlayerFights.Where(f => f.SiteId == trouble.SiteId && f.At.Ticks >= trouble.SettlesAtUtcTicks).Select(f => f.At).ToList();
         return fights.Count > 0 && fights.Min() <= at && at < fights.Min() + GuardRules.PlayerHolds;
     }
 
@@ -291,10 +308,22 @@ public partial class AutoFightService
     {
         party.AutoTargetSiteId = site.SiteId;
         var road = RoadTo(party, watch.Day, site, t)!;
-        if (road.Duration <= TimeSpan.Zero) BeginFight(party, watch.Day, site, t);
+        if (road.Duration <= TimeSpan.Zero)
+        {
+            BeginFight(party, watch.Day, site, t);
+            HoldTrouble(party, watch);
+        }
         else StartWalk(party, watch.Day, site, road, t);
         // Once it is under way, as a settle that begins here finds it.
         Reserve(watch, party, true);
+    }
+
+    /// <summary>A trouble a guard has begun to fight on the road goes no further until the fight ends.</summary>
+    private static void HoldTrouble(PlayerParty party, Watch watch)
+    {
+        if (party.AutoTargetTroubleId is not { } id || party.AutoStepEndsAt is not { } ends) return;
+        if (!watch.Tended.TryGetValue(SiteSpec.RegionIdOf(party.AutoTargetSiteId) ?? "", out var land)) return;
+        if (land.State.Troubles.FirstOrDefault(x => x.Id == id) is { Judged: false } trouble) trouble.GuardUntilUtcTicks = ends.Ticks;
     }
 
     /// <summary>
@@ -333,6 +362,7 @@ public partial class AutoFightService
                 if (party.AutoGuardSince != null && FindSite(day, party.AutoTargetSiteId) is { IsFightable: true } site && WorthFighting(party, watch, site, at))
                 {
                     BeginFight(party, day, site, at);
+                    HoldTrouble(party, watch);
                     Reserve(watch, party, true);
                 }
                 break;
@@ -364,7 +394,9 @@ public partial class AutoFightService
         {
             var land = watch.Tended[regionId];
             var trouble = land.State.Troubles.First(x => x.Id == id);
-            if (SettleFight(party, watch.Day, site, trouble.Level, at, trouble.Kind)) TroubleRules.Clear(land.State, id, at);
+            if (!SettleFight(party, watch.Day, site, trouble.Level, at, trouble.Kind)) return;
+            TroubleRules.Clear(land.State, id, at);
+            watch.Result.Beaten.Add((regionId, trouble, party.Name, at));
             return;
         }
         int level = GuardRules.HuntLevel(LevelOf(party, watch.Day), site.Level) ?? HuntRules.LevelOf(site.Level, HuntDifficulty.Easy);
@@ -412,7 +444,9 @@ public partial class AutoFightService
             .Where(p => p.GameInstanceId == realm && p.UserId == userId && p.AutoMode && p.AutoOrder == AutoOrder.Guard).Select(p => p.Id).ToListAsync();
         if (guards.Count == 0) return written;
         var reports = await _context.AutoFightReports.AsNoTracking()
-            .Where(r => r.GameInstanceId == realm && r.UserId == userId && r.At > from && r.At <= until && guards.Contains(r.PartyId)).ToListAsync();
+            .Where(r => r.GameInstanceId == realm && r.UserId == userId && r.At > from && r.At <= until && guards.Contains(r.PartyId)
+                // Its fights with trouble are in the trouble report (§4.1, "one report").
+                && r.Trouble == null).ToListAsync();
         foreach (var company in reports.GroupBy(r => r.PartyId))
         {
             var last = company.Max(r => r.At);

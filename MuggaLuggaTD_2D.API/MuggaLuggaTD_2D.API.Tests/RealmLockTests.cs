@@ -391,11 +391,46 @@ public class RealmLockTests
         var content = new FakeGameContent();
         var items = new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance);
         var tavern = new TavernService(db, content, Wallet(db), Gold(db), _log, NullLogger<TavernService>.Instance);
-        return new PveController(db, _hub, new WorldPveService(db, content, Wallet(db), Gold(db), tavern, NullLogger<WorldPveService>.Instance, items),
+        return new PveController(db, _hub, new WorldPveService(db, content, Wallet(db), Gold(db), tavern, NullLogger<WorldPveService>.Instance, items,
+                tending: new RegionTendingService(db)),
             Seasons(db), _log, null!, null!)
         {
             ControllerContext = AsPlayer(),
         };
+    }
+
+    /// <summary>
+    /// A fight begun while the player's land is due to be settled (trouble, a guard's step): the settle takes the realm's lock, which can't be
+    /// taken inside the player's turn to begin. It failed on every such begin from B3d (#39) to B8a (#41).
+    /// </summary>
+    [PostgresFact]
+    public async Task AFightIsBegun_ThoughTheLandIsDueToBeSettled()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm;
+        await using (var seed = scratch.Context())
+        {
+            realm = await RealmAsync(seed);
+            var mine = TestWorld.OwnedBy(Player, "r0", tier: 2);
+            mine.Hex = new HexCoord(4, 0);
+            mine.RuleSet = WorldRuleSets.Bases;
+            mine.ClaimedAtUtcTicks = 0;
+            await RealmLock.RunAsync(seed, realm, async held =>
+            {
+                var regions = WorldRegionBlob.GetRegions(await held.LoadMapAsync())!;
+                regions.Clear();
+                regions.Add(WorldRegionBlob.GetRegions(TestWorld.Blob(mine))![0]!.DeepClone());
+                await held.SaveMapAsync(null);
+            });
+        }
+        await using (var db = scratch.Context())
+        {
+            // No row yet for land they hold: it is due.
+            var answer = await Pve(db).Begin(realm, new PveBeginRequest("r0:1", SharedContract.Version));
+            Assert.IsNotType<OkObjectResult>(answer.Result);   // no company named: refused in words, not thrown
+        }
+        await using var check = scratch.Context();
+        Assert.Equal("r0", (await check.RegionTendings.SingleAsync()).RegionId);
     }
 
     [PostgresFact]

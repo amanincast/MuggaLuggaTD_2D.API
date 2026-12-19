@@ -294,7 +294,7 @@ public class TroubleTests : IDisposable
         Assert.NotNull(region.Troubles);
         Assert.Single(region.Troubles!);   // away: one in two and a half hours
         Assert.NotNull(region.Unrest);
-        Assert.Contains("\"v\":1", (await _db.RegionTendings.SingleAsync()).State);
+        Assert.Contains("\"v\":2", (await _db.RegionTendings.SingleAsync()).State);
     }
 
     [Fact]
@@ -313,12 +313,12 @@ public class TroubleTests : IDisposable
 
         // Its kingdom too: a newer document, even one this server can't read, is never written back.
         var kingdom = await _db.KingdomTendings.SingleAsync();
-        kingdom.Arrivals = "{\"v\":2,\"Recent\":\"a new shape\"}";
+        kingdom.Arrivals = "{\"v\":3,\"Recent\":\"a new shape\"}";
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
         _now = _now.AddHours(5);
         await SettleAsync();
-        Assert.Equal("{\"v\":2,\"Recent\":\"a new shape\"}", (await _db.KingdomTendings.SingleAsync()).Arrivals);
+        Assert.Equal("{\"v\":3,\"Recent\":\"a new shape\"}", (await _db.KingdomTendings.SingleAsync()).Arrivals);
     }
 
     [Fact]
@@ -422,8 +422,9 @@ public class TroubleTests : IDisposable
         _db.ChangeTracker.Clear();
         await SettleAsync();
         var letter = await _db.Letters.SingleAsync();
-        Assert.Equal(nameof(LetterKind.TroubleCame), letter.Kind);
-        Assert.StartsWith("1:1:r1,", letter.Detail);
+        Assert.Equal(nameof(LetterKind.TroubleReport), letter.Kind);
+        var report = TroubleReport.Read(letter.Detail)!;
+        Assert.Equal((1, 1, 0), (report.Came, report.Standing, report.AtTheWalls));
 
         await SettleAsync();
         Assert.Single(await _db.Letters.ToListAsync());

@@ -50,7 +50,7 @@ public record HallStampView(BuildKind Kind, StudySubject Subject, int Focus, int
 }
 
 /// <summary>A founded work as the map carries it (<see cref="FoundedWork"/>, whose fields the API's JSON would not write).</summary>
-public record FoundedWorkView(string Id, BuildKind Kind, int X, int Y, int Level, long LevelFromUtcTicks)
+public record FoundedWorkView(string Id, BuildKind Kind, int X, int Y, int Level, long LevelFromUtcTicks, long BrokenAtUtcTicks)
 {
-    public static FoundedWorkView Of(FoundedWork w) => new(w.Id, w.Kind, w.X, w.Y, w.Level, w.LevelFromUtcTicks);
+    public static FoundedWorkView Of(FoundedWork w) => new(w.Id, w.Kind, w.X, w.Y, w.Level, w.LevelFromUtcTicks, w.BrokenAtUtcTicks);
 }

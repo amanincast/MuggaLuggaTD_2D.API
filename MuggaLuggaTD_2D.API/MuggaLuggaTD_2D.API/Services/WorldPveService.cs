@@ -159,9 +159,6 @@ public partial class WorldPveService
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, Guid.Empty);
 
-        // A guard may have seen to the trouble here already: its land is settled before the player is let in to fight it (bases B3d).
-        if (_tending != null) await _tending.SettleIfDueAsync(gameInstanceId, userId);
-
         var worldRow = await _context.WorldViewGameData
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
@@ -240,15 +237,7 @@ public partial class WorldPveService
         }
         else
         {
-            // What it drops, decided now (ClickUp 32): the fight shows these and the claim grants them.
-            var plan = PlanDrops(run, run.FightLevel.Value, resolved.Site.Tier, resolved.Site.Type);
-            // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
-            if (resolved.Site.Type == LocationType.Dungeon)
-            {
-                plan.AddRange(GlimmerRules.ForCave(resolved.Site.Tier,
-                    RunRewardCalculator.PlannedEnemies(resolved.Site.Tier, _content.RunTuning, resolved.Site.Type), Random.Shared));
-                StoreDrops(run, plan);
-            }
+            PlanSiteDrops(run, run.FightLevel.Value, resolved.Site);
         }
 
         _context.PveRuns.Add(run);
@@ -311,6 +300,7 @@ public partial class WorldPveService
         var fighters = MarchingArmy.ReadIds(run.FighterIdsJson);
         await AutoFightService.BloodyAsync(_context, gameInstanceId, userId, fighters, now);
         await _context.SaveChangesAsync();
+        if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
 
         var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied
@@ -432,6 +422,8 @@ public partial class WorldPveService
             return await ClaimHordeAsync(realm, gameInstanceId, userId, run, request);
         if (HordeRules.IsPackSiteId(run.LocationId))
             return await ClaimPackAsync(realm, gameInstanceId, userId, run, request);
+        if (TroubleRoad.IsSiteId(run.LocationId))
+            return await ClaimTroubleAsync(realm, gameInstanceId, userId, run, request);
 
         var world = await realm.LoadMapAsync();
         if (world == null)
@@ -1006,7 +998,7 @@ public partial class WorldPveService
         public int? Level => Hunt?.Level ?? Trouble?.Level;
 
         /// <summary>When it opened: the hunt taken, the trouble settled.</summary>
-        public DateTime? OpenedAt => Hunt?.OpenedAt ?? (Trouble == null ? null : new DateTime(Trouble.ArrivesAtUtcTicks, DateTimeKind.Utc));
+        public DateTime? OpenedAt => Hunt?.OpenedAt ?? (Trouble == null ? null : new DateTime(Trouble.SettlesAtUtcTicks, DateTimeKind.Utc));
     }
 
     /// <summary>The level a run under a hunt is fought at (bases B3b), for the client to spawn at; null for any other run.</summary>

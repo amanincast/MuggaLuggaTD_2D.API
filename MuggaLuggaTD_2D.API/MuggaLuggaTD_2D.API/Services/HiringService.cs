@@ -358,9 +358,9 @@ public class HiringService
                 goods.Select(g => new MaterialGrant { MaterialName = g.Key, Quantity = g.Value }).ToList(), "hiring-output");
     }
 
-    /// <summary>Works <paramref name="workers"/> up to <paramref name="until"/> and saves them; returns the goods each player is owed.</summary>
+    /// <summary>Works <paramref name="workers"/> up to <paramref name="asked"/> and saves them; returns the goods each player is owed.</summary>
     private async Task<Dictionary<string, Dictionary<string, int>>> WorkAsync(Guid gameInstanceId, List<HiredWorker> workers,
-        IReadOnlyList<WorldRegionData> regions, DateTime until, string? onlyUserId)
+        IReadOnlyList<WorldRegionData> regions, DateTime asked, string? onlyUserId)
     {
 
         var byId = regions.ToDictionary(r => r.RegionId ?? "", r => r);
@@ -398,8 +398,15 @@ public class HiringService
         var mentorsAt = workers.Where(w => w.PerkList.Contains(WorkerPerk.Mentor))
             .GroupBy(w => w.SiteId!).ToDictionary(g => g.Key, g => g.Select(w => w.Id).ToHashSet());
 
+        // Past the first trouble still to be judged nothing is certain: a work, or the workers' study, may have broken then (bases B8a).
+        // Those hours are paid once the land is settled.
+        var certain = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        DateTime CertainFor(string userId) => certain.TryGetValue(userId, out var known) ? known : certain[userId] =
+            regions.Where(r => r.Troubles != null && r.IsOwnedByPlayer(userId)).Select(r => TroubleStrikes.CertainUntil(r, asked)).DefaultIfEmpty(asked).Min();
+
         foreach (var worker in workers)
         {
+            var until = CertainFor(worker.UserId);
             if (until > worker.LastSettledAt)
             {
                 // Raiders harry the diggings of a region nobody patrols, now and then (auto-fight.md §7); an
@@ -410,6 +417,10 @@ public class HiringService
                 Func<long, bool>? harried = patrolled && invaded.Count == 0 ? null
                     : h => RiftRules.IsHarried(realm, regionId, h, patrolled, invaded);
                 byId.TryGetValue(regionId, out var siteRegion);
+                // At a broken work they earn up to the break and then wait for its mending, which settles them first.
+                long broken = WorksRules.IsWorkId(worker.SiteId) ? WorksRules.Find(siteRegion, worker.SiteId)?.BrokenAtUtcTicks ?? 0 : 0;
+                var settled = until;
+                if (broken > 0 && broken < until.Ticks) until = new DateTime(Math.Max(broken, worker.LastSettledAt.Ticks), DateTimeKind.Utc);
                 var sheet = worker.Sheet();
                 var fair = FairsIn(regionId);
                 string employer = worker.UserId;
@@ -451,7 +462,7 @@ public class HiringService
                 bool mentorBeside = mentorsAt.TryGetValue(worker.SiteId!, out var mentors) && mentors.Any(id => id != worker.Id);
                 int before = worker.Level;
                 worker.HoursWorked += (until - worker.LastSettledAt).TotalHours * WorkerLevelRules.ExperienceFactor(sheet, mentorBeside);
-                worker.LastSettledAt = until;
+                worker.LastSettledAt = settled;
                 if (RollUp(worker, season)) touched.Add(worker.SiteId);
                 if (worker.Level != before) touched.Add(worker.SiteId);
             }

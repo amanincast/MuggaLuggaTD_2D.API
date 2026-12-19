@@ -7,8 +7,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
     /// One replay of a kingdom's trouble (bases §8, "one timeline"), moved on a piece at a time so that what a guarding company does
-    /// between two arrivals counts for the next one. Strictly in order of time: of arrivals due at the same moment the one that has waited
-    /// longest comes first, then the lower region id. Moving on in any number of pieces gives what moving on at once gives.
+    /// between two arrivals counts for the next one. Strictly in order of time. At one moment, a guard's fight ends first (its caller moves
+    /// on with <c>upTo</c>), then what has got to the walls is judged, then new trouble comes: of arrivals due at the same moment the one that
+    /// has waited longest comes first, then the lower region id. Moving on in any number of pieces gives what moving on at once gives.
     /// <see cref="TroubleRules.Settle"/> is this, run to its end.
     /// </summary>
     public sealed class TroubleTimeline
@@ -16,6 +17,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private readonly string _realmId;
         private readonly List<TendedRegion> _live = new List<TendedRegion>();
         private readonly List<long> _arrivals;
+        private readonly List<long> _broken;
+        private readonly IReadOnlyCollection<WorldRegionData> _kingdom;
         private readonly TroubleRules.Online _online;
         private readonly int _capOnline, _capAway;
         private long _at = long.MinValue;
@@ -24,9 +27,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Takes the kingdom as it was left. Land no longer tended, or tended anew since, is reset; nothing is replayed from more than
         /// <see cref="TroubleRules.MostReplayed"/> before <paramref name="now"/>, the real one, however the replay is cut.
         /// </summary>
+        /// <param name="brokenAway">When pieces broke while the owner was away, for <see cref="TroubleStrikes.MostBroken"/>; updated.</param>
+        /// <param name="kingdom">The owner's regions, the very ones in <paramref name="regions"/> among them: a study broken in one is gone for all.</param>
         public TroubleTimeline(string realmId, IEnumerable<TendedRegion> regions, List<long> kingdomArrivals, DateTime onlineFrom,
-            DateTime onlineUntil, DateTime now, int capOnline = TroubleRules.KingdomPerHour, int capAway = TroubleRules.KingdomPerHourAway)
+            DateTime onlineUntil, DateTime now, int capOnline = TroubleRules.KingdomPerHour, int capAway = TroubleRules.KingdomPerHourAway,
+            List<long> brokenAway = null, IEnumerable<WorldRegionData> kingdom = null)
         {
+            _broken = brokenAway ?? new List<long>();
             _realmId = realmId;
             _arrivals = kingdomArrivals;
             _online = new TroubleRules.Online(onlineFrom, onlineUntil);
@@ -44,31 +51,44 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 if (s.SettledToUtcTicks < floor) s.SettledToUtcTicks = floor;
                 if (s.SettledToUtcTicks > now.Ticks) s.SettledToUtcTicks = now.Ticks;
                 _live.Add(r);
+                foreach (var t in s.Troubles.Where(t => !t.Judged && t.Target == TroubleTarget.None))
+                    TroubleStrikes.Aim(_realmId, r, t, new DateTime(s.SettledToUtcTicks, DateTimeKind.Utc));
             }
+            _kingdom = (kingdom ?? _live.Select(r => r.Region)).ToList();
         }
 
         /// <summary>
-        /// Moves on to the first trouble that comes at or before <paramref name="until"/> and returns it, or to
-        /// <paramref name="until"/> and returns null. Between calls a trouble may be cleared, as of the moment reached.
+        /// Moves on to the first trouble that comes or gets to the walls at or before <paramref name="until"/> and returns it, already
+        /// carried out, or to <paramref name="until"/> and returns null. Between calls a trouble may be cleared or held, as of the moment reached.
         /// </summary>
-        public (TendedRegion Region, TroubleStanding Trouble, DateTime At)? Advance(DateTime until)
+        /// <param name="upTo">Leaves what happens at <paramref name="until"/> itself for the next call: something of the caller's comes first.</param>
+        public TroubleEvent Advance(DateTime until, bool upTo = false)
         {
+            long last = upTo ? until.Ticks - 1 : until.Ticks;
             var waiting = new HashSet<TendedRegion>();
             while (true)
             {
+                TendedRegion struck = null;
+                TroubleStanding striker = null;
+                foreach (var r in _live)
+                    foreach (var t in r.State.Troubles)
+                        if (!t.Judged && t.SettlesAtUtcTicks <= last && (striker == null || t.SettlesAtUtcTicks < striker.SettlesAtUtcTicks))
+                            (struck, striker) = (r, t);
+
                 TendedRegion next = null;
                 long nextAt = long.MaxValue, nextSince = long.MaxValue;
                 foreach (var r in _live)
                 {
                     if (waiting.Contains(r)) continue;
                     long since = DueSince(r.State);
-                    if (since > until.Ticks) continue;
+                    if (since > last) continue;
                     long at = RoomAt(Math.Max(since, Math.Max(_at, r.State.SettledToUtcTicks)));
                     // Ties by when it fell due, then by region id (the list is in that order).
                     if (next != null && (at > nextAt || (at == nextAt && since >= nextSince))) continue;
                     next = r; nextAt = at; nextSince = since;
                 }
-                if (next == null || nextAt > until.Ticks) break;
+                if (striker != null && (next == null || striker.SettlesAtUtcTicks <= nextAt)) return Judge(struck, striker);
+                if (next == null || nextAt > last) break;
 
                 var came = new DateTime(nextAt, DateTimeKind.Utc);
                 _at = nextAt;
@@ -79,6 +99,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     waiting.Add(next);
                     continue;
                 }
+                TroubleStrikes.Aim(_realmId, next, trouble, came);
                 next.State.Troubles.Add(trouble);
                 next.State.Arrivals++;
                 next.State.Progress = 0;
@@ -86,7 +107,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 next.State.SettledToUtcTicks = nextAt;
                 _arrivals.RemoveAll(t => t <= nextAt - TroubleRules.CapWindow.Ticks);
                 _arrivals.Add(nextAt);
-                return (next, trouble, came);
+                return new TroubleEvent { Region = next, Trouble = trouble, At = came };
             }
 
             foreach (var s in _live.Select(r => r.State).Where(s => s.SettledToUtcTicks < until.Ticks))
@@ -105,6 +126,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
             _at = Math.Max(_at, until.Ticks);
             return null;
+        }
+
+        private TroubleEvent Judge(TendedRegion land, TroubleStanding trouble)
+        {
+            var at = new DateTime(trouble.SettlesAtUtcTicks, DateTimeKind.Utc);
+            _at = Math.Max(_at, at.Ticks);
+            bool watched = _online.Contains(at);
+            // Of this absence: before they came back, or after they left again.
+            int broken = _broken.Count(t => at < _online.From ? t < _online.From.Ticks : t >= _online.Until.Ticks);
+            var strike = TroubleStrikes.Strike(_realmId, land, trouble, _kingdom, at, watched || broken < TroubleStrikes.MostBroken);
+            if (strike.Broke != null && !watched) _broken.Add(at.Ticks);
+            return new TroubleEvent { Region = land, Trouble = trouble, At = at, Strike = strike };
         }
 
         /// <summary>When a region's next trouble fell due, or falls due.</summary>

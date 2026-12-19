@@ -341,6 +341,9 @@ public class GuardTests : IDisposable
         await RealmAsync(0, Land());
         await FoodAsync(0);
         await GuardAsync(await CompanyAsync());
+        // They are there as it comes: one that comes while they are away is in the one report (B8a).
+        await RegionTendingService.SeenAsync(_db, _realm, Player, _now);
+        _db.ChangeTracker.Clear();
         await ForceAsync("arrive");
         _now = _now.AddHours(1);
         await SettleAsync();
@@ -368,6 +371,8 @@ public class GuardTests : IDisposable
 
         // Nothing has been read since: beginning the fight is what finds the guard has been.
         _now = _now.AddMinutes(45);
+        await Pve.SettleLandAsync(_realm, Player);
+        _db.ChangeTracker.Clear();
         var (outcome, _) = await Pve.BeginAsync(_realm, Player, new PveBeginRequest(trouble.SiteId, SharedContract.Version, null, mine.Id));
         Assert.False(outcome.Succeeded);
         Assert.Contains(await ReportsAsync(), r => r.Trouble == trouble.Kind && r.Won);

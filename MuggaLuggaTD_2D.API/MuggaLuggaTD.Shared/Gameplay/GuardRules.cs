@@ -68,8 +68,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 .Where(t => CanTake(companyLevel, t) && t.CameAt <= now)
                 .Select(t => (Trouble: t, Road: road(t.SiteId)))
                 .Where(t => t.Road != null).ToList();
-            return can.OrderBy(t => now + t.Road.Value < t.Trouble.CameAt + TroubleRules.MarchTime ? 0 : 1)
-                .ThenBy(t => now + t.Road.Value < t.Trouble.CameAt + TroubleRules.MarchTime ? t.Trouble.ArrivesAtUtcTicks : t.Road.Value.Ticks)
+            return can.OrderBy(t => (now + t.Road.Value).Ticks < t.Trouble.SettlesAtUtcTicks ? 0 : 1)
+                .ThenBy(t => (now + t.Road.Value).Ticks < t.Trouble.SettlesAtUtcTicks ? t.Trouble.SettlesAtUtcTicks : t.Road.Value.Ticks)
                 .ThenBy(t => t.Trouble.Id)
                 .Select(t => t.Trouble).FirstOrDefault();
         }
