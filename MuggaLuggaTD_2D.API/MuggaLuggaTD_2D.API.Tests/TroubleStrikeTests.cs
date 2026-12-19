@@ -622,6 +622,32 @@ public class TroubleStrikeTests : IDisposable
     }
 
     [Fact]
+    public async Task AFactionsRaidBeatenOnTheRoad_ChargesTheFaction()
+    {
+        _now = DateTime.UtcNow.AddMinutes(-25);
+        await RealmAsync(Piece(1, BuildKind.Farm));
+        _db.FactionStates.Add(new FactionState { GameInstanceId = _realm, Faction = FactionId.Grimjaw, Strength = 1000, SettledAtUtc = _now });
+        await _db.SaveChangesAsync();
+        await RealmLock.RunAsync(_db, _realm, async realm =>
+        {
+            var world = await realm.LoadMapAsync();
+            Assert.True(await Tending.SendRaidAsync(_realm, Player, world!, "r1", new RaidOrder { Faction = FactionId.Grimjaw, From = -1, Share = 1, March = 400 }));
+            await realm.SaveMapAsync(null);
+            return 0;
+        });
+        _db.ChangeTracker.Clear();
+        var trouble = (await RegionAsync()).Troubles.Single(t => t.Faction == FactionId.Grimjaw);
+        _now = _now.AddMinutes(18);
+        var (begun, run) = await MeetAsync(trouble, await CompanyAsync());
+        Assert.True(begun.Succeeded, begun.Message);
+        await LaterAsync(TimeSpan.FromMinutes(5));
+        Assert.Null((await _db.FactionStates.AsNoTracking().SingleAsync()).BloodiedUntilUtc);
+        var (won, _) = await ClaimAsync(run);
+        Assert.True(won.Succeeded, won.Message);
+        Assert.NotNull((await _db.FactionStates.AsNoTracking().SingleAsync()).BloodiedUntilUtc);
+    }
+
+    [Fact]
     public async Task GivenUp_ItGoesOnToWhatItCameFor_BloodiesTheParty_AndIsNotMetTwice()
     {
         await RealmAsync(Piece(1, BuildKind.Farm));

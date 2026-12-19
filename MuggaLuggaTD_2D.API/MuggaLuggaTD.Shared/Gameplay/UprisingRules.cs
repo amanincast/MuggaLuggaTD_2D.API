@@ -19,7 +19,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const string Prefix = "uprising:";
 
         /// <summary>How long a begun fight holds the horde, and the rest of how a fight at the walls stands (<see cref="WallsFight"/>).</summary>
-        public static readonly TimeSpan Hold = WallsFight.Hold, SameBegin = WallsFight.SameBegin, WordWithin = WallsFight.WordWithin, LastMoments = WallsFight.LastMoments;
+        public static readonly TimeSpan Hold = WallsFight.Hold, WordWithin = WallsFight.WordWithin;
 
         /// <summary>The share of what stands that a horde which wins breaks, rounded up *(tune)*.</summary>
         public const double SackShare = 0.5;

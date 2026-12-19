@@ -373,6 +373,40 @@ public class FactionSiegeWallsTests : IDisposable
     }
 
     [Fact]
+    public async Task BegunAgainAfterItNeverLoaded_LeavingItIsStillLosing()
+    {
+        await RealmAsync();
+        await BesiegedAsync();
+        var company = await CompanyAsync();
+        var (_, run) = await FaceAsync(company);
+        _now = _now.AddSeconds(10);
+        await GiveUpAsync(run, ranOut: true);
+        Assert.True((await SiegeAsync()).WallsFoughtOut);
+        _now = _now.AddSeconds(20);
+        var (again, _) = await FaceAsync(company);
+        Assert.True(again.Succeeded, again.Message);
+        _now += WallsFight.Hold + WallsFight.WordWithin;
+        await SettleAsync();
+        Assert.Equal(SiegeState.Won, (await SiegeAsync()).State);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheOldSortiesClaim_IsNoWayToEndAFightAtTheWalls(bool won)
+    {
+        await RealmAsync();
+        var siege = await BesiegedAsync();
+        var (_, run) = await FaceAsync(await CompanyAsync());
+        _now = _now.AddMinutes(5);
+        var (outcome, _) = await Factions.ClaimSortieAsync(_realm, Player, siege.Id, new SiegeAssaultClaimRequest(run, won, SharedContract.Version), _now);
+        Assert.Equal(SiegeError.WrongState, outcome.Error);
+        _db.ChangeTracker.Clear();
+        var after = await SiegeAsync();
+        Assert.True(after is { IsLive: true, SortieWon: null });
+    }
+
+    [Fact]
     public async Task SaidToHaveRunOut_InTheMiddleOfIt_ItWasLeft()
     {
         await RealmAsync();

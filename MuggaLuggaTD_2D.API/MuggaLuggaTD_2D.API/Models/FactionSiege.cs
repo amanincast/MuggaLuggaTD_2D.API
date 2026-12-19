@@ -101,6 +101,10 @@ public class FactionSiege
     [NotMapped]
     public bool LetterWritten { get; set; }
 
+    /// <summary>The hold it was weighed against has a player's guarding company in it, so the realm isn't told.</summary>
+    [NotMapped]
+    public bool HoldIsSecret { get; set; }
+
     /// <summary>Whether the fight at the walls is still to be waited for.</summary>
     public bool IsFoughtAtTheWalls(DateTime at) => SortieWon == null && !WallsFoughtOut && (Walls.IsHeld(at) || Walls.AwaitsWord(at));
 

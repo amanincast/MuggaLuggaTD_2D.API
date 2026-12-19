@@ -37,10 +37,12 @@ public partial class WorldPveService
             if (refused != null) return (refused, Guid.Empty);
 
             var gathering = region.Gathering!;
-            bool meets = gathering.MetUntilUtcTicks == 0;
+            // A begin sent again keeps its hold, and is fought for all it is worth, whatever was said of the first.
+            bool meets = gathering.MetUntilUtcTicks == 0 || gathering.FoughtOut;
             if (meets)
             {
-                UprisingRules.Meet(gathering, now);
+                if (gathering.MetUntilUtcTicks == 0) UprisingRules.Meet(gathering, now);
+                gathering.FoughtOut = false;
                 WorldRegionBlob.StartGathering(node, gathering);
             }
 

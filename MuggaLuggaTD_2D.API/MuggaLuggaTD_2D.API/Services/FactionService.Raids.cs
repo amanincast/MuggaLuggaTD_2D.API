@@ -21,6 +21,12 @@ public partial class FactionService
     {
         string name = TemperamentOf(row.Faction).Name;
         double march = FactionDecisionRules.RaidMarch(row.Strength) * share;
+        // What a raid does goes by the land, not by its march: a faction with nothing left would send one for nothing.
+        if (march < 1)
+        {
+            done.Add($"{name} has nobody to send into {land.RegionId}.");
+            return false;
+        }
         if (!await _tending!.SendRaidAsync(gameInstanceId, land.OwnerUserId, world, land.RegionId,
                 new RaidOrder { Faction = row.Faction, From = from, Share = share, March = march }))
         {

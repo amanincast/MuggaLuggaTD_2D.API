@@ -83,7 +83,8 @@ public partial class FactionService
             }
             case RiftEruption.Besieged:
             {
-                long hold = await HoldAgainstAsync(gameInstanceId, region, regions, rows, 0, world, at);
+                // Everyone is told the march, and it is a fixed share of this: the company on guard is left out of it, and is met at the close.
+                long hold = await HoldAgainstAsync(gameInstanceId, region, regions, rows, 0, world, at, withGuard: false);
                 double march = RiftRules.EruptionMarch(hold);
                 siege = new FactionSiege
                 {

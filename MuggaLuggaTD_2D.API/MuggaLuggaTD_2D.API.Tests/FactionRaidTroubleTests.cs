@@ -175,9 +175,11 @@ public class FactionRaidTroubleTests : IDisposable
         for (int i = 0; i < 6 && !stopped; i++)
         {
             Assert.Contains(await ActAsync(FactionId.HornedKin), line => line.Contains("sent raiders"));
+            // One that got through earlier may still stand: this one's own number says how it went.
+            int raid = (await RegionAsync("r1")).Troubles!.Where(t => t.Faction != FactionId.None).Max(t => t.Id);
             _now += TroubleRules.MarchTime + TimeSpan.FromMinutes(1);
             await WorldAsync(world => Tending.SettleOwnerAsync(_realm, Player, world, _now));
-            stopped = (await RegionAsync("r1")).Troubles?.Any(t => t.Faction != FactionId.None) != true;
+            stopped = (await RegionAsync("r1")).Troubles?.Any(t => t.Id == raid) != true;
             Assert.Equal(stopped, (await StateAsync()).BloodiedUntilUtc != null);
             _now += FactionDecisionRules.RaidCooldown;
         }

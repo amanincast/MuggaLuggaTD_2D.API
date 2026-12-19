@@ -147,6 +147,7 @@ public partial class FactionService
                 siege.DeclaredAt -= span;
                 siege.MusterEndsAt -= span;
                 if (siege.SortieStartedAt.HasValue) siege.SortieStartedAt -= span;
+                if (siege.WallsHeldUntil.HasValue) siege.WallsHeldUntil -= span;
             }
             await _context.SaveChangesAsync();
 
@@ -246,7 +247,7 @@ public partial class FactionService
     private async Task<List<string>> ActCoreAsync(RealmLock realm, Guid gameInstanceId, DateTime utcNow, FactionId? force,
         FactionAction forceAction, bool past)
     {
-        var done = await SettleDueSiegesAsync(gameInstanceId, utcNow);
+        var done = await SettleDueSiegesAsync(gameInstanceId, utcNow, past: past);
         var instance = await _context.GameInstances.FirstOrDefaultAsync(g => g.Id == gameInstanceId);
         var world = await realm.LoadMapAsync();
         if (instance == null || world == null) return done;

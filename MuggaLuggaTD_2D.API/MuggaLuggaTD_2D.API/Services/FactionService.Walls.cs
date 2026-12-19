@@ -22,12 +22,14 @@ public partial class FactionService
     public Task<FactionSiege?> FoughtInAsync(Guid gameInstanceId, Guid runId) =>
         _context.FactionSieges.FirstOrDefaultAsync(s => s.GameInstanceId == gameInstanceId && s.SortieRunId == runId);
 
-    /// <summary>Its holder goes to fight it: it is held from now. A begin sent again keeps the hold it has. Saves nothing.</summary>
+    /// <summary>Its holder goes to fight it: it is held from now. A begin sent again keeps the hold it has, and is fought
+    /// for all it is worth, whatever was said of the first. Saves nothing.</summary>
     public Task MeetAsync(FactionSiege siege, Guid runId, DateTime now)
     {
         siege.SortieRunId = runId;
         siege.SortieStartedAt ??= now;
         siege.WallsHeldUntil ??= now + WallsFight.Hold;
+        siege.WallsFoughtOut = false;
         return BroadcastSiegeAsync(siege);
     }
 
@@ -84,7 +86,7 @@ public partial class FactionService
     /// land that falls has been written.
     /// </summary>
     private async Task SettleAtTheWallsAsync(RealmLock realm, FactionSiege siege, WorldRegionData region, List<WorldRegionData> regions, FactionState row,
-        List<FactionState> rows, JsonNode world, int season, DateTime now, DateTime at, List<(FactionSiege Siege, string? Detail, int ResolveBefore)> settled, List<string> done)
+        List<FactionState> rows, JsonNode world, int season, DateTime now, DateTime at, List<(FactionSiege Siege, string? Detail, int ResolveBefore)> settled, List<string> done, bool past)
     {
         string name = TemperamentOf(siege.Faction).Name, holder = siege.DefenderUserId;
         bool lost = siege.IsLostAtTheWalls(now);
@@ -109,6 +111,7 @@ public partial class FactionService
         long hold = await HoldAgainstAsync(siege.GameInstanceId, region, regions, rows, siege.March, world, at);
         var result = lost ? new FactionSiegeResult { Fell = true } : FactionSiegeRules.Settle(siege.March, hold, _random.Next(1, 21));
         siege.FrozenHold = hold;
+        siege.HoldIsSecret = true;
         siege.D20Roll = result.D20Roll;
         siege.ResolvedAt = at;
         string how = lost ? "its holder lost at the walls" : $"march {siege.March:N0} vs hold {hold:N0}{(result.BelowGate ? ", below the gate" : $", d20 {result.D20Roll}")}";
@@ -137,13 +140,14 @@ public partial class FactionService
         }
         settled.Add((siege, null, region.Resolve));
         done.Add($"{name} took {siege.RegionId} ({how}).");
-        await SendTheTideAsync(siege, row, region, world, done, now);
+        await SendTheTideAsync(siege, row, region, world, done, now, past);
     }
 
     /// <summary>The Drowned Court's tide in a bases realm: from land their siege has just taken, a raid goes on into a player's land beside it.</summary>
-    private async Task SendTheTideAsync(FactionSiege siege, FactionState row, WorldRegionData taken, JsonNode world, List<string> done, DateTime now)
+    private async Task SendTheTideAsync(FactionSiege siege, FactionState row, WorldRegionData taken, JsonNode world, List<string> done, DateTime now, bool past)
     {
-        if (_tending == null || !FactionSignatureRules.Has(siege.Faction, FactionSignature.TheTide)) return;
+        // A simulated turn sends no raids (Combat Debug): they would march today.
+        if (past || _tending == null || !FactionSignatureRules.Has(siege.Faction, FactionSignature.TheTide)) return;
         var regions = WorldRegionBlob.ReadAllRegions(world);
         if (FactionSignatureRules.PickTide(siege.Faction, taken, regions, now, _random.NextDouble()) is not { } next) return;
         await SendRaidAsync(siege.GameInstanceId, row, next, FactionDecisionRules.SideOf(next, siege.Faction, regions), 1, world, new List<FactionRaid>(), done, now, "the tide");
