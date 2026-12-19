@@ -385,7 +385,7 @@ public class CoopTests
     [InlineData("http://x", "")]
     [InlineData("a\\b", "")]
     [InlineData(null, "")]
-    public void OnlyAPlainArtPath_ReachesTheOtherPc(string? sent, string kept) => Assert.Equal(kept, CoopService.PlainPath(sent));
+    public void OnlyAPlainArtPath_ReachesTheOtherPc(string? sent, string kept) => Assert.Equal(kept, FighterCards.PlainPath(sent));
 
     // -----------------------------------------------------------------
     // Begin

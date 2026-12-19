@@ -211,6 +211,9 @@ public class WorldRaidService
     /// </summary>
     private static RaidOutcome CheckTarget(WorldRegionData region, string attackerUserId)
     {
+        // There land is besieged, and nothing wears it down first (bases B10a).
+        if (WorldRuleSets.IsBases(region)) return Refuse(RaidError.NotRaidable, "There are no raids in this realm.");
+
         if (region.Ownership != LocationOwnership.Player || string.IsNullOrEmpty(region.OwnerUserId))
         {
             return Refuse(RaidError.NotRaidable,

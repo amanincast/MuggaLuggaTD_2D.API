@@ -160,6 +160,8 @@ public class WorldSiegeService
             return new SiegeOutcome(SiegeError.RegionNotFound, Message: "Region not found in this world.");
 
         var region = WorldRegionBlob.ReadRegion(regionNode);
+        // Those are begun and fought at once (BaseSiegeService).
+        if (WorldRuleSets.IsBases(region)) return new SiegeOutcome(SiegeError.Refused, Message: "Sieges are not declared in this realm.");
         var allRegions = WorldRegionBlob.ReadAllRegions(world);
         var now = Now;
 

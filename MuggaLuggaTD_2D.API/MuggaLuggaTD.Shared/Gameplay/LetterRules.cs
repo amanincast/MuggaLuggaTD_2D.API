@@ -184,6 +184,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// A horde won at your seat (bases B8b): it broke what it broke, and went. Region: where. Subject: the gathering. Detail: how many pieces broke.
         /// </summary>
         SeatStruck,
+
+        /// <summary>Another player besieges your land (bases B10a). Region: where. Subject: the siege. Detail: who.</summary>
+        BaseBesieged,
     }
 
     /// <summary>The Letters book's filter chips.</summary>

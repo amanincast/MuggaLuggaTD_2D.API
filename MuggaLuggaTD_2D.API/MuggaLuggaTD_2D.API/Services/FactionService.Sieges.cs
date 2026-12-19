@@ -118,6 +118,9 @@ public partial class FactionService
         set.UnionWith(await context.FactionSieges
             .Where(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering)
             .Select(s => s.RegionId).ToListAsync());
+        set.UnionWith(await context.BaseSieges
+            .Where(s => s.GameInstanceId == gameInstanceId && s.State == BaseSiegeState.Live)
+            .Select(s => s.RegionId).ToListAsync());
         return set;
     }
 

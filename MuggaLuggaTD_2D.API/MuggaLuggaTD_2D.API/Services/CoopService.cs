@@ -311,28 +311,8 @@ public class CoopService
     {
         var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, seat.UserId);
         var bloodied = await AutoFightService.BloodiedAsync(_context, realm, seat.UserId, Now);
-        var list = new List<CoopFighterDto>();
-        foreach (var id in seat.Heroes.Select(h => h.Id))
-        {
-            var hero = save?.Characters?.FirstOrDefault(c => c?.Id == id);
-            if (hero == null) continue;
-            // The other PC loads art by these names, and a client wrote them: only a plain asset path goes on.
-            hero.CharacterName = Short(hero.CharacterName);
-            hero.PrefabAssetLocation = PlainPath(hero.PrefabAssetLocation);
-            hero.SpriteLibraryAssetLocation = PlainPath(hero.SpriteLibraryAssetLocation);
-            var worn = hero.Equipment?.WornItemIds() ?? new List<string>();
-            var items = (save!.InventoryItems ?? new()).Where(i => i?.Id != null && worn.Contains(i.Id)).ToList();
-            foreach (var item in items) item.IconAssetPath = PlainPath(item.IconAssetPath);
-            var fighter = new CoopFighterDto(hero, items, bloodied.ContainsKey(id));
-            // A real hero is some 20 KB. One swollen by hand is not passed on for a friend's PC to choke on.
-            if (Newtonsoft.Json.JsonConvert.SerializeObject(fighter).Length <= MostHeroText) list.Add(fighter);
-        }
-        return list;
+        return FighterCards.Of(save, seat.Heroes.Select(h => h.Id), bloodied.Keys);
     }
-
-    public static string PlainPath(string? path) =>
-        path is { Length: > 0 and <= 200 } && !path.Contains("..")
-        && path.All(c => char.IsAsciiLetterOrDigit(c) || "/_- .'()&,+".Contains(c)) ? path : "";
 
     // -----------------------------------------------------------------
     // The end
@@ -552,7 +532,7 @@ public class CoopService
         var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, seat.UserId);
         var heroes = leg.Fighters.Select(id => save?.Characters?.FirstOrDefault(c => c?.Id == id)).ToList();
         if (heroes.Any(h => h == null)) return "Those heroes are not in your hall.";
-        seat.Heroes = heroes.Select(c => new CoopHeroDto(c!.Id, Short(c.CharacterName), Short(c.LinkName), c.Level)).ToList();
+        seat.Heroes = heroes.Select(c => new CoopHeroDto(c!.Id, FighterCards.Short(c.CharacterName), FighterCards.Short(c.LinkName), c.Level)).ToList();
         seat.CompanyId = companyId;
         seat.CompanyName = leg.Company.Name;
         seat.Deepest = leg.Deepest;
@@ -566,10 +546,6 @@ public class CoopService
             .Select(f => f.RequesterId == userId ? f.AddresseeId : f.RequesterId)
             .Where(id => !_context.UserBlocks.Any(b =>
                 (b.BlockerId == userId && b.BlockedUserId == id) || (b.BlockerId == id && b.BlockedUserId == userId)));
-
-    /// <summary>Names a client wrote, cut to a length nobody's screen minds.</summary>
-    private static string Short(string? name) => name == null ? "" : name.Length <= MostName ? name : name[..MostName];
-    private const int MostName = 60, MostHeroText = 300_000;
 
     private bool IsOnline(Guid realm, string userId) => _presence.ConnectionsOf(realm, userId) > 0;
 

@@ -69,6 +69,8 @@ public static class SeasonTables
         [typeof(FactionState)] = (SeasonFate.EveryClose, ""),
         [typeof(FactionRaid)] = (SeasonFate.EveryClose, ""),
         [typeof(FactionSiege)] = (SeasonFate.EveryClose, ""),
+        [typeof(BaseSiege)] = (SeasonFate.EveryClose, "for land of the map that is replaced; its price was last season's"),
+        [typeof(BaseSiegeHero)] = (SeasonFate.EveryClose, ""),
         [typeof(Rift)] = (SeasonFate.EveryClose, ""),
         [typeof(RiftContribution)] = (SeasonFate.EveryClose, ""),
         [typeof(RiftContract)] = (SeasonFate.EveryClose, ""),

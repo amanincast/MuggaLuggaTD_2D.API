@@ -265,6 +265,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
             (piece.Paid ?? new Dictionary<string, int>()).Select(p => (p.Key, Value: (int)(p.Value * TakeDownShare)))
             .Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
 
+        /// <summary>
+        /// The goods a player is given back for what stood on land they lost to a siege: a quarter of what was really paid for each piece,
+        /// broken or whole (bases §6.3). Added up before it is rounded down, or a long palisade would give nothing. Goods only.
+        /// </summary>
+        public static Dictionary<string, int> OwedForLoss(IEnumerable<BuiltPiece> pieces) =>
+            (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => p?.Paid != null).SelectMany(p => p.Paid)
+            .GroupBy(p => p.Key).Select(g => (g.Key, Value: (int)(g.Sum(p => (long)p.Value) * LossShare)))
+            .Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
+
+        /// <summary>The share of what was paid that comes back for land lost to a siege.</summary>
+        public const double LossShare = 0.25;
+
         /// <summary>Adds one bill to another.</summary>
         public static void Add(Dictionary<string, int> to, IReadOnlyDictionary<string, int> bill)
         {
@@ -426,6 +438,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int Lifted(int built, int toughened, int percent) =>
             built + (int)Math.Round(toughened * percent / 100.0, MidpointRounding.AwayFromZero);
 
+        /// <summary>What one whole piece that fights is worth at <paramref name="at"/>, in a tier 1 region's points; 0 for a work or a hall.</summary>
+        public static double PointsOf(BuiltPiece piece, DateTime at)
+        {
+            var info = BuildingRules.Of(piece.Kind);
+            return info?.Fights != true ? 0 : info.IsWall ? info.Defence : info.Defence * LevelFactor(BuildingRules.LevelAt(piece, at));
+        }
+
         private static int Points(double points, int tier) =>
             (int)Math.Round(points * (RegionHoldCalculator.HoldFloor(tier) / RegionHoldCalculator.HoldFloorPerTier), MidpointRounding.AwayFromZero);
 
@@ -438,9 +457,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 var info = BuildingRules.Of(piece.Kind);
                 if (info == null || piece.IsBroken || !info.Fights) continue;
-                if (info.IsWall) walls += info.Defence;
-                else if (info.IsTrap) others += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
-                else towers += info.Defence * LevelFactor(BuildingRules.LevelAt(piece, now));
+                if (info.IsWall) walls += PointsOf(piece, now);
+                else if (info.IsTrap) others += PointsOf(piece, now);
+                else towers += PointsOf(piece, now);
             }
             return (towers, others, Math.Min(walls, towers + others));
         }
