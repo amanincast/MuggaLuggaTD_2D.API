@@ -523,6 +523,7 @@ namespace MuggaLuggaTD.Shared
         //   a second region, and never falls. UprisingRules: the holder fights it at their walls once, what a horde that wins breaks, its bands.
         //   HordeGathering.MetUntilUtcTicks; DefenceRules.FightLevel; LetterKind.SeatStruck. Every other realm is unchanged.
         // 2.54.1 - A fight with the horde that is left (the game closed, the line lost) is the horde's win: HordeGathering.FoughtOut, UprisingRules.WasLeft.
+        // 2.54.2 - In a bases realm land that beat a horde is safe 4 hours, not 24: HordeReturnRules.SafeAfterBeating.
         // 2.55.0 - Sieges between players in a bases realm (bases B10a, next-direction #44): BaseSiegeRules (who may besiege what and when, the
         //   price, the side, which broken pieces are believed, rests and shields), BuildingRules.OwedForLoss, DefenceRules.PointsOf,
         //   UprisingRules.WhyNot asks about a siege, LetterKind.BaseBesieged. Every other realm is unchanged.
