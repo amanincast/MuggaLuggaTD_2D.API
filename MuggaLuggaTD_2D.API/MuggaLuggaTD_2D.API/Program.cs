@@ -119,6 +119,7 @@ builder.Services.AddScoped<SovereignService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<GuardService>();
 builder.Services.AddScoped<WorldSiegeService>();
+builder.Services.AddScoped<BaseSiegeEndings>();
 builder.Services.AddScoped<BaseSiegeService>();
 builder.Services.AddScoped<FactionService>();
 builder.Services.AddSingleton(TimeProvider.System);

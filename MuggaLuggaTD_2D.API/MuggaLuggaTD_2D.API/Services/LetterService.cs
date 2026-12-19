@@ -116,12 +116,12 @@ public class LetterService
     /// committed hands what this returned to <see cref="DeliverAsync"/>. Null when it was written before.
     /// </summary>
     public async Task<Letter?> AddAsync(Guid gameInstanceId, string userId, LetterKind kind, DateTime occurredAt, string dedupKey,
-        string? subjectId = null, string? detail = null, string? regionId = null)
+        string? subjectId = null, string? detail = null, string? regionId = null, string? actorName = null)
     {
         if (!IsPlayer(userId)) return null;
         if (await _context.Letters.AnyAsync(l => l.UserId == userId && l.GameInstanceId == gameInstanceId && l.DedupKey == dedupKey))
             return null;
-        var letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, regionId, subjectId, null, detail, null);
+        var letter = Write(gameInstanceId, userId, kind, occurredAt, dedupKey, regionId, subjectId, actorName, detail, null);
         _context.Letters.Add(letter);
         return letter;
     }

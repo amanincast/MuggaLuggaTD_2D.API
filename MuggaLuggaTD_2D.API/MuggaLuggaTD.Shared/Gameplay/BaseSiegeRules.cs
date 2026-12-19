@@ -145,6 +145,32 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return believed;
         }
 
+        // ------------------------------------------------ what it pays, and its report (B10b)
+
+        /// <summary>Taking land scores once in this long for the same two players, whichever of them attacked; so, apart from it, does holding (Mike, 2026-12-19).</summary>
+        public static readonly TimeSpan PointsEvery = TimeSpan.FromHours(24);
+
+        /// <summary>The season points a siege pays: its attacker for land taken, its holder for land held, if anything broke.</summary>
+        /// <param name="paidLately">These two have been paid for the same thing within <see cref="PointsEvery"/>.</param>
+        public static int PointsFor(bool won, int broken, bool paidLately) =>
+            paidLately || (!won && broken == 0) ? 0 : (int)SeasonScoreRules.PointsFor(won ? SeasonDeed.SiegeWon : SeasonDeed.SiegeRepelled);
+
+        /// <summary>How many towers and traps a report names, and the most it says one did.</summary>
+        public const int BlowsTold = 5;
+        private const long MostBlow = 100_000_000;
+
+        public static bool IsTrap(BuildKind kind) => kind == BuildKind.FireTrap || kind == BuildKind.Spikes;
+        private static bool Strikes(BuildKind kind) => IsTrap(kind) || kind == BuildKind.ArcherTower || kind == BuildKind.MageTower || kind == BuildKind.Ballista;
+
+        /// <summary>The towers and traps that hurt the attackers most, worst first. It comes from their game, so only what stood counts, and nothing is paid by it.</summary>
+        public static List<(int Id, long Damage)> WorstBlows(IEnumerable<BuiltPiece> stood, IEnumerable<(int Id, long Damage)> told)
+        {
+            var strikers = (stood ?? Enumerable.Empty<BuiltPiece>()).Where(p => p != null && Strikes(p.Kind)).Select(p => p.Id).ToHashSet();
+            return (told ?? Enumerable.Empty<(int Id, long Damage)>()).Where(b => b.Damage > 0 && strikers.Contains(b.Id))
+                .GroupBy(b => b.Id).Select(g => (Id: g.Key, Damage: Math.Min(MostBlow, g.Max(b => b.Damage))))
+                .OrderByDescending(b => b.Damage).ThenBy(b => b.Id).Take(BlowsTold).ToList();
+        }
+
         /// <summary>An attack given up sooner than this with nothing broken was no siege, and earns the land no shield: a friend could hand them out.</summary>
         public static readonly TimeSpan NoSiegeBefore = TimeSpan.FromMinutes(2);
 

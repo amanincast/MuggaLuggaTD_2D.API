@@ -18,9 +18,11 @@ public class BaseSiegeController : ControllerBase
     private readonly BaseSiegeService _sieges;
     private readonly SeasonScoreService _seasons;
     private readonly IWebHostEnvironment _environment;
+    private readonly BaseSiegeEndings _endings;
 
-    public BaseSiegeController(ApplicationDbContext context, BaseSiegeService sieges, SeasonScoreService seasons, IWebHostEnvironment environment)
+    public BaseSiegeController(ApplicationDbContext context, BaseSiegeService sieges, SeasonScoreService seasons, IWebHostEnvironment environment, BaseSiegeEndings endings)
     {
+        _endings = endings;
         _environment = environment;
         _context = context;
         _sieges = sieges;
@@ -50,6 +52,14 @@ public class BaseSiegeController : ControllerBase
     [HttpPost("{siegeId:guid}/claim")]
     public async Task<IActionResult> Claim(Guid gameInstanceId, Guid siegeId, [FromBody] BaseSiegeClaimRequest request) =>
         await RefusedAsync(gameInstanceId) ?? Answer(await _sieges.ClaimAsync(gameInstanceId, Me, siegeId, request));
+
+    /// <summary>How a siege went, for the two who were in it.</summary>
+    [HttpGet("{siegeId:guid}/report")]
+    public async Task<IActionResult> Report(Guid gameInstanceId, Guid siegeId)
+    {
+        if (await RefusedAsync(gameInstanceId) is { } refused) return refused;
+        return await _endings.ReportAsync(gameInstanceId, Me, siegeId) is { } report ? Ok(report) : NotFound(new { message = "The record of that siege is gone." });
+    }
 
     /// <summary>Development only (Combat Debug): the caller's heroes may besiege again at once, and no land of this realm is shielded.</summary>
     [HttpPost("debug/rested")]

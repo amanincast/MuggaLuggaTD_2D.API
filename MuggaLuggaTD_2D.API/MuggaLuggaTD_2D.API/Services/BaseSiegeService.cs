@@ -74,14 +74,16 @@ public class BaseSiegeService
     private readonly ISessionLog _sessionLog;
     private readonly ILogger<BaseSiegeService> _logger;
     private readonly RealmPresence? _presence;
+    private readonly BaseSiegeEndings _endings;
 
     /// <summary>Overridable so tests can move time.</summary>
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public BaseSiegeService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet, GoldService gold,
         HiringService hiring, RegionTendingService tending, LetterService letters, IHubContext<GameHub> hub, ISessionLog sessionLog,
-        ILogger<BaseSiegeService> logger, RealmPresence? presence = null)
+        ILogger<BaseSiegeService> logger, BaseSiegeEndings endings, RealmPresence? presence = null)
     {
+        _endings = endings;
         _context = context;
         _content = content;
         _wallet = wallet;
@@ -400,9 +402,17 @@ public class BaseSiegeService
                 else if (request.Won && now < winFrom && WhyCalledOff(siege, world) == null)
                     return new SiegeAnswer<BaseSiegeResultDto>(ResultOf(siege) with { AskAgainAt = winFrom });
                 else
+                {
+                    var stood = FrozenBase.Read(siege.Frozen).Pieces;
+                    siege.ReportJson = new BaseSiegeReportDocument
+                    {
+                        Blows = BaseSiegeRules.WorstBlows(stood, request.Blows?.Take(BuildingRules.MostPieces).Where(b => b != null).Select(b => (b.Id, b.Damage)))
+                            .Select(b => new SiegeBlowDto(b.Id, b.Damage)).ToList()
+                    }.Write();
                     await EndAsync(realm, siege, world, request.Won ? BaseSiegeState.Won : BaseSiegeState.Held,
-                        BaseSiegeRules.Believed(FrozenBase.Read(siege.Frozen).Pieces, request.BrokenPieceIds?.Take(BuildingRules.MostPieces), siege.BeganAt,
+                        BaseSiegeRules.Believed(stood, request.BrokenPieceIds?.Take(BuildingRules.MostPieces), siege.BeganAt,
                             now - siege.BeganAt, siege.Power, siege.Strength), now);
+                }
             }
             await PayBackAsync(realm);
             return new SiegeAnswer<BaseSiegeResultDto>(ResultOf(siege));
@@ -433,6 +443,7 @@ public class BaseSiegeService
         siege.ResolvedAt = at;
         siege.BrokenPieceIds = JsonSerializer.Serialize(broken);
         await ResolveAsync(realm, siege, world, broken, at);
+        await _endings.ApplyAsync(realm, siege, world, at);
         await realm.SaveMapAsync(_hub);
         _sessionLog.Log("BASE-SIEGE-OVER", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId} {state} broken={broken.Count} " +
             $"took={(at - siege.BeganAt).TotalSeconds:F0}s shield={siege.ShieldUntil:u}");
@@ -456,7 +467,6 @@ public class BaseSiegeService
             }
             await AutoFightService.BloodyAsync(context, siege.GameInstanceId, siege.AttackerUserId, MarchingArmy.ReadIds(siege.HeroIdsJson), at);
         }
-        await BaseSiegeEndings.ApplyAsync(realm, siege, world, at);
     }
 
     private static async Task BreakAsync(ApplicationDbContext context, Guid realm, JsonNode world, WorldRegionData land, IReadOnlyCollection<int> broken, DateTime at)
@@ -509,6 +519,7 @@ public class BaseSiegeService
             siege.ResolvedAt = now;
             if (world == null) continue;
             await ResolveAsync(realm, siege, world, Array.Empty<int>(), now);
+            await BaseSiegeEndings.TellHeldAsync(context, siege, now);
             ended = true;
         }
         context.BaseSiegeHeroes.RemoveRange(await context.BaseSiegeHeroes.Where(h => h.GameInstanceId == realm.Realm && h.UserId == userId).ToListAsync());

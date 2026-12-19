@@ -5,8 +5,18 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 
 public record BaseSiegeBeginRequest(string RegionId, Guid CompanyId, string RequestId, string SharedContractVersion);
 
-/// <summary><c>BrokenPieceIds</c>: in the order they fell.</summary>
-public record BaseSiegeClaimRequest(bool Won, List<int>? BrokenPieceIds);
+/// <summary>What one tower or trap did to the attackers.</summary>
+public record SiegeBlowDto(int Id, long Damage);
+
+/// <summary><c>BrokenPieceIds</c>: in the order they fell. <c>Blows</c>: for the report alone.</summary>
+public record BaseSiegeClaimRequest(bool Won, List<int>? BrokenPieceIds, List<SiegeBlowDto>? Blows = null);
+
+/// <summary>
+/// A siege that is over, for the two who were in it. <c>Pieces</c>: what stood and fights, less the traps its attacker never met. <c>Fell</c>: in order.
+/// <c>Points</c>: the season points it paid the one who asks.
+/// </summary>
+public record BaseSiegeReportDto(Guid SiegeId, string RegionId, string State, bool YouAttacked, string? AttackerName, string? DefenderName, RegionSide Side,
+    int KeepLevel, DateTime BeganAt, DateTime EndedAt, List<SiegePieceDto> Pieces, List<int> Fell, List<SiegeBlowDto> Blows, List<SiegeGoodDto> Returned, int Points);
 
 public record SiegeGoodDto(string Good, int Quantity);
 
