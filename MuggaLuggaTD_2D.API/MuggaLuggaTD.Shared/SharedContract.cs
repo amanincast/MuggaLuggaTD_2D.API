@@ -522,6 +522,7 @@ namespace MuggaLuggaTD.Shared
         //   steward (HordeCause.Uprising), and it scatters under half; a settled trouble cleared takes 20 off at once. A seat can be struck once its holder has
         //   a second region, and never falls. UprisingRules: the holder fights it at their walls once, what a horde that wins breaks, its bands.
         //   HordeGathering.MetUntilUtcTicks; DefenceRules.FightLevel; LetterKind.SeatStruck. Every other realm is unchanged.
-        public const string Version = "2.54.0";
+        // 2.54.1 - A fight with the horde that is left (the game closed, the line lost) is the horde's win: HordeGathering.FoughtOut, UprisingRules.WasLeft.
+        public const string Version = "2.54.1";
     }
 }

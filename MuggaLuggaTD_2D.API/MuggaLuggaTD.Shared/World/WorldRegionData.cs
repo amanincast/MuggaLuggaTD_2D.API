@@ -263,6 +263,9 @@ namespace MuggaLuggaTD.Shared.World
         /// Never cleared: they may once.
         /// </summary>
         public long MetUntilUtcTicks;
+
+        /// <summary>That fight was fought until its time was up: neither won nor lost. Without it, a hold that ends with no word was a fight its holder left.</summary>
+        public bool FoughtOut;
     }
 
     /// <summary>One player's part in cleansing a wild region (Reclaiming phase 2, rows P2-4 and P2-5).</summary>
