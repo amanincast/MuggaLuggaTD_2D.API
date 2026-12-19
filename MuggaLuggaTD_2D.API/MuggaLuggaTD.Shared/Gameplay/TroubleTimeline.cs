@@ -82,7 +82,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     if (waiting.Contains(r)) continue;
                     long since = DueSince(r.State);
                     if (since > last) continue;
-                    long at = RoomAt(Math.Max(since, Math.Max(_at, r.State.SettledToUtcTicks)));
+                    long from = Math.Max(since, Math.Max(_at, r.State.SettledToUtcTicks));
+                    long at = r.State.Raid != null ? from : RoomAt(from);
                     // Ties by when it fell due, then by region id (the list is in that order).
                     if (next != null && (at > nextAt || (at == nextAt && since >= nextSince))) continue;
                     next = r; nextAt = at; nextSince = since;
@@ -93,6 +94,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 var came = new DateTime(nextAt, DateTimeKind.Utc);
                 _at = nextAt;
                 var trouble = TroubleRules.Roll(_realmId, next, came);
+                bool raided = next.State.Raid != null;
+                next.State.Raid = null;
+                if (trouble == null && raided) continue;
                 if (trouble == null)
                 {
                     // The region is full, or no place is free: it waits, due, until one is.
@@ -142,7 +146,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>When a region's next trouble fell due, or falls due.</summary>
         private long DueSince(TendingState state) =>
-            state.DueSinceUtcTicks != 0 ? state.DueSinceUtcTicks : TroubleRules.DueAt(state, _online);
+            state.Raid != null ? state.SettledToUtcTicks : state.DueSinceUtcTicks != 0 ? state.DueSinceUtcTicks : TroubleRules.DueAt(state, _online);
 
         /// <summary>The first moment from <paramref name="at"/> on that the kingdom's hour has room.</summary>
         private long RoomAt(long at)

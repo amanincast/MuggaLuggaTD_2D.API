@@ -49,6 +49,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>It has been weighed against what is built: it stands in its place.</summary>
         public bool Judged;
 
+        /// <summary>The faction that sent it (bases B11b); None for trouble of the land's own.</summary>
+        public FactionId Faction;
+
+        /// <summary>
+        /// The side it comes from (0-5, <see cref="HexCoord.Direction"/>), kept since borders move under it; -1 when no border of theirs is meant.
+        /// Only read with a <see cref="Faction"/>.
+        /// </summary>
+        public int From = -1;
+
+        /// <summary>Its share of a raid's strength: less than 1 for a warband that rode on.</summary>
+        public double Share = 1;
+
+        /// <summary>What the faction marched with, for what losing it costs them. The server's own: never on the map.</summary>
+        public double March;
+
+        /// <summary>The Grimjaw have ridden on from it, or may not.</summary>
+        public bool RodeOn;
+
         /// <summary>When it gets there, or got there: the march's end, or the end of the fight that held it longer.</summary>
         public long SettlesAtUtcTicks => Math.Max(ArrivesAtUtcTicks, Math.Max(MetUntilUtcTicks, GuardUntilUtcTicks));
 
@@ -64,6 +82,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         public double Value;
         public long AtUtcTicks;
+    }
+
+    /// <summary>A faction's raid on its way into a region (bases B11b): it comes in at once, as trouble.</summary>
+    public sealed class RaidOrder
+    {
+        public FactionId Faction;
+        public int From = -1;
+        public double Share = 1;
+        public double March;
     }
 
     /// <summary>
@@ -82,6 +109,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public int Arrivals;
         public List<TroubleStanding> Troubles = new List<TroubleStanding>();
         public UnrestAnchor Unrest = new UnrestAnchor();
+
+        /// <summary>
+        /// A faction's raid that comes in at the next settle, in place of the land's own next trouble: the kingdom's hour doesn't hold it up, but counts
+        /// it. With no room in the region it never comes.
+        /// </summary>
+        public RaidOrder Raid;
     }
 
     /// <summary>One region of a kingdom, given to <see cref="TroubleRules.Settle"/>.</summary>
@@ -221,6 +254,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static void Reset(TendingState state, DateTime at)
         {
             state.Troubles.Clear();
+            state.Raid = null;
             state.Progress = 0;
             state.DueSinceUtcTicks = 0;
             state.SettledToUtcTicks = at.Ticks;
@@ -328,7 +362,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 Naming.Hash(tended.Region.RegionId + ":" + tended.Region.Seed + ":" + state.Arrivals));
             var place = places[random.Next(places.Count)];
             var kind = (TroubleKind)random.Next(4);
-            return new TroubleStanding
+            var trouble = new TroubleStanding
             {
                 Id = state.Arrivals + 1,
                 Kind = kind,
@@ -337,6 +371,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 SiteId = place.SiteId,
                 ArrivesAtUtcTicks = (at + MarchTime).Ticks
             };
+            if (state.Raid is RaidOrder raid)
+            {
+                trouble.Kind = TroubleKind.Raiders;
+                trouble.Faction = raid.Faction;
+                trouble.From = raid.From;
+                trouble.Share = raid.Share;
+                trouble.March = raid.March;
+                // One that rode on goes no further, and is easier met by those who fight it.
+                trouble.RodeOn = raid.Share < 1;
+                trouble.Level = Math.Max(1, (int)Math.Round(trouble.Level * (1 + raid.Share) / 2, MidpointRounding.AwayFromZero));
+            }
+            return trouble;
         }
 
         /// <summary>Its name in a sentence: "raiders", "a beast".</summary>

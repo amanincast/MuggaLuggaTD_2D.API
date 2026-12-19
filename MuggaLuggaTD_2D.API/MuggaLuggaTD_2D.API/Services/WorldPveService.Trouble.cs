@@ -99,8 +99,11 @@ public partial class WorldPveService
         await TakeRunAsync(run, now);
         if (why != null) return (new PveOutcome(PveError.SiteClosed, why), null, null);
 
+        // The row's own: the map's copy doesn't say what a faction marched with.
+        TroubleStanding? beaten = null;
         await _tending.ChangeTroubleAsync(gameInstanceId, userId, world, region!.RegionId, road!.Trouble.Id, now,
-            (state, t) => TroubleRules.Clear(state, t.Id, now));
+            (state, t) => { TroubleRules.Clear(state, t.Id, now); beaten = t; });
+        if (beaten != null) await FactionService.RaidBeatenAsync(_context, gameInstanceId, beaten, world, now);
         await _context.SaveChangesAsync();
 
         var rewards = await PriceRoadAsync(gameInstanceId, world, road, run.StartedAt);

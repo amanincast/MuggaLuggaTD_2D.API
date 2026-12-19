@@ -260,6 +260,7 @@ public class RegionTendingService
             if (away) arrivals.Tell(moment.Region.Region.RegionId, moment.Trouble.Id);
             if (moment.Strike.Stopped)
             {
+                await FactionService.RaidBeatenAsync(_context, realm, moment.Trouble, world, now);
                 var pay = kingdom.IsPaidAt(moment.At) ? _guards?.RollWallPay(moment.Region, moment.Trouble) : null;
                 if (pay != null) wallPay.Add(pay);
                 if (!away) continue;
@@ -272,6 +273,7 @@ public class RegionTendingService
         }
         foreach (var beaten in played?.Beaten ?? new())
         {
+            await FactionService.RaidBeatenAsync(_context, realm, beaten.Trouble, world, now);
             if (!Away(beaten.At)) continue;
             arrivals.Tell(beaten.RegionId, beaten.Trouble.Id);
             arrivals.Beaten[beaten.Company] = arrivals.Beaten.GetValueOrDefault(beaten.Company) + 1;
@@ -427,6 +429,27 @@ public class RegionTendingService
         var after = ReadState(row.State)!;
         if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, after.Troubles, after.Unrest);
         return $"{what}: {after.Troubles.Count} standing, unrest {TroubleRules.UnrestAt(after.Unrest, after.Troubles, now):0}.";
+    }
+
+    /// <summary>
+    /// A faction's raid comes into this region now, as trouble (bases B11b), through the settle every other trouble comes by: its owner is settled
+    /// first, guards are called to it, and it is told. On the map given, under the realm's lock. Says whether it came: a full region, or land no
+    /// longer tended, takes none. Read the map's regions again after it.
+    /// </summary>
+    public async Task<bool> SendRaidAsync(Guid realm, string userId, JsonNode world, string regionId, RaidOrder raid)
+    {
+        var now = Clock();
+        await SettleOwnerAsync(realm, userId, world, now);
+        var row = _context.RegionTendings.Local.FirstOrDefault(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId
+            && _context.Entry(t).State != EntityState.Deleted);
+        var state = row == null ? null : ReadState(row.State);
+        if (row == null || state == null) return false;
+        int before = state.Arrivals;
+        state.Raid = raid;
+        row.State = WriteState(state);
+        row.NextAt = now;
+        await SettleOwnerAsync(realm, userId, world, now);
+        return ReadState(row.State)!.Arrivals > before;
     }
 
     // -----------------------------------------------------------------
@@ -618,7 +641,8 @@ public class RegionTendingService
         if (a == null) return true;
         return a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.SiteId == p.Second.SiteId && p.First.ArrivesAtUtcTicks == p.Second.ArrivesAtUtcTicks
             && p.First.Judged == p.Second.Judged && p.First.MetUntilUtcTicks == p.Second.MetUntilUtcTicks && p.First.GuardUntilUtcTicks == p.Second.GuardUntilUtcTicks
-            && p.First.Target == p.Second.Target && p.First.TargetId == p.Second.TargetId);
+            && p.First.Target == p.Second.Target && p.First.TargetId == p.Second.TargetId
+            && p.First.Faction == p.Second.Faction && p.First.RodeOn == p.Second.RodeOn);
     }
 
     // -----------------------------------------------------------------

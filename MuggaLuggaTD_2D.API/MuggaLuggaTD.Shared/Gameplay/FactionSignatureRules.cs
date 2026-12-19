@@ -63,8 +63,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
             signature != FactionSignature.None && Of(faction) == signature;
 
         /// <summary>One line for the Powers panel and the dossier: what the faction does that no other does.</summary>
-        public static string Describe(FactionSignature signature)
+        /// <param name="bases">In a bases realm raids come as trouble and land has no resolve, so some acts read otherwise.</param>
+        public static string Describe(FactionSignature signature, bool bases = false)
         {
+            if (bases)
+                switch (signature)
+                {
+                    case FactionSignature.Warband: return "Warband: raiders of theirs left standing in your land send a weaker band into another region of yours.";
+                    case FactionSignature.DeepRoots: return "Deep roots: their Keeps stand a level higher than they were built.";
+                    case FactionSignature.TheTide: return "The tide: when they take land by siege, raiders go on into a region beside it.";
+                    case FactionSignature.TheDeadRise: return "The dead rise: land taken from them is raided once, when its truce ends.";
+                }
             switch (signature)
             {
                 case FactionSignature.Warband: return "Warband: a raid that lands rides on into a second region at half strength.";
@@ -89,6 +98,27 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The march a Grimjaw warband rides on with, after a raid of <paramref name="march"/> lands.</summary>
         public static double WarbandMarch(double march) => Math.Max(0, march) * WarbandMarchShare;
+
+        /// <summary>Whether the Grimjaw may ride on from this raid of theirs: it got through, stands still, and is no band that rode on itself.</summary>
+        public static bool MayRideOn(TroubleStanding raid) =>
+            raid != null && raid.Judged && !raid.RodeOn && Has(raid.Faction, FactionSignature.Warband);
+
+        /// <summary>
+        /// Where they ride on to: another region of the same player's that takes trouble, is no capital and is under no truce, the nearest, then the
+        /// lowest id. Null when there is none.
+        /// </summary>
+        public static WorldRegionData PickRideOn(FactionId faction, WorldRegionData struck, IReadOnlyCollection<WorldRegionData> regions, DateTime utcNow)
+        {
+            WorldRegionData best = null;
+            foreach (var region in regions)
+            {
+                if (region.RegionId == struck.RegionId || !region.IsOwnedByPlayer(struck.OwnerUserId)) continue;
+                if (!FactionDecisionRules.IsRaidable(faction, region, utcNow) || !FactionDecisionRules.TakesTrouble(region)) continue;
+                int off = best == null ? -1 : HexCoord.Distance(region.Hex, struck.Hex) - HexCoord.Distance(best.Hex, struck.Hex);
+                if (off < 0 || (off == 0 && string.CompareOrdinal(region.RegionId, best.RegionId) < 0)) best = region;
+            }
+            return best;
+        }
 
         // --- Deep roots ----------------------------------------------------------------------------------------
 

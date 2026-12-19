@@ -60,6 +60,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public long Hold;
         public double March;
 
+        /// <summary>It is not settled here whether the raid wins: it goes as trouble, and what is built there has its say (bases B11b).</summary>
+        public bool GoesAsTrouble;
+
         /// <summary>March over hold: the higher, the easier the raid.</summary>
         public double Ease => Hold <= 0 ? double.MaxValue : March / Hold;
     }
@@ -179,6 +182,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return true;
         }
 
+        /// <summary>
+        /// Whether a faction may send a raid into this region as trouble (bases B11b): a player's land that trouble comes to, with room for it.
+        /// Whose border, truce and capital are the caller's to ask.
+        /// </summary>
+        public static bool TakesTrouble(WorldRegionData region) =>
+            region != null && (region.Troubles?.Count ?? 0) < TroubleRules.MostInRegion && TroubleRules.IsTended(region, RegionGenerator.Generate(region));
+
+        /// <summary>The side of <paramref name="region"/> that land of <paramref name="faction"/>'s lies on, or -1.</summary>
+        public static int SideOf(WorldRegionData region, FactionId faction, IReadOnlyCollection<WorldRegionData> regions)
+        {
+            for (int side = 0; side < 6; side++)
+                foreach (var other in regions)
+                    if (other.Hex.Equals(region.Hex.Neighbour(side)) && FactionStrengthRules.Holds(faction, other)) return side;
+            return -1;
+        }
+
         /// <summary>What a raid marches with: a share of the faction's strength.</summary>
         public static double RaidMarch(double strength) => Math.Max(0, strength) * FactionStrengthRules.RaidShare;
 
@@ -188,7 +207,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Picks among targets the march clears the raid bar of, weighted toward the easiest, from a
-        /// roll in [0, 1). Null when it can beat none of them.
+        /// roll in [0, 1). Null when it can beat none of them. One that <see cref="FactionRaidTarget.GoesAsTrouble"/> needs no such odds.
         /// </summary>
         public static FactionRaidTarget? PickRaidTarget(IReadOnlyList<FactionRaidTarget> candidates, double roll)
         {
@@ -197,7 +216,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             var clear = new List<FactionRaidTarget>();
             foreach (var c in candidates)
             {
-                if (!RaidResolver.ClearsBar(c.March, c.Hold)) continue;
+                if (!c.GoesAsTrouble && !RaidResolver.ClearsBar(c.March, c.Hold)) continue;
                 clear.Add(c);
                 total += Math.Min(10, c.Ease);
             }

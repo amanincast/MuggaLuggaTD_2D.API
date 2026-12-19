@@ -793,6 +793,8 @@ public static class WorldRegionBlob
     {
         var holder = (FactionId)(regionNode["Faction"]?.GetValue<int>() ?? 0);
         if (FactionSignatureRules.RisesOnLoss(holder)) regionNode["RisenAtUtcTicks"] = lostAt.Ticks;
+        // In a bases realm the dead wait out the truce, and go for whoever took the land from them, not for who took it after.
+        else if (IsBases(regionNode)) ClearRisen(regionNode);
     }
 
     /// <summary>Regions whose lost dead wait to rise (<see cref="MarkRisen"/>): id, node and when they were lost.</summary>
@@ -891,7 +893,11 @@ public static class WorldRegionBlob
             TargetY = t["TargetY"]?.GetValue<int>() ?? 0,
             MetUntilUtcTicks = t["MetUntilUtcTicks"]?.GetValue<long>() ?? 0,
             GuardUntilUtcTicks = t["GuardUntilUtcTicks"]?.GetValue<long>() ?? 0,
-            Judged = t["Judged"]?.GetValue<bool>() ?? false
+            Judged = t["Judged"]?.GetValue<bool>() ?? false,
+            Faction = (FactionId)(t["Faction"]?.GetValue<int>() ?? 0),
+            From = t["From"]?.GetValue<int>() ?? -1,
+            Share = t["Share"]?.GetValue<double>() ?? 1,
+            RodeOn = t["RodeOn"]?.GetValue<bool>() ?? false
         }).Where(t => t.SiteId.Length > 0).ToList();
     }
 
@@ -913,13 +919,17 @@ public static class WorldRegionBlob
         {
             // Everyone reads the map, and where a hall stands is hidden by the fog: its holder looks it up among their own pieces.
             bool hidden = BuildingRules.Of(t.TargetKind)?.IsHall == true;
-            return (JsonNode)new JsonObject
+            var written = new JsonObject
             {
                 ["Id"] = t.Id, ["Kind"] = (int)t.Kind, ["Level"] = t.Level, ["Tier"] = t.Tier, ["SiteId"] = t.SiteId, ["ArrivesAtUtcTicks"] = t.ArrivesAtUtcTicks,
                 ["Target"] = (int)t.Target, ["TargetId"] = t.TargetId, ["TargetKind"] = (int)t.TargetKind,
                 ["TargetX"] = hidden ? 0 : t.TargetX, ["TargetY"] = hidden ? 0 : t.TargetY,
                 ["MetUntilUtcTicks"] = t.MetUntilUtcTicks, ["GuardUntilUtcTicks"] = t.GuardUntilUtcTicks, ["Judged"] = t.Judged
             };
+            // Its march stays the server's: it would tell everyone how strong the faction is.
+            if (t.Faction != FactionId.None)
+                (written["Faction"], written["From"], written["Share"], written["RodeOn"]) = ((int)t.Faction, t.From, t.Share, t.RodeOn);
+            return (JsonNode)written;
         }).ToArray());
         if (unrest == null || (unrest.Value <= 0 && (troubles == null || troubles.Count == 0))) o?.Remove("Unrest");
         else regionNode["Unrest"] = new JsonObject { ["Value"] = unrest.Value, ["AtUtcTicks"] = unrest.AtUtcTicks };

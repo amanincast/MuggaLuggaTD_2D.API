@@ -29,7 +29,8 @@ public partial class FactionService
         var signature = FactionSignatureRules.Of(faction);
         string name = TemperamentOf(faction).Name;
         var report = new List<string>();
-        if (signature != FactionSignature.None) report.Add($"{name}: {FactionSignatureRules.Describe(signature)}");
+        bool bases = (await RegionsAsync(gameInstanceId))?.FirstOrDefault() is { } first && WorldRuleSets.IsBases(first);
+        if (signature != FactionSignature.None) report.Add($"{name}: {FactionSignatureRules.Describe(signature, bases)}");
 
         switch (signature)
         {
