@@ -303,6 +303,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>How to scatter it: what the player can do (row P3-3), or break its warbands on foot (P3-4).</summary>
         public static string HowToScatter(HordeCause cause, bool bases = false) =>
-            (cause == HordeCause.Invaded ? "Seal the rift" : cause == HordeCause.Uprising ? $"Clear its settled trouble until unrest is under {UprisingRules.ScattersBelow:0}" : bases ? "Set a company with a steward to guard it" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters.";
+            (cause == HordeCause.Invaded ? "Seal the rift" : cause == HordeCause.Uprising ? $"Clear its settled trouble until unrest is under {UprisingRules.ScattersBelow:0}" : bases ? "Set a company with a steward to guard it" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters." + (cause == HordeCause.Uprising ? " Or face it at your Keep, once." : "");
     }
 }
