@@ -103,7 +103,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// at once, and at most <see cref="KingdomPerHour"/> an hour across their land (<see cref="KingdomPerHourAway"/> away). It comes in by a
     /// road and settles in one of the region's places, which then stands open to the owner alone until they clear it. While it stands,
     /// unrest rises; with none standing it drains. The server replays it all lazily with <see cref="Settle"/>.
-    /// What happens when it gets there is <see cref="TroubleStrikes"/>. Until B8b unrest starts no horde.
+    /// What happens when it gets there is <see cref="TroubleStrikes"/>. Full unrest gathers a horde (<see cref="HordeReturnRules"/>).
     /// </summary>
     public static class TroubleRules
     {
@@ -133,6 +133,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const double Full = 100;
         public const double RisePerHour = 0.75;
         public const double DrainPerHour = 2;
+
+        /// <summary>
+        /// What clearing a trouble that had settled takes off at once (bases B8b) *(tune)*: draining alone, full unrest could not fall by half in the
+        /// eight hours a horde gathers.
+        /// </summary>
+        public const double ClearDrops = 20;
 
         /// <summary>Whether trouble comes to this region for its holder: a bases region held by a player, inhabitable, cleansed.</summary>
         public static bool IsTended(WorldRegionData region, RegionLayout layout) =>
@@ -196,12 +202,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
             state.Unrest = new UnrestAnchor { Value = UnrestAt(state.Unrest, state.Troubles, at), AtUtcTicks = at.Ticks };
         }
 
-        /// <summary>Clears a trouble from a region's state (it was beaten): unrest is anchored first.</summary>
+        /// <summary>
+        /// Clears a trouble from a region's state (it was beaten): unrest is anchored first, and drops by <see cref="ClearDrops"/> when it had settled.
+        /// By <see cref="TroubleStanding.Judged"/>, not the time: one killed at the walls, or on the road as its march ends, never settled.
+        /// </summary>
         public static bool Clear(TendingState state, int troubleId, DateTime at)
         {
             var trouble = state.Troubles.FirstOrDefault(t => t.Id == troubleId);
             if (trouble == null) return false;
             AnchorAt(state, at);
+            // A new anchor, never the old one changed: the map's copy may be that very object.
+            if (trouble.Judged) state.Unrest = new UnrestAnchor { Value = Clamp(state.Unrest.Value - ClearDrops), AtUtcTicks = state.Unrest.AtUtcTicks };
             state.Troubles.Remove(trouble);
             return true;
         }

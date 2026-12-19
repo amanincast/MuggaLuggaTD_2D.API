@@ -518,6 +518,10 @@ namespace MuggaLuggaTD.Shared
         //   or the Keep (its own dice: the place and kind roll as before), is weighed there against the defence rating, and is killed or breaks
         //   what it came for; TroubleStanding's target, hold and Judged; SettlesAt in place of ArrivesAt; FoundedWork.BrokenAtUtcTicks;
         //   trouble met on the road (TroubleRoad); LetterKind.TroubleReport. Every other realm is unchanged.
-        public const string Version = "2.53.0";
+        // 2.54.0 - Uprisings against what you built (bases B8b, next-direction #42): in a bases realm full unrest gathers the horde in place of a missing
+        //   steward (HordeCause.Uprising), and it scatters under half; a settled trouble cleared takes 20 off at once. A seat can be struck once its holder has
+        //   a second region, and never falls. UprisingRules: the holder fights it at their walls once, what a horde that wins breaks, its bands.
+        //   HordeGathering.MetUntilUtcTicks; DefenceRules.FightLevel; LetterKind.SeatStruck. Every other realm is unchanged.
+        public const string Version = "2.54.0";
     }
 }

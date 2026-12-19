@@ -14,7 +14,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </code>
     /// <list type="bullet">
     /// <item><b>Causes</b> (row P3-1), nothing random: land claimed from the wild with no steward for 12 hours, or land a
-    /// Lesser rift invaded and nobody sealed for 12 hours. Never the seat (P3-2).</item>
+    /// Lesser rift invaded and nobody sealed for 12 hours. Never the seat (P3-2). In a bases realm full unrest in place of the steward, and that at the seat too.</item>
     /// <item><b>A gathering</b> (P3-3): eight hours' warning, a faction's muster. Appointing a steward or sealing the rift
     /// scatters it.</item>
     /// <item><b>The roll</b> (P3-5, P3-10): the region's hold, a patrol's power added, against the horde's strength by
@@ -23,6 +23,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// back; after three days it lapses to the wild.</item>
     /// <item><b>Limits</b> (P3-9): one gathering per player, a region that held is safe a day, none in the season's last day.</item>
     /// </list>
+    /// In a bases realm full unrest is the cause in place of the steward, a seat may be struck too, and the holder may fight it at their
+    /// walls (bases B8b, <see cref="UprisingRules"/>).
     /// Nothing ticks: the server's sweep reads these over the world and acts.
     /// </summary>
     public static class HordeReturnRules
@@ -48,16 +50,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static bool IsGathering(WorldRegionData region) => region?.Gathering != null;
 
+        /// <summary>When it strikes: its time, or the end of the fight its holder began at the walls when that is later.</summary>
         public static DateTime StrikesAt(WorldRegionData region) =>
-            new DateTime(region?.Gathering?.StrikesAtUtcTicks ?? 0, DateTimeKind.Utc);
+            new DateTime(Math.Max(region?.Gathering?.StrikesAtUtcTicks ?? 0, region?.Gathering?.MetUntilUtcTicks ?? 0), DateTimeKind.Utc);
 
         /// <summary>
         /// Land a horde may come back to: a player's, not their seat (row P3-2), and not overrun already. The seat's ring
-        /// needs no steward, so only an invasion brings a horde there.
+        /// needs no steward, so only an invasion brings a horde there. In a bases realm a seat can have an uprising, which never takes it
+        /// (<see cref="NeverFalls"/>).
         /// </summary>
-        public static bool CanBeStruck(WorldRegionData region) =>
+        public static bool CanBeStruck(WorldRegionData region, HordeCause cause = HordeCause.None) =>
             region != null && region.Ownership == LocationOwnership.Player && !string.IsNullOrEmpty(region.OwnerUserId)
-            && !region.IsCapital && !HordeRules.IsOverrun(region);
+            && !HordeRules.IsOverrun(region) && (!region.IsCapital || (cause == HordeCause.Uprising && WorldRuleSets.IsBases(region)));
+
+        /// <summary>A seat: a horde that wins there breaks what stands and goes.</summary>
+        public static bool NeverFalls(WorldRegionData region) => region?.IsCapital == true;
 
         /// <summary>
         /// The unruly stamp a region should carry now: when it became unruly, kept while it stays so, and 0 once it is
@@ -76,10 +83,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static (HordeCause Cause, DateTime Since) CauseOf(WorldRegionData region, DateTime now, DateTime? invadedAt)
         {
             var none = (HordeCause.None, DateTime.MaxValue);
-            if (!CanBeStruck(region)) return none;
+            bool bases = WorldRuleSets.IsBases(region), rises = bases && TroubleRules.UnrestAt(region, now) >= TroubleRules.Full;
+            if (!CanBeStruck(region)) return rises && CanBeStruck(region, HordeCause.Uprising) ? (HordeCause.Uprising, now) : none;
 
             var found = none;
-            if (StewardRules.IsUnruly(region) && region.UnrulySinceUtcTicks > 0)
+            // In a bases realm unrest is what counts, and it gathers the horde the moment it is full: an older invasion goes first.
+            if (rises) found = (HordeCause.Uprising, now);
+            if (!bases && StewardRules.IsUnruly(region) && region.UnrulySinceUtcTicks > 0)
             {
                 var since = new DateTime(region.UnrulySinceUtcTicks, DateTimeKind.Utc);
                 if (now - since >= CauseLasts) found = (HordeCause.Unruly, since);
@@ -90,15 +100,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>Whether a gathering's cause still stands; fixed, it scatters (row P3-3). <paramref name="invaded"/>: a rift still invades.</summary>
-        public static bool CauseStands(WorldRegionData region, bool invaded)
+        public static bool CauseStands(WorldRegionData region, bool invaded, DateTime now)
         {
             if (region?.Gathering == null) return false;
+            if (region.Gathering.Cause == HordeCause.Uprising) return TroubleRules.UnrestAt(region, now) >= UprisingRules.ScattersBelow;
             return region.Gathering.Cause == HordeCause.Unruly ? StewardRules.IsUnruly(region) : invaded;
         }
 
         /// <summary>Whether a gathering should be called off without a fight: the land changed hands, or something else overran it.</summary>
         public static bool CalledOff(WorldRegionData region) =>
-            region?.Gathering == null || !CanBeStruck(region) || !region.IsOwnedByPlayer(region.Gathering.UserId);
+            region?.Gathering == null || !CanBeStruck(region, region.Gathering.Cause) || !region.IsOwnedByPlayer(region.Gathering.UserId);
 
         /// <summary>Whether a region turned a horde away lately and is still safe (row P3-9).</summary>
         public static bool IsSafe(WorldRegionData region, DateTime now) => region != null && region.HordeSafeUntilUtcTicks > now.Ticks;
@@ -116,18 +127,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             var busy = new HashSet<string>(regions.Where(IsGathering).Select(r => r.Gathering.UserId ?? r.OwnerUserId), StringComparer.Ordinal);
             var picks = new Dictionary<string, (WorldRegionData Region, HordeCause Cause, DateTime Since)>(StringComparer.Ordinal);
+            var held = regions.Where(r => r != null && !string.IsNullOrEmpty(r.OwnerUserId) && !HordeRules.IsOverrun(r)).GroupBy(r => r.OwnerUserId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             foreach (var region in regions.OrderBy(r => r.RegionId, StringComparer.Ordinal))
             {
+                // A seat is left alone until its holder has a second region (bases §4.4).
+                if (NeverFalls(region) && held.GetValueOrDefault(region.OwnerUserId ?? string.Empty) < 2) continue;
                 if (region == null || IsGathering(region) || IsSafe(region, now)) continue;
                 if (busy.Contains(region.OwnerUserId ?? string.Empty)) continue;
                 DateTime? invaded = invadedAt != null && invadedAt.TryGetValue(region.RegionId, out var at) ? at : (DateTime?)null;
                 var (cause, since) = CauseOf(region, now, invaded);
                 if (cause == HordeCause.None) continue;
-                if (picks.TryGetValue(region.OwnerUserId, out var held) && held.Since <= since) continue;
+                if (picks.TryGetValue(region.OwnerUserId, out var pick) && pick.Since <= since) continue;
                 picks[region.OwnerUserId] = (region, cause, since);
             }
-            foreach (var pick in picks.Values.OrderBy(p => p.Region.RegionId, StringComparer.Ordinal))
-                result.Add((pick.Region, pick.Cause));
+            foreach (var chosen in picks.Values.OrderBy(p => p.Region.RegionId, StringComparer.Ordinal))
+                result.Add((chosen.Region, chosen.Cause));
             return result;
         }
 
@@ -231,12 +246,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return packs.Count > 0 && packs.All(p => region.Gathering.Broken.Contains(p.Id));
         }
 
-        /// <summary>Why this gathering warband can't be fought now, or null when it can: only the holder fights it.</summary>
-        public static string WhyNotBreak(WorldRegionData region, string packId, string userId)
+        /// <summary>Why this gathering warband can't be fought now, or null when it can: only the holder fights it. <paramref name="now"/>: the server's time, for a horde already at the walls.</summary>
+        public static string WhyNotBreak(WorldRegionData region, string packId, string userId, DateTime? now = null)
         {
             if (!IsGathering(region)) return "No horde gathers here.";
             if (!region.IsOwnedByPlayer(userId)) return "Only its holder can turn this horde away.";
             if (GatheringPacks(region).All(p => p.Id != packId)) return "There is no such warband.";
+            if (now is { } at && UprisingRules.IsHeld(region, at)) return "The horde is at your walls.";
             if (region.Gathering.Broken.Contains(packId)) return "That warband is already broken.";
             return null;
         }
@@ -283,10 +299,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Why it came, for the dossier and the letters: "for want of a steward".</summary>
         public static string WhyItCame(HordeCause cause) =>
-            cause == HordeCause.Invaded ? "out of an open rift" : "for want of a steward";
+            cause == HordeCause.Invaded ? "out of an open rift" : cause == HordeCause.Uprising ? "out of the land's unrest" : "for want of a steward";
 
         /// <summary>How to scatter it: what the player can do (row P3-3), or break its warbands on foot (P3-4).</summary>
         public static string HowToScatter(HordeCause cause, bool bases = false) =>
-            (cause == HordeCause.Invaded ? "Seal the rift" : bases ? "Set a company with a steward to guard it" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters.";
+            (cause == HordeCause.Invaded ? "Seal the rift" : cause == HordeCause.Uprising ? $"Clear its settled trouble until unrest is under {UprisingRules.ScattersBelow:0}" : bases ? "Set a company with a steward to guard it" : "Station a steward at the keep") + ", or break its warbands on foot, and it scatters." + (cause == HordeCause.Uprising ? " Or face it at your Keep, once." : "");
     }
 }

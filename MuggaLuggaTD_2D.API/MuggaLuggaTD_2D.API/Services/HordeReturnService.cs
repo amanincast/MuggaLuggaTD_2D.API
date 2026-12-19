@@ -88,13 +88,16 @@ public class HordeReturnService
         if (instance == null) return new Outcome(done, false);
 
         // Who guards the land, and how hurt they are, is settled to now before a strike is judged by it (bases B3d).
+        // So is land whose unrest reads full, before a horde gathers there: a guard may have
+        // cleared its trouble since the map was last written (bases B8b).
         bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, WorldRegionBlob.ReadAllRegions(world)
-            .Where(r => HordeReturnRules.IsGathering(r) && (HordeReturnRules.StrikesAt(r) <= now || r.RegionId == forceRegionId))
+            .Where(r => HordeReturnRules.IsGathering(r) ? HordeReturnRules.StrikesAt(r) <= now || r.RegionId == forceRegionId
+                : !HordeReturnRules.IsSafe(r, now) && HordeReturnRules.CauseOf(r, now, null).Cause == HordeCause.Uprising)
             .Select(r => r.OwnerUserId), world, now);
 
         var regions = WorldRegionBlob.ReadAllRegions(world);
         var invaded = await InvadedAsync(gameInstanceId, regions);
-        var letters = new List<(string UserId, LetterKind Kind, string RegionId, string Subject, string? Detail)>();
+        var letters = new List<HordeLetter>();
         bool changed = settled, holdings = false;
 
         // 1. The unruly stamp (row P3-1): when land lost its steward, kept while it stays so.
@@ -126,22 +129,25 @@ public class HordeReturnService
                 continue;
             }
 
+            // Its holder is fighting it at their walls (bases B8b): how that ends decides.
+            if (UprisingRules.IsHeld(region, now) && !forced) continue;
+
             // Every warband broken on foot (phase 3b): it scatters, and the land is safe a day as if it held.
             if (HordeReturnRules.AllBroken(region))
             {
                 WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeFor);
                 changed = true;
-                letters.Add((gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "broken"));
+                letters.Add(new(gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "broken"));
                 done.Add($"The horde at {region.RegionId} scattered: its warbands were broken.");
                 continue;
             }
 
-            bool stands = HordeReturnRules.CauseStands(region, invaded.ContainsKey(region.RegionId));
+            bool stands = HordeReturnRules.CauseStands(region, invaded.ContainsKey(region.RegionId), now);
             if ((!stands && !(forced && (force == "hold" || force == "fall"))) || (forced && force == "scatter"))
             {
                 WorldRegionBlob.EndGathering(node);
                 changed = true;
-                letters.Add((gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "fixed"));
+                letters.Add(new(gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "fixed"));
                 done.Add($"The horde at {region.RegionId} scattered: its cause was put right.");
                 _sessionLog.Log("HORDE-SCATTER", $"instance={gameInstanceId} region={region.RegionId} user={gathering.UserId} cause={gathering.Cause} why=fixed");
                 continue;
@@ -159,16 +165,15 @@ public class HordeReturnService
 
             if (fell)
             {
-                int home = WorldRegionBlob.Fall(node, region.Tier, at);
-                letters.Add((gathering.UserId!, LetterKind.RegionFell, region.RegionId, at.Ticks.ToString(), $"{home}"));
-                done.Add($"{region.RegionId} fell to the horde (strength {strength:N0} vs hold {hold:N0}, patrol {patrol:N0}, " +
-                         $"{(result.BelowGate ? "below the gate" : $"d20 {result.D20Roll}")}); {home} came home.");
+                string how = await HordeWinsAsync(gameInstanceId, world, region, at, now, letters);
+                done.Add($"{how} (strength {strength:N0} vs hold {hold:N0}, patrol {patrol:N0}, " +
+                         $"{(result.BelowGate ? "below the gate" : $"d20 {result.D20Roll}")}).");
                 holdings = true;
             }
             else
             {
                 WorldRegionBlob.EndGathering(node, at + HordeReturnRules.SafeFor);
-                letters.Add((gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "held"));
+                letters.Add(new(gathering.UserId!, LetterKind.HordeScattered, region.RegionId, subject, "held"));
                 done.Add($"{region.RegionId} held against the horde (strength {strength:N0} vs hold {hold:N0}, patrol {patrol:N0}, " +
                          $"{(result.BelowGate ? "below the gate" : $"d20 {result.D20Roll}")}).");
             }
@@ -187,7 +192,7 @@ public class HordeReturnService
             if (node == null) continue;
             string owner = region.OwnerUserId ?? string.Empty;
             WorldRegionBlob.Lapse(node, region.Tier);
-            letters.Add((owner, LetterKind.RegionLapsed, region.RegionId, region.Horde!.FellAtUtcTicks.ToString(), null));
+            letters.Add(new(owner, LetterKind.RegionLapsed, region.RegionId, region.Horde!.FellAtUtcTicks.ToString(), null));
             done.Add($"{region.RegionId} went back to the wild: nobody reclaimed it.");
             _sessionLog.Log("HORDE-LAPSE", $"instance={gameInstanceId} region={region.RegionId} user={owner}");
             changed = holdings = true;
@@ -202,7 +207,7 @@ public class HordeReturnService
             if (node == null) continue;
             string cleansed = region.Horde!.ReclaimedAtUtcTicks.ToString();
             foreach (var stake in region.Horde.Stakes.Where(s => s.Broken > 0 && !string.IsNullOrEmpty(s.UserId)))
-                letters.Add((stake.UserId, LetterKind.WildRegrown, region.RegionId, cleansed, null));
+                letters.Add(new(stake.UserId, LetterKind.WildRegrown, region.RegionId, cleansed, null));
             WorldRegionBlob.SetHorde(node, HordeRules.NewWildHorde(region.Tier));
             done.Add($"{region.RegionId} grew back: nobody claimed it, and a fresh horde holds it.");
             _sessionLog.Log("HORDE-REGROW", $"instance={gameInstanceId} region={region.RegionId}");
@@ -216,9 +221,10 @@ public class HordeReturnService
         {
             // Combat Debug: gather here now, whatever the cause and the limits, as long as the land can be struck.
             var target = regions.FirstOrDefault(r => r.RegionId == forceRegionId);
-            if (target != null && HordeReturnRules.CanBeStruck(target) && !HordeReturnRules.IsGathering(target))
+            var cause = invaded.ContainsKey(forceRegionId) && target?.IsCapital != true ? HordeCause.Invaded
+                : WorldRuleSets.IsBases(target) ? HordeCause.Uprising : HordeCause.Unruly;
+            if (target != null && HordeReturnRules.CanBeStruck(target, cause) && !HordeReturnRules.IsGathering(target))
             {
-                var cause = invaded.ContainsKey(target.RegionId) ? HordeCause.Invaded : HordeCause.Unruly;
                 starts.RemoveAll(s => s.Region.OwnerUserId == target.OwnerUserId);
                 starts.Add((target, cause));
             }
@@ -229,7 +235,7 @@ public class HordeReturnService
             if (node == null) continue;
             var gathering = HordeReturnRules.NewGathering(region.OwnerUserId!, cause, now);
             WorldRegionBlob.StartGathering(node, gathering);
-            letters.Add((region.OwnerUserId!, LetterKind.HordeGathers, region.RegionId, gathering.StartedAtUtcTicks.ToString(), cause.ToString()));
+            letters.Add(new(region.OwnerUserId!, LetterKind.HordeGathers, region.RegionId, gathering.StartedAtUtcTicks.ToString(), cause.ToString()));
             done.Add($"A horde gathers at {region.RegionId} ({cause}); it strikes at {HordeReturnRules.StrikesAt(WorldRegionBlob.ReadRegion(node)):HH:mm} UTC.");
             _sessionLog.Log("HORDE-GATHER", $"instance={gameInstanceId} region={region.RegionId} user={region.OwnerUserId} cause={cause}");
             changed = true;
@@ -245,18 +251,91 @@ public class HordeReturnService
         // Fallen or lapsed land changes what its holder earns (as a siege's fall does).
         if (holdings && _seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, now);
 
-        if (_letters != null)
-        {
-            foreach (var (userId, kind, regionId, subject, detail) in letters)
-            {
-                if (string.IsNullOrEmpty(userId)) continue;
-                await _letters.SendAsync(gameInstanceId, userId, kind, now, $"horde:{kind}:{regionId}:{subject}",
-                    regionId: regionId, subjectId: subject, detail: detail);
-            }
-        }
+        await SendAsync(gameInstanceId, letters, now);
         foreach (var line in done) _logger.LogInformation("Horde sweep, realm {Realm}: {Line}", gameInstanceId, line);
         return new Outcome(done, true);
     }
+
+    /// <summary>A letter the horde's doings owe, sent once the map is written.</summary>
+    private sealed record HordeLetter(string UserId, LetterKind Kind, string RegionId, string Subject, string? Detail);
+
+    private async Task SendAsync(Guid gameInstanceId, IEnumerable<HordeLetter> letters, DateTime now)
+    {
+        if (_letters == null) return;
+        foreach (var letter in letters.Where(l => !string.IsNullOrEmpty(l.UserId)))
+            await _letters.SendAsync(gameInstanceId, letter.UserId, letter.Kind, now, $"horde:{letter.Kind}:{letter.RegionId}:{letter.Subject}",
+                regionId: letter.RegionId, subjectId: letter.Subject, detail: letter.Detail);
+    }
+
+    /// <summary>
+    /// The horde has won at <paramref name="at"/>, by the roll or because its holder lost to it at their walls (bases B8b): in a bases realm it
+    /// breaks what it breaks, then the land falls, or at a seat it goes again. The holder's land is settled already; the map is the caller's to
+    /// save, and the holdings' pay to settle after it. Returns what happened, for the log.
+    /// </summary>
+    private async Task<string> HordeWinsAsync(Guid gameInstanceId, JsonNode world, WorldRegionData region, DateTime at, DateTime now, List<HordeLetter> letters)
+    {
+        var node = WorldRegionBlob.FindRegion(world, region.RegionId)!;
+        string holder = region.Gathering!.UserId!, subject = region.Gathering.StartedAtUtcTicks.ToString();
+        bool bases = WorldRuleSets.IsBases(region);
+        int broken = bases ? await SackAsync(gameInstanceId, world, region, at, now) : 0;
+        if (HordeReturnRules.NeverFalls(region))
+        {
+            WorldRegionBlob.EndGathering(node, at + HordeReturnRules.SafeFor);
+            if (_tending != null) await _tending.CalmAsync(gameInstanceId, holder, world, region.RegionId, now);
+            letters.Add(new(holder, LetterKind.SeatStruck, region.RegionId, subject, $"{broken}"));
+            return $"The horde broke {broken} of what stood at the seat {region.RegionId}, and went";
+        }
+        int home = WorldRegionBlob.Fall(node, region.Tier, at);
+        letters.Add(new(holder, LetterKind.RegionFell, region.RegionId, at.Ticks.ToString(), bases ? UprisingRules.WriteFell(home, broken) : $"{home}"));
+        return $"{region.RegionId} fell to the horde: {broken} broken, {home} came home";
+    }
+
+    /// <summary>Breaks what a horde that has won breaks, on the land's row and on the map. Land with nothing built, or whose buildings a newer server wrote, loses nothing.</summary>
+    private async Task<int> SackAsync(Guid gameInstanceId, JsonNode world, WorldRegionData region, DateTime at, DateTime now)
+    {
+        var row = _context.RegionBuilds.Local.FirstOrDefault(b => b.GameInstanceId == gameInstanceId && b.RegionId == region.RegionId)
+                  ?? await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == region.RegionId);
+        if (row == null) return 0;
+        RegionBuildDocument pieces;
+        try { pieces = RegionBuildService.PiecesOn(region, row); }
+        catch (InvalidOperationException)
+        {
+            _logger.LogWarning("The buildings of {Region} in realm {Realm} were written by a newer server: the horde breaks none.", region.RegionId, gameInstanceId);
+            return 0;
+        }
+        var broken = UprisingRules.Sack(gameInstanceId.ToString(), region, pieces.Pieces, at);
+        if (broken.Count > 0) RegionBuildService.WriteBroken(world, region, row, pieces, now);
+        return broken.Count;
+    }
+
+    /// <summary>
+    /// Its holder lost to the horde at their own walls, or gave the fight up (bases B8b, §4.4: the horde's win). Nothing happens when the hold has run
+    /// out, the land is no longer theirs or the gathering is another: then the horde strikes when it strikes, as if nobody came. Under the
+    /// caller's realm lock, in one transaction with the run's end. Returns whether the horde won.
+    /// </summary>
+    public Task<bool> LostAtTheWallsAsync(Guid gameInstanceId, string userId, string regionId, DateTime runStartedAt, DateTime now) =>
+        RealmLock.RunAsync(_context, gameInstanceId, async realm =>
+        {
+            var world = await realm.LoadMapAsync();
+            if (world == null) return false;
+            bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, new[] { userId }, world, now);
+            var region = WorldRegionBlob.FindRegion(world, regionId) is { } node ? WorldRegionBlob.ReadRegion(node) : null;
+            if (!UprisingRules.IsHeld(region!, now) || !region!.IsOwnedByPlayer(userId) || HordeReturnRules.CalledOff(region)
+                || region.Gathering!.StartedAtUtcTicks > runStartedAt.Ticks)
+            {
+                if (settled) await realm.SaveMapAsync(_hub);
+                else await _context.SaveChangesAsync();
+                return false;
+            }
+            var letters = new List<HordeLetter>();
+            string how = await HordeWinsAsync(gameInstanceId, world, region, now, now, letters);
+            await realm.SaveMapAsync(_hub);
+            if (_seasons != null) await _seasons.SettleAllAsync(gameInstanceId, world, now);
+            await SendAsync(gameInstanceId, letters, now);
+            _logger.LogInformation("Horde fight lost, realm {Realm}: {Line}", gameInstanceId, how);
+            _sessionLog.Log("HORDE-LOST", $"instance={gameInstanceId} region={regionId} user={userId}: {how}");
+            return true;
+        });
 
     /// <summary>
     /// The regions a Lesser rift still invades, and since when (row P3-1). Only an invasion of the land's present holder

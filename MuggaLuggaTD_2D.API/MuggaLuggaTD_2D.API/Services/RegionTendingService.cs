@@ -280,15 +280,7 @@ public class RegionTendingService
         // What broke is written on the land and on the map together.
         foreach (var land in strikes.Where(s => s.Strike.Broke != null).Select(s => s.Region).Distinct())
         {
-            var region = land.Region;
-            var row = builds[region.RegionId];
-            row.Document = buildings[region.RegionId].Write();
-            row.UpdatedAt = now;
-            TroubleStrikes.Restamp(region, land.Pieces, now);
-            if (WorldRegionBlob.FindRegion(world, region.RegionId) is not { } node) continue;
-            WorldRegionBlob.SetBuilt(node, region.Built, region.Toughened);
-            WorldRegionBlob.SetWorks(node, region.Works);
-            WorldRegionBlob.SetHalls(node, region.Halls);
+            RegionBuildService.WriteBroken(world, land.Region, builds[land.Region.RegionId], buildings[land.Region.RegionId], now);
             mapChanged = true;
         }
 
@@ -476,6 +468,21 @@ public class RegionTendingService
         row.NextAt = TroubleRules.NextAt(state, now);
         if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
         return true;
+    }
+
+    /// <summary>
+    /// A horde has had its way with land its holder keeps (a seat, bases B8b): its unrest starts over, and what stands there stays. The land is
+    /// settled already, under the realm's lock. Saves nothing itself.
+    /// </summary>
+    public async Task CalmAsync(Guid realm, string userId, JsonNode world, string regionId, DateTime now)
+    {
+        var row = _context.RegionTendings.Local.FirstOrDefault(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId)
+                  ?? await _context.RegionTendings.FirstOrDefaultAsync(t => t.GameInstanceId == realm && t.RegionId == regionId && t.OwnerUserId == userId);
+        var state = row == null ? null : ReadState(row.State);
+        if (row == null || state == null) return;
+        state.Unrest = new UnrestAnchor { AtUtcTicks = now.Ticks };
+        row.State = WriteState(state);
+        if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
     }
 
     // -----------------------------------------------------------------
