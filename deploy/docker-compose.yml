@@ -44,6 +44,12 @@ services:
       Registration__RequireInviteCode: "true"
       # Raise when a release must not be mixed with older game builds (0.1.<commit count>).
       Client__MinimumVersion: ${CLIENT_MINIMUM_VERSION:-0.1.0}
+      # The map new worlds get: 1 today's, 2 bases. A realm already running changes over at its next season bell.
+      World__RuleSet: ${WORLD_RULE_SET:-1}
+      # Seasons that end on or after this moment reset their players in full. Empty: never.
+      Season__FullResetFrom: ${SEASON_FULL_RESET_FROM:-}
+      Coop__Enabled: ${COOP_ENABLED:-false}
+      Coop__Pays: ${COOP_PAYS:-false}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null 2>&1 || exit 1"]
       interval: 15s
