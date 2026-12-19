@@ -404,13 +404,9 @@ public class HordeReturnService
     private async Task<double> PatrolPowerAsync(Guid gameInstanceId, string userId, string regionId, JsonNode? world)
     {
         // In a bases realm the company that guards the land is its garrison (bases B3d), the Bloodied among it worth a quarter less.
-        var guard = WorldRegionBlob.FindRegion(world, regionId)?["GuardId"]?.GetValue<string>();
-        if (Guid.TryParse(guard, out var guardId))
-        {
-            var company = await _context.PlayerParties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == guardId && p.UserId == userId);
-            return company == null ? 0 : (await MarchingArmy.MusterAsync(_context, _content, _logger, gameInstanceId, userId, world,
-                MarchingArmy.ReadIds(company.CharacterIdsJson), onAGarrison: true, bloodiedToo: true)).Power;
-        }
+        if (WorldRegionBlob.FindRegion(world, regionId) is { } node
+            && await MarchingArmy.GuardPowerAsync(_context, _content, _logger, gameInstanceId, WorldRegionBlob.ReadRegion(node), world) is { } guards)
+            return guards;
 
         var patrols = await _context.PlayerParties.AsNoTracking()
             .Where(p => p.GameInstanceId == gameInstanceId && p.UserId == userId && p.AutoMode

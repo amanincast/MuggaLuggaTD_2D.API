@@ -119,6 +119,7 @@ builder.Services.AddScoped<SovereignService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<GuardService>();
 builder.Services.AddScoped<WorldSiegeService>();
+builder.Services.AddScoped<BaseSiegeService>();
 builder.Services.AddScoped<FactionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 // The one thing in the game that runs on a clock: freezing a besieged region's hold when muster closes.

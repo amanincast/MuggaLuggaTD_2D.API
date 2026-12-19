@@ -1,3 +1,4 @@
+using MuggaLuggaTD.Shared.World;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
@@ -73,6 +74,19 @@ public static class MarchingArmy
     }
 
     /// <summary>
+    /// The power of the company that guards a region of a bases realm (bases B3d): its garrison, wherever in it they are, the Bloodied among
+    /// them worth a quarter less. Null when nobody guards it.
+    /// </summary>
+    public static async Task<double?> GuardPowerAsync(ApplicationDbContext context, IGameContentProvider content, ILogger logger,
+        Guid gameInstanceId, WorldRegionData region, JsonNode? world)
+    {
+        if (!Guid.TryParse(region.GuardId, out var guardId)) return null;
+        var company = await context.PlayerParties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == guardId && p.UserId == region.OwnerUserId);
+        return company == null ? 0 : (await MusterAsync(context, content, logger, gameInstanceId, company.UserId, world,
+            ReadIds(company.CharacterIdsJson), onAGarrison: true, bloodiedToo: true)).Power;
+    }
+
+    /// <summary>
     /// Champions locked into a live siege this player has declared. Declaring commits the army for
     /// as long as the siege runs (siege.md §3): they cannot raid, garrison or run dungeons.
     /// </summary>
@@ -87,6 +101,11 @@ public static class MarchingArmy
 
         var locked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var json in armies)
+            locked.UnionWith(ReadIds(json));
+        // In a bases realm, while the fight is on (bases B10a).
+        foreach (var json in await context.BaseSieges
+                     .Where(s => s.GameInstanceId == gameInstanceId && s.AttackerUserId == userId && s.State == BaseSiegeState.Live)
+                     .Select(s => s.HeroIdsJson).ToListAsync())
             locked.UnionWith(ReadIds(json));
 
         return locked;

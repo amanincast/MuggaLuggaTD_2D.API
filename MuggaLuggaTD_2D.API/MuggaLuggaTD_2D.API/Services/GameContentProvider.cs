@@ -87,7 +87,7 @@ public interface IGameContentProvider
 }
 
 /// <summary>A hero template as the server needs it. <paramref name="BaseHealth"/> is its health at level 1.</summary>
-public sealed record HeroTemplate(string Class, long BaseHealth, float HealthGrowthPerLevel)
+public sealed record HeroTemplate(string Class, long BaseHealth, float HealthGrowthPerLevel, float? Speed = null)
 {
     public long HealthAt(long level) => ClassProgression.ScaledHealth(BaseHealth, level, HealthGrowthPerLevel);
 }
@@ -449,7 +449,8 @@ public class GameContentProvider : IGameContentProvider
         {
             if ((string?)ally?["LinkName"] is not { } link || (long?)ally["MaxHealth"]?["BaseValue"] is not { } health) continue;
             string className = (string?)ally["Class"] ?? "";
-            templates.TryAdd(link, new HeroTemplate(className, health, growth.GetValueOrDefault(className, ClassProgression.DefaultHealthGrowthPerLevel)));
+            templates.TryAdd(link, new HeroTemplate(className, health, growth.GetValueOrDefault(className, ClassProgression.DefaultHealthGrowthPerLevel),
+                (float?)ally["MovementSpeed"]?["BaseValue"]));
         }
         return templates;
     }

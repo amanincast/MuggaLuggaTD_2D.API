@@ -50,7 +50,9 @@ public static class LandEndings
         await RegionTendingService.ChangeHandsAsync(context, realm, world, lost);
 
         // Whoever guarded it is driven off, from land a horde overran too, though that is still its holder's (bases B3d).
-        var fallen = Overrun(world).Where(id => overrunBefore != null && !overrunBefore.Contains(id) && before.ContainsKey(id));
+        var fallen = Overrun(world).Where(id => overrunBefore != null && !overrunBefore.Contains(id) && before.ContainsKey(id)).ToList();
+        // Nobody besieges what its holder no longer has (bases B10a); the siege that took it is over by now.
+        await BaseSiegeService.LandLostAsync(context, realm, lost.Concat(fallen).Distinct().ToList(), DateTime.UtcNow);
         await GuardEndings.ApplyAsync(context, realm, world, lost.Concat(fallen).Distinct().ToDictionary(id => id, id => before[id].UserId), DateTime.UtcNow);
 
         // Land held this season counts on the long road however it was lost.

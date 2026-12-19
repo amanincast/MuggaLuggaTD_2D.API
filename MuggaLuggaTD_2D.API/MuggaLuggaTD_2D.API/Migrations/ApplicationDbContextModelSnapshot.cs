@@ -345,6 +345,168 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("AutoFightReports");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BaseSiege", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("AttackerPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("AttackerUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<DateTime>("BeganAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("BrokenPieceIds")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("DefenderPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DefenderUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Frozen")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HeroIdsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("HoldEndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<double>("Power")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("PriceGold")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PriceGoods")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<bool>("RefundDue")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("RegionId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("RegionSeed")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReportJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ShieldUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("State")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Strength")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HoldEndsAt")
+                        .HasFilter("\"State\" = 0");
+
+                    b.HasIndex("RefundDue")
+                        .HasFilter("\"RefundDue\"");
+
+                    b.HasIndex("GameInstanceId", "AttackerUserId", "RequestId")
+                        .IsUnique()
+                        .HasFilter("\"RequestId\" IS NOT NULL");
+
+                    b.HasIndex("GameInstanceId", "DefenderUserId", "ResolvedAt");
+
+                    b.HasIndex("GameInstanceId", "RegionId", "ShieldUntil")
+                        .HasFilter("\"ShieldUntil\" IS NOT NULL");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "AttackerUserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_BaseSieges_LiveAttacker")
+                        .HasFilter("\"State\" = 0");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "RegionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_BaseSieges_LiveRegion")
+                        .HasFilter("\"State\" = 0");
+
+                    b.ToTable("BaseSieges");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BaseSiegeHero", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("HeroId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime>("RestsUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("SiegeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiegeId");
+
+                    b.HasIndex("GameInstanceId", "UserId", "HeroId")
+                        .IsUnique();
+
+                    b.ToTable("BaseSiegeHeroes");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BloodiedCharacter", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3756,6 +3918,36 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BaseSiege", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BaseSiegeHero", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.BaseSiege", "Siege")
+                        .WithMany()
+                        .HasForeignKey("SiegeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("Siege");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.BloodiedCharacter", b =>

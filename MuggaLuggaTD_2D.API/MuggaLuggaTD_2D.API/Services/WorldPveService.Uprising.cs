@@ -29,7 +29,8 @@ public partial class WorldPveService
 
             var now = _tending.Clock();
             var at = UprisingAt(world, request.SiteId);
-            if (UprisingRules.WhyNot(at?.Region!, userId, now) is { } why) return (new PveOutcome(PveError.SiteClosed, why), Guid.Empty);
+            bool besieged = at != null && await FactionService.IsBesiegedAsync(_context, gameInstanceId, at.Value.Region.RegionId);
+            if (UprisingRules.WhyNot(at?.Region!, userId, now, besieged) is { } why) return (new PveOutcome(PveError.SiteClosed, why), Guid.Empty);
             var (node, region) = at!.Value;
 
             var company = request.PartyId == null ? null

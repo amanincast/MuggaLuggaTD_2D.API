@@ -70,12 +70,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Why this player can't go to fight the horde now, in words for them, or null. The server also asks for a company of theirs at rest
         /// in the region.
         /// </summary>
-        public static string WhyNot(WorldRegionData region, string userId, DateTime now)
+        public static string WhyNot(WorldRegionData region, string userId, DateTime now, bool besieged = false)
         {
             if (region == null || !WorldRuleSets.IsBases(region) || string.IsNullOrEmpty(userId) || !region.IsOwnedByPlayer(userId))
                 return "Only its holder can fight for a land.";
             var gathering = region.Gathering;
             if (gathering == null || HordeRules.IsOverrun(region)) return "No horde gathers here.";
+            if (besieged) return "An army is at your walls already.";
             if (gathering.MetUntilUtcTicks > 0)
                 return IsHeld(region, now) && now.Ticks < gathering.MetUntilUtcTicks - Hold.Ticks + SameBegin.Ticks ? null : "You have fought this horde once already.";
             // Due: the server is about to settle it, and a begin now would put it off.

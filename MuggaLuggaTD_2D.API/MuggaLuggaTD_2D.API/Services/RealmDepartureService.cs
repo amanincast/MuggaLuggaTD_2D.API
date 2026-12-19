@@ -135,6 +135,7 @@ public class RealmDepartureService
         _context.Sieges.RemoveRange(_context.Sieges.Where(s =>
             s.GameInstanceId == id && (s.AttackerUserId == userId || s.DefenderUserId == userId)));
         _context.FactionSieges.RemoveRange(_context.FactionSieges.Where(s => s.GameInstanceId == id && s.DefenderUserId == userId));
+        if (await BaseSiegeService.LeaveAsync(held, userId, world, now, _hub)) await held.SaveMapAsync(_hub);
         _context.FactionRaids.RemoveRange(_context.FactionRaids.Where(r => r.GameInstanceId == id && r.DefenderUserId == userId));
         _context.RegionRaids.RemoveRange(_context.RegionRaids.Where(r =>
             r.GameInstanceId == id && (r.UserId == userId || r.DefenderUserId == userId)));

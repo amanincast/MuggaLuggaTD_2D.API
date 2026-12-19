@@ -44,6 +44,8 @@ public class SiegeScheduler : BackgroundService
 
             await SweepAsync("Siege", "{Count} siege(s) advanced", s => s.GetRequiredService<WorldSiegeService>().AdvanceAllDueAsync(_logger));
 
+            await SweepAsync("Base siege", "{Count} ended or paid back", s => s.GetRequiredService<BaseSiegeService>().SweepAsync());
+
             // Fortification works finish on the same sweep, so a region's walls rise within a
             // minute of their time even if nobody opens the map.
             await SweepAsync("Fortify", "{Count} work(s) finished", s => s.GetRequiredService<FortifyService>().CompleteAllDueAsync(_logger));

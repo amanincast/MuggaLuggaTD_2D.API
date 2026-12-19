@@ -50,6 +50,8 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RegionFortification> RegionFortifications => Set<RegionFortification>();
     public DbSet<RegionBuild> RegionBuilds => Set<RegionBuild>();
     public DbSet<RegionHunt> RegionHunts => Set<RegionHunt>();
+    public DbSet<BaseSiege> BaseSieges => Set<BaseSiege>();
+    public DbSet<BaseSiegeHero> BaseSiegeHeroes => Set<BaseSiegeHero>();
     public DbSet<RegionTending> RegionTendings => Set<RegionTending>();
     public DbSet<KingdomTending> KingdomTendings => Set<KingdomTending>();
     public DbSet<HiredCharacter> HiredCharacters => Set<HiredCharacter>();
@@ -610,6 +612,24 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.Slot }).IsUnique();
             entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.RegionId, e.SiteId }).IsUnique().HasFilter("\"SiteId\" IS NOT NULL");
             entity.HasIndex(e => new { e.GameInstanceId, e.RegionId });
+        });
+
+        // Sieges between players (bases B10a): one live per region and one per attacker, whoever asks at once. 0 is BaseSiegeState.Live.
+        builder.Entity<BaseSiege>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.RegionId }).IsUnique().HasFilter("\"State\" = 0").HasDatabaseName("IX_BaseSieges_LiveRegion");
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.AttackerUserId }).IsUnique().HasFilter("\"State\" = 0").HasDatabaseName("IX_BaseSieges_LiveAttacker");
+            entity.HasIndex(e => new { e.GameInstanceId, e.AttackerUserId, e.RequestId }).IsUnique().HasFilter("\"RequestId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.GameInstanceId, e.DefenderUserId, e.ResolvedAt });
+            entity.HasIndex(e => new { e.GameInstanceId, e.RegionId, e.ShieldUntil }).HasFilter("\"ShieldUntil\" IS NOT NULL");
+            // What the sweep looks for.
+            entity.HasIndex(e => e.HoldEndsAt).HasFilter("\"State\" = 0");
+            entity.HasIndex(e => e.RefundDue).HasFilter("\"RefundDue\"");
+        });
+        builder.Entity<BaseSiegeHero>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.HeroId }).IsUnique();
+            entity.HasOne(e => e.Siege).WithMany().HasForeignKey(e => e.SiegeId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Trouble (bases B3c): one row per held region, the sweep looks for what is due; one per player's kingdom.
