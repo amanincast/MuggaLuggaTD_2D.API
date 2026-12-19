@@ -111,28 +111,34 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
 
             var door = grid.KeepDoor;
-            int ring = RingOf(grid, door, Math.Min(MostRing, LeastRing + ((keep + region.Tier) / 4)));
+            var wall = WallOf(region, grid, Math.Min(MostRing, LeastRing + ((keep + region.Tier) / 4)));
             bool stone = keep >= plan.StoneFrom;
             var gates = new List<(GridCell At, int OutX, int OutY)>();
 
-            // The gates first, each along its own side, wherever a road goes through it. Then wall in every square left.
-            foreach (var (line, turned, outX, outY) in SidesOf(door, ring))
-                for (int i = 0; i < line.Count; i++)
+            // The gates first, wherever a road goes through the wall. Then wall in every square left.
+            foreach (var at in wall.Line.Where(s => grid.GroundAt(s.X, s.Y) == BuildGround.Road))
+                foreach (bool turned in new[] { false, true })
                 {
-                    if (grid.GroundAt(line[i].X, line[i].Y) != BuildGround.Road || standing.ContainsKey(line[i])) continue;
-                    // The gate is two long: on from here, or back a square when the road runs along the last of the side.
-                    int from = i + 1 < line.Count && Put(stone ? BuildKind.StoneGate : BuildKind.Gate, line[i].X, line[i].Y, turned) ? i
-                        : i > 0 && Put(stone ? BuildKind.StoneGate : BuildKind.Gate, line[i - 1].X, line[i - 1].Y, turned) ? i - 1 : -1;
-                    if (from >= 0) gates.Add((line[i], outX, outY));
+                    if (standing.ContainsKey(at)) break;
+                    // The gate is two long, along the wall: on from here, or back a square.
+                    int stepX = turned ? 0 : 1, stepY = turned ? 1 : 0;
+                    foreach (int back in new[] { 0, 1 })
+                    {
+                        var from = new GridCell(at.X - (stepX * back), at.Y - (stepY * back));
+                        if (!wall.On.Contains(from) || !wall.On.Contains(new GridCell(from.X + stepX, from.Y + stepY))) continue;
+                        if (!Put(stone ? BuildKind.StoneGate : BuildKind.Gate, from.X, from.Y, turned)) continue;
+                        int way = wall.Within.Contains(new GridCell(at.X + stepY, at.Y + stepX)) ? -1 : 1;
+                        gates.Add((at, stepY * way, stepX * way));
+                        break;
+                    }
                 }
-            foreach (var (line, _, _, _) in SidesOf(door, ring))
-                foreach (var square in line) Put(stone ? BuildKind.StoneWall : BuildKind.Palisade, square.X, square.Y);
+            foreach (var square in wall.Line) Put(stone ? BuildKind.StoneWall : BuildKind.Palisade, square.X, square.Y);
 
             // Towers stand just inside the wall: near the gates first, as whoever comes, comes that way.
-            var inside = Inside(door, ring).ToList();
+            var inside = Inside(door, wall).ToList();
             random.Shuffle(inside);
             // A Keep hemmed in by water and rock has no room for them all: the rest stand wherever there is ground, the nearest first.
-            var anywhere = Around(door, MostRing + 4).OrderBy(s => Steps(door, s)).ToList();
+            var anywhere = Around(door, MostRing + 12).OrderBy(s => Steps(door, s)).ToList();
             foreach (var square in inside.Concat(anywhere))
                 if (Put(BuildKind.Barracks, square.X, square.Y, level: BarracksLevelOf(region))) break;
 
@@ -164,21 +170,73 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private static BuildKind Allowed(BuildKind kind, int keep) =>
             BuildingRules.Of(kind).KeepLevel <= keep ? kind : BuildingRules.Of(kind).IsTrap ? BuildKind.Spikes : BuildKind.ArcherTower;
 
-        /// <summary>The ring with the fewest squares nothing can stand on, the one nearest the size wanted among equals.</summary>
-        private static int RingOf(BuildGrid grid, GridCell door, int wanted) =>
-            Enumerable.Range(LeastRing, MostRing - LeastRing + 1)
-                .OrderBy(r => SidesOf(door, r).Sum(s => s.Line.Count(c => grid.GroundAt(c.X, c.Y) == BuildGround.Blocked)))
-                .ThenBy(r => Math.Abs(r - wanted)).ThenBy(r => r).First();
-
-        /// <summary>The ring's four sides, each with its way out. The corners belong to the top and bottom.</summary>
-        private static IEnumerable<(List<GridCell> Line, bool Turned, int OutX, int OutY)> SidesOf(GridCell door, int ring)
+        /// <summary>The land a wall shuts in, and the squares of it the wall stands on, from the bottom left.</summary>
+        private sealed class Wall
         {
-            // The Keep reaches two squares behind its door and one before it, so its middle is half a square up.
-            int left = door.X - ring, right = door.X + ring, bottom = door.Y - ring, top = door.Y + ring + 1;
-            yield return (Enumerable.Range(left, right - left + 1).Select(x => new GridCell(x, bottom)).ToList(), false, 0, -1);
-            yield return (Enumerable.Range(left, right - left + 1).Select(x => new GridCell(x, top)).ToList(), false, 0, 1);
-            yield return (Enumerable.Range(bottom + 1, top - bottom - 1).Select(y => new GridCell(left, y)).ToList(), true, -1, 0);
-            yield return (Enumerable.Range(bottom + 1, top - bottom - 1).Select(y => new GridCell(right, y)).ToList(), true, 1, 0);
+            public HashSet<GridCell> Within, On;
+            public List<GridCell> Line;
+        }
+
+        /// <summary>
+        /// The line round the Keep: a square ring, let out round any site it would run through, since nothing is built on one. Of the sizes
+        /// there are, the one that leaves the least open, then the one nearest the size wanted.
+        /// </summary>
+        private static Wall WallOf(WorldRegionData region, BuildGrid grid, int wanted)
+        {
+            var layout = RegionGenerator.Generate(region);
+            bool IsOpen(GridCell at) => grid.GroundAt(at.X, at.Y) == BuildGround.Blocked
+                && layout.TerrainAt(at.X / BuildGrid.SquaresPerCell, at.Y / BuildGrid.SquaresPerCell) is var land && land != TerrainClass.Water && land != TerrainClass.Mountain;
+
+            Wall best = null;
+            (int Open, int Off, int Size) bestIs = default;
+            for (int ring = LeastRing; ring <= MostRing; ring++)
+            {
+                var door = grid.KeepDoor;
+                var within = new HashSet<GridCell>();
+                // The Keep reaches two squares behind its door and one before it, so its middle is half a square up.
+                Take(within, door.X - ring, door.Y - ring, door.X + ring, door.Y + ring + 1);
+                var taken = new HashSet<SiteSpec>();
+                Wall wall;
+                while (true)
+                {
+                    wall = Edge(within);
+                    var through = layout.Sites.FirstOrDefault(s => s.Type != LocationType.Castle && !taken.Contains(s)
+                        && wall.Line.Any(w => Steps(BuildGrid.MiddleOf(s.Cell), w) <= 2));
+                    if (through == null) break;
+                    taken.Add(through);
+                    var middle = BuildGrid.MiddleOf(through.Cell);
+                    // Joined to the Keep's own land, or it would have a wall to itself.
+                    Take(within, Math.Min(middle.X - 3, door.X), middle.Y - 3, Math.Max(middle.X + 3, door.X), middle.Y + 3);
+                }
+                var its = (wall.Line.Count(IsOpen), Math.Abs(ring - wanted), ring);
+                if (best != null && its.CompareTo(bestIs) >= 0) continue;
+                best = wall;
+                bestIs = its;
+            }
+            return best;
+        }
+
+        /// <summary>Takes a rectangle in, as far as the last squares that can be built on near the region's edge.</summary>
+        private static void Take(HashSet<GridCell> within, int left, int bottom, int right, int top)
+        {
+            for (int y = Math.Max(BuildGrid.EdgeClear, bottom); y <= Math.Min(BuildGrid.Height - BuildGrid.EdgeClear - 1, top); y++)
+                for (int x = Math.Max(BuildGrid.EdgeClear, left); x <= Math.Min(BuildGrid.Width - BuildGrid.EdgeClear - 1, right); x++)
+                    within.Add(new GridCell(x, y));
+        }
+
+        private static Wall Edge(HashSet<GridCell> within)
+        {
+            var line = new List<GridCell>();
+            foreach (var at in within)
+            {
+                bool edge = false;
+                for (int dy = -1; dy <= 1 && !edge; dy++)
+                    for (int dx = -1; dx <= 1 && !edge; dx++) edge = !within.Contains(new GridCell(at.X + dx, at.Y + dy));
+                if (edge) line.Add(at);
+            }
+            // A set keeps no order that both sides of the wire could count on.
+            line = line.OrderBy(c => c.Y).ThenBy(c => c.X).ToList();
+            return new Wall { Within = within, Line = line, On = new HashSet<GridCell>(line) };
         }
 
         private static IEnumerable<GridCell> Around(GridCell door, int reach)
@@ -187,12 +245,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 for (int x = door.X - reach; x <= door.X + reach; x++) yield return new GridCell(x, y);
         }
 
-        /// <summary>The squares a square in from the wall, where towers and the barracks go: never against it, so its defenders can walk round.</summary>
-        private static IEnumerable<GridCell> Inside(GridCell door, int ring)
-        {
-            for (int y = door.Y - ring + 2; y <= door.Y + ring - 1; y++)
-                for (int x = door.X - ring + 2; x <= door.X + ring - 2; x++)
-                    if (Math.Abs(x - door.X) > 3 || y < door.Y - 2 || y > door.Y + 3) yield return new GridCell(x, y);
-        }
+        /// <summary>The squares a square in from the wall and off the Keep, where towers and the barracks go: never against it, so its defenders can walk round.</summary>
+        private static IEnumerable<GridCell> Inside(GridCell door, Wall wall) =>
+            Around(door, MostRing).Where(s => wall.Within.Contains(s) && (Math.Abs(s.X - door.X) > 3 || s.Y < door.Y - 2 || s.Y > door.Y + 3)
+                && !Around(s, 1).Any(wall.On.Contains));
     }
 }

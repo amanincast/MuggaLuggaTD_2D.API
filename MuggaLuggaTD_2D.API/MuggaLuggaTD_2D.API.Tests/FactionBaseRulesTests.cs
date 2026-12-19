@@ -30,6 +30,7 @@ public class FactionBaseRulesTests
     public void EveryBase_StandsWhereAPlayersCould_WithAWallATowerAndSoldiers()
     {
         var open = new List<string>();
+        int edges = 0;
         for (int seed = 0; seed < 200; seed++)
         {
             var land = Land(Factions[seed % Factions.Length], seed, 1 + (seed % 4), 1 + (seed / 4 % 5));
@@ -50,23 +51,32 @@ public class FactionBaseRulesTests
             Assert.Equal(pieces.Count, pieces.Select(p => p.Id).Distinct().Count());
             Assert.Equal(FactionBaseRules.TowersOf(land).Count, pieces.Count(p => BuildingRules.Of(p.Kind).Group == BuildGroup.Tower));
             Assert.True(SoldierRules.Of(HallRules.StampsOf(pieces), Now).Count > 0, what);
-            if (!IsClosed(grid, standing)) open.Add(what);
+            // A Keep at the region's edge has that side open, as a player's would: nothing is built in the last squares there.
+            var door = grid.KeepDoor;
+            bool atEdge = Math.Min(Math.Min(door.X, BuildGrid.Width - 1 - door.X), Math.Min(door.Y, BuildGrid.Height - 1 - door.Y)) < BuildGrid.EdgeClear + 4;
+            if (atEdge) edges++;
+            else if (!IsClosed(land, standing)) open.Add($"{what} door {grid.KeepDoor.X},{grid.KeepDoor.Y}");
         }
+        Assert.InRange(edges, 1, 100);
         // A road square hemmed in on both sides takes no gate, and is left as the way in.
-        Assert.True(open.Count <= 2, $"{open.Count} open: {string.Join("; ", open.Take(8))}");
+        Assert.True(open.Count <= 2, $"{open.Count} open: {string.Join("; ", open.Take(40))}");
     }
 
-    /// <summary>Whether the open ground round the Keep is shut in: by wall and gate, or by ground nothing is built on.</summary>
-    private static bool IsClosed(BuildGrid grid, Dictionary<GridCell, BuiltPiece> standing)
+    /// <summary>Whether the open ground round the Keep is shut in: by wall and gate, or by water and rock.</summary>
+    private static bool IsClosed(WorldRegionData land, Dictionary<GridCell, BuiltPiece> standing)
     {
+        var grid = BuildGrid.For(land, _ => true);
+        var layout = RegionGenerator.Generate(land);
+        bool Walked(GridCell at) => at.X >= 0 && at.Y >= 0 && at.X < BuildGrid.Width && at.Y < BuildGrid.Height
+            && layout.TerrainAt(at.X / BuildGrid.SquaresPerCell, at.Y / BuildGrid.SquaresPerCell) is not (TerrainClass.Water or TerrainClass.Mountain);
         var seen = new HashSet<GridCell>(BuildGrid.KeepSquares(grid.KeepDoor));
         var next = new Queue<GridCell>(seen);
         while (next.Count > 0)
         {
             var at = next.Dequeue();
-            if (Math.Max(Math.Abs(at.X - grid.KeepDoor.X), Math.Abs(at.Y - grid.KeepDoor.Y)) > 10) return false;
+            if (at.X == 0 || at.Y == 0 || at.X == BuildGrid.Width - 1 || at.Y == BuildGrid.Height - 1) return false;
             foreach (var to in new[] { new GridCell(at.X + 1, at.Y), new GridCell(at.X - 1, at.Y), new GridCell(at.X, at.Y + 1), new GridCell(at.X, at.Y - 1) })
-                if (grid.GroundAt(to.X, to.Y) != BuildGround.Blocked && !(standing.TryGetValue(to, out var p) && BuildingRules.Of(p.Kind).IsWall) && seen.Add(to))
+                if (Walked(to) && !(standing.TryGetValue(to, out var p) && BuildingRules.Of(p.Kind).IsWall) && seen.Add(to))
                     next.Enqueue(to);
         }
         return true;
