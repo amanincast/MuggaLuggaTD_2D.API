@@ -117,6 +117,29 @@ public partial class RiftbornWorldService
             return true;
         });
 
+    /// <summary>
+    /// What the Chronicles keep of a season beyond the gate, by player: the regions of their road ever freed (null: never stepped
+    /// through) and the Sovereign's falls they had a part in (null: it never woke). Read before <see cref="ResetRealm"/>.
+    /// </summary>
+    internal static async Task<Func<string, (int? Road, int? Falls)>> ChronicleAsync(ApplicationDbContext context, Guid gameInstanceId, int season)
+    {
+        var roads = await context.RiftbornTravellers.AsNoTracking()
+            .Where(t => t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.Road > 0)
+            .Select(t => new
+            {
+                t.UserId,
+                Freed = context.RiftbornRegions.Count(r => r.TravellerId == t.Id && r.FirstFreedAt != null
+                                                           && r.Region >= 1 && r.Region <= RiftbornWorldRules.RegionsPerRoad),
+            })
+            .ToDictionaryAsync(t => t.UserId, t => t.Freed);
+        bool woke = await context.RiftbornWakings.AnyAsync(w => w.GameInstanceId == gameInstanceId && w.SeasonNumber == season);
+        var falls = await context.RiftbornShares.AsNoTracking()
+            .Where(s => s.Amount > 0 && s.Waking.GameInstanceId == gameInstanceId && s.Waking.SeasonNumber == season && s.Waking.FellAt != null)
+            .GroupBy(s => s.UserId).Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count);
+        return user => (roads.TryGetValue(user, out int freed) ? freed : null, woke ? falls.GetValueOrDefault(user) : null);
+    }
+
     /// <summary>A season's close: every trial starts again. The caller saves.</summary>
     public static void ResetRealm(ApplicationDbContext context, Guid gameInstanceId)
     {

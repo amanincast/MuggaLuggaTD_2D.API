@@ -1276,6 +1276,54 @@
       ]
     },
     {
+      "TypeName": "Rift Caller",
+      "Roster": "RiftbornBeyond",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Caller",
+      "LinkName": "Enemy_Rift_Caller",
+      "MovementSpeed": {
+        "BaseValue": 2.8
+      },
+      "MaxHealth": {
+        "BaseValue": 40
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Shard_Volley_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Rift Crawler",
+      "Roster": "RiftbornBeyond",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Crawler",
+      "LinkName": "Enemy_Rift_Crawler",
+      "MovementSpeed": {
+        "BaseValue": 3.5
+      },
+      "MaxHealth": {
+        "BaseValue": 55
+      },
+      "Pack": {
+        "Min": 2,
+        "Max": 3
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Void_Claw_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Hollow Warden",
       "Roster": "Riftborn",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",

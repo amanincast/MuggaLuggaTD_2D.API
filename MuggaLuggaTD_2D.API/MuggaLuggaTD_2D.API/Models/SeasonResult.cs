@@ -103,6 +103,14 @@ public class SeasonResult
     /// <summary>The furthest chapter of the long road finished that season, the path's four included; null: closed before it was kept.</summary>
     public int? RoadChapter { get; set; }
 
+    /// <summary>Regions of their road in the Riftborn's world freed at least once that season (riftborn-world §10), 0 to 6; null: never
+    /// stepped through the gate, or closed before it was kept.</summary>
+    public int? RiftbornRoad { get; set; }
+
+    /// <summary>How often the Sovereign Beyond fell that season with this player's part in it; null: it never woke in the realm, or
+    /// closed before it was kept.</summary>
+    public int? SovereignFalls { get; set; }
+
     /// <summary>The season's close reset its players (season-reset.md): its page must not say their gear came with them.</summary>
     public bool FullReset { get; set; }
 

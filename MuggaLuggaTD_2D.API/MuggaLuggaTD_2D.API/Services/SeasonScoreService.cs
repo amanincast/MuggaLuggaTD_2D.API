@@ -627,6 +627,8 @@ public class SeasonScoreService
             var depths = await _context.PlayerDelves.AsNoTracking()
                 .Where(d => d.GameInstanceId == instance.Id)
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
+            // So are the roads beyond the gate and the Sovereign's falls (riftborn-world §10).
+            var beyond = await RiftbornWorldService.ChronicleAsync(_context, instance.Id, closing);
             var chapters = await RoadRecord.FinishedAsync(_context, instance.Id, closing, regions.ToList());
             // Read first: nearly everyone's number was raised when they finished the chapter.
             var walkers = chapters.Keys.ToList();
@@ -689,6 +691,7 @@ public class SeasonScoreService
                 (result.BestHero, result.BestPiece) = Keepsake(saves.GetValueOrDefault(score.UserId));
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
                 result.RoadChapter = chapters.GetValueOrDefault(score.UserId).Finished;
+                (result.RiftbornRoad, result.SovereignFalls) = beyond(score.UserId);
 
                 written.Add(result);
                 _context.SeasonResults.Add(result);
@@ -1133,5 +1136,7 @@ public class SeasonScoreService
         GameInstanceId = result.GameInstanceId,
         DelveDepth = result.DelveDepth,
         RoadChapter = result.RoadChapter,
+        RiftbornRoad = result.RiftbornRoad,
+        SovereignFalls = result.SovereignFalls,
     };
 }
