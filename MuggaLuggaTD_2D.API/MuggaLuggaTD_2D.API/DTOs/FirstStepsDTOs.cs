@@ -20,8 +20,11 @@ public record FirstStepsResponse(List<string> Done, bool ChestOpened, string? Cu
 /// </summary>
 public record MarchesCampDto(string RegionId, int Tries, string SeedKey);
 
-/// <summary>One of the steps a client may report itself (<see cref="MuggaLuggaTD.Shared.Gameplay.GuidedPathRules.ClientReported"/>).</summary>
-public record FirstStepsMarkRequest(string Step);
+/// <summary>
+/// One of the steps a client may report itself (<see cref="MuggaLuggaTD.Shared.Gameplay.GuidedPathRules.ClientReported"/>).
+/// <paramref name="PassOver"/>: for the debug jump alone, leaves the chapter that may be passed over open.
+/// </summary>
+public record FirstStepsMarkRequest(string Step, bool PassOver = false);
 
 /// <summary>Old Hobb's gift (ClickUp 21): the pair, for the client to add to its inventory, and what was paid into the wallet and purse.</summary>
 public record FirstStepsGiftResponse(List<ItemSaveData> Items, List<MuggaLuggaTD.Shared.Gameplay.MaterialGrant> Materials, long Gold,

@@ -102,7 +102,7 @@ public class FirstStepsController : ControllerBase
         var userId = UserId();
         if (userId == null) return Unauthorized();
         if (!await HasAccess(gameInstanceId, userId)) return Forbid();
-        await _steps.DebugCompleteToAsync(gameInstanceId, userId, request.Step);
+        await _steps.DebugCompleteToAsync(gameInstanceId, userId, request.Step, request.PassOver);
         return Ok(await ProgressOf(gameInstanceId, userId));
     }
 

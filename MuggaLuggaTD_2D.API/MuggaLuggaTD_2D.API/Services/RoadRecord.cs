@@ -103,7 +103,42 @@ public static class RoadRecord
         if (Missing(RoadRules.Gem) && (recorded.Contains(RoadRules.Matriarch) || facts.Deepest >= RoadRules.MatriarchAt))
             facts.GemSet = await context.ItemGrants.AnyAsync(g => g.GameInstanceId == realm && g.UserId == userId && 
                 (g.ItemJson.Contains("\"Gem\":\"") || g.ItemJson.Contains("\"Gem\": \"")));
+        // Chapter IX's turn comes after the Rift Lord's, and X's after IX's first step: before then nobody is asked about, as the path is read on every screen.
+        if (recorded.Contains(RoadRules.Heart) || facts.GreatWins.Contains(RiftRules.HeartIndex))
+            await AddBeyondAsync(context, facts, recorded, realm, userId, season);
         return facts;
+    }
+
+    /// <summary>
+    /// Chapters IX and X, from the player's road and their attempts at this season's wakings. All of it stays until the season closes or
+    /// they leave. Attempts, not shares: a share outlives leaving, and whoever joins again walks the road anew.
+    /// </summary>
+    private static async Task AddBeyondAsync(ApplicationDbContext context, RoadRules.Facts facts, IReadOnlyCollection<string> recorded, Guid realm,
+        string userId, int season)
+    {
+        bool Missing(params string[] steps) => steps.Any(s => !recorded.Contains(s));
+        if (Missing(RoadRules.Beyond, RoadRules.TierFive, RoadRules.TierSix, RoadRules.TierSeven))
+        {
+            // Before the traveller's row is asked for: a company can be through before the road is first read, which makes it.
+            string riftborn = OtherWorldRules.Key(OtherWorld.Riftborn);
+            facts.WentBeyond = Missing(RoadRules.Beyond)
+                && await context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.WorldId == riftborn);
+            var traveller = await context.RiftbornTravellers.AsNoTracking()
+                .Where(t => t.GameInstanceId == realm && t.SeasonNumber == season && t.UserId == userId).Select(t => (Guid?)t.Id).FirstOrDefaultAsync();
+            if (traveller is { } id)
+            {
+                var regions = await RiftbornWorldService.RegionsOfAsync(context, id, tracked: false);
+                facts.RoadFreed = RiftbornWorldService.FirstFreedMask(regions.Values);
+                facts.WentBeyond |= regions.Count > 0;
+            }
+        }
+        if (Missing(RoadRules.Beyond) && !facts.WentBeyond || !Missing(RoadRules.Stand, RoadRules.Share, RoadRules.Fall)) return;
+        var attempts = await context.RiftbornAttempts.AsNoTracking()
+            .Where(a => a.GameInstanceId == realm && a.UserId == userId && a.Waking.SeasonNumber == season)
+            .Select(a => new { a.WakingId, a.Total, Fell = a.Waking.FellAt != null }).ToListAsync();
+        facts.StoodAgainst = attempts.Count > 0;
+        facts.SovereignBest = attempts.GroupBy(a => a.WakingId).Select(w => w.Sum(a => a.Total)).DefaultIfEmpty().Max();
+        facts.SovereignFell = attempts.Any(a => a.Fell && a.Total > 0);
     }
 
     /// <summary>The regions that count for <see cref="RoadRules.Land"/>: held now, shared in cleansing, or kept from when they were.</summary>
@@ -117,20 +152,21 @@ public static class RoadRecord
     }
 
     /// <summary>
-    /// The furthest chapter each player of the realm has finished this season, for its close. From the record, and from what
-    /// the realm still shows of the road: the last deeds may not have been read yet. Nobody is paid here.
+    /// The furthest chapter each player of the realm has finished this season, and the furthest learned (<see cref="RoadRules.Learned"/>),
+    /// for its close. From the record, and from what the realm still shows of the road: the last deeds may not have been read yet. Nobody is paid here.
     /// </summary>
-    public static async Task<Dictionary<string, int>> FinishedAsync(ApplicationDbContext context, Guid realm, int season,
+    public static async Task<Dictionary<string, (int Finished, int Learned)>> FinishedAsync(ApplicationDbContext context, Guid realm, int season,
         IReadOnlyList<WorldRegionData> regions)
     {
-        var finished = new Dictionary<string, int>(StringComparer.Ordinal);
+        var finished = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
         bool bases = WorldRuleSets.IsBases(regions.FirstOrDefault());
         foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
         {
             var path = PathOf(row);
             var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList(), bases) == null ? null
                 : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
-            finished[row.UserId] = RoadRules.Finished(path, RoadRules.Done(row.RoadKeys, facts));
+            var road = RoadRules.Done(row.RoadKeys, facts);
+            finished[row.UserId] = (RoadRules.Finished(path, road), RoadRules.Learned(path, road));
         }
         return finished;
     }
