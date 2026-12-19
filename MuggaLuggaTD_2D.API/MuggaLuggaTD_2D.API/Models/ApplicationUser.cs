@@ -4,6 +4,9 @@ namespace MuggaLuggaTD_2D.API.Models;
 
 public class ApplicationUser : IdentityUser
 {
+    /// <summary>The longest name a player may take: what letters and the war log hold of one. The sign-up box stops at 32.</summary>
+    public const int LongestDisplayName = 64;
+
     public string? DisplayName { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.DTOs;
 
@@ -6,7 +7,7 @@ public record RegisterRequest(
     [Required][EmailAddress] string Email,
     [Required][MinLength(6)] string Password,
     [Required][MinLength(3)] string Username,
-    string? DisplayName = null,
+    [MaxLength(ApplicationUser.LongestDisplayName)] string? DisplayName = null,
     string? InviteCode = null
 );
 
@@ -31,5 +32,5 @@ public record ChangePasswordRequest(
 );
 
 public record UpdateProfileRequest(
-    string? DisplayName
+    [MaxLength(ApplicationUser.LongestDisplayName)] string? DisplayName
 );
