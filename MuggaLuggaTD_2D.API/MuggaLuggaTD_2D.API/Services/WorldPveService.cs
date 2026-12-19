@@ -111,6 +111,9 @@ public partial class WorldPveService
 
     private readonly RegionTendingService? _tending;
 
+    /// <summary>What becomes of land whose holder lost to a horde at its walls (bases B8b). Optional so tests can leave it out.</summary>
+    private readonly HordeReturnService? _hordes;
+
     public WorldPveService(
         ApplicationDbContext context,
         IGameContentProvider content,
@@ -128,8 +131,10 @@ public partial class WorldPveService
         RiftSettings? riftSettings = null,
         IHubContext<GameHub>? hub = null,
         RegionTendingService? tending = null,
-        SovereignService? sovereign = null)
+        SovereignService? sovereign = null,
+        HordeReturnService? hordes = null)
     {
+        _hordes = hordes;
         _tending = tending;
         _sovereign = sovereign;
         _hub = hub;
@@ -301,6 +306,8 @@ public partial class WorldPveService
         await AutoFightService.BloodyAsync(_context, gameInstanceId, userId, fighters, now);
         await _context.SaveChangesAsync();
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
+        if (UprisingRules.RegionIdOf(run.LocationId) is { } besieged && _hordes != null && _tending != null)
+            await _hordes.LostAtTheWallsAsync(gameInstanceId, userId, besieged, run.StartedAt, _tending.Clock());
 
         var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied
@@ -424,6 +431,8 @@ public partial class WorldPveService
             return await ClaimPackAsync(realm, gameInstanceId, userId, run, request);
         if (TroubleRoad.IsSiteId(run.LocationId))
             return await ClaimTroubleAsync(realm, gameInstanceId, userId, run, request);
+        if (UprisingRules.IsSiteId(run.LocationId))
+            return await ClaimUprisingAsync(realm, gameInstanceId, userId, run, request);
 
         var world = await realm.LoadMapAsync();
         if (world == null)

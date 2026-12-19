@@ -357,12 +357,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Why nothing may be built, moved or mended in a region now, in words for the player; null when it may.</summary>
         /// <param name="besieged">Whether an army stands at its gates, which only the server's tables know.</param>
-        public static string Closed(WorldRegionData region, string userId, bool besieged)
+        /// <param name="now">The server's time: nobody builds in a land whose holder is fighting a horde at its walls (bases B8b).</param>
+        public static string Closed(WorldRegionData region, string userId, bool besieged, DateTime? now = null)
         {
             if (region == null || !region.IsOwnedByPlayer(userId)) return "Only land you hold can be built on.";
             if (!WorldRuleSets.IsBases(region)) return "Nothing can be built in this realm.";
             if (HordeRules.IsOverrun(region)) return "Take the land back from the horde first.";
             if (besieged) return "Nobody builds with an army at the gate.";
+            if (now is { } at && UprisingRules.IsHeld(region, at)) return "Nobody builds with a horde at the walls.";
             return null;
         }
 
@@ -379,6 +381,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static class DefenceRules
     {
+        /// <summary>
+        /// The level a base's towers, traps, walls and Keep fight at: the land's own for its tier, or the best hero of the company that
+        /// guards it when that is higher (Mike, 2026-12-18 and 2026-12-19). <paramref name="guardsBest"/> is 0 with no guard.
+        /// </summary>
+        public static int FightLevel(int tier, long guardsBest) => (int)Math.Max(HordeRules.WildBaseLevel(tier), guardsBest);
+
         /// <summary>
         /// What a level is worth against the first: the root of how much harder it hits times how much longer it stands, from
         /// the test's numbers (docs/systems/bases.md).

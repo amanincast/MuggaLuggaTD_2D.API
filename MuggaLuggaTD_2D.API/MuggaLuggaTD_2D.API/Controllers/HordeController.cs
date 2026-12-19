@@ -184,15 +184,16 @@ public class HordeController : ControllerBase
     /// </summary>
     [HttpPost("debug/return/{what}")]
     public async Task<IActionResult> DebugReturn(Guid gameInstanceId, string what, [FromQuery] string? regionId,
-        [FromServices] HordeReturnService returns)
+        [FromServices] HordeReturnService returns, [FromServices] RegionTendingService tending)
     {
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId == null || !await _membership.IsMemberAsync(gameInstanceId, userId)) return Forbid();
-        return await RealmLock.RunAsync(_context, gameInstanceId, realm => DebugReturnCoreAsync(realm, gameInstanceId, userId, what, regionId, returns));
+        return await RealmLock.RunAsync(_context, gameInstanceId, realm => DebugReturnCoreAsync(realm, gameInstanceId, userId, what, regionId, returns, tending));
     }
 
-    private async Task<IActionResult> DebugReturnCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string what, string? regionId, HordeReturnService returns)
+    private async Task<IActionResult> DebugReturnCoreAsync(RealmLock realm, Guid gameInstanceId, string userId, string what, string? regionId, HordeReturnService returns,
+        RegionTendingService tending)
     {
         var now = DateTime.UtcNow;
 
@@ -250,7 +251,14 @@ public class HordeController : ControllerBase
                 await realm.SaveMapAsync(_hub);
                 return Ok(new { message = $"{target.RegionId} has been unruly 12 hours; the next sweep gathers a horde." });
             case "gather":
-                if (!HordeReturnRules.CanBeStruck(target)) return BadRequest(new { message = "A horde can't come to that land: it is your seat, or overrun." });
+                // In a bases realm it comes of full unrest, and without that it would scatter at once.
+                var cause = WorldRuleSets.IsBases(target) ? HordeCause.Uprising : HordeCause.Unruly;
+                if (!HordeReturnRules.CanBeStruck(target, cause)) return BadRequest(new { message = "A horde can't come to that land: it is your seat, or overrun." });
+                if (cause == HordeCause.Uprising)
+                {
+                    await tending.ForceAsync(gameInstanceId, userId, world, target.RegionId, "fill", now);
+                    await realm.SaveMapAsync(_hub);
+                }
                 break;
             case "scatter":
             case "hold":

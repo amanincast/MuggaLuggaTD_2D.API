@@ -99,7 +99,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Your garrison failed and the horde took your land back (row P3-6). Region: where. Subject: when it fell (ticks).
-        /// Detail: how many came home. Flagged while it stays overrun.
+        /// Detail: "{heroes home}:{pieces broken}" (<see cref="UprisingRules.ReadFell"/>; before B8b the first alone). Flagged while it stays overrun.
         /// </summary>
         RegionFell,
 
@@ -179,6 +179,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <see cref="TroubleReport"/>.
         /// </summary>
         TroubleReport,
+
+        /// <summary>
+        /// A horde won at your seat (bases B8b): it broke what it broke, and went. Region: where. Subject: the gathering. Detail: how many pieces broke.
+        /// </summary>
+        SeatStruck,
     }
 
     /// <summary>The Letters book's filter chips.</summary>

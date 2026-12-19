@@ -235,6 +235,9 @@ namespace MuggaLuggaTD.Shared.World
 
         /// <summary>Land a Lesser rift invaded and nobody sealed.</summary>
         Invaded = 2,
+
+        /// <summary>Land in a bases realm whose unrest is full (bases B8b).</summary>
+        Uprising = 3,
     }
 
     /// <summary>A horde gathering on held land (Reclaiming phase 3, row P3-3): it strikes when its time is up.</summary>
@@ -254,6 +257,12 @@ namespace MuggaLuggaTD.Shared.World
 
         /// <summary>Its warbands broken on foot (phase 3b), each one weakening it.</summary>
         public List<string> Broken = new List<string>();
+
+        /// <summary>
+        /// Its holder went to fight it at their walls and holds it until then (bases B8b, <see cref="UprisingRules"/>); 0 when they never did.
+        /// Never cleared: they may once.
+        /// </summary>
+        public long MetUntilUtcTicks;
     }
 
     /// <summary>One player's part in cleansing a wild region (Reclaiming phase 2, rows P2-4 and P2-5).</summary>

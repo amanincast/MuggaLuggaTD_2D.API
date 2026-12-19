@@ -97,7 +97,7 @@ public class BossFightRecordService
         return Result.Recorded;
     }
 
-    /// <summary>What a run was, from where it was fought; null for a kind that has no boss (a road ambush, a warband, trouble on the road).</summary>
+    /// <summary>What a run was, from where it was fought; null for a kind that has no boss (a road ambush, a warband, trouble on the road, a horde at the walls).</summary>
     public static string? FightKindOf(string locationId) =>
         RiftRules.IsSiteId(locationId) ? "rift"
         : BountyRules.IsSiteId(locationId) ? "bounty"
@@ -109,7 +109,7 @@ public class BossFightRecordService
         : RiftbornWorldRules.IsRoadPlace(locationId) ? "road"
         : SovereignRules.IsSite(locationId) ? "sovereign"
         : OtherWorldRules.IsOtherWorld(locationId) ? null
-        : HordeRules.IsPackSiteId(locationId) || TroubleRoad.IsSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
+        : HordeRules.IsPackSiteId(locationId) || TroubleRoad.IsSiteId(locationId) || UprisingRules.IsSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
         : "site";
 
     /// <summary>A kind is a plain name; anything else is dropped rather than refused.</summary>

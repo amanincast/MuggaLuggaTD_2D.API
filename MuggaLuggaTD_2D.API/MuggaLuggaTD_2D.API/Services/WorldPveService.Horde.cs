@@ -294,7 +294,7 @@ public partial class WorldPveService
         if (packId == null || regionNode == null)
             return (new PveOutcome(PveError.LocationNotFound, "There is no such warband."), Guid.Empty, null);
         var region = WorldRegionBlob.ReadRegion(regionNode);
-        string? why = HordeRules.WhyNotBreak(region, packId, userId);
+        string? why = HordeRules.WhyNotBreak(region, packId, userId, DateTime.UtcNow);
         if (why != null)
             return (new PveOutcome(PveError.NotPveTarget, why), Guid.Empty, null);
 
@@ -358,7 +358,7 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.LocationNotFound, "That warband is gone."), null, null);
         }
         var region = WorldRegionBlob.ReadRegion(regionNode);
-        string? why = HordeRules.WhyNotBreak(region, packId, userId);
+        string? why = HordeRules.WhyNotBreak(region, packId, userId, DateTime.UtcNow);
         if (why != null)
         {
             await _context.SaveChangesAsync();

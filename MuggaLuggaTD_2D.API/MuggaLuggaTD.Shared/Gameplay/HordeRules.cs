@@ -452,9 +452,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>Why this pack can't be fought now, or null when it can.</summary>
-        public static string WhyNotBreak(WorldRegionData region, string packId, string userId)
+        public static string WhyNotBreak(WorldRegionData region, string packId, string userId, System.DateTime? now = null)
         {
-            if (HordeReturnRules.IsGatheringPack(packId)) return HordeReturnRules.WhyNotBreak(region, packId, userId);
+            if (HordeReturnRules.IsGatheringPack(packId)) return HordeReturnRules.WhyNotBreak(region, packId, userId, now);
             if (!IsOverrun(region)) return "No horde holds this land.";
             if (!IsWild(region) && !region.IsOwnedByPlayer(userId)) return "Only its holder can take this land back.";
             if (Packs(region).All(p => p.Id != packId)) return "There is no such warband.";

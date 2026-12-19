@@ -70,6 +70,7 @@ public partial class WorldPveService
         }
 
         if (TroubleRoad.IsSiteId(siteId)) return await RoadPayPreviewAsync(gameInstanceId, siteId);
+        if (UprisingRules.IsSiteId(siteId)) return await UprisingPayPreviewAsync(gameInstanceId, siteId);
 
         // A site of the world: as ClaimAsync prices it, from the world as it stands now.
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);

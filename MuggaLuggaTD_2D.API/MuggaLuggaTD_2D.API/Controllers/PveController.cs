@@ -72,7 +72,7 @@ public class PveController : ControllerBase
 
         // One begin at a time per player (epic review, 2026-12-10): begins sent at once would each miss the others' open
         // run and open one apiece, every one claimable.
-        // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), and trouble met on the road is held there, so it holds the realm, and that comes before the player's own turn.
+        // A horde's fight counts a try on the map (BeginHordeAsync joins this lock), and trouble met on the road or a horde at the walls is held there, so it holds the realm, and that comes before the player's own turn.
         var begin = () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, async () =>
         {
             var begun = await BeginByKindAsync(gameInstanceId, userId, request);
@@ -81,7 +81,7 @@ public class PveController : ControllerBase
             return begun;
         });
         // The Marches' warlord counts his tries on the player's path, which a read of it writes in its turn for the realm.
-        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId) || TroubleRoad.TryRead(request.SiteId, out _, out _)
+        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId) || TroubleRoad.TryRead(request.SiteId, out _, out _) || UprisingRules.IsSiteId(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
@@ -173,6 +173,7 @@ public class PveController : ControllerBase
         }
         var (siteOutcome, siteRunId) = TroubleRoad.IsSiteId(request.SiteId)
             ? await _pve.BeginTroubleAsync(gameInstanceId, userId, request)
+            : UprisingRules.IsSiteId(request.SiteId) ? await _pve.BeginUprisingAsync(gameInstanceId, userId, request)
             : await _pve.BeginAsync(gameInstanceId, userId, request);
         return (siteOutcome, siteRunId, null, null, null, null, null, null);
     }
@@ -358,8 +359,8 @@ public class PveController : ControllerBase
             ? await RealmLock.QueueAsync(_context, gameInstanceId,
                 () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
                 ofThisSeason: true)
-            // Trouble met on the road goes on from where it was held: the map is written with the run.
-            : TroubleRoad.IsSiteId(at)
+            // Trouble met on the road goes on from where it was held, and a horde at the walls wins: the map is written with the run.
+            : TroubleRoad.IsSiteId(at) || UprisingRules.IsSiteId(at)
                 ? await RealmLock.RunAsync(_context, gameInstanceId, _ => _pve.AbandonAsync(gameInstanceId, userId, request))
             : at != null && SovereignRules.IsSite(at) ? await _pve.EndSovereignAsync(gameInstanceId, userId, request.RunId)
             : await _pve.AbandonAsync(gameInstanceId, userId, request);

@@ -147,6 +147,20 @@ public class RegionBuildService
         return RegionBuildDocument.Read(row.Document);
     }
 
+    /// <summary>
+    /// Writes what a trouble or a horde broke on the row and on the map together, the region worked out again from its pieces. Saves nothing itself.
+    /// </summary>
+    internal static void WriteBroken(JsonNode world, WorldRegionData region, RegionBuild row, RegionBuildDocument pieces, DateTime now)
+    {
+        row.Document = pieces.Write();
+        row.UpdatedAt = now;
+        TroubleStrikes.Restamp(region, pieces.Pieces, now);
+        if (WorldRegionBlob.FindRegion(world, region.RegionId) is not { } node) return;
+        WorldRegionBlob.SetBuilt(node, region.Built, region.Toughened);
+        WorldRegionBlob.SetWorks(node, region.Works);
+        WorldRegionBlob.SetHalls(node, region.Halls);
+    }
+
     // -----------------------------------------------------------------
     // Orders
     // -----------------------------------------------------------------
@@ -355,7 +369,7 @@ public class RegionBuildService
 
             var region = WorldRegionBlob.ReadRegion(node);
             bool besieged = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
-            if (BuildingRules.Closed(region, userId, besieged) is { } closed) return Fail(RegionBuildError.Refused, closed);
+            if (BuildingRules.Closed(region, userId, besieged, Clock()) is { } closed) return Fail(RegionBuildError.Refused, closed);
 
             var now = Clock();
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
