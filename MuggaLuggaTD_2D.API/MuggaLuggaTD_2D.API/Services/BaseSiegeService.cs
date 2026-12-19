@@ -193,24 +193,35 @@ public class BaseSiegeService
         if (await FactionService.IsBesiegedAsync(_context, realm, land.RegionId)) return "This land is under siege already.";
         // A faction is never away.
         if (!LandHolder.IsPlayer(LandHolder.Of(land))) return null;
+        return await IsSparedAsync(_context, _presence, realm, season, land.OwnerUserId!, regions, now)
+            ? "Its holder is away, and other land of theirs is under siege or was lost to one. An absent player loses one region in 8 hours at most." : null;
+    }
+
+    /// <summary>
+    /// Whether a player is away and has lost a region to a siege in the last hours, or is losing one: nobody takes another meanwhile, a player or a
+    /// faction. A faction's army that only musters doesn't count: it has taken nothing yet, and would keep everyone else off.
+    /// </summary>
+    internal static async Task<bool> IsSparedAsync(ApplicationDbContext context, RealmPresence? presence, Guid realm, int season, string holder,
+        IReadOnlyCollection<WorldRegionData> regions, DateTime now)
+    {
         // One being fought counts: two who begin together must not take two from a player who sleeps.
         var since = now - BaseSiegeRules.OneRegionIn;
-        string holder = land.OwnerUserId!;
-        var lately = await _context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
+        var lately = await context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
             && (s.State == BaseSiegeState.Live || (s.State == BaseSiegeState.Won && s.ResolvedAt > since)))
             .Select(s => new { s.State, s.RegionId }).ToListAsync();
         // A win counts for the land it took: one that left it with its holder would let a friend keep everyone else off.
-        bool hit = lately.Any(s => s.State == BaseSiegeState.Live || !regions.Any(r => r.RegionId == s.RegionId && r.IsOwnedByPlayer(holder)));
-        if (hit && !await IsOnlineAsync(realm, holder, now))
-            return "Its holder is away, and other land of theirs is under siege or was lost to one. An absent player loses one region in 8 hours at most.";
-        return null;
+        bool Lost(string regionId) => !regions.Any(r => r.RegionId == regionId && r.IsOwnedByPlayer(holder));
+        bool hit = lately.Any(s => s.State == BaseSiegeState.Live || Lost(s.RegionId)) ||
+                   (await context.FactionSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
+                       && s.State == SiegeState.Won && s.ResolvedAt > since).Select(s => s.RegionId).ToListAsync()).Any(Lost);
+        return hit && !await IsOnlineAsync(context, presence, realm, holder, now);
     }
 
     /// <summary>Whether a player is here: a line open to the realm, or heard from in the last few minutes.</summary>
-    private async Task<bool> IsOnlineAsync(Guid realm, string userId, DateTime now)
+    private static async Task<bool> IsOnlineAsync(ApplicationDbContext context, RealmPresence? presence, Guid realm, string userId, DateTime now)
     {
-        if (_presence?.ConnectionsOf(realm, userId) > 0) return true;
-        var seen = await _context.KingdomTendings.AsNoTracking().Where(k => k.GameInstanceId == realm && k.UserId == userId).Select(k => k.LastSeenAt).FirstOrDefaultAsync();
+        if (presence?.ConnectionsOf(realm, userId) > 0) return true;
+        var seen = await context.KingdomTendings.AsNoTracking().Where(k => k.GameInstanceId == realm && k.UserId == userId).Select(k => k.LastSeenAt).FirstOrDefaultAsync();
         return seen + TroubleRules.OnlineFor > now;
     }
 
@@ -617,7 +628,7 @@ public class BaseSiegeService
         });
 
     /// <summary>When the land's last shield under this holder ends or ended; null when it never had one.</summary>
-    private static Task<DateTime?> LastShieldAsync(ApplicationDbContext context, Guid realm, int season, WorldRegionData land)
+    internal static Task<DateTime?> LastShieldAsync(ApplicationDbContext context, Guid realm, int season, WorldRegionData land)
     {
         string? holder = LandHolder.Of(land);
         return context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.RegionId == land.RegionId && s.RegionSeed == land.Seed

@@ -76,31 +76,25 @@ public partial class FactionService
 
     /// <summary>
     /// The Bone Synod's dead in a bases realm: they wait out the truce of whoever took the land from them, then go for it once, as trouble. Land
-    /// another faction took is raided as ever. Returns whether the map changed.
+    /// another faction took they leave be. Returns whether the map changed.
     /// </summary>
     private async Task<bool> RaiseTheDeadAsTroubleAsync(Guid gameInstanceId, List<FactionState> rows, List<WorldRegionData> regions, JsonNode world,
-        List<FactionRaid> recent, List<(WarLogKind Kind, FactionRaid Raid, string Detail)> lines, List<string> done, DateTime now)
+        List<FactionRaid> recent, List<string> done, DateTime now)
     {
         bool changed = false;
         var dead = rows.FirstOrDefault(r => FactionSignatureRules.Has(r.Faction, FactionSignature.TheDeadRise));
         foreach (var (regionId, node, lostAt) in WorldRegionBlob.Risen(world))
         {
             var region = regions.FirstOrDefault(r => r.RegionId == regionId);
-            bool may = dead != null && region != null && FactionSignatureRules.MayRise(lostAt, now) && FactionSignatureRules.MayRaidBack(dead.Faction, region);
-            if (may && region!.Ownership == LocationOwnership.Player)
+            if (dead != null && region?.Ownership == LocationOwnership.Player && FactionSignatureRules.MayRise(lostAt, now)
+                && FactionSignatureRules.MayRaidBack(dead.Faction, region))
             {
                 // Under truce, or no room for them: they wait, as long as they may.
                 if (SiegeRules.IsUnderTruce(region, now) || !FactionDecisionRules.TakesTrouble(region)) continue;
                 changed = true;
-                if (!await SendRaidAsync(gameInstanceId, dead!, region, FactionDecisionRules.SideOf(region, dead!.Faction, regions), 1, world, recent, done, now,
+                if (!await SendRaidAsync(gameInstanceId, dead, region, FactionDecisionRules.SideOf(region, dead.Faction, regions), 1, world, recent, done, now,
                         "the dead rose"))
                     continue;
-            }
-            else if (may)
-            {
-                double march = FactionDecisionRules.RaidMarch(dead!.Strength);
-                Record(Strike(gameInstanceId, dead, region!, DefendingHold(region!, regions, rows, march, now), march, world, now, charged: true),
-                    TemperamentOf(dead.Faction), "the dead rose", recent, lines, done);
             }
             WorldRegionBlob.ClearRisen(node);
             changed = true;

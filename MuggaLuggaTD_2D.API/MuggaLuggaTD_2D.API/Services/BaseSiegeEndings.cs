@@ -85,37 +85,22 @@ public class BaseSiegeEndings
         await TellAsync(realm, siege, report, walked, now);
     }
 
-    /// <summary>
-    /// The land goes to the attacker, bare. The order matters: the realm is settled while the land is still the loser's, or their workers, purse and points
-    /// would be paid by a map where nothing of theirs stands; and what they are owed is read before the map is written, which clears it away
-    /// (<see cref="LandEndings"/>). Returns the loser's companies that walked off unhurt.
-    /// </summary>
+    /// <summary>The land goes to the attacker, bare (<see cref="LandTransfer"/>). Returns the loser's companies that walked off unhurt.</summary>
     private async Task<List<string>> TakeAsync(RealmLock realm, BaseSiege siege, JsonNode world, BaseSiegeReportDocument report, DateTime now)
     {
-        var node = WorldRegionBlob.FindRegion(world, siege.RegionId)!;
-        await _seasons.SettleAllAsync(siege.GameInstanceId, world, now);
-
-        var land = WorldRegionBlob.ReadRegion(node);
-        var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == siege.GameInstanceId && b.RegionId == siege.RegionId);
-        if (row != null) report.Returned = BuildingRules.OwedForLoss(RegionBuildService.PiecesOn(land, row).Pieces);
-
-        // Not CaptureWrecked: its low resolve is for raids to win land back by, and a bases realm has none.
-        WorldRegionBlob.CaptureRegion(node, siege.AttackerUserId, await NameOfAsync(siege.AttackerUserId), now);
-        // After the capture, which clears it: taken land needs its steward as claimed land does (§4.3).
-        if (StewardRules.WouldNeedSteward(land, siege.AttackerUserId, WorldRegionBlob.ReadAllRegions(world).ToList()))
-            WorldRegionBlob.NeedSteward(node, true);
-        await realm.SaveMapAsync(_hub);
-
-        var walked = !LandHolder.IsPlayer(siege.DefenderUserId) ? new List<string>()
-            : await GuardEndings.WalkOffAsync(_context, siege.GameInstanceId, world, siege.RegionId, siege.DefenderUserId, now);
-        await StandAtKeepAsync(siege, node, now);
-
-        if (report.Returned.Count > 0)
-            await _wallet.GrantAsync(siege.GameInstanceId, siege.DefenderUserId,
-                BaseSiegeService.Goods(report.Returned), $"land lost region={siege.RegionId} siege={siege.Id}");
+        var loss = await LandTransfer.TakeAsync(_context, _seasons, _wallet, _hub, realm, world, siege.RegionId, siege.DefenderUserId, now, async (node, land) =>
+        {
+            // Not CaptureWrecked: its low resolve is for raids to win land back by, and a bases realm has none.
+            WorldRegionBlob.CaptureRegion(node, siege.AttackerUserId, await NameOfAsync(siege.AttackerUserId), now);
+            // After the capture, which clears it: taken land needs its steward as claimed land does (§4.3).
+            if (StewardRules.WouldNeedSteward(land, siege.AttackerUserId, WorldRegionBlob.ReadAllRegions(world).ToList()))
+                WorldRegionBlob.NeedSteward(node, true);
+        }, $"siege={siege.Id}");
+        report.Returned = loss.Returned;
+        await StandAtKeepAsync(siege, WorldRegionBlob.FindRegion(world, siege.RegionId)!, now);
         _sessionLog.Log("BASE-SIEGE-TAKEN", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId} from={siege.DefenderUserId} " +
-            $"to={siege.AttackerUserId} returned={string.Join(",", report.Returned.Select(g => $"{g.Key}:{g.Value}"))} walked={walked.Count}");
-        return walked;
+            $"to={siege.AttackerUserId} returned={string.Join(",", report.Returned.Select(g => $"{g.Key}:{g.Value}"))} walked={loss.Walked.Count}");
+        return loss.Walked;
     }
 
     /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-18), so it can be left to guard it at once.</summary>

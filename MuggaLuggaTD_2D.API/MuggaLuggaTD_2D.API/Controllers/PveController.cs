@@ -81,7 +81,7 @@ public class PveController : ControllerBase
             return begun;
         });
         // The Marches' warlord counts his tries on the player's path, which a read of it writes in its turn for the realm.
-        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId) || TroubleRoad.TryRead(request.SiteId, out _, out _) || UprisingRules.IsSiteId(request.SiteId)
+        var (outcome, runId, rift, bounty, cache, horde, delve, marches) = HordeRules.IsSiteId(request.SiteId) || TroubleRoad.TryRead(request.SiteId, out _, out _) || IsAtTheWalls(request.SiteId)
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
@@ -174,9 +174,13 @@ public class PveController : ControllerBase
         var (siteOutcome, siteRunId) = TroubleRoad.IsSiteId(request.SiteId)
             ? await _pve.BeginTroubleAsync(gameInstanceId, userId, request)
             : UprisingRules.IsSiteId(request.SiteId) ? await _pve.BeginUprisingAsync(gameInstanceId, userId, request)
+            : FactionSiegeRules.IsSiteId(request.SiteId) ? await _pve.BeginFactionSiegeAsync(gameInstanceId, userId, request)
             : await _pve.BeginAsync(gameInstanceId, userId, request);
         return (siteOutcome, siteRunId, null, null, null, null, null, null);
     }
+
+    /// <summary>A fight at the walls of the player's own land, with a horde or a faction's army.</summary>
+    private static bool IsAtTheWalls(string? siteId) => UprisingRules.IsSiteId(siteId) || FactionSiegeRules.IsSiteId(siteId);
 
     /// <summary>
     /// This player's recent clears (<c>SiteRotationRules</c>): which sites are locked to them and
@@ -359,8 +363,8 @@ public class PveController : ControllerBase
             ? await RealmLock.QueueAsync(_context, gameInstanceId,
                 () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
                 ofThisSeason: true)
-            // Trouble met on the road goes on from where it was held, and a horde at the walls wins: the map is written with the run.
-            : TroubleRoad.IsSiteId(at) || UprisingRules.IsSiteId(at)
+            // Trouble met on the road goes on from where it was held, and a horde or an army at the walls wins: the map is written with the run.
+            : TroubleRoad.IsSiteId(at) || IsAtTheWalls(at)
                 ? await RealmLock.RunAsync(_context, gameInstanceId, _ => _pve.AbandonAsync(gameInstanceId, userId, request))
             : at != null && SovereignRules.IsSite(at) ? await _pve.EndSovereignAsync(gameInstanceId, userId, request.RunId)
             : await _pve.AbandonAsync(gameInstanceId, userId, request);

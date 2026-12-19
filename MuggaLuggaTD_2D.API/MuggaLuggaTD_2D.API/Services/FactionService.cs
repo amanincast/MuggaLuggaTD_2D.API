@@ -48,6 +48,9 @@ public partial class FactionService
     private readonly ILogger<FactionService>? _logger;
 
     private readonly RegionTendingService? _tending;
+    private readonly MaterialWalletService? _wallet;
+    private readonly LetterService? _letters;
+    private readonly RealmPresence? _presence;
 
     public FactionService(
         ApplicationDbContext context,
@@ -58,8 +61,14 @@ public partial class FactionService
         IHubContext<GameHub>? hub = null,
         Random? random = null,
         ILogger<FactionService>? logger = null,
-        RegionTendingService? tending = null)
+        RegionTendingService? tending = null,
+        MaterialWalletService? wallet = null,
+        LetterService? letters = null,
+        RealmPresence? presence = null)
     {
+        _wallet = wallet;
+        _letters = letters;
+        _presence = presence;
         _tending = tending;
         _logger = logger;
         _context = context;
@@ -261,12 +270,12 @@ public partial class FactionService
 
         // The Bone Synod's dead rise against whoever took their land (their signature), before anyone's turn.
         bool bases = WorldRegionBlob.IsBasesWorld(world);
-        // In a bases realm a raid on a player goes as trouble; another faction's land is raided as ever.
+        // In a bases realm a raid goes to a player, as trouble. Factions take land from each other by siege alone: nothing wears resolve there.
         bool sends = bases && !past && _tending != null;
         if (!bases) worldChanged |= RaiseTheDead(gameInstanceId, rows, regions, world, recent, lines, done, utcNow);
         else if (sends)
         {
-            worldChanged |= await RaiseTheDeadAsTroubleAsync(gameInstanceId, rows, regions, world, recent, lines, done, utcNow);
+            worldChanged |= await RaiseTheDeadAsTroubleAsync(gameInstanceId, rows, regions, world, recent, done, utcNow);
             worldChanged |= await RideOnAsync(gameInstanceId, rows, world, done, utcNow);
             if (worldChanged) regions = WorldRegionBlob.ReadAllRegions(world);
         }
@@ -301,7 +310,7 @@ public partial class FactionService
 
             if (action == FactionAction.Siege)
             {
-                var siege = await BesiegeAsync(instance, row, rows, regions, utcNow);
+                var siege = await BesiegeAsync(instance, row, rows, regions, world, utcNow, forced);
                 if (siege != null)
                 {
                     _context.FactionSieges.Add(siege);
@@ -317,7 +326,8 @@ public partial class FactionService
                 if (forced)
                 {
                     done.Add($"{temperament.Name} found nothing on its border ripe for a siege " +
-                             $"(resolve {SiegeRules.DeclareResolveThreshold} or below, and a gate its march clears).");
+                             (bases ? "(a gate its march clears; no seat, no truce, no horde)."
+                                 : $"(resolve {SiegeRules.DeclareResolveThreshold} or below, and a gate its march clears)."));
                     continue;
                 }
                 action = FactionAction.Raid;
@@ -365,21 +375,18 @@ public partial class FactionService
 
             if (action != FactionAction.Raid) continue;
 
-            if (sends && PickRaid(row, regions, rows, recent, utcNow, FactionDecisionRules.RaidMarch(row.Strength), players: true) is { } going)
+            if (sends && PickRaid(row, regions, rows, recent, utcNow, FactionDecisionRules.RaidMarch(row.Strength)) is { } going)
             {
-                if (going.Target.GoesAsTrouble)
-                {
-                    var land = going.Target.Region;
-                    if (await SendRaidAsync(gameInstanceId, row, land, FactionDecisionRules.SideOf(land, row.Faction, regions), 1, world, recent, done, utcNow,
-                            going.Stampede ? "a stampede" : null))
-                        row.LastActedAtUtc = utcNow;
-                    worldChanged = true;
-                    regions = WorldRegionBlob.ReadAllRegions(world);
-                    continue;
-                }
+                var land = going.Target.Region;
+                if (await SendRaidAsync(gameInstanceId, row, land, FactionDecisionRules.SideOf(land, row.Faction, regions), 1, world, recent, done, utcNow,
+                        going.Stampede ? "a stampede" : null))
+                    row.LastActedAtUtc = utcNow;
+                worldChanged = true;
+                regions = WorldRegionBlob.ReadAllRegions(world);
+                continue;
             }
 
-            var struck = Raid(gameInstanceId, row, regions, rows, recent, world, utcNow, players: !bases);
+            var struck = bases ? null : Raid(gameInstanceId, row, regions, rows, recent, world, utcNow);
             if (struck == null)
             {
                 if (forced) done.Add($"{temperament.Name} found nobody on its border it could beat.");
@@ -393,7 +400,7 @@ public partial class FactionService
             if (raid.AttackerWon && FactionSignatureRules.Has(row.Faction, FactionSignature.Warband))
             {
                 var onward = Raid(gameInstanceId, row, regions, rows, recent, world, utcNow,
-                    march: FactionSignatureRules.WarbandMarch(raid.March), exclude: raid.RegionId, players: !bases);
+                    march: FactionSignatureRules.WarbandMarch(raid.March), exclude: raid.RegionId);
                 if (onward != null)
                     worldChanged |= Record(onward.Value.Raid, temperament, "the warband rode on", recent, lines, done);
                 else if (forced)
@@ -454,21 +461,20 @@ public partial class FactionService
     /// </summary>
     /// <param name="march">What it marches with; its usual raid march when null (the Grimjaw's warband rides on with less).</param>
     /// <param name="exclude">A region it may not pick (the one the warband rode on from).</param>
-    /// <param name="players">Whether players' land may be picked. In a bases realm a raid on it goes as trouble, never by this.</param>
     /// <returns>The raid, and whether it was a Horned Kin stampede (a region on cooldown, once a day).</returns>
     private (FactionRaid Raid, bool Stampede)? Raid(
         Guid gameInstanceId, FactionState row,
         List<WorldRegionData> regions, List<FactionState> rows, List<FactionRaid> recent, JsonNode? world, DateTime now,
-        double? march = null, string? exclude = null, bool players = true)
+        double? march = null, string? exclude = null)
     {
         double marching = march ?? FactionDecisionRules.RaidMarch(row.Strength);
-        if (PickRaid(row, regions, rows, recent, now, marching, players, exclude) is not { } pick) return null;
+        if (PickRaid(row, regions, rows, recent, now, marching, exclude) is not { } pick) return null;
         return (Strike(gameInstanceId, row, pick.Target.Region, pick.Target.Hold, marching, world, now, charged: true), pick.Stampede);
     }
 
     /// <summary>The region a raid of this march goes for, and whether it would be a stampede. Null when there is none.</summary>
     private (FactionRaidTarget Target, bool Stampede)? PickRaid(FactionState row, List<WorldRegionData> regions, List<FactionState> rows,
-        List<FactionRaid> recent, DateTime now, double marching, bool players, string? exclude = null)
+        List<FactionRaid> recent, DateTime now, double marching, string? exclude = null)
     {
         bool mayStampede = FactionSignatureRules.Has(row.Faction, FactionSignature.Stampede) &&
                            FactionSignatureRules.MayStampede(OwnRaids(recent, row.Faction), now, FactionDecisionRules.RaidCooldown);
@@ -480,7 +486,8 @@ public partial class FactionService
             if (!mayStampede && Cooling(recent, row.Faction, region.RegionId, now)) continue;
             bool player = region.Ownership == LocationOwnership.Player;
             bool trouble = player && WorldRuleSets.IsBases(region);
-            if ((player && !players) || (trouble && !FactionDecisionRules.TakesTrouble(region))) continue;
+            // In a bases realm only a player is raided, and only where there is room for more trouble.
+            if (WorldRuleSets.IsBases(region) && !(trouble && FactionDecisionRules.TakesTrouble(region))) continue;
 
             candidates.Add(new FactionRaidTarget
             {

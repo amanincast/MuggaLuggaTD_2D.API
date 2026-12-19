@@ -755,7 +755,8 @@ public static class WorldRegionBlob
     public static int CaptureWreckedForFaction(JsonNode regionNode, FactionId faction, string displayName, DateTime claimedAt)
     {
         MarkRisen(regionNode, claimedAt);
-        int captured = TakePrisoners(regionNode, claimedAt);
+        bool bases = IsBases(regionNode);
+        int captured = bases ? 0 : TakePrisoners(regionNode, claimedAt);
 
         regionNode["Ownership"] = (int)LocationOwnership.Enemy;
         regionNode["OwnerUserId"] = string.Empty;
@@ -765,8 +766,10 @@ public static class WorldRegionBlob
         regionNode["ClaimedAtUtcTicks"] = claimedAt.Ticks;
         ClearFortifying(regionNode);
         NeedSteward(regionNode, false);
-        regionNode["Entrenchment"] = 0;
-        regionNode["Resolve"] = SiegeAssaultRules.WreckedResolve;
+        // In a bases realm its base starts with the least of Keeps, as a player's would, and no raid is there to win the land back by.
+        regionNode["Entrenchment"] = bases ? 1 : 0;
+        regionNode["Resolve"] = bases ? 100 : SiegeAssaultRules.WreckedResolve;
+        if (bases) SetUnrulySince(regionNode, 0);
 
         return captured;
     }

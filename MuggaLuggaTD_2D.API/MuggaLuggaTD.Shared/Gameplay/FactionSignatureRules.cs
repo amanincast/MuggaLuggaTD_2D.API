@@ -131,7 +131,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// The neighbour of <paramref name="taken"/> the Drowned Court's tide floods, chosen by a roll in [0, 1): land a
         /// player or another faction holds that a raid could reach (<see cref="FactionDecisionRules.IsRaidable"/>: no
-        /// capital, nothing under truce) with resolve left to lose. Null when there is none.
+        /// capital, nothing under truce) with resolve left to lose. In a bases realm the tide is a raid, so it goes to a player's land with room for one.
+        /// Null when there is none.
         /// </summary>
         public static WorldRegionData PickTide(FactionId faction, WorldRegionData taken, IReadOnlyCollection<WorldRegionData> regions,
             DateTime utcNow, double roll)
@@ -142,6 +143,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 if (HexCoord.Distance(region.Hex, taken.Hex) != 1) continue;
                 if (region.Resolve <= RegionResolveRules.Minimum) continue;
+                if (WorldRuleSets.IsBases(region) && !(region.Ownership == LocationOwnership.Player && FactionDecisionRules.TakesTrouble(region))) continue;
                 if (FactionDecisionRules.IsRaidable(faction, region, utcNow)) open.Add(region);
             }
             if (open.Count == 0) return null;

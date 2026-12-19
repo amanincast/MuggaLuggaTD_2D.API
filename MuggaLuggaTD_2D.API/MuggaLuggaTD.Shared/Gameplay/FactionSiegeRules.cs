@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
@@ -54,6 +55,50 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool SeasonIsClosing(DateTime utcNow, DateTime seasonEndsAt) =>
             seasonEndsAt - utcNow < TimeSpan.FromHours(SeasonCutoffHours);
 
+        // --- Against a player's base (bases B11b): no resolve wears the land down there, so what holds a faction back is how often it may come. ---
+
+        /// <summary>A player is besieged by factions once in this long at most, whichever faction it is (Mike, 2026-12-19: fine for starters) *(tune)*.</summary>
+        public static readonly TimeSpan OncePerPlayerIn = TimeSpan.FromHours(24);
+
+        /// <summary>The site id the holder's own fight is begun at: "faction-siege:{region}".</summary>
+        public const string Prefix = "faction-siege:";
+
+        public static string SiteIdOf(string regionId) => Prefix + regionId;
+        public static bool IsSiteId(string siteId) => RegionIdOf(siteId) != null;
+
+        /// <summary>The region such a site id names, or null when it is not one.</summary>
+        public static string RegionIdOf(string siteId) =>
+            siteId != null && siteId.Length > Prefix.Length && siteId.StartsWith(Prefix, StringComparison.Ordinal) ? siteId.Substring(Prefix.Length) : null;
+
+        /// <summary>
+        /// Why this player can't go to fight the army at their walls now, in words for them, or null. The server also asks for a company of theirs at
+        /// rest in the region.
+        /// </summary>
+        /// <param name="musterEndsAt">When the siege there is judged, or null when there is none.</param>
+        /// <param name="heldUntil">When the hold of the fight they began ends or ended, or null.</param>
+        public static string WhyNotAtTheWalls(WorldRegionData region, string userId, DateTime? musterEndsAt, DateTime? heldUntil, DateTime now)
+        {
+            if (region == null || !WorldRuleSets.IsBases(region) || string.IsNullOrEmpty(userId) || !region.IsOwnedByPlayer(userId))
+                return "Only its holder can fight for a land.";
+            if (musterEndsAt == null) return "No army stands at these walls.";
+            if (heldUntil is DateTime held) return new WallsFight(held.Ticks, false).JustBegun(now) ? null : "You have fought this army once already.";
+            // Due: the server is about to settle it, and a begin now would put it off.
+            return musterEndsAt <= now ? "It is at the walls already." : null;
+        }
+
+        /// <summary>A band of an army at the walls *(tune)*: this many, and this many bands besides one for each captain.</summary>
+        public const int BandSize = 8, BandsBesideCaptains = 3;
+
+        /// <summary>The army as it comes to the walls: its captains lead the last bands. At the level a horde's chieftain would have there.</summary>
+        public static List<UprisingRules.Band> Bands(WorldRegionData region, double march)
+        {
+            int captains = CaptainsOf(march), level = UprisingRules.LevelOf(region);
+            return Enumerable.Range(0, BandsBesideCaptains + captains).Select(i => new UprisingRules.Band
+            {
+                Size = BandSize, Level = i < BandsBesideCaptains ? Math.Max(1, level - 1) : level, Chieftain = i >= BandsBesideCaptains
+            }).ToList();
+        }
+
         /// <summary>A siege that takes the region brings most of its march home.</summary>
         public const double WonSiegeLoss = 0.10;
 
@@ -74,7 +119,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Whether a faction may besiege this bordering region: a player's land that is not their seat,
-        /// or another faction's (phase 4), not under truce, and worn to the resolve gate.
+        /// or another faction's (phase 4), not under truce, and worn to the resolve gate. In a bases realm nothing wears it: land a horde holds or
+        /// gathers against is left alone instead.
         /// </summary>
         public static bool IsBesiegeable(FactionId faction, WorldRegionData region, DateTime utcNow)
         {
@@ -84,6 +130,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (!player && !rival) return false;
             if (region.IsCapital) return false;
             if (SiegeRules.IsUnderTruce(region, utcNow)) return false;
+            if (WorldRuleSets.IsBases(region)) return !HordeRules.IsOverrun(region) && region.Gathering == null;
             return region.Resolve <= SiegeRules.DeclareResolveThreshold;
         }
 

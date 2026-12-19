@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD_2D.API.Models;
@@ -82,6 +83,29 @@ public class FactionSiege
 
     /// <summary>Null until the sortie is reported; then whether it broke the siege.</summary>
     public bool? SortieWon { get; set; }
+
+    // -----------------------------------------------------------------
+    // In a bases realm the sortie is a fight at the walls (bases B11b), a PveRun like any other: SortieRunId names it
+    // -----------------------------------------------------------------
+
+    /// <summary>When the hold of the defender's fight at their walls ends; null until they begin it, and outside a bases realm.</summary>
+    public DateTime? WallsHeldUntil { get; set; }
+
+    /// <summary>That fight was neither won nor lost: its time ran out, or it never loaded. The muster's close decides, as if nobody came.</summary>
+    public bool WallsFoughtOut { get; set; }
+
+    [NotMapped]
+    public WallsFight Walls => new(WallsHeldUntil?.Ticks ?? 0, WallsFoughtOut);
+
+    /// <summary>Its defender's letter was written with the land's loss: the war log sends none.</summary>
+    [NotMapped]
+    public bool LetterWritten { get; set; }
+
+    /// <summary>Whether the fight at the walls is still to be waited for.</summary>
+    public bool IsFoughtAtTheWalls(DateTime at) => SortieWon == null && !WallsFoughtOut && (Walls.IsHeld(at) || Walls.AwaitsWord(at));
+
+    /// <summary>Whether the defender lost that fight, or left it without a word: the army has won, whatever the walls are worth.</summary>
+    public bool IsLostAtTheWalls(DateTime at) => Walls.WasBegun && (SortieWon == false || (SortieWon == null && Walls.WasLeft(at)));
 
     [NotMapped]
     public bool IsLive => State == SiegeState.Mustering;

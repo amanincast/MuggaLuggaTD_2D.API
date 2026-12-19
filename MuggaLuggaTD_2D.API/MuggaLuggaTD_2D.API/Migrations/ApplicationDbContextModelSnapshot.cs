@@ -829,6 +829,12 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<int>("State")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("WallsFoughtOut")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("WallsHeldUntil")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GameInstanceId", "State");

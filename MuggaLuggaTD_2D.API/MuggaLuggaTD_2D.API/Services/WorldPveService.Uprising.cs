@@ -33,13 +33,8 @@ public partial class WorldPveService
             if (UprisingRules.WhyNot(at?.Region!, userId, now, besieged) is { } why) return (new PveOutcome(PveError.SiteClosed, why), Guid.Empty);
             var (node, region) = at!.Value;
 
-            var company = request.PartyId == null ? null
-                : await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, request.PartyId.Value, region.RegionId);
-            if (company == null) return (new PveOutcome(PveError.NoCompanyThere, "A company you lead has to be at rest in that land to fight for it."), Guid.Empty);
-            var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
-                .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
-            if (await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters) is { } unavailable)
-                return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty);
+            var (refused, company, fighters) = await CompanyForTheWallsAsync(gameInstanceId, userId, world, region, request.PartyId);
+            if (refused != null) return (refused, Guid.Empty);
 
             var gathering = region.Gathering!;
             bool meets = gathering.MetUntilUtcTicks == 0;
@@ -49,23 +44,43 @@ public partial class WorldPveService
                 WorldRegionBlob.StartGathering(node, gathering);
             }
 
-            int level = UprisingRules.LevelOf(region);
-            var carried = (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, now, new DateTime(gathering.StartedAtUtcTicks, DateTimeKind.Utc))).Plan;
-            PartyService.ClearPurpose(company);
-            var run = new PveRun
-            {
-                GameInstanceId = gameInstanceId, UserId = userId, LocationId = request.SiteId, LocationType = (int)HordeRules.SiteType,
-                FighterIdsJson = MarchingArmy.WriteIds(fighters), StartedAt = now, FightLevel = level
-            };
-            if (carried != null) StoreDrops(run, carried);
-            else PlanDrops(run, level, Math.Max(1, region.Tier), HordeRules.SiteType);
-            _context.PveRuns.Add(run);
+            var run = await OpenAtTheWallsAsync(gameInstanceId, userId, request.SiteId, region, company!, fighters, now,
+                new DateTime(gathering.StartedAtUtcTicks, DateTimeKind.Utc));
 
             if (meets) await realm.SaveMapAsync(_hub);
             else await _context.SaveChangesAsync();
-            _logger.LogInformation("Uprising run {RunId} opened by {User} at {Region} (level {Level}).", run.Id, userId, region.RegionId, level);
+            _logger.LogInformation("Uprising run {RunId} opened by {User} at {Region} (level {Level}).", run.Id, userId, region.RegionId, run.FightLevel);
             return (new PveOutcome(PveError.None), run.Id);
         });
+
+    /// <summary>The company that goes to a fight at the walls of a land, a horde's or an army's: one the player leads, at rest in it, whose heroes can fight.</summary>
+    private async Task<(PveOutcome? Refused, PlayerParty? Company, List<string> Fighters)> CompanyForTheWallsAsync(
+        Guid gameInstanceId, string userId, JsonNode world, WorldRegionData region, Guid? partyId)
+    {
+        var company = partyId == null ? null : await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, partyId.Value, region.RegionId);
+        if (company == null) return (new PveOutcome(PveError.NoCompanyThere, "A company you lead has to be at rest in that land to fight for it."), null, new());
+        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        return await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters) is { } unavailable
+            ? (new PveOutcome(PveError.FightersUnavailable, unavailable), null, fighters) : (null, company, fighters);
+    }
+
+    /// <summary>Opens the run of a fight at the walls; one begun again keeps the drops planned since <paramref name="since"/>. Saves nothing.</summary>
+    private async Task<PveRun> OpenAtTheWallsAsync(Guid gameInstanceId, string userId, string siteId, WorldRegionData region, PlayerParty company,
+        List<string> fighters, DateTime now, DateTime since)
+    {
+        int level = UprisingRules.LevelOf(region);
+        var carried = (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, now, since)).Plan;
+        PartyService.ClearPurpose(company);
+        var run = new PveRun
+        {
+            GameInstanceId = gameInstanceId, UserId = userId, LocationId = siteId, LocationType = (int)HordeRules.SiteType,
+            FighterIdsJson = MarchingArmy.WriteIds(fighters), StartedAt = now, FightLevel = level
+        };
+        if (carried != null) StoreDrops(run, carried);
+        else PlanDrops(run, level, Math.Max(1, region.Tier), HordeRules.SiteType);
+        _context.PveRuns.Add(run);
+        return run;
+    }
 
     /// <summary>The horde was beaten at the walls: it is gone, the land is safe for a while, and the fight pays a camp's clear, as much of it as still stood.</summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response, JsonNode? World)> ClaimUprisingAsync(
@@ -94,16 +109,24 @@ public partial class WorldPveService
         }
 
         var (node, region) = at!.Value;
-        var rewards = PriceUprising(region);
-        int planned = RunRewardCalculator.PlannedEnemies(Math.Max(1, region.Tier), _content.RunTuning, HordeRules.SiteType);
-        int reached = (int)Math.Ceiling(planned * UprisingRules.ShareStanding(region));
-        var (items, materials) = DropsForClaim(run, reached, planned, UprisingRules.LevelOf(region), Math.Max(1, region.Tier), HordeRules.SiteType);
-        rewards.Items = items;
-
         WorldRegionBlob.EndGathering(node, now + HordeReturnRules.SafeAfterBeating(region));
+        var response = await PayAtTheWallsAsync(gameInstanceId, userId, run, request, region, UprisingRules.ShareStanding(region), "uprising-claim");
+        _logger.LogInformation("The horde at {Region} was beaten at the walls by {User} (run {RunId}): {Xp} XP, {Gold} gold.", region.RegionId, userId, run.Id,
+            response.Experience, response.Gold);
+        return (new PveOutcome(PveError.None), response, world);
+    }
+
+    /// <summary>Pays for a fight won at the walls: a camp's clear at its level, and its drops, as much of it as <paramref name="share"/> says still stood.</summary>
+    private async Task<PveClaimResponse> PayAtTheWallsAsync(Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request, WorldRegionData region,
+        double share, string ledger)
+    {
+        var rewards = PriceAtTheWalls(region, share);
+        int planned = RunRewardCalculator.PlannedEnemies(Math.Max(1, region.Tier), _content.RunTuning, HordeRules.SiteType);
+        var (items, materials) = DropsForClaim(run, (int)Math.Ceiling(planned * share), planned, UprisingRules.LevelOf(region), Math.Max(1, region.Tier), HordeRules.SiteType);
+        rewards.Items = items;
         await _context.SaveChangesAsync();
 
-        string source = $"uprising-claim run={run.Id}";
+        string source = $"{ledger} run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, source);
         long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);
@@ -114,25 +137,22 @@ public partial class WorldPveService
                 Kills = new Dictionary<string, int>(_quests.ClampKills(request.Kills, region.Biome, Math.Max(1, region.Tier), HordeRules.SiteType))
             });
 
-        _logger.LogInformation("The horde at {Region} was beaten at the walls by {User} (run {RunId}): {Xp} XP, {Gold} gold.", region.RegionId, userId, run.Id,
-            rewards.Experience, rewards.Gold);
-        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience,
-            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null), world);
+        return new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience,
+            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null);
     }
 
     private async Task<PvePayDto?> UprisingPayPreviewAsync(Guid gameInstanceId, string siteId)
     {
         var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == gameInstanceId).Select(w => w.GameData).FirstOrDefaultAsync();
         if (map == null || UprisingAt(JsonNode.Parse(map), siteId) is not { Region: { Gathering: not null } region }) return null;
-        var pay = PriceUprising(region);
+        var pay = PriceAtTheWalls(region, UprisingRules.ShareStanding(region));
         return new PvePayDto(pay.Experience, pay.Gold, UprisingRules.Bands(region).Sum(b => b.Size));
     }
 
-    /// <summary>Its experience and gold: a camp's clear at its chieftain's level, less the share of it broken on foot, which has been paid for.</summary>
-    private RunRewards PriceUprising(WorldRegionData region)
+    /// <summary>Its experience and gold: a camp's clear at its leader's level, less the share of it broken on foot, which has been paid for.</summary>
+    private RunRewards PriceAtTheWalls(WorldRegionData region, double share)
     {
         var rewards = Price(UprisingRules.LevelOf(region), Math.Max(1, region.Tier), HordeRules.SiteType);
-        double share = UprisingRules.ShareStanding(region);
         rewards.Experience = Math.Max(1, (long)Math.Round(rewards.Experience * share, MidpointRounding.AwayFromZero));
         rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
         return rewards;

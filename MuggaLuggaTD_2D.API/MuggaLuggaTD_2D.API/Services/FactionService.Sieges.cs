@@ -43,7 +43,7 @@ public partial class FactionService
     /// caller saves and records.
     /// </summary>
     private async Task<FactionSiege?> BesiegeAsync(
-        GameInstance instance, FactionState row, List<FactionState> rows, List<WorldRegionData> regions, DateTime now)
+        GameInstance instance, FactionState row, List<FactionState> rows, List<WorldRegionData> regions, JsonNode world, DateTime now, bool forced)
     {
         if (FactionSiegeRules.SeasonIsClosing(now, instance.SeasonEndsAt)) return null;
 
@@ -62,7 +62,9 @@ public partial class FactionService
             if (!FactionSiegeRules.IsBesiegeable(row.Faction, region, now)) continue;
             if (besieged.Contains(region.RegionId) || cooling.Contains(region.RegionId)) continue;
 
-            long hold = DefendingHold(region, regions, rows, march, now);
+            if (IsPlayersBase(region) && !await MayBesiegeAsync(instance, row.Faction, region, regions, now, forced)) continue;
+
+            long hold = await HoldAgainstAsync(instance.Id, region, regions, rows, march, world, now);
             candidates.Add(new FactionRaidTarget { Region = region, Hold = hold, March = march });
         }
 
@@ -98,6 +100,38 @@ public partial class FactionService
         return FactionDecisionRules.DefendingHold(hold, defender != null && FactionStrengthRules.IsBloodied(defender.BloodiedUntilUtc, now));
     }
 
+    /// <summary>A player's land in a bases realm, where a faction's siege is fought at the walls.</summary>
+    private static bool IsPlayersBase(WorldRegionData region) => WorldRuleSets.IsBases(region) && !string.IsNullOrEmpty(region.OwnerUserId);
+
+    /// <summary>
+    /// The one gate for every siege a faction lays to a player's land in a bases realm, an eruption's included (bases B11b): what
+    /// <see cref="FactionSiegeRules.IsBesiegeable"/> says of the land, no shield on it, once a day for each player, and no second region from one who is away.
+    /// </summary>
+    /// <param name="forced">Combat Debug: the land's own rules alone.</param>
+    public async Task<bool> MayBesiegeAsync(GameInstance instance, FactionId faction, WorldRegionData land, IReadOnlyCollection<WorldRegionData> regions, DateTime now, bool forced)
+    {
+        if (!FactionSiegeRules.IsBesiegeable(faction, land, now)) return false;
+        if (forced) return true;
+        if (await BaseSiegeService.LastShieldAsync(_context, instance.Id, instance.SeasonNumber, land) > now) return false;
+        string holder = land.OwnerUserId!;
+        var since = now - FactionSiegeRules.OncePerPlayerIn;
+        // Whoever lays it: one another faction declared this very turn is not in the table yet.
+        bool lately = _context.FactionSieges.Local.Any(s => s.GameInstanceId == instance.Id && s.DefenderUserId == holder && (s.IsLive || s.DeclaredAt > since))
+                      || await _context.FactionSieges.AnyAsync(s => s.GameInstanceId == instance.Id && s.SeasonNumber == instance.SeasonNumber
+                          && s.DefenderUserId == holder && (s.State == SiegeState.Mustering || s.DeclaredAt > since));
+        return !lately && !await BaseSiegeService.IsSparedAsync(_context, _presence, instance.Id, instance.SeasonNumber, holder, regions, now);
+    }
+
+    /// <summary><see cref="DefendingHold"/>, or for a player's base its hold against a horde: what stands there and the company that guards it.</summary>
+    private async Task<long> HoldAgainstAsync(Guid gameInstanceId, WorldRegionData region, IReadOnlyCollection<WorldRegionData> regions,
+        List<FactionState> rows, double march, JsonNode world, DateTime now)
+    {
+        if (!IsPlayersBase(region)) return DefendingHold(region, regions, rows, march, now);
+        double guards = _content == null ? 0
+            : await MarchingArmy.GuardPowerAsync(_context, _content, (ILogger?)_logger ?? NullLogger.Instance, gameInstanceId, region, world) ?? 0;
+        return HordeReturnRules.Hold(region, regions, guards, now);
+    }
+
     /// <summary>The name a siege's defender goes by in the war log: null for a player (the log looks them up).</summary>
     private string? DefenderName(FactionSiege siege) =>
         siege.DefenderFaction == FactionId.None ? null : TemperamentOf(siege.DefenderFaction).Name;
@@ -109,7 +143,16 @@ public partial class FactionService
     public static async Task<bool> IsBesiegedAsync(ApplicationDbContext context, Guid gameInstanceId, string regionId) =>
         (await BesiegedRegionsAsync(context, gameInstanceId)).Contains(regionId);
 
-    private static async Task<HashSet<string>> BesiegedRegionsAsync(ApplicationDbContext context, Guid gameInstanceId)
+    /// <summary>
+    /// Whether the land is being fought over now, in a bases realm: a player besieges it, or its holder fights a faction's army at the walls. Nobody
+    /// builds then; while an army only musters they may.
+    /// </summary>
+    public static async Task<bool> IsFoughtOverAsync(ApplicationDbContext context, Guid gameInstanceId, string regionId, DateTime now) =>
+        await context.BaseSieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.RegionId == regionId && s.State == BaseSiegeState.Live)
+        || (await context.FactionSieges.Where(s => s.GameInstanceId == gameInstanceId && s.RegionId == regionId && s.State == SiegeState.Mustering).ToListAsync())
+            .Any(s => s.IsFoughtAtTheWalls(now));
+
+    internal static async Task<HashSet<string>> BesiegedRegionsAsync(ApplicationDbContext context, Guid gameInstanceId)
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         set.UnionWith(await context.Sieges
@@ -156,10 +199,17 @@ public partial class FactionService
     public async Task<List<string>> SettleDueSiegesAsync(Guid gameInstanceId, DateTime utcNow, FactionId? force = null)
     {
         // Asked on every read of the sieges: the realm is held only when there is something to settle.
-        if (!await _context.FactionSieges.AnyAsync(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering
-                                                        && (s.MusterEndsAt <= utcNow || s.Faction == force)))
+        if (!await _context.FactionSieges.Where(IsDue(utcNow, force)).AnyAsync(s => s.GameInstanceId == gameInstanceId))
             return new List<string>();
         return await RealmLock.RunAsync(_context, gameInstanceId, realm => SettleDueSiegesCoreAsync(realm, gameInstanceId, utcNow, force));
+    }
+
+    /// <summary>A live siege whose muster has closed, or whose defender left the fight at their walls: that is lost at once (bases B11b).</summary>
+    private static System.Linq.Expressions.Expression<Func<FactionSiege, bool>> IsDue(DateTime now, FactionId? force = null)
+    {
+        var left = now - WallsFight.WordWithin;
+        return s => s.State == SiegeState.Mustering
+                    && (s.MusterEndsAt <= now || s.Faction == force || (s.WallsHeldUntil != null && !s.WallsFoughtOut && (s.SortieWon == false || s.WallsHeldUntil <= left)));
     }
 
     private async Task<List<string>> SettleDueSiegesCoreAsync(RealmLock realm, Guid gameInstanceId, DateTime utcNow, FactionId? force)
@@ -169,11 +219,12 @@ public partial class FactionService
             .Where(s => s.GameInstanceId == gameInstanceId && s.State == SiegeState.Mustering)
             .ToListAsync();
 
-        var due = live.Where(s => (s.MusterEndsAt <= utcNow || s.Faction == force) && !SortiePending(s, utcNow)).ToList();
+        var due = live.Where(s => s.IsLostAtTheWalls(utcNow) || ((s.MusterEndsAt <= utcNow || s.Faction == force) && !SortiePending(s, utcNow))).ToList();
         if (due.Count == 0) return done;
 
         var world = await realm.LoadMapAsync();
         if (world == null) return done;
+        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
         // Only land a player holds has guards to settle first (bases B3d).
         bool worldChanged = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, due.Select(s => s.DefenderUserId), world, utcNow);
         var regions = WorldRegionBlob.ReadAllRegions(world);
@@ -203,6 +254,14 @@ public partial class FactionService
             }
 
             var row = rows.First(r => r.Faction == siege.Faction);
+            if (IsPlayersBase(region))
+            {
+                await SettleAtTheWallsAsync(realm, siege, region, regions, row, rows, world, season, utcNow, at, settled, done);
+                worldChanged = true;
+                regions = WorldRegionBlob.ReadAllRegions(world);
+                continue;
+            }
+            bool bases = WorldRuleSets.IsBases(region);
             long hold = DefendingHold(region, regions, rows, siege.March, at);
             var result = FactionSiegeRules.Settle(siege.March, hold, _random.Next(1, 21));
             siege.FrozenHold = hold;
@@ -220,7 +279,8 @@ public partial class FactionService
                          $"d20 {result.D20Roll}, {siege.Captured} captured).");
 
                 // The Drowned Court's tide follows them in and floods a neighbour (their signature).
-                if (FactionSignatureRules.Has(siege.Faction, FactionSignature.TheTide))
+                if (bases) await SendTheTideAsync(siege, row, region, world, done, utcNow);
+                else if (FactionSignatureRules.Has(siege.Faction, FactionSignature.TheTide))
                 {
                     var flooded = FactionSignatureRules.PickTide(siege.Faction, region, regions, at, _random.NextDouble());
                     var floodNode = flooded == null ? null : WorldRegionBlob.FindRegion(world, flooded.RegionId);
@@ -238,7 +298,7 @@ public partial class FactionService
                 siege.State = SiegeState.Repelled;
                 row.BloodiedUntilUtc = at + FactionStrengthRules.BloodiedFor;
                 int after = WorldRegionBlob.SetResolve(node, region.Resolve + SiegeAssaultRules.RepelResolveBonus);
-                string detail = result.BelowGate
+                string? detail = bases ? null : result.BelowGate
                     ? $"the walls outgrew it; resolve {region.Resolve} → {after}"
                     : $"resolve {region.Resolve} → {after}";
                 settled.Add((siege, detail, region.Resolve));
@@ -282,7 +342,7 @@ public partial class FactionService
             {
                 await _warLog.RecordAsync(gameInstanceId, kind, WarLogPrefix + siege.Faction, siege.DefenderUserId,
                     siege.RegionId, detail, siege.ResolvedAt, actorName: TemperamentOf(siege.Faction).Name,
-                    subjectName: DefenderName(siege));
+                    subjectName: DefenderName(siege), lettersWritten: siege.LetterWritten);
             }
             if (siege.State == SiegeState.Repelled && siege.DefenderFaction == FactionId.None && _seasons != null)
                 await _seasons.AwardAsync(gameInstanceId, siege.DefenderUserId, SeasonDeed.SiegeRepelled);
@@ -300,7 +360,7 @@ public partial class FactionService
     {
         var now = utcNow ?? DateTime.UtcNow;
         var realms = await _context.FactionSieges
-            .Where(s => s.State == SiegeState.Mustering && s.MusterEndsAt <= now)
+            .Where(IsDue(now))
             .Select(s => s.GameInstanceId).Distinct().ToListAsync();
 
         int settled = 0;
@@ -321,6 +381,7 @@ public partial class FactionService
 
     /// <summary>A sortie begun and not yet reported, still inside the grace a claim gets.</summary>
     private static bool SortiePending(FactionSiege siege, DateTime now) =>
+        siege.Walls.WasBegun ? siege.IsFoughtAtTheWalls(now) :
         siege.SortieRunId != null && siege.SortieWon == null && siege.SortieStartedAt.HasValue
         && now < siege.SortieStartedAt.Value + SiegeAssaultRules.ClaimGrace;
 
@@ -359,6 +420,8 @@ public partial class FactionService
 
         var world = JsonNode.Parse((await _context.WorldViewGameData.AsNoTracking()
             .FirstAsync(w => w.GameInstanceId == gameInstanceId)).GameData);
+        if (world != null && WorldRegionBlob.IsBasesWorld(world))
+            return (new SiegeOutcome(SiegeError.WrongState, Message: "In this realm an army is met at the walls."), null);
         var army = await MarchingArmy.MusterAsync(_context, _content, (ILogger?)_logger ?? NullLogger.Instance,
             gameInstanceId, userId, world, request.ArmyCharacterIds);
         if (army.CharacterIds.Count == 0)
@@ -507,7 +570,8 @@ public partial class FactionService
         AssaultBegun: false,
         AttackerFaction: siege.Faction.ToString(),
         Broken: siege.Broken,
-        SortieBegun: siege.SortieRunId != null);
+        SortieBegun: siege.SortieRunId != null,
+        WallsHeldUntil: siege.WallsHeldUntil);
 
     private async Task BroadcastSiegeAsync(FactionSiege siege)
     {

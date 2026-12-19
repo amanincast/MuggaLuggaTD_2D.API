@@ -188,8 +188,8 @@ public class RegionBuildService
                 {
                     foreach (var square in BuildingRules.SquaresOf(old)) standing.Remove(square);
                     pieces.Remove(old);
-                    // Taken down for it, so it gives back what taking down does, and nothing while a horde gathers.
-                    if (!BuildingRules.HoldsWhatStands(site.Region)) BuildingRules.Add(order.Returned, BuildingRules.Returned(old));
+                    // Taken down for it, so it gives back what taking down does, and nothing while an enemy gathers.
+                    if (!BuildingRules.HoldsWhatStands(site.Region, site.ArmyGathers)) BuildingRules.Add(order.Returned, BuildingRules.Returned(old));
                 }
                 var price = BuildingRules.PriceOf(place.Kind, site.Discount);
                 // A work is founded with gold; the first in the capital comes free, once (§5.1).
@@ -282,7 +282,7 @@ public class RegionBuildService
         pieceIds?.Count > BuildingRules.MostPieces ? Refused(TooMany)
         : OrderAsync(gameInstanceId, userId, regionId, "TAKEDOWN", (site, order) =>
         {
-            if (BuildingRules.HoldsWhatStands(site.Region)) return "Nothing is taken down while a horde gathers.";
+            if (BuildingRules.HoldsWhatStands(site.Region, site.ArmyGathers)) return BuildingRules.NothingComesDown;
             var ids = (pieceIds ?? Array.Empty<int>()).ToHashSet();
             var going = site.Document.Pieces.Where(p => ids.Contains(p.Id)).ToList();
             if (ids.Count == 0 || going.Count < ids.Count) return Gone;
@@ -347,6 +347,9 @@ public class RegionBuildService
         /// <summary>Whether the next work founded here comes free: the capital's first, never given before.</summary>
         public bool FreeWorkDue { get; set; }
 
+        /// <summary>Whether a faction's army musters against the land: the rest of the building goes on (bases B11b).</summary>
+        public bool ArmyGathers { get; set; }
+
         /// <summary>What the holder's building-cost study takes off (<see cref="HallRules.CostDiscount"/>), and with the storehouse for mending.</summary>
         public double Discount { get; set; }
         public double MendDiscount { get; set; }
@@ -368,13 +371,14 @@ public class RegionBuildService
             if (node == null) return Fail(RegionBuildError.RegionNotFound);
 
             var region = WorldRegionBlob.ReadRegion(node);
-            bool besieged = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
-            if (BuildingRules.Closed(region, userId, besieged, Clock()) is { } closed) return Fail(RegionBuildError.Refused, closed);
+            bool fought = await FactionService.IsFoughtOverAsync(_context, gameInstanceId, regionId, Clock());
+            if (BuildingRules.Closed(region, userId, fought, Clock()) is { } closed) return Fail(RegionBuildError.Refused, closed);
 
             var now = Clock();
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
             var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row), now);
             var marks = await MarksAsync(gameInstanceId, userId);
+            site.ArmyGathers = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
             site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
             var everyRegion = WorldRegionBlob.ReadAllRegions(world);
             site.Discount = HallRules.CostDiscount(userId, everyRegion, now);

@@ -113,6 +113,7 @@ public partial class WorldPveService
 
     /// <summary>What becomes of land whose holder lost to a horde at its walls (bases B8b). Optional so tests can leave it out.</summary>
     private readonly HordeReturnService? _hordes;
+    private readonly FactionService? _factions;
 
     public WorldPveService(
         ApplicationDbContext context,
@@ -132,8 +133,10 @@ public partial class WorldPveService
         IHubContext<GameHub>? hub = null,
         RegionTendingService? tending = null,
         SovereignService? sovereign = null,
-        HordeReturnService? hordes = null)
+        HordeReturnService? hordes = null,
+        FactionService? factions = null)
     {
+        _factions = factions;
         _hordes = hordes;
         _tending = tending;
         _sovereign = sovereign;
@@ -308,6 +311,8 @@ public partial class WorldPveService
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
         if (UprisingRules.RegionIdOf(run.LocationId) is { } besieged && _hordes != null && _tending != null)
             await _hordes.LostAtTheWallsAsync(gameInstanceId, userId, besieged, run.StartedAt, _tending.Clock(), request.RanOut);
+        if (FactionSiegeRules.IsSiteId(run.LocationId) && _factions != null && _tending != null)
+            await _factions.LostAtTheWallsAsync(gameInstanceId, run.Id, _tending.Clock(), request.RanOut);
 
         var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied
@@ -433,6 +438,8 @@ public partial class WorldPveService
             return await ClaimTroubleAsync(realm, gameInstanceId, userId, run, request);
         if (UprisingRules.IsSiteId(run.LocationId))
             return await ClaimUprisingAsync(realm, gameInstanceId, userId, run, request);
+        if (FactionSiegeRules.IsSiteId(run.LocationId))
+            return await ClaimFactionSiegeAsync(realm, gameInstanceId, userId, run, request);
 
         var world = await realm.LoadMapAsync();
         if (world == null)

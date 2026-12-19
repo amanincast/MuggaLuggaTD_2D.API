@@ -381,10 +381,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>
-        /// Whether a horde is gathering there: nothing may be taken down then, and a wall another takes the place of gives
+        /// Whether a horde is gathering there, or a faction's army: nothing may be taken down then, and a wall another takes the place of gives
         /// nothing back, or whoever expects to lose the land would sell it first.
         /// </summary>
-        public static bool HoldsWhatStands(WorldRegionData region) => region?.Gathering != null;
+        public static bool HoldsWhatStands(WorldRegionData region, bool armyGathers) => region?.Gathering != null || armyGathers;
+
+        /// <summary>Told to whoever would take something down then.</summary>
+        public const string NothingComesDown = "Nothing is taken down while an enemy gathers.";
     }
 
     /// <summary>
