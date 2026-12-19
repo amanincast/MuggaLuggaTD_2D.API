@@ -306,9 +306,9 @@ public class UprisingTests : IDisposable
         return (outcome, response);
     }
 
-    private async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> GiveUpAsync(Guid run)
+    private async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> GiveUpAsync(Guid run, bool ranOut = false)
     {
-        var gave = await Pve.AbandonAsync(_realm, Player, new PveAbandonRequest(run, SharedContract.Version));
+        var gave = await Pve.AbandonAsync(_realm, Player, new PveAbandonRequest(run, SharedContract.Version, ranOut));
         _db.ChangeTracker.Clear();
         return gave;
     }
@@ -482,6 +482,11 @@ public class UprisingTests : IDisposable
         Assert.False(HordeRules.IsOverrun(region));
         Assert.Equal(strikes, HordeReturnRules.StrikesAt(region).Ticks);
         Assert.DoesNotContain(await PiecesAsync(), p => p.IsBroken);
+        // Told so, it is not taken for a fight that was left.
+        Assert.True(region.Gathering.FoughtOut);
+        _now += UprisingRules.WordWithin;
+        Assert.Empty((await SweepAsync()).Done);
+        Assert.NotNull((await RegionAsync()).Gathering);
 
         var world = await _db.WorldViewGameData.SingleAsync();
         var node = System.Text.Json.Nodes.JsonNode.Parse(world.GameData)!;
@@ -490,6 +495,79 @@ public class UprisingTests : IDisposable
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();
         Assert.Equal(PveError.SiteClosed, (await FaceAsync(company)).Outcome.Error);
+    }
+
+    [Fact]
+    public async Task LeftWithoutAWord_IsTheHordesWin_OnceTheTimeToSaySoIsUp()
+    {
+        await RealmAsync(new[] { Land(), Land("r2", at: 1) }, Base());
+        await RiseAsync();
+        var (begun, run) = await FaceAsync(await CompanyAsync());
+        Assert.True(begun.Succeeded, begun.Message);
+        _now += UprisingRules.Hold + TimeSpan.FromMinutes(1);
+        Assert.Empty((await SweepAsync()).Done);   // it may still be told
+
+        _now += UprisingRules.WordWithin;
+        Assert.NotEmpty((await SweepAsync()).Done);
+        Assert.True(HordeRules.IsOverrun(await RegionAsync()));
+        Assert.Contains(await PiecesAsync(), p => p.IsBroken);
+        Assert.Single(await LettersAsync(LetterKind.RegionFell));
+        Assert.NotNull((await _db.PveRuns.AsNoTracking().SingleAsync()).ClaimedAt);
+        Assert.NotEmpty(await AutoFightService.BloodiedAsync(_db, _realm, Player, _now));
+        // Nothing said after that changes it.
+        Assert.False((await GiveUpAsync(run)).Outcome.Succeeded);
+    }
+
+    [Theory]
+    [InlineData(30, true)]          // it never loaded
+    [InlineData(120, false)]        // left, whatever the game says
+    [InlineData(14 * 60 - 1, false)]
+    [InlineData(15 * 60, true)]        // a slow begin, or a clock that is off
+    [InlineData(17 * 60 - 10, true)]   // where the game ends it
+    public async Task SayingItRanOut_IsBelievedOnlyWhenItCanBeSo(int seconds, bool believed)
+    {
+        await RealmAsync(new[] { Land() }, Base());
+        await RiseAsync();
+        var (_, run) = await FaceAsync(await CompanyAsync());
+        _now = _now.AddSeconds(seconds);
+        Assert.True((await GiveUpAsync(run, ranOut: true)).Outcome.Succeeded);
+        Assert.Equal(!believed, HordeRules.IsOverrun(await RegionAsync()));
+        if (!believed) return;
+        // Closing the game after that changes nothing.
+        _now += UprisingRules.Hold + UprisingRules.WordWithin;
+        Assert.Empty((await SweepAsync()).Done);
+        Assert.NotNull((await RegionAsync()).Gathering);
+    }
+
+    [Fact]
+    public async Task AWinClaimedTooLate_IsNotTakenForLeaving()
+    {
+        _now = DateTime.UtcNow.AddMinutes(-20);   // else the run has expired by the real clock
+        await RealmAsync(new[] { Land() }, Base());
+        await RiseAsync();
+        var (_, run) = await FaceAsync(await CompanyAsync());
+        _now += UprisingRules.Hold + TimeSpan.FromSeconds(5);
+        Assert.Equal(PveError.SiteClosed, (await ClaimAsync(run)).Outcome.Error);
+        Assert.True((await RegionAsync()).Gathering.FoughtOut);
+    }
+
+    [Fact]
+    public async Task LeavingIt_IsNotMendedByCalmingTheLand_OrByLosingTheRun()
+    {
+        await RealmAsync(new[] { Land() }, Base());
+        await RiseAsync();
+        await FaceAsync(await CompanyAsync());
+        _db.PveRuns.RemoveRange(await _db.PveRuns.ToListAsync());
+        var world = await _db.WorldViewGameData.SingleAsync();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(world.GameData)!;
+        foreach (var pack in HordeReturnRules.GatheringPacks(await RegionAsync()))
+            WorldRegionBlob.BreakGatheringPack(WorldRegionBlob.FindRegion(node, "r1")!, pack.Id);
+        world.GameData = node.ToJsonString();
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        _now += UprisingRules.Hold + UprisingRules.WordWithin;
+        await SweepAsync();
+        Assert.True(HordeRules.IsOverrun(await RegionAsync()));
     }
 
     [Fact]
@@ -503,12 +581,12 @@ public class UprisingTests : IDisposable
         Assert.True(begun.Succeeded, begun.Message);
         _now = _now.AddMinutes(10);
         Assert.Empty((await SweepAsync()).Done);
-        _now = _now.AddMinutes(8);
+        _now = _now.AddMinutes(11);
         Assert.NotEmpty((await SweepAsync()).Done);
         Assert.Null((await RegionAsync()).Gathering);
         // A claim after it is settled pays nothing.
         var (late, paid) = await ClaimAsync(run);
-        Assert.Equal(PveError.SiteClosed, late.Error);
+        Assert.Equal(PveError.RunAlreadyClaimed, late.Error);
         Assert.Null(paid);
     }
 

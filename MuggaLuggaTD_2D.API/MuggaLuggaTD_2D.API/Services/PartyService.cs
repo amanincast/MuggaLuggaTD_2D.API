@@ -319,7 +319,17 @@ public partial class PartyService
     /// (<see cref="TravelRules.Marched"/>) and stamps it. Nothing ticks: the company is
     /// noticed to have arrived by the first read after it does.
     /// </summary>
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> TravelAsync(
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> TravelAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyTravelRequest request) =>
+        OneMusterAtATimeAsync(_context, gameInstanceId, userId, async () =>
+        {
+            // Their rows are held, as a siege's begin holds them (bases B10a): whichever comes second sees the other.
+            await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, userId);
+            await Concurrency.RefreshAsync<PlayerParty>(_context, p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            return await TravelCoreAsync(gameInstanceId, userId, partyId, request);
+        });
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> TravelCoreAsync(
         Guid gameInstanceId, string userId, Guid partyId, PartyTravelRequest request)
     {
         if (request.SharedContractVersion != SharedContract.Version)

@@ -305,7 +305,8 @@ public static class WorldRegionBlob
             UserId = gathering["UserId"]?.GetValue<string>(),
             Cause = (HordeCause)(gathering["Cause"]?.GetValue<int>() ?? 0),
             Broken = ReadStrings(gathering["Broken"]),
-            MetUntilUtcTicks = gathering["MetUntilUtcTicks"]?.GetValue<long>() ?? 0
+            MetUntilUtcTicks = gathering["MetUntilUtcTicks"]?.GetValue<long>() ?? 0,
+            FoughtOut = gathering["FoughtOut"]?.GetValue<bool>() ?? false
         };
     }
 
@@ -330,6 +331,7 @@ public static class WorldRegionBlob
             ["Broken"] = broken
         };
         if (gathering.MetUntilUtcTicks > 0) regionNode["Gathering"]!["MetUntilUtcTicks"] = gathering.MetUntilUtcTicks;
+        if (gathering.FoughtOut) regionNode["Gathering"]!["FoughtOut"] = true;
     }
 
     /// <summary>A gathering's warband broken on foot (phase 3b). False when nothing gathers, or it was already broken.</summary>

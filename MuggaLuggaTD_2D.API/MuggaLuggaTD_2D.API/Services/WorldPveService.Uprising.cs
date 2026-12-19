@@ -86,7 +86,12 @@ public partial class WorldPveService
             : !UprisingRules.IsHeld(at.Value.Region, now) ? "The fight went on too long: the horde got past you."
             : null;
         await TakeRunAsync(run, now);
-        if (why != null) return (new PveOutcome(PveError.SiteClosed, why), null, null);
+        if (why != null)
+        {
+            // Beaten too late is fought to the end, not left.
+            if (HordeReturnService.FoughtOut(world, run.LocationId, userId, run.StartedAt, now)) await realm.SaveMapAsync(_hub);
+            return (new PveOutcome(PveError.SiteClosed, why), null, null);
+        }
 
         var (node, region) = at!.Value;
         var rewards = PriceUprising(region);

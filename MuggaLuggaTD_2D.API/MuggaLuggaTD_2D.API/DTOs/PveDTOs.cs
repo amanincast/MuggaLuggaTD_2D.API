@@ -252,9 +252,11 @@ public record PveClaimRequest(
 /// The player gave up a run (BloodiedRules): the server closes it and Bloodies everyone who went in.
 /// A lost run that was not given up is never reported; its cost is the capture roll.
 /// </summary>
+/// <param name="RanOut">A horde at the walls: its time was up, or the fight never loaded. Believed only when it can be so (<see cref="UprisingRules.CanHaveRunOut"/>).</param>
 public record PveAbandonRequest(
     [Required] Guid RunId,
-    [Required] string SharedContractVersion
+    [Required] string SharedContractVersion,
+    bool RanOut = false
 );
 
 /// <summary>Who came out Bloodied, and until when.</summary>

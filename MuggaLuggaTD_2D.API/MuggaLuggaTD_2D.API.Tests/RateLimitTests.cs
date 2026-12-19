@@ -97,6 +97,9 @@ public class RateLimitTests : IDisposable
         Assert.Equal(10, Admitted(limiter, () => Request("GET", Realm + "/regions/r1/base"), 10));
         Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/regions/r1/base/move").Request));
         Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/parties/p1/auto/order").Request));
+        Assert.Equal("build", RateLimits.PolicyOf(Request("GET", Realm + "/base-sieges/quote").Request));
+        Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/base-sieges").Request));
+        Assert.Equal("general", RateLimits.PolicyOf(Request("GET", Realm + "/base-sieges").Request));
         Assert.Equal("general", RateLimits.PolicyOf(Request("POST", Realm + "/parties/auto/reports/collect").Request));
     }
 

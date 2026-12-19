@@ -311,7 +311,7 @@ public class CoopService
     {
         var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, seat.UserId);
         var bloodied = await AutoFightService.BloodiedAsync(_context, realm, seat.UserId, Now);
-        return FighterCards.Of(save, seat.Heroes.Select(h => h.Id), bloodied.Keys);
+        return FighterCards.Of(save, seat.Heroes.Select(h => h.Id), bloodied.Keys, _content.HeroTemplates);
     }
 
     // -----------------------------------------------------------------

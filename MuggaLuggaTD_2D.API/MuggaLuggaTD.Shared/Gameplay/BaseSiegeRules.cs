@@ -58,7 +58,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (string.IsNullOrEmpty(userId) || region.IsOwnedByPlayer(userId)) return "This land is yours already.";
             if (region.IsCapital) return "A player's seat cannot be besieged.";
             if (HordeRules.IsOverrun(region)) return "The horde holds this land.";
-            if (UprisingRules.IsHeld(region, now)) return "Its holder is fighting a horde at the walls.";
+            // Until it is settled the horde may still be given the land, and the siege would be paid for only to be called off.
+            if (UprisingRules.IsHeld(region, now) || UprisingRules.AwaitsWord(region, now) || UprisingRules.WasLeft(region, now))
+                return "A horde is at its walls.";
             if (SiegeRules.IsUnderTruce(region, now)) return $"This land has just changed hands. It can be besieged in {InWords(SiegeRules.TruceEndsAt(region).Value - now)}.";
             if (shieldUntil > now) return $"This land has just held against a siege. It can be besieged in {InWords(shieldUntil.Value - now)}.";
             if (SiegeRules.SeasonIsClosing(now, seasonEndsAt)) return "The season is about to end: no more sieges.";
@@ -107,9 +109,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ------------------------------------------------ what is believed of it
 
-        /// <summary>No win is believed sooner than this: 2 minutes, and one more for each 1,000 of strength past the first, 5 at most.</summary>
-        public static TimeSpan LeastWin(long strength) =>
-            TimeSpan.FromMinutes(Math.Min(5, 2 + Math.Max(0, (strength - 1000) / 1000.0)));
+        /// <summary>
+        /// No win is believed sooner than this: 2 minutes, and one more for each 1,000 of strength past the first, 5 at most. A company weaker than the
+        /// land takes longer by as much as it is weaker, 10 minutes at most.
+        /// </summary>
+        public static TimeSpan LeastWin(long strength, double power)
+        {
+            double minutes = Math.Min(5, 2 + Math.Max(0, (strength - 1000) / 1000.0));
+            return TimeSpan.FromMinutes(Math.Min(10, minutes * Math.Max(1, strength / Math.Max(1, power))));
+        }
 
         /// <summary>
         /// Which of the pieces the attackers say they broke are believed, in the order they fell. Only what stood as it began and fights: a
@@ -136,6 +144,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
             return believed;
         }
+
+        /// <summary>An attack given up sooner than this with nothing broken was no siege, and earns the land no shield: a friend could hand them out.</summary>
+        public static readonly TimeSpan NoSiegeBefore = TimeSpan.FromMinutes(2);
+
+        /// <summary>Whether land that held off a siege this long, losing this many pieces, is shielded for it.</summary>
+        public static bool EarnsShield(TimeSpan took, int broken) => broken > 0 || took >= NoSiegeBefore;
 
         /// <summary>When the shield of land that held at <paramref name="heldAt"/> ends; null when it had one too lately.</summary>
         /// <param name="lastShieldUntil">When its last shield ended or ends, or null.</param>

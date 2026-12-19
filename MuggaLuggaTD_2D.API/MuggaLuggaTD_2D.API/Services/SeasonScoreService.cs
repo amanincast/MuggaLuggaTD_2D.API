@@ -736,6 +736,7 @@ public class SeasonScoreService
         await FortifyService.ResetRealmAsync(_context, instance.Id);
         // Hunts open places of the old map (bases B3b).
         await HuntService.ResetRealmAsync(_context, instance.Id);
+        await BaseSiegeService.ResetRealmAsync(_context, instance.Id);
         await RegionTendingService.ResetRealmAsync(_context, instance.Id);
         // The new map seats its factions anew, at full strength.
         await FactionService.ResetRealmAsync(_context, instance.Id);

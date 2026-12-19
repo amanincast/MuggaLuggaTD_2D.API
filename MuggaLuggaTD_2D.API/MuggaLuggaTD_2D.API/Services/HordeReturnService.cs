@@ -91,7 +91,7 @@ public class HordeReturnService
         // So is land whose unrest reads full, before a horde gathers there: a guard may have
         // cleared its trouble since the map was last written (bases B8b).
         bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, WorldRegionBlob.ReadAllRegions(world)
-            .Where(r => HordeReturnRules.IsGathering(r) ? HordeReturnRules.StrikesAt(r) <= now || r.RegionId == forceRegionId
+            .Where(r => HordeReturnRules.IsGathering(r) ? HordeReturnRules.StrikesAt(r) <= now || UprisingRules.WasLeft(r, now) || r.RegionId == forceRegionId
                 : !HordeReturnRules.IsSafe(r, now) && HordeReturnRules.CauseOf(r, now, null).Cause == HordeCause.Uprising)
             .Select(r => r.OwnerUserId), world, now);
 
@@ -130,7 +130,18 @@ public class HordeReturnService
             }
 
             // Its holder is fighting it at their walls (bases B8b): how that ends decides.
-            if (UprisingRules.IsHeld(region, now) && !forced) continue;
+            if ((UprisingRules.IsHeld(region, now) || UprisingRules.AwaitsWord(region, now)) && !forced) continue;
+
+            // They left it without a word: lost, before anything done since could scatter it.
+            if (UprisingRules.WasLeft(region, now) && !forced)
+            {
+                await EndLeftFightAsync(gameInstanceId, region, now);
+                string how = await HordeWinsAsync(gameInstanceId, world, region, now, now, letters);
+                done.Add($"{how} (its holder left the fight).");
+                _sessionLog.Log("HORDE-LEFT", $"instance={gameInstanceId} region={region.RegionId} user={gathering.UserId}: {how}");
+                changed = holdings = true;
+                continue;
+            }
 
             // Every warband broken on foot (phase 3b): it scatters, and the land is safe a day as if it held.
             if (HordeReturnRules.AllBroken(region))
@@ -308,22 +319,50 @@ public class HordeReturnService
         return broken.Count;
     }
 
+    /// <summary>Closes the fight its holder left, so it can't be claimed, and Bloodies who was in it, as giving it up does.</summary>
+    private async Task EndLeftFightAsync(Guid gameInstanceId, WorldRegionData region, DateTime now)
+    {
+        string site = UprisingRules.SiteIdOf(region.RegionId), holder = region.Gathering!.UserId!;
+        var open = await _context.PveRuns
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == holder && r.LocationId == site && r.ClaimedAt == null).ToListAsync();
+        foreach (var run in open)
+        {
+            run.ClaimedAt = now;
+            await AutoFightService.BloodyAsync(_context, gameInstanceId, holder, MarchingArmy.ReadIds(run.FighterIdsJson), now);
+        }
+    }
+
     /// <summary>
-    /// Its holder lost to the horde at their own walls, or gave the fight up (bases B8b, §4.4: the horde's win). Nothing happens when the hold has run
-    /// out, the land is no longer theirs or the gathering is another: then the horde strikes when it strikes, as if nobody came. Under the
+    /// Notes on the map that the fight begun at <paramref name="runStartedAt"/> was neither won nor lost: its time ran out, or it never loaded
+    /// (<see cref="HordeGathering.FoughtOut"/>). False, and nothing noted, when that is not how it stands. The map is the caller's to save.
+    /// </summary>
+    internal static bool FoughtOut(JsonNode world, string siteId, string userId, DateTime runStartedAt, DateTime now)
+    {
+        if (UprisingRules.RegionIdOf(siteId) is not { } regionId || WorldRegionBlob.FindRegion(world, regionId) is not { } node) return false;
+        var region = WorldRegionBlob.ReadRegion(node);
+        if (!UprisingRules.CanHaveRunOut(region, now) || !region.IsOwnedByPlayer(userId) || region.Gathering!.StartedAtUtcTicks > runStartedAt.Ticks) return false;
+        region.Gathering.FoughtOut = true;
+        WorldRegionBlob.StartGathering(node, region.Gathering);
+        return true;
+    }
+
+    /// <summary>
+    /// Its holder lost to the horde at their own walls, or gave the fight up (bases B8b, §4.4: the horde's win). Told once the hold is over, or with
+    /// <paramref name="ranOut"/> when that can be so, it was neither, and the horde strikes when it strikes, as if nobody came. Nothing happens when the land is no longer theirs or the gathering is another. Under the
     /// caller's realm lock, in one transaction with the run's end. Returns whether the horde won.
     /// </summary>
-    public Task<bool> LostAtTheWallsAsync(Guid gameInstanceId, string userId, string regionId, DateTime runStartedAt, DateTime now) =>
+    public Task<bool> LostAtTheWallsAsync(Guid gameInstanceId, string userId, string regionId, DateTime runStartedAt, DateTime now, bool ranOut = false) =>
         RealmLock.RunAsync(_context, gameInstanceId, async realm =>
         {
             var world = await realm.LoadMapAsync();
             if (world == null) return false;
             bool settled = _tending != null && await _tending.SettleHoldersAsync(gameInstanceId, new[] { userId }, world, now);
             var region = WorldRegionBlob.FindRegion(world, regionId) is { } node ? WorldRegionBlob.ReadRegion(node) : null;
-            if (!UprisingRules.IsHeld(region!, now) || !region!.IsOwnedByPlayer(userId) || HordeReturnRules.CalledOff(region)
+            bool noted = (ranOut || !UprisingRules.IsHeld(region!, now)) && FoughtOut(world, UprisingRules.SiteIdOf(regionId), userId, runStartedAt, now);
+            if (noted || !UprisingRules.IsHeld(region!, now) || !region!.IsOwnedByPlayer(userId) || HordeReturnRules.CalledOff(region)
                 || region.Gathering!.StartedAtUtcTicks > runStartedAt.Ticks)
             {
-                if (settled) await realm.SaveMapAsync(_hub);
+                if (settled || noted) await realm.SaveMapAsync(_hub);
                 else await _context.SaveChangesAsync();
                 return false;
             }

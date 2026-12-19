@@ -307,7 +307,7 @@ public partial class WorldPveService
         await _context.SaveChangesAsync();
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
         if (UprisingRules.RegionIdOf(run.LocationId) is { } besieged && _hordes != null && _tending != null)
-            await _hordes.LostAtTheWallsAsync(gameInstanceId, userId, besieged, run.StartedAt, _tending.Clock());
+            await _hordes.LostAtTheWallsAsync(gameInstanceId, userId, besieged, run.StartedAt, _tending.Clock(), request.RanOut);
 
         var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied

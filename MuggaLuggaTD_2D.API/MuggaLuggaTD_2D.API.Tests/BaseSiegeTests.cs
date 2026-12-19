@@ -305,6 +305,8 @@ public class BaseSiegeTests : IDisposable
         _now = _now.AddMinutes(10);
         Assert.Equal("Won", (await ClaimAsync(run.SiegeId, true)).State);
         _now = _now.AddHours(5);
+        Assert.Null((await QuoteAsync("r2")).Refusal);   // a win that took nothing keeps nobody off
+        await ChangeWorldAsync(world => WorldRegionBlob.Abandon(WorldRegionBlob.FindRegion(world, "r1")!, 1));
         Assert.Contains("is away", (await QuoteAsync("r2")).Refusal);
 
         var seen = await _db.KingdomTendings.SingleOrDefaultAsync(k => k.UserId == Holder);
@@ -341,6 +343,114 @@ public class BaseSiegeTests : IDisposable
         await SweepAsync();
         Assert.Equal(BaseSiegeState.CalledOff, (await RowAsync()).State);
         Assert.Equal(Rich, (int)(await PurseAsync()).Gold);
+    }
+
+    [Fact]
+    public async Task GivenUpAtOnce_ItIsHeld_WithoutAShield()
+    {
+        await SetUpAsync();
+        var run = await BegunAsync();
+        _now = _now.AddSeconds(20);
+        var held = await ClaimAsync(run.SiegeId, false, 2);
+        Assert.Equal(("Held", (DateTime?)null, 0), (held.State, held.ShieldUntil, held.BrokenPieceIds.Count));
+        Assert.Equal(4, await BloodiedAsync());
+    }
+
+    [Fact]
+    public async Task OnlyItsAttackerEndsIt_AndItsRequestIsSpentAfterAMinute()
+    {
+        await SetUpAsync();
+        var run = await BegunAsync();
+        Assert.Equal(404, (await Service.ClaimAsync(_realm, Holder, run.SiegeId, new BaseSiegeClaimRequest(false, new List<int>()))).Status);
+        _db.ChangeTracker.Clear();
+        _now = _now.AddSeconds(61);
+        Assert.Contains("only once", (await BeginAsync()).Message);
+        Assert.Equal(BaseSiegeState.Live, (await RowAsync()).State);
+    }
+
+    [Fact]
+    public async Task TheRestGoesWithTheHero_HoweverTheyAreGrouped()
+    {
+        await SetUpAsync();
+        var run = await BegunAsync();
+        _now = _now.AddMinutes(14);
+        await ClaimAsync(run.SiegeId, false);
+        var company = await _db.PlayerParties.SingleAsync(p => p.Id == _company);
+        company.CharacterIdsJson = MarchingArmy.WriteIds(new List<string> { "a4" });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        Assert.Equal("a4", Assert.Single((await QuoteAsync("r2")).Resting).HeroId);
+    }
+
+    [Fact]
+    public async Task TheAttackersOwnLandLostMeanwhile_TheSiegeGoesOn()
+    {
+        await SetUpAsync();
+        var run = await BegunAsync();
+        await ChangeWorldAsync(world => WorldRegionBlob.Fall(WorldRegionBlob.FindRegion(world, "r0")!, 1, _now));
+        _now = run.WinFrom;
+        Assert.Equal("Won", (await ClaimAsync(run.SiegeId, true, 1)).State);
+    }
+
+    [Fact]
+    public async Task CalledOff_ItIsPaidBackByTheSweep_AndEveryoneIsTold()
+    {
+        await SetUpAsync();
+        await BegunAsync();
+        await ChangeWorldAsync(world => WorldRegionBlob.Abandon(WorldRegionBlob.FindRegion(world, "r1")!, 1));
+        int told = Told();
+        await SweepAsync();
+        Assert.Equal(told + 1, Told());
+        Assert.Equal(Rich, (int)(await PurseAsync()).Gold);
+        await SweepAsync();
+        Assert.Equal(told + 1, Told());
+    }
+
+    private int Told() => _hub.Sent.Count(s => s.Method == BaseSiegeService.ChangedEvent);
+
+    [Fact]
+    public async Task AFightTheyLeftOpen_IsClosedUnpaid_AndAnothersIsNot()
+    {
+        await SetUpAsync();
+        PveRun Run(params string[] fighters) => new() { GameInstanceId = _realm, UserId = Attacker, LocationId = "r0:1", FighterIdsJson = MarchingArmy.WriteIds(fighters), StartedAt = DateTime.UtcNow };
+        PveRun theirs = Run("a2", "b1"), other = Run("b1");
+        _db.PveRuns.AddRange(theirs, other);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        await BegunAsync();
+        Assert.NotNull((await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == theirs.Id)).ClaimedAt);
+        Assert.Null((await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == other.Id)).ClaimedAt);
+    }
+
+    [Fact]
+    public async Task ANewMap_HasNoSieges_ShieldsOrRests()
+    {
+        await SetUpAsync();
+        var run = await BegunAsync();
+        _now = _now.AddMinutes(14);
+        await ClaimAsync(run.SiegeId, false);
+        await BaseSiegeService.ResetRealmAsync(_db, _realm);
+        await _db.SaveChangesAsync();
+        Assert.Empty(await _db.BaseSieges.ToListAsync());
+        Assert.Empty(await _db.BaseSiegeHeroes.ToListAsync());
+    }
+
+    [Fact]
+    public void AGuardIsAsTheContentHasIt_WhateverItsSaveSays()
+    {
+        var hero = TestSave.Character("g1", 9);
+        hero.LinkName = "TestHero";
+        hero.MovementSpeed = new() { BaseValue = 1000, AdjustedBaseValue = 1000 };
+        hero.MaxHealth = new() { BaseValue = 9_999_999, AdjustedBaseValue = 9_999_999 };
+        hero.DamageTaken = 5;
+        var stranger = TestSave.Character("g2", 9);
+        stranger.LinkName = "NoSuchHero";
+        stranger.MovementSpeed = new() { BaseValue = 1000, AdjustedBaseValue = 1000 };
+        var template = new HeroTemplate("Warrior", 100, 0.1f, 3f);
+        var sent = FighterCards.Of(TestSave.Roster(hero, stranger), new[] { "g1", "g2" }, Array.Empty<string>(), new Dictionary<string, HeroTemplate> { ["TestHero"] = template });
+        Assert.Equal((3f, 3f), (sent[0].Hero.MovementSpeed.BaseValue!.Value, sent[0].Hero.MovementSpeed.AdjustedBaseValue!.Value));
+        Assert.Equal((template.HealthAt(9), 0L), (sent[0].Hero.MaxHealth.BaseValue!.Value, sent[0].Hero.DamageTaken));
+        Assert.Equal(3f, sent[1].Hero.MovementSpeed.BaseValue);
     }
 
     // ------------------------------------------------ two at once, on real rows
@@ -386,5 +496,42 @@ public class BaseSiegeTests : IDisposable
         })));
         Assert.Single(told.Distinct());
         Assert.NotEqual("Live", told[0]);
+    }
+
+    [PostgresFact]
+    public async Task AMarchOrderedAsASiegeBegins_WaitsForIt_AndIsRefused()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realm, company;
+        await using (var db = scratch.Context()) (realm, company) = await SeedAsync(db, _now);
+
+        async Task<PartyOutcome> March()
+        {
+            await using var db = scratch.Context();
+            var log = new FakeSessionLog();
+            var content = new FakeGameContent();
+            var wallet = new MaterialWalletService(db, log, NullLogger<MaterialWalletService>.Instance);
+            var gold = new GoldService(db, log, NullLogger<GoldService>.Instance);
+            var items = new ItemLedgerService(db, log, NullLogger<ItemLedgerService>.Instance);
+            var parties = new PartyService(db, new TavernService(db, content, wallet, gold, log, NullLogger<TavernService>.Instance), content, wallet, gold, log, NullLogger<PartyService>.Instance, items);
+            return (await parties.TravelAsync(realm, Attacker, company, new PartyTravelRequest(TestWorld.KeepIn(Land(Holder, "r1", 1, 0)), SharedContract.Version))).Outcome;
+        }
+
+        Task<PartyOutcome>? march = null;
+        await using (var db = scratch.Context())
+        {
+            await RealmLock.RunAsync(db, realm, async _ =>
+            {
+                var begun = await Sieges(db, new FakeHubContext(), () => _now).BeginAsync(realm, Attacker, new BaseSiegeBeginRequest("r1", company, "one", SharedContract.Version));
+                Assert.True(begun.Ok, begun.Message);
+                march = Task.Run(March);
+                await Task.Delay(1500);
+                Assert.False(march.IsCompleted);   // the siege isn't written yet, and the company is held for it
+                return 0;
+            });
+        }
+        Assert.Equal(PartyError.CharacterCommitted, (await march!).Error);
+        await using var check = scratch.Context();
+        Assert.Equal(CompanyState.Idle, (await check.PlayerParties.SingleAsync(p => p.Id == company)).State);
     }
 }

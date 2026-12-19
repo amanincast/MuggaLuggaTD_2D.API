@@ -111,7 +111,35 @@ public class BaseSiegeRulesTests
     [InlineData(500, 2)]
     [InlineData(2000, 3)]
     [InlineData(90000, 5)]
-    public void AWinIsNotBelievedAtOnce(long strength, double minutes) => Assert.Equal(TimeSpan.FromMinutes(minutes), BaseSiegeRules.LeastWin(strength));
+    public void AWinIsNotBelievedAtOnce(long strength, double minutes) => Assert.Equal(TimeSpan.FromMinutes(minutes), BaseSiegeRules.LeastWin(strength, strength));
+
+    [Theory]
+    [InlineData(1000, 2000, 2)]
+    [InlineData(1000, 500, 4)]
+    [InlineData(9000, 5400, 8.33)]
+    [InlineData(9000, 1, 10)]
+    public void AWeakerCompanyTakesLongerToWin(long strength, double power, double minutes) =>
+        Assert.Equal(minutes, BaseSiegeRules.LeastWin(strength, power).TotalMinutes, 2);
+
+    [Theory]
+    [InlineData(40, 0, false)]
+    [InlineData(40, 1, true)]
+    [InlineData(120, 0, true)]
+    public void GivenUpAtOnce_WithNothingBroken_ItEarnsNoShield(int seconds, int broken, bool shield) =>
+        Assert.Equal(shield, BaseSiegeRules.EarnsShield(TimeSpan.FromSeconds(seconds), broken));
+
+    [Fact]
+    public void AHordeNotSettledYet_KeepsASiegeAway()
+    {
+        string? At(TimeSpan after, bool foughtOut) => WhyNot(r =>
+        {
+            r.Gathering = new HordeGathering { StartedAtUtcTicks = T0.AddHours(-5).Ticks, StrikesAtUtcTicks = T0.AddHours(5).Ticks, MetUntilUtcTicks = (T0 - after).Ticks, FoughtOut = foughtOut };
+        });
+        Assert.NotNull(At(TimeSpan.FromMinutes(-1), false));   // being fought
+        Assert.NotNull(At(TimeSpan.FromMinutes(1), false));    // no word yet
+        Assert.NotNull(At(TimeSpan.FromMinutes(9), false));    // left: the horde has won, and is about to be given the land
+        Assert.Null(At(TimeSpan.FromMinutes(9), true));
+    }
 
     [Fact]
     public void WhatBrokeIsBelieved_ForWhatStood_OnceEach_InTheOrderItFell()
