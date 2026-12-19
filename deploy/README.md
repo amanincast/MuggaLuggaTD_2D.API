@@ -44,6 +44,10 @@ docker compose --env-file .env logs --since 24h api | grep PRESENCE             
 **Turning away old game builds:** set `CLIENT_MINIMUM_VERSION` in `.env` (builds are `0.1.<commit
 count>`), then `up -d`. Builds older than it are told to open the launcher.
 
+**Switching bases, the full season reset and co-op on:** `WORLD_RULE_SET`, `SEASON_FULL_RESET_FROM`, `COOP_ENABLED` and `COOP_PAYS`
+in `.env` (see `.env.example`), then `up -d`. All are off when left out. `WORLD_RULE_SET=2` also changes each running realm over at its
+next season bell, whether or not that bell is a full reset. A date the API can't read stops it from starting.
+
 ## What lives where
 - `pgdata` volume: the database.
   - **Backed up nightly** by `backup.sh` (deploy's crontab, 02:30 UTC, after Club.Manager's at 02:00).
