@@ -154,10 +154,16 @@ public class RegionBuildServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task NobodyBuilds_WithAFactionsArmyAtTheGate()
+    public async Task NobodyBuilds_WhileTheyFightAFactionsArmyAtTheWalls_ButWhileItOnlyMustersTheyMay()
     {
         await RealmAsync();
-        _db.FactionSieges.Add(new FactionSiege { GameInstanceId = _realm, RegionId = "r1", DefenderUserId = Player, State = SiegeState.Mustering });
+        var siege = new FactionSiege { GameInstanceId = _realm, RegionId = "r1", DefenderUserId = Player, State = SiegeState.Mustering };
+        _db.FactionSieges.Add(siege);
+        await _db.SaveChangesAsync();
+        await PlaceAsync(At(BuildKind.Palisade, 1));
+
+        siege = await _db.FactionSieges.SingleAsync();
+        siege.WallsHeldUntil = DateTime.UtcNow.AddHours(1);
         await _db.SaveChangesAsync();
         var outcome = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Palisade, 0) });
         Assert.Contains("army at the gate", outcome.Message);

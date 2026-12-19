@@ -18,11 +18,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The site id the holder's own fight is begun at: "uprising:{region}".</summary>
         public const string Prefix = "uprising:";
 
-        /// <summary>How long a begun fight holds the horde, once.</summary>
-        public static readonly TimeSpan Hold = GuardRules.PlayerHolds;
-
-        /// <summary>A begin sent again this soon is the same one (its answer was lost, the fight failed to load). Later it would be a second try.</summary>
-        public static readonly TimeSpan SameBegin = TimeSpan.FromSeconds(60);
+        /// <summary>How long a begun fight holds the horde, and the rest of how a fight at the walls stands (<see cref="WallsFight"/>).</summary>
+        public static readonly TimeSpan Hold = WallsFight.Hold, WordWithin = WallsFight.WordWithin;
 
         /// <summary>The share of what stands that a horde which wins breaks, rounded up *(tune)*.</summary>
         public const double SackShare = 0.5;
@@ -37,34 +34,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string RegionIdOf(string siteId) =>
             siteId != null && siteId.Length > Prefix.Length && siteId.StartsWith(Prefix, StringComparison.Ordinal) ? siteId.Substring(Prefix.Length) : null;
 
+        private static WallsFight FightAt(WorldRegionData region) =>
+            region?.Gathering is { } gathering ? new WallsFight(gathering.MetUntilUtcTicks, gathering.FoughtOut) : default;
+
         /// <summary>Whether the holder is fighting the horde at their walls then.</summary>
-        public static bool IsHeld(WorldRegionData region, DateTime at) => region?.Gathering != null && at.Ticks < region.Gathering.MetUntilUtcTicks;
+        public static bool IsHeld(WorldRegionData region, DateTime at) => FightAt(region).IsHeld(at);
 
-        /// <summary>How long after the hold the game still has to say that the fight was fought to its end.</summary>
-        public static readonly TimeSpan WordWithin = TimeSpan.FromMinutes(3);
+        /// <summary>The hold is over and nobody has said yet how the fight ended.</summary>
+        public static bool AwaitsWord(WorldRegionData region, DateTime at) => FightAt(region).AwaitsWord(at);
 
-        /// <summary>The hold is over and nobody has said yet how the fight ended: nothing is settled there until <see cref="WordWithin"/> is up.</summary>
-        public static bool AwaitsWord(WorldRegionData region, DateTime at) => Unsaid(region, at) && at.Ticks < region.Gathering.MetUntilUtcTicks + WordWithin.Ticks;
+        /// <summary>Its holder left the fight without a word: the horde has won.</summary>
+        public static bool WasLeft(WorldRegionData region, DateTime at) => FightAt(region).WasLeft(at);
 
-        /// <summary>Its holder left the fight without a word (Mike, 2026-12-19: that is a loss): the horde has won.</summary>
-        public static bool WasLeft(WorldRegionData region, DateTime at) => Unsaid(region, at) && at.Ticks >= region.Gathering.MetUntilUtcTicks + WordWithin.Ticks;
-
-        /// <summary>
-        /// Whether its holder's game may be believed that the fight was neither won nor lost: near the end of the hold, or after it, its time was
-        /// up; just after the begin it never loaded. In between it was left, whatever is said.
-        /// </summary>
-        public static bool CanHaveRunOut(WorldRegionData region, DateTime at)
-        {
-            long met = region?.Gathering?.MetUntilUtcTicks ?? 0;
-            if (met == 0 || region.Gathering.FoughtOut || at.Ticks >= met + WordWithin.Ticks) return false;
-            return at.Ticks >= met - LastMoments.Ticks || at.Ticks < met - Hold.Ticks + SameBegin.Ticks;
-        }
-
-        /// <summary>The game ends a fight a little before the server's hold does, so that a win still gets there; more for a slow begin or a clock that is off.</summary>
-        public static readonly TimeSpan LastMoments = TimeSpan.FromMinutes(3);
-
-        private static bool Unsaid(WorldRegionData region, DateTime at) =>
-            region?.Gathering != null && region.Gathering.MetUntilUtcTicks > 0 && !region.Gathering.FoughtOut && !IsHeld(region, at);
+        /// <summary>Whether its holder's game may be believed that the fight was neither won nor lost.</summary>
+        public static bool CanHaveRunOut(WorldRegionData region, DateTime at) => FightAt(region).CanHaveRunOut(at);
 
         /// <summary>
         /// Why this player can't go to fight the horde now, in words for them, or null. The server also asks for a company of theirs at rest
@@ -78,7 +61,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (gathering == null || HordeRules.IsOverrun(region)) return "No horde gathers here.";
             if (besieged) return "An army is at your walls already.";
             if (gathering.MetUntilUtcTicks > 0)
-                return IsHeld(region, now) && now.Ticks < gathering.MetUntilUtcTicks - Hold.Ticks + SameBegin.Ticks ? null : "You have fought this horde once already.";
+                return FightAt(region).JustBegun(now) ? null : "You have fought this horde once already.";
             // Due: the server is about to settle it, and a begin now would put it off.
             if (gathering.StrikesAtUtcTicks <= now.Ticks) return "It is at the walls already.";
             return null;

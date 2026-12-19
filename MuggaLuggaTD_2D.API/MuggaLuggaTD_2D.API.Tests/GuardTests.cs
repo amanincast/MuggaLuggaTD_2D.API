@@ -313,6 +313,32 @@ public class GuardTests : IDisposable
     }
 
     [Fact]
+    public async Task AFactionsRaidItsGuardBeats_ChargesTheFactionOnce()
+    {
+        await RealmAsync(60, Land());
+        await FoodAsync(0);
+        await GuardAsync(await CompanyAsync());
+        _db.FactionStates.Add(new FactionState { GameInstanceId = _realm, Faction = FactionId.Grimjaw, Strength = 1000, SettledAtUtc = _now });
+        await _db.SaveChangesAsync();
+        await RealmLock.RunAsync(_db, _realm, async realm =>
+        {
+            var world = await realm.LoadMapAsync();
+            Assert.True(await Tending.SendRaidAsync(_realm, Player, world!, "r1", new RaidOrder { Faction = FactionId.Grimjaw, From = -1, Share = 1, March = 400 }));
+            await realm.SaveMapAsync(null);
+            return 0;
+        });
+        _db.ChangeTracker.Clear();
+        _now = _now.AddMinutes(15);
+        await SettleAsync();
+        Assert.Null((await RegionAsync()).Troubles);
+        var after = await _db.FactionStates.AsNoTracking().SingleAsync();
+        Assert.NotNull(after.BloodiedUntilUtc);
+        _now = _now.AddMinutes(15);
+        await SettleAsync();
+        Assert.Equal((after.Strength, after.BloodiedUntilUtc), ((await _db.FactionStates.AsNoTracking().SingleAsync()).Strength, (await _db.FactionStates.AsNoTracking().SingleAsync()).BloodiedUntilUtc));
+    }
+
+    [Fact]
     public async Task LosingToTroubleBloodiesIt_AndItTriesAgainOnceRested()
     {
         await RealmAsync(60, Land());
@@ -489,6 +515,40 @@ public class GuardTests : IDisposable
             Assert.Equal(once.Grain, often.Grain);
             Assert.Equal(once.Land, often.Land);
         }
+    }
+
+    /// <summary>A company on its way to land in trouble: what its steward gives counts from its arrival, however often anyone looks.</summary>
+    [Fact]
+    public async Task AStewardOnTheWay_CountsFromItsArrival_HoweverOftenItIsSettled()
+    {
+        var realm = new Guid(7, 1, 1, new byte[8]);
+        var company = new Guid(7, 2, 2, new byte[8]);
+        async Task<double> UnrestAsync(int cuts, string? cls)
+        {
+            using var day = new GuardTests { _fixedRealm = realm, _fixedParty = company };
+            var begun = new DateTime(2026, 12, 2, 0, 0, 0, DateTimeKind.Utc);
+            day._now = begun;
+            if (cls != null) day._content.RecruitSheets = new[] { new RecruitSheet { Sheet = "TestHero", Class = cls } };
+            var land = Land();
+            land.StewardNeeded = true;
+            await day.RealmAsync(60, land, Land("r2", at: 1));
+            await day.ForceAsync("arrive");
+            await day.ForceAsync("settle");
+            await day.ForceAsync("fill");
+            var party = await day.CompanyAsync(at: "r2");
+            Assert.True((await day.GuardAsync(party)).Succeeded);
+            for (int i = 1; i <= cuts; i++)
+            {
+                day._now = begun.AddMinutes(90.0 * i / cuts);
+                await day.SettleAsync();
+            }
+            Assert.Contains(await day.ReportsAsync(), r => r.Trouble != null && r.Won);
+            return TroubleRules.UnrestAt(await day.RegionAsync(), day._now);
+        }
+
+        double calm = await UnrestAsync(1, "cleric");
+        Assert.Equal(await UnrestAsync(45, "cleric"), calm, 3);
+        Assert.True(calm < await UnrestAsync(1, null));
     }
 
     [Fact]

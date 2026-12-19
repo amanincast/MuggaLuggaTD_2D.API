@@ -71,7 +71,9 @@ public record SiegeResponse(
     /// <summary>True when the defender's sortie broke it.</summary>
     bool Broken = false,
     /// <summary>True once the defender has sallied out against a faction's siege. One per siege.</summary>
-    bool SortieBegun = false
+    bool SortieBegun = false,
+    /// <summary>When the defender's fight at their walls ends or ended, in a bases realm; null when none was begun.</summary>
+    DateTime? WallsHeldUntil = null
 );
 
 /// <summary>Every live siege in a realm.</summary>

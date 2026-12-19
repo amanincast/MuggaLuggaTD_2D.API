@@ -33,7 +33,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// <item><b>Archer, the Huntmaster:</b> goods from the region's resource sites +15%, up to +30%.</item>
     /// <item><b>Mage, the Magister:</b> the region's gold +15%, up to +30%. Season points are not touched.</item>
     /// <item><b>Cleric, the Chaplain:</b> resolve lost to raids and the tide -30%, up to -50%; resolve restored by
-    /// clearing the region's own sites +30%, up to +50%.</item>
+    /// clearing the region's own sites +30%, up to +50%. In a bases realm, where nothing wears resolve down, each settled trouble
+    /// cleared takes that much more off its unrest instead (<see cref="UnrestDrop"/>).</item>
     /// </list>
     /// <para><b>It grows with the steward's level:</b> the low figure at the level the land needs
     /// (<see cref="StewardRules.LevelFor"/>), rising evenly to the high one at <see cref="LevelsToFull"/> levels above it.
@@ -148,6 +149,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return 1.0 + Lerp(ChaplainGainLow, ChaplainGainHigh, Growth(region.StewardLevel, region.Tier));
         }
 
+        /// <summary>
+        /// What clearing a settled trouble takes off a region's unrest (bases B11c): nothing wears resolve down in a bases realm, so there a Chaplain
+        /// calms the land instead, by as much more as they restore resolve elsewhere.
+        /// </summary>
+        public static double UnrestDrop(WorldRegionData region) => TroubleRules.ClearDrops * ResolveGainFactor(region);
+
         /// <summary>A loss of resolve, softened by the region's Chaplain: whole points, rounded to the nearest.</summary>
         public static int SoftenLoss(WorldRegionData region, int loss)
         {
@@ -169,7 +176,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// What a calling does, at a level on land of a tier: "Warden · hold +14%". Empty for None. One line for the dossier,
         /// the garrison picker and the codex.
         /// </summary>
-        public static string Describe(StewardCalling calling, int stewardLevel, int tier)
+        public static string Describe(StewardCalling calling, int stewardLevel, int tier, bool bases = false)
         {
             if (calling == StewardCalling.None) return "";
             int pct = Percent(Bonus(calling, stewardLevel, tier));
@@ -180,7 +187,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case StewardCalling.Magister: return $"Magister · gold +{pct}%";
                 case StewardCalling.Chaplain:
                     int gain = Percent(Lerp(ChaplainGainLow, ChaplainGainHigh, Growth(stewardLevel, tier)));
-                    return $"Chaplain · resolve loss -{pct}%, restored +{gain}%";
+                    return bases ? $"Chaplain · trouble cleared calms +{gain}%" : $"Chaplain · resolve loss -{pct}%, restored +{gain}%";
                 default: return "";
             }
         }
@@ -189,7 +196,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string DescribeAt(WorldRegionData region)
         {
             var calling = CallingAt(region);
-            return calling == StewardCalling.None ? "" : Describe(calling, region.StewardLevel, region.Tier);
+            return calling == StewardCalling.None ? "" : Describe(calling, region.StewardLevel, region.Tier, WorldRuleSets.IsBases(region));
         }
 
         /// <summary>What each class would give as a steward, in a word: for the codex and the garrison picker.</summary>

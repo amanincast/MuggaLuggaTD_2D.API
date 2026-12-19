@@ -65,6 +65,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return (int)Math.Round(StrengthPerTier * (RegionHoldCalculator.HoldFloor(tier) / RegionHoldCalculator.HoldFloorPerTier) * share, MidpointRounding.AwayFromZero);
         }
 
+        /// <summary>The same for one that stands or marches: a warband that rode on is weaker.</summary>
+        public static int StrengthOf(TroubleStanding trouble) =>
+            (int)Math.Round(StrengthOf(trouble.Kind, trouble.Tier) * trouble.Share, MidpointRounding.AwayFromZero);
+
         /// <summary>The chance a defence of <paramref name="rating"/> kills a trouble of <paramref name="strength"/>. Bare land never does.</summary>
         public static double ChanceToStop(int rating, int strength)
         {
@@ -119,7 +123,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             var strike = new TroubleStrike
             {
-                Chance = ChanceToStop(RatingAt(land.Region, land.Pieces, kingdom, at), StrengthOf(trouble.Kind, trouble.Tier))
+                Chance = ChanceToStop(RatingAt(land.Region, land.Pieces, kingdom, at), StrengthOf(trouble))
             };
             var dice = Dice("trouble-strike", realmId, land, trouble.Id);
             strike.Stopped = dice.Chance((int)Math.Round(strike.Chance * 10000));

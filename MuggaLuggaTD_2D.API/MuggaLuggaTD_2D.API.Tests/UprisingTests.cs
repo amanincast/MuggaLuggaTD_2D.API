@@ -513,6 +513,26 @@ public class UprisingTests : IDisposable
     }
 
     [Fact]
+    public async Task BegunAgainAfterItNeverLoaded_LeavingItIsStillLosing()
+    {
+        await RealmAsync(new[] { Land() });
+        await RiseAsync();
+        var company = await CompanyAsync();
+        var (_, run) = await FaceAsync(company);
+        _now = _now.AddSeconds(10);
+        Assert.True((await Pve.AbandonAsync(_realm, Player, new PveAbandonRequest(run, SharedContract.Version, true))).Outcome.Succeeded);
+        _db.ChangeTracker.Clear();
+        Assert.True((await RegionAsync()).Gathering!.FoughtOut);
+        _now = _now.AddSeconds(20);
+        var (again, _) = await FaceAsync(company);
+        Assert.True(again.Succeeded, again.Message);
+        Assert.False((await RegionAsync()).Gathering!.FoughtOut);
+        _now += UprisingRules.Hold + UprisingRules.WordWithin;
+        await SweepAsync();
+        Assert.True(HordeRules.IsOverrun(await RegionAsync()));
+    }
+
+    [Fact]
     public async Task LeftWithoutAWord_IsTheHordesWin_OnceTheTimeToSaySoIsUp()
     {
         await RealmAsync(new[] { Land(), Land("r2", at: 1) }, Base());

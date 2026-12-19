@@ -233,7 +233,12 @@ public partial class AutoFightService
         }
 
         // It is here: from now until it leaves it keeps the land, whatever else it does.
-        party.AutoGuardSince ??= t;
+        if (party.AutoGuardSince == null)
+        {
+            party.AutoGuardSince = t;
+            // What its steward gives the land counts from here, not from the next settle.
+            if (watch.Tended.TryGetValue(party.AutoRegionId!, out var taken)) Stamp(taken.Region, watch.Result);
+        }
         day.Patrolled.Add(region.RegionId);
 
         int level = AutoFightRules.CompanyLevel(fighters.Select(id => day.Levels.TryGetValue(id, out var l) ? l : 1));
@@ -395,7 +400,7 @@ public partial class AutoFightService
             var land = watch.Tended[regionId];
             var trouble = land.State.Troubles.First(x => x.Id == id);
             if (!SettleFight(party, watch.Day, site, trouble.Level, at, trouble.Kind)) return;
-            TroubleRules.Clear(land.State, id, at);
+            TroubleRules.Clear(land.State, id, at, StewardBonusRules.UnrestDrop(land.Region));
             watch.Result.Beaten.Add((regionId, trouble, party.Name, at));
             return;
         }
@@ -416,23 +421,30 @@ public partial class AutoFightService
     /// </summary>
     private bool StampGuards(JsonNode world, IReadOnlyList<WorldRegionData> regions, string userId, GuardDay played)
     {
-        // Their save could not be read: who guards and who is steward stay as they are, not struck off for it.
-        if (played.Guards.Count > 0 && played.Save == null) return false;
-        var heroes = played.Save?.Characters?.Where(c => c?.Id != null).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
-                     ?? new Dictionary<string, CharacterSaveData>(StringComparer.Ordinal);
-        int Level(string id) => heroes.TryGetValue(id, out var hero) ? (int)Math.Max(1, hero.Level) : 0;
         bool changed = false;
         foreach (var region in regions.Where(r => r.IsOwnedByPlayer(userId)))
         {
             if (WorldRegionBlob.FindRegion(world, region.RegionId) is not { } node) continue;
-            var guard = HordeRules.IsOverrun(region) ? null : GuardOf(played.Guards, region.RegionId);
-            var steward = guard == null ? null
-                : GuardRules.StewardOf(region, MarchingArmy.ReadIds(guard.CharacterIdsJson), guard.AutoStewardId, Level);
-            changed |= WorldRegionBlob.SetGuard(node, guard?.Id.ToString(), steward,
-                steward == null ? null : StewardBonusRules.ClassOf(heroes[steward], _content.Signatures, _content.RecruitSheets),
-                steward == null ? 0 : Level(steward));
+            if (!Stamp(region, played)) return false;
+            changed |= WorldRegionBlob.SetGuard(node, region.GuardId, region.StewardId, region.StewardClass, region.StewardLevel);
         }
         return changed;
+    }
+
+    /// <summary>Who guards this region and who is its steward, written on the copy in hand. False, and nothing written, when their save could not be read: they stay as they are, not struck off for it.</summary>
+    private bool Stamp(WorldRegionData region, GuardDay played)
+    {
+        if (played.Guards.Count > 0 && played.Save == null) return false;
+        CharacterSaveData? Hero(string id) => played.Save?.Characters?.FirstOrDefault(c => c?.Id == id);
+        int Level(string id) => Hero(id) is { } hero ? (int)Math.Max(1, hero.Level) : 0;
+        var guard = HordeRules.IsOverrun(region) ? null : GuardOf(played.Guards, region.RegionId);
+        var steward = guard == null ? null
+            : GuardRules.StewardOf(region, MarchingArmy.ReadIds(guard.CharacterIdsJson), guard.AutoStewardId, Level);
+        region.GuardId = guard?.Id.ToString();
+        region.StewardId = steward;
+        region.StewardClass = steward == null ? null : StewardBonusRules.ClassOf(Hero(steward), _content.Signatures, _content.RecruitSheets);
+        region.StewardLevel = steward == null ? 0 : Level(steward);
+        return true;
     }
 
     /// <summary>The letters a returning player gets of what their guards did while they were away: one a company, not one a settle.</summary>

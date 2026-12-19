@@ -121,7 +121,7 @@ public class BaseSiegeService
         // A shield is its holder's: one who has lost the land since took it with them.
         var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == gameInstanceId).Select(w => w.GameData).FirstOrDefaultAsync();
         var owners = map == null ? new Dictionary<string, (string? Owner, int Seed)>()
-            : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(map)).ToDictionary(r => r.RegionId, r => (r.OwnerUserId, r.Seed));
+            : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(map)).ToDictionary(r => r.RegionId, r => (LandHolder.Of(r), r.Seed));
         return new BaseSiegesDto(live, shields.Where(s => owners.GetValueOrDefault(s.RegionId) == (s.DefenderUserId, s.RegionSeed))
             .GroupBy(s => s.RegionId).Select(g => new ShieldedRegionDto(g.Key, g.Max(s => s.ShieldUntil!.Value))).ToList());
     }
@@ -175,7 +175,8 @@ public class BaseSiegeService
         if (weighed.Refusal != null) return weighed;
 
         var row = await _context.RegionBuilds.AsNoTracking().FirstOrDefaultAsync(b => b.GameInstanceId == realm.Realm && b.RegionId == regionId);
-        if (row != null) weighed.Pieces = RegionBuildService.PiecesOn(land, row).Pieces;
+        if (FactionBaseRules.Stands(land)) weighed.Pieces = FactionBaseRules.PiecesOf(land, regions).ToList();
+        else if (row != null) weighed.Pieces = RegionBuildService.PiecesOn(land, row).Pieces;
         double guard = await MarchingArmy.GuardPowerAsync(_context, _content, _logger, realm.Realm, land, world) ?? 0;
         weighed.Strength = BaseSiegeRules.Strength(land, regions, guard, now);
         weighed.Gold = BaseSiegeRules.GoldFor(land.Tier);
@@ -190,24 +191,37 @@ public class BaseSiegeService
         if (await _context.BaseSieges.AnyAsync(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.State == BaseSiegeState.Live && s.AttackerUserId == userId))
             return "You are besieging already. One siege at a time.";
         if (await FactionService.IsBesiegedAsync(_context, realm, land.RegionId)) return "This land is under siege already.";
+        // A faction is never away.
+        if (!LandHolder.IsPlayer(LandHolder.Of(land))) return null;
+        return await IsSparedAsync(_context, _presence, realm, season, land.OwnerUserId!, regions, now)
+            ? "Its holder is away, and other land of theirs is under siege or was lost to one. An absent player loses one region in 8 hours at most." : null;
+    }
+
+    /// <summary>
+    /// Whether a player is away and has lost a region to a siege in the last hours, or is losing one: nobody takes another meanwhile, a player or a
+    /// faction. A faction's army that only musters doesn't count: it has taken nothing yet, and would keep everyone else off.
+    /// </summary>
+    internal static async Task<bool> IsSparedAsync(ApplicationDbContext context, RealmPresence? presence, Guid realm, int season, string holder,
+        IReadOnlyCollection<WorldRegionData> regions, DateTime now)
+    {
         // One being fought counts: two who begin together must not take two from a player who sleeps.
         var since = now - BaseSiegeRules.OneRegionIn;
-        string holder = land.OwnerUserId!;
-        var lately = await _context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
+        var lately = await context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
             && (s.State == BaseSiegeState.Live || (s.State == BaseSiegeState.Won && s.ResolvedAt > since)))
             .Select(s => new { s.State, s.RegionId }).ToListAsync();
         // A win counts for the land it took: one that left it with its holder would let a friend keep everyone else off.
-        bool hit = lately.Any(s => s.State == BaseSiegeState.Live || !regions.Any(r => r.RegionId == s.RegionId && r.IsOwnedByPlayer(holder)));
-        if (hit && !await IsOnlineAsync(realm, holder, now))
-            return "Its holder is away, and other land of theirs is under siege or was lost to one. An absent player loses one region in 8 hours at most.";
-        return null;
+        bool Lost(string regionId) => !regions.Any(r => r.RegionId == regionId && r.IsOwnedByPlayer(holder));
+        bool hit = lately.Any(s => s.State == BaseSiegeState.Live || Lost(s.RegionId)) ||
+                   (await context.FactionSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.DefenderUserId == holder
+                       && s.State == SiegeState.Won && s.ResolvedAt > since).Select(s => s.RegionId).ToListAsync()).Any(Lost);
+        return hit && !await IsOnlineAsync(context, presence, realm, holder, now);
     }
 
     /// <summary>Whether a player is here: a line open to the realm, or heard from in the last few minutes.</summary>
-    private async Task<bool> IsOnlineAsync(Guid realm, string userId, DateTime now)
+    private static async Task<bool> IsOnlineAsync(ApplicationDbContext context, RealmPresence? presence, Guid realm, string userId, DateTime now)
     {
-        if (_presence?.ConnectionsOf(realm, userId) > 0) return true;
-        var seen = await _context.KingdomTendings.AsNoTracking().Where(k => k.GameInstanceId == realm && k.UserId == userId).Select(k => k.LastSeenAt).FirstOrDefaultAsync();
+        if (presence?.ConnectionsOf(realm, userId) > 0) return true;
+        var seen = await context.KingdomTendings.AsNoTracking().Where(k => k.GameInstanceId == realm && k.UserId == userId).Select(k => k.LastSeenAt).FirstOrDefaultAsync();
         return seen + TroubleRules.OnlineFor > now;
     }
 
@@ -288,7 +302,7 @@ public class BaseSiegeService
             var siege = new BaseSiege
             {
                 GameInstanceId = gameInstanceId, SeasonNumber = weighed.Season, RegionId = land.RegionId, RegionSeed = land.Seed,
-                AttackerUserId = userId, DefenderUserId = land.OwnerUserId!, CompanyId = weighed.Company!.Id,
+                AttackerUserId = userId, DefenderUserId = LandHolder.Of(land)!, CompanyId = weighed.Company!.Id,
                 HeroIdsJson = MarchingArmy.WriteIds(weighed.Heroes), BeganAt = now, HoldEndsAt = now + BaseSiegeRules.Hold,
                 Strength = weighed.Strength, Power = weighed.Power, PriceGold = weighed.Gold, PriceGoods = JsonSerializer.Serialize(weighed.Goods),
                 RequestId = request.RequestId, Frozen = (await FreezeAsync(gameInstanceId, userId, weighed, now)).Write()
@@ -319,7 +333,7 @@ public class BaseSiegeService
             {
                 Id = p.Id, Kind = p.Kind, X = p.X, Y = p.Y, Turned = p.Turned, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks, PlacedAtUtcTicks = p.PlacedAtUtcTicks
             }).ToList(),
-            KeepLevel = BuildingRules.KeepLevelOf(land),
+            KeepLevel = FactionBaseRules.KeepLevelOf(land),
             StrengthPercent = HallRules.StrengthPercent(land.OwnerUserId, weighed.Regions, now),
             Side = weighed.Side!.Value,
             SoldierCount = soldiers.Count, SoldierStrength = soldiers.Strength, SoldierCaptain = soldiers.Captain,
@@ -388,9 +402,9 @@ public class BaseSiegeService
             if (siege.State != BaseSiegeState.Live) return new SiegeAnswer<BaseSiegeResultDto>(ResultOf(siege));
 
             // Both players' companies before anything else of theirs: what follows may move them.
-            foreach (var player in new[] { siege.AttackerUserId, siege.DefenderUserId }.OrderBy(p => p, StringComparer.Ordinal))
+            foreach (var player in new[] { siege.AttackerUserId, siege.DefenderUserId }.Where(LandHolder.IsPlayer).OrderBy(p => p, StringComparer.Ordinal))
                 await AutoFightService.HoldCompaniesAsync(_context, gameInstanceId, player);
-            await _tending.SettleHeldAsync(realm, siege.DefenderUserId, world);
+            if (LandHolder.IsPlayer(siege.DefenderUserId)) await _tending.SettleHeldAsync(realm, siege.DefenderUserId, world);
 
             // Settling the land may have called it off.
             var now = Clock();
@@ -422,7 +436,7 @@ public class BaseSiegeService
     private static string? WhyCalledOff(BaseSiege siege, JsonNode world)
     {
         var land = WorldRegionBlob.FindRegion(world, siege.RegionId) is { } node ? WorldRegionBlob.ReadRegion(node) : null;
-        if (land == null || land.Seed != siege.RegionSeed || !land.IsOwnedByPlayer(siege.DefenderUserId)) return "its holder lost the land";
+        if (land == null || land.Seed != siege.RegionSeed || LandHolder.Of(land) != siege.DefenderUserId) return "its holder lost the land";
         return HordeRules.IsOverrun(land) ? "the horde took the land" : null;
     }
 
@@ -528,7 +542,7 @@ public class BaseSiegeService
             siege.ResolvedAt = now;
             if (world == null) continue;
             await ResolveAsync(realm, siege, world, Array.Empty<int>(), now);
-            await BaseSiegeEndings.TellHeldAsync(context, siege, now);
+            if (LandHolder.IsPlayer(siege.DefenderUserId)) await BaseSiegeEndings.TellHeldAsync(context, siege, now);
             ended = true;
         }
         context.BaseSiegeHeroes.RemoveRange(await context.BaseSiegeHeroes.Where(h => h.GameInstanceId == realm.Realm && h.UserId == userId).ToListAsync());
@@ -614,9 +628,12 @@ public class BaseSiegeService
         });
 
     /// <summary>When the land's last shield under this holder ends or ended; null when it never had one.</summary>
-    private static Task<DateTime?> LastShieldAsync(ApplicationDbContext context, Guid realm, int season, WorldRegionData land) =>
-        context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.RegionId == land.RegionId && s.RegionSeed == land.Seed
-            && s.DefenderUserId == land.OwnerUserId && s.ShieldUntil != null).MaxAsync(s => s.ShieldUntil);
+    internal static Task<DateTime?> LastShieldAsync(ApplicationDbContext context, Guid realm, int season, WorldRegionData land)
+    {
+        string? holder = LandHolder.Of(land);
+        return context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.RegionId == land.RegionId && s.RegionSeed == land.Seed
+            && s.DefenderUserId == holder && s.ShieldUntil != null).MaxAsync(s => s.ShieldUntil);
+    }
 
     private Task<string?> NameOfAsync(string userId) => BaseSiegeEndings.NameOfAsync(_context, userId);
 

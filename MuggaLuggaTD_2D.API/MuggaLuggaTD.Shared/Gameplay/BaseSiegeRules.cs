@@ -54,7 +54,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             DateTime now, DateTime seasonEndsAt)
         {
             if (region == null || !WorldRuleSets.IsBases(region)) return "There are no such sieges in this realm.";
-            if (region.Ownership != LocationOwnership.Player || string.IsNullOrEmpty(region.OwnerUserId)) return "Only land another player holds can be besieged.";
+            if (!FactionBaseRules.Stands(region) && (region.Ownership != LocationOwnership.Player || string.IsNullOrEmpty(region.OwnerUserId)))
+                return HordeRules.IsOverrun(region) ? "The horde holds this land." : "Only land another player or a faction holds can be besieged.";
             if (string.IsNullOrEmpty(userId) || region.IsOwnedByPlayer(userId)) return "This land is yours already.";
             if (region.IsCapital) return "A player's seat cannot be besieged.";
             if (HordeRules.IsOverrun(region)) return "The horde holds this land.";

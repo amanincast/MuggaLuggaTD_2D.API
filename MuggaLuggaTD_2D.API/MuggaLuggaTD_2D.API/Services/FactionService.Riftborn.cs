@@ -44,7 +44,8 @@ public partial class FactionService
 
         var besieged = await BesiegedRegionsAsync(gameInstanceId);
         bool besiegeable = !besieged.Contains(regionId) && !SiegeRules.IsUnderTruce(region, at) &&
-                           !FactionSiegeRules.SeasonIsClosing(at, instance.SeasonEndsAt);
+                           !FactionSiegeRules.SeasonIsClosing(at, instance.SeasonEndsAt) &&
+                           (!IsPlayersBase(region) || await MayBesiegeAsync(instance, FactionId.Riftborn, region, regions, at, forced: false));
         var eruption = RiftRules.EruptionFor(region, landErupted, besiegeable);
         if (eruption == RiftEruption.None) return eruption;
 
@@ -82,7 +83,8 @@ public partial class FactionService
             }
             case RiftEruption.Besieged:
             {
-                long hold = DefendingHold(region, regions, rows, 0, at);
+                // Everyone is told the march, and it is a fixed share of this: the company on guard is left out of it, and is met at the close.
+                long hold = await HoldAgainstAsync(gameInstanceId, region, regions, rows, 0, world, at, withGuard: false);
                 double march = RiftRules.EruptionMarch(hold);
                 siege = new FactionSiege
                 {

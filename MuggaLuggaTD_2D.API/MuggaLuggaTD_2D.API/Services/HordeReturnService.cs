@@ -135,7 +135,7 @@ public class HordeReturnService
             // They left it without a word: lost, before anything done since could scatter it.
             if (UprisingRules.WasLeft(region, now) && !forced)
             {
-                await EndLeftFightAsync(gameInstanceId, region, now);
+                await EndLeftFightAsync(_context, gameInstanceId, UprisingRules.SiteIdOf(region.RegionId), gathering.UserId!, now);
                 string how = await HordeWinsAsync(gameInstanceId, world, region, now, now, letters);
                 done.Add($"{how} (its holder left the fight).");
                 _sessionLog.Log("HORDE-LEFT", $"instance={gameInstanceId} region={region.RegionId} user={gathering.UserId}: {how}");
@@ -240,6 +240,12 @@ public class HordeReturnService
                 starts.Add((target, cause));
             }
         }
+        // Where a faction's army musters no horde gathers (bases B11b): one enemy at the walls at a time.
+        if (WorldRegionBlob.IsBasesWorld(world) && starts.Count > 0)
+        {
+            var besieged = await FactionService.BesiegedRegionsAsync(_context, gameInstanceId);
+            starts.RemoveAll(s => besieged.Contains(s.Region.RegionId));
+        }
         foreach (var (region, cause) in starts)
         {
             var node = WorldRegionBlob.FindRegion(world, region.RegionId);
@@ -319,16 +325,15 @@ public class HordeReturnService
         return broken.Count;
     }
 
-    /// <summary>Closes the fight its holder left, so it can't be claimed, and Bloodies who was in it, as giving it up does.</summary>
-    private async Task EndLeftFightAsync(Guid gameInstanceId, WorldRegionData region, DateTime now)
+    /// <summary>Closes the fight at the walls its holder left, so it can't be claimed, and Bloodies who was in it, as giving it up does.</summary>
+    internal static async Task EndLeftFightAsync(ApplicationDbContext context, Guid gameInstanceId, string site, string holder, DateTime now)
     {
-        string site = UprisingRules.SiteIdOf(region.RegionId), holder = region.Gathering!.UserId!;
-        var open = await _context.PveRuns
+        var open = await context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == holder && r.LocationId == site && r.ClaimedAt == null).ToListAsync();
         foreach (var run in open)
         {
             run.ClaimedAt = now;
-            await AutoFightService.BloodyAsync(_context, gameInstanceId, holder, MarchingArmy.ReadIds(run.FighterIdsJson), now);
+            await AutoFightService.BloodyAsync(context, gameInstanceId, holder, MarchingArmy.ReadIds(run.FighterIdsJson), now);
         }
     }
 

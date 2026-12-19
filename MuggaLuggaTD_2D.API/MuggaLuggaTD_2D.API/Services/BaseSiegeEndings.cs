@@ -68,9 +68,13 @@ public class BaseSiegeEndings
         else await SendHomeAsync(_context, siege, world, now);
         siege.ReportJson = report.Write();
 
-        int points = BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
+        // A faction keeps no score of its own here, and has no letters or goods to get back; holding with something broken costs it a little strength.
+        bool faction = !LandHolder.IsPlayer(siege.DefenderUserId);
+        if (faction && !won && broken > 0)
+            await FactionService.TakeStrengthAsync(_context, siege.GameInstanceId, LandHolder.FactionOf(siege.DefenderUserId), FactionBaseRules.HeldCost, world, now);
+        int points = faction && !won ? 0 : BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
         if (won) siege.AttackerPoints = points;
-        else siege.DefenderPoints = points;
+        else if (!faction) siege.DefenderPoints = points;
         await _context.SaveChangesAsync();
         // Either settles the realm on the map as it is by now: both players earn by it from here, and the loser's workers go home.
         if (points > 0)
@@ -81,36 +85,22 @@ public class BaseSiegeEndings
         await TellAsync(realm, siege, report, walked, now);
     }
 
-    /// <summary>
-    /// The land goes to the attacker, bare. The order matters: the realm is settled while the land is still the loser's, or their workers, purse and points
-    /// would be paid by a map where nothing of theirs stands; and what they are owed is read before the map is written, which clears it away
-    /// (<see cref="LandEndings"/>). Returns the loser's companies that walked off unhurt.
-    /// </summary>
+    /// <summary>The land goes to the attacker, bare (<see cref="LandTransfer"/>). Returns the loser's companies that walked off unhurt.</summary>
     private async Task<List<string>> TakeAsync(RealmLock realm, BaseSiege siege, JsonNode world, BaseSiegeReportDocument report, DateTime now)
     {
-        var node = WorldRegionBlob.FindRegion(world, siege.RegionId)!;
-        await _seasons.SettleAllAsync(siege.GameInstanceId, world, now);
-
-        var land = WorldRegionBlob.ReadRegion(node);
-        var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == siege.GameInstanceId && b.RegionId == siege.RegionId);
-        if (row != null) report.Returned = BuildingRules.OwedForLoss(RegionBuildService.PiecesOn(land, row).Pieces);
-
-        // Not CaptureWrecked: its low resolve is for raids to win land back by, and a bases realm has none.
-        WorldRegionBlob.CaptureRegion(node, siege.AttackerUserId, await NameOfAsync(siege.AttackerUserId), now);
-        // After the capture, which clears it: taken land needs its steward as claimed land does (§4.3).
-        if (StewardRules.WouldNeedSteward(land, siege.AttackerUserId, WorldRegionBlob.ReadAllRegions(world).ToList()))
-            WorldRegionBlob.NeedSteward(node, true);
-        await realm.SaveMapAsync(_hub);
-
-        var walked = await GuardEndings.WalkOffAsync(_context, siege.GameInstanceId, world, siege.RegionId, siege.DefenderUserId, now);
-        await StandAtKeepAsync(siege, node, now);
-
-        if (report.Returned.Count > 0)
-            await _wallet.GrantAsync(siege.GameInstanceId, siege.DefenderUserId,
-                BaseSiegeService.Goods(report.Returned), $"land lost region={siege.RegionId} siege={siege.Id}");
+        var loss = await LandTransfer.TakeAsync(_context, _seasons, _wallet, _hub, realm, world, siege.RegionId, siege.DefenderUserId, now, async (node, land) =>
+        {
+            // Not CaptureWrecked: its low resolve is for raids to win land back by, and a bases realm has none.
+            WorldRegionBlob.CaptureRegion(node, siege.AttackerUserId, await NameOfAsync(siege.AttackerUserId), now);
+            // After the capture, which clears it: taken land needs its steward as claimed land does (§4.3).
+            if (StewardRules.WouldNeedSteward(land, siege.AttackerUserId, WorldRegionBlob.ReadAllRegions(world).ToList()))
+                WorldRegionBlob.NeedSteward(node, true);
+        }, $"siege={siege.Id}");
+        report.Returned = loss.Returned;
+        await StandAtKeepAsync(siege, WorldRegionBlob.FindRegion(world, siege.RegionId)!, now);
         _sessionLog.Log("BASE-SIEGE-TAKEN", $"instance={siege.GameInstanceId} siege={siege.Id} region={siege.RegionId} from={siege.DefenderUserId} " +
-            $"to={siege.AttackerUserId} returned={string.Join(",", report.Returned.Select(g => $"{g.Key}:{g.Value}"))} walked={walked.Count}");
-        return walked;
+            $"to={siege.AttackerUserId} returned={string.Join(",", report.Returned.Select(g => $"{g.Key}:{g.Value}"))} walked={loss.Walked.Count}");
+        return loss.Walked;
     }
 
     /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-18), so it can be left to guard it at once.</summary>
@@ -141,6 +131,10 @@ public class BaseSiegeEndings
     {
         var since = now - BaseSiegeRules.PointsEvery;
         string a = siege.AttackerUserId, b = siege.DefenderUserId;
+        // Two players could trade land for points. A faction won't, so it pays for every region of its own, though for each only once in the time.
+        if (!LandHolder.IsPlayer(b))
+            return _context.BaseSieges.AnyAsync(s => s.GameInstanceId == siege.GameInstanceId && s.Id != siege.Id && s.ResolvedAt > since
+                && s.AttackerUserId == a && s.RegionId == siege.RegionId && s.AttackerPoints > 0);
         return _context.BaseSieges.AnyAsync(s => s.GameInstanceId == siege.GameInstanceId && s.Id != siege.Id && s.ResolvedAt > since
             && ((s.AttackerUserId == a && s.DefenderUserId == b) || (s.AttackerUserId == b && s.DefenderUserId == a))
             && (won ? s.AttackerPoints > 0 : s.DefenderPoints > 0));
@@ -161,7 +155,7 @@ public class BaseSiegeEndings
         realm.After(() => _letters.DeliverAsync(letters));
         // A lapse is logged as held: they did come, and were not heard of again.
         await _warLog.RecordAsync(siege.GameInstanceId, won ? WarLogKind.SiegeWon : WarLogKind.SiegeRepelled, siege.AttackerUserId, siege.DefenderUserId,
-            siege.RegionId, at: now, lettersWritten: true);
+            siege.RegionId, at: now, actorName: attacker, subjectName: defender, lettersWritten: true);
     }
 
     /// <summary>The holder's letter for a siege whose attacker left the realm, where nothing else follows. Saves nothing.</summary>
@@ -194,5 +188,6 @@ public class BaseSiegeEndings
 
     /// <summary>What a player is called, short enough for wherever it is written: nothing limits what they may call themselves.</summary>
     internal static async Task<string?> NameOfAsync(ApplicationDbContext context, string userId) =>
+        FactionCatalog.Of(LandHolder.FactionOf(userId)) is { } faction ? faction.Title :
         await context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync() is { } name ? SeasonScoreService.Cut(name, 64) : null;
 }

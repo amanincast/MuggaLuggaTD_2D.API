@@ -294,7 +294,7 @@ public class TroubleStrikeTests : IDisposable
     [Fact]
     public void TheReportReadsBackAsItWasWritten_AndAlwaysFitsItsLetter()
     {
-        var report = new TroubleReport { Came = 7, AtTheWalls = 5, Standing = 1, Gold = 120, Goods = 34 };
+        var report = new TroubleReport { Came = 7, AtTheWalls = 5, Standing = 1, Gold = 120, Goods = 34, Raiders = { FactionId.Grimjaw, FactionId.BoneSynod } };
         report.Beaten.Add(("The Vanguard", 1));
         report.Broken.Add(("r40", BuildKind.Farm));
         report.Places.Add((TroubleKind.Bandits, "r40:12"));
@@ -313,6 +313,8 @@ public class TroubleStrikeTests : IDisposable
         Assert.True(cut.Length <= TroubleReport.MostLength);
         Assert.Equal(7, TroubleReport.Read(cut)!.Came);
         Assert.Equal(report.Broken, TroubleReport.Read(cut)!.Broken);
+        Assert.Equal(new[] { FactionId.Grimjaw, FactionId.BoneSynod }, TroubleReport.Read(cut)!.Raiders);
+        Assert.Empty(TroubleReport.Read("0;1;0;1;0;0;;;0,r1:s1")!.Raiders);
         Assert.Null(TroubleReport.Read("1:1:r1"));
     }
 
@@ -617,6 +619,32 @@ public class TroubleStrikeTests : IDisposable
 
         var (again, _) = await ClaimAsync(run);
         Assert.Equal(PveError.RunAlreadyClaimed, again.Error);
+    }
+
+    [Fact]
+    public async Task AFactionsRaidBeatenOnTheRoad_ChargesTheFaction()
+    {
+        _now = DateTime.UtcNow.AddMinutes(-25);
+        await RealmAsync(Piece(1, BuildKind.Farm));
+        _db.FactionStates.Add(new FactionState { GameInstanceId = _realm, Faction = FactionId.Grimjaw, Strength = 1000, SettledAtUtc = _now });
+        await _db.SaveChangesAsync();
+        await RealmLock.RunAsync(_db, _realm, async realm =>
+        {
+            var world = await realm.LoadMapAsync();
+            Assert.True(await Tending.SendRaidAsync(_realm, Player, world!, "r1", new RaidOrder { Faction = FactionId.Grimjaw, From = -1, Share = 1, March = 400 }));
+            await realm.SaveMapAsync(null);
+            return 0;
+        });
+        _db.ChangeTracker.Clear();
+        var trouble = (await RegionAsync()).Troubles.Single(t => t.Faction == FactionId.Grimjaw);
+        _now = _now.AddMinutes(18);
+        var (begun, run) = await MeetAsync(trouble, await CompanyAsync());
+        Assert.True(begun.Succeeded, begun.Message);
+        await LaterAsync(TimeSpan.FromMinutes(5));
+        Assert.Null((await _db.FactionStates.AsNoTracking().SingleAsync()).BloodiedUntilUtc);
+        var (won, _) = await ClaimAsync(run);
+        Assert.True(won.Succeeded, won.Message);
+        Assert.NotNull((await _db.FactionStates.AsNoTracking().SingleAsync()).BloodiedUntilUtc);
     }
 
     [Fact]

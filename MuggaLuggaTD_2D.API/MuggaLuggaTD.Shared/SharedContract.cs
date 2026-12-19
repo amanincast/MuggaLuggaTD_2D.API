@@ -529,6 +529,10 @@ namespace MuggaLuggaTD.Shared
         //   UprisingRules.WhyNot asks about a siege, LetterKind.BaseBesieged. Every other realm is unchanged.
         // 2.56.0 - A siege won takes the land (bases B10b, next-direction #45), bare: BaseSiegeRules.PointsFor and WorstBlows, SiegeLetter, and the report.
         //   Taken land beyond the seat's ring needs a steward as claimed land does. Every other realm is unchanged.
-        public const string Version = "2.56.0";
+        // 2.57.0 - Factions build (bases B11, next-direction #47): FactionBaseRules, a base on every faction's land in a bases realm, worked out
+        //   from its seed and counted in its hold. There a faction's raid on a player goes as trouble in its colours (TroubleStanding.Faction, From, Share,
+        //   RodeOn), and its siege is fought once at the walls (FactionSiegeRules.SiteIdOf, WallsFight) and no longer waits for worn resolve. Every other
+        //   realm is unchanged.
+        public const string Version = "2.57.0";
     }
 }

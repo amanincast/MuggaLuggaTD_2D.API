@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
@@ -29,17 +30,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>What still stands: up to what fits; <see cref="Standing"/> counts them all.</summary>
         public List<(TroubleKind Kind, string SiteId)> Places = new List<(TroubleKind, string)>();
 
+        /// <summary>The factions whose raids were among what came (bases B11b), each once.</summary>
+        public List<FactionId> Raiders = new List<FactionId>();
+
         public string Write()
         {
             var places = Places.ToList();
             var beaten = Beaten.ToList();
             while (true)
             {
-                string text = string.Format(CultureInfo.InvariantCulture, "{0};{1};{2};{3};{4};{5};{6};{7};{8}",
+                string text = string.Format(CultureInfo.InvariantCulture, "{0};{1};{2};{3};{4};{5};{6};{7};{8};{9}",
                     Watched ? 1 : 0, Came, AtTheWalls, Standing, Gold, Goods,
                     string.Join("|", beaten.Select(b => b.Count.ToString(CultureInfo.InvariantCulture) + "," + Name(b.Company))),
                     string.Join("|", Broken.Select(b => ((int)b.Kind).ToString(CultureInfo.InvariantCulture) + "," + b.RegionId)),
-                    string.Join("|", places.Select(p => ((int)p.Kind).ToString(CultureInfo.InvariantCulture) + "," + p.SiteId)));
+                    string.Join("|", places.Select(p => ((int)p.Kind).ToString(CultureInfo.InvariantCulture) + "," + p.SiteId)),
+                    string.Join("|", Raiders.Select(f => ((int)f).ToString(CultureInfo.InvariantCulture))));
                 if (text.Length <= MostLength) return text;
                 if (places.Count > 0) places.RemoveAt(places.Count - 1);
                 else if (beaten.Count > 0) beaten.RemoveAt(beaten.Count - 1);
@@ -60,6 +65,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             foreach (var (number, text) in Pairs(parts[6])) report.Beaten.Add((text, number));
             foreach (var (number, text) in Pairs(parts[7])) report.Broken.Add((text, (BuildKind)number));
             foreach (var (number, text) in Pairs(parts[8])) report.Places.Add(((TroubleKind)number, text));
+            // A letter from before factions raided as trouble has no tenth part.
+            if (parts.Length > 9) report.Raiders = parts[9].Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Select(f => (FactionId)Number(f)).ToList();
             return report;
         }
 
