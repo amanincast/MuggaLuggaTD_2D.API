@@ -545,6 +545,19 @@ public class BaseSiegeService
         JsonSerializer.Deserialize<List<int>>(siege.BrokenPieceIds) ?? new(), siege.ShieldUntil, null);
 
     /// <summary>When the land's last shield under this holder ends or ended; null when it never had one.</summary>
+    /// <summary>For a Development server: this player's heroes have rested, and the realm's shields are over.</summary>
+    public Task<string> RestedAsync(Guid gameInstanceId, string userId) =>
+        RealmLock.RunAsync(_context, gameInstanceId, async realm =>
+        {
+            var heroes = await _context.BaseSiegeHeroes.Where(h => h.GameInstanceId == gameInstanceId && h.UserId == userId).ToListAsync();
+            _context.BaseSiegeHeroes.RemoveRange(heroes);
+            var shielded = await _context.BaseSieges.Where(s => s.GameInstanceId == gameInstanceId && s.ShieldUntil != null).ToListAsync();
+            foreach (var siege in shielded) siege.ShieldUntil = null;
+            await _context.SaveChangesAsync();
+            Tell(realm);
+            return $"{heroes.Count} heroes rested, {shielded.Count} shields over.";
+        });
+
     private static Task<DateTime?> LastShieldAsync(ApplicationDbContext context, Guid realm, int season, WorldRegionData land) =>
         context.BaseSieges.Where(s => s.GameInstanceId == realm && s.SeasonNumber == season && s.RegionId == land.RegionId && s.RegionSeed == land.Seed
             && s.DefenderUserId == land.OwnerUserId && s.ShieldUntil != null).MaxAsync(s => s.ShieldUntil);

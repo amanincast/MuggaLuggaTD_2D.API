@@ -17,9 +17,11 @@ public class BaseSiegeController : ControllerBase
     private readonly ApplicationDbContext _context;
     private readonly BaseSiegeService _sieges;
     private readonly SeasonScoreService _seasons;
+    private readonly IWebHostEnvironment _environment;
 
-    public BaseSiegeController(ApplicationDbContext context, BaseSiegeService sieges, SeasonScoreService seasons)
+    public BaseSiegeController(ApplicationDbContext context, BaseSiegeService sieges, SeasonScoreService seasons, IWebHostEnvironment environment)
     {
+        _environment = environment;
         _context = context;
         _sieges = sieges;
         _seasons = seasons;
@@ -48,6 +50,15 @@ public class BaseSiegeController : ControllerBase
     [HttpPost("{siegeId:guid}/claim")]
     public async Task<IActionResult> Claim(Guid gameInstanceId, Guid siegeId, [FromBody] BaseSiegeClaimRequest request) =>
         await RefusedAsync(gameInstanceId) ?? Answer(await _sieges.ClaimAsync(gameInstanceId, Me, siegeId, request));
+
+    /// <summary>Development only (Combat Debug): the caller's heroes may besiege again at once, and no land of this realm is shielded.</summary>
+    [HttpPost("debug/rested")]
+    public async Task<IActionResult> DebugRested(Guid gameInstanceId)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        if (await RefusedAsync(gameInstanceId) is { } refused) return refused;
+        return Ok(new { message = await _sieges.RestedAsync(gameInstanceId, Me) });
+    }
 
     private string Me => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
