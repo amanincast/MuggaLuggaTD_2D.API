@@ -53,7 +53,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Freed a region of one's road in the Riftborn's world for the first time this season (riftborn-world §8): 20, 40 or 60 by
         /// its tier (<see cref="RiftbornWorldRules.FirstFreedPoints"/>). Refills score nothing. They count as clearing.
         /// </summary>
-        RiftbornRegionFreed = 10
+        RiftbornRegionFreed = 10,
+
+        /// <summary>
+        /// Hurt the Sovereign Beyond (riftborn-world §9.3): up to 300 by one's part of a waking
+        /// (<see cref="SovereignRules.Points"/>), when it falls, or at the season's end for one still standing. They count as clearing.
+        /// </summary>
+        SovereignHurt = 11
     }
 
     /// <summary>

@@ -58,6 +58,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
     public DbSet<RiftbornTraveller> RiftbornTravellers => Set<RiftbornTraveller>();
     public DbSet<RiftbornRegion> RiftbornRegions => Set<RiftbornRegion>();
+    public DbSet<RiftbornWaking> RiftbornWakings => Set<RiftbornWaking>();
+    public DbSet<RiftbornShare> RiftbornShares => Set<RiftbornShare>();
+    public DbSet<RiftbornAttempt> RiftbornAttempts => Set<RiftbornAttempt>();
     public DbSet<InviteCode> InviteCodes => Set<InviteCode>();
     public DbSet<PlayerSiteClear> PlayerSiteClears => Set<PlayerSiteClear>();
     public DbSet<BloodiedCharacter> BloodiedCharacters => Set<BloodiedCharacter>();
@@ -542,6 +545,34 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.Freed).HasDefaultValue(0);
             entity.Property(e => e.Step).HasDefaultValue(0);
             entity.Property(e => e.Losses).HasDefaultValue(0);
+        });
+
+        // The Sovereign Beyond (next-direction #22). Two who look at once can't both make a waking; the index also finds the last.
+        builder.Entity<RiftbornWaking>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.Number }).IsUnique();
+            entity.Property(e => e.Weeks).HasDefaultValue(0);
+        });
+
+        // One part per player per waking. The database cascades from the waking, and so from the realm.
+        builder.Entity<RiftbornShare>(entity =>
+        {
+            entity.HasIndex(e => new { e.WakingId, e.UserId }).IsUnique();
+            entity.HasOne(e => e.Waking).WithMany().HasForeignKey(e => e.WakingId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.Amount).HasDefaultValue(0L);
+            entity.Property(e => e.Week).HasDefaultValue(0);
+            entity.Property(e => e.WeekAmount).HasDefaultValue(0L);
+            entity.Property(e => e.Attempts).HasDefaultValue(0);
+            entity.Property(e => e.HoldsInfluence).HasDefaultValue(false);
+        });
+
+        builder.Entity<RiftbornAttempt>(entity =>
+        {
+            entity.HasIndex(e => e.RunId).IsUnique();
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.BeganAt });
+            entity.HasOne(e => e.Waking).WithMany().HasForeignKey(e => e.WakingId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.Total).HasDefaultValue(0L);
+            entity.Property(e => e.Shards).HasDefaultValue(0);
         });
 
         // Configure TavernState (one row per player per realm; it is read and written on every

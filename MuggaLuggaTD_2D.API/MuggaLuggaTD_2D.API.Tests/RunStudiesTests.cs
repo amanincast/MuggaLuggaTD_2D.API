@@ -162,7 +162,9 @@ public class RunStudiesTests : IDisposable
         land.Horde = HordeRules.NewHorde(5);
         land.Horde.ReclaimedAtUtcTicks = DateTime.UtcNow.AddSeconds(-1).Ticks;
         await RealmAsync(land, Land("r2", new HexCoord(5, 0), Study(StudySubject.Experience, 5)));
-        var place = HuntRules.Places(land, RegionGenerator.Generate(land)).First();
+        // Not a cave or a ruin: a Plague of Rats pays more there by the hour, and the run below is made to begin minutes ago, so in
+        // another hour than its preview when the hour has just turned.
+        var place = HuntRules.Places(land, RegionGenerator.Generate(land)).First(p => !RegionConditionRules.IsRatsSite(p.Type));
         var hunt = new RegionHunt
         {
             GameInstanceId = _realm, UserId = Player, RegionId = "r1", RegionSeed = land.Seed, Slot = 0, SiteId = place.SiteId, Level = place.Level,

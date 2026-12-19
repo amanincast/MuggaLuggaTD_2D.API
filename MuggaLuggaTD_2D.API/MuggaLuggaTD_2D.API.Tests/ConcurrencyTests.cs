@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
 using MuggaLuggaTD_2D.API.Tests.TestSupport;
@@ -235,6 +236,60 @@ public class ConcurrencyTests
         release.SetResult();
         await Task.WhenAll(firstBegin, secondBegin);
         Assert.Equal(new[] { "first in", "first out", "second in" }, order.ToArray());
+    }
+
+    [PostgresFact]
+    public async Task SovereignReports_SentAtOnce_LoseNoDamage_AndFellItOnce()
+    {
+        // Four players report together, again and again: the realm's pool takes every one, and only one is its fall.
+        const int players = 4;
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realmId;
+        var runs = new Dictionary<string, Guid>();
+        await using (var seed = scratch.Context())
+        {
+            realmId = (await seed.AddInstanceAsync()).Id;
+            var waking = new RiftbornWaking { GameInstanceId = realmId, SeasonNumber = 1, Number = 1, PlayersCounted = 1, Pool = 4000, Left = 4000, WokeAt = DateTime.UtcNow };
+            seed.RiftbornWakings.Add(waking);
+            for (int i = 0; i < players; i++)
+            {
+                string user = $"player-{i}";
+                seed.Users.Add(new ApplicationUser { Id = user, UserName = user });
+                seed.PlayerParties.Add(new PlayerParty { GameInstanceId = realmId, UserId = user, Name = "Vanguard" });
+                await seed.AddPlayerSaveAsync(realmId, user, TestSave.ToJson(TestSave.Roster(TestSave.Character("hero"))));
+                seed.RiftbornAttempts.Add(new RiftbornAttempt
+                {
+                    WakingId = waking.Id, GameInstanceId = realmId, UserId = user, RunId = runs[user] = Guid.NewGuid(), BeganAt = DateTime.UtcNow.AddMinutes(-2),
+                });
+            }
+            await seed.SaveChangesAsync();
+        }
+
+        async Task<SovereignReportResponse> ReportAsync(string user, long total)
+        {
+            await using var db = scratch.Context();
+            var service = new SovereignService(db, new FakeGameContent(), new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
+                Wallet(db), new FakeSessionLog(), letters: new LetterService(db, new FakeHubContext(), NullLogger<LetterService>.Instance, new FakeClock(DateTime.UtcNow)),
+                scores: new SeasonScoreService(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
+                    new FakeHubContext(), new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance), hub: new FakeHubContext());
+            var (error, response) = await service.ReportAsync(realmId, user, runs[user], total, final: false);
+            Assert.Equal(SovereignError.None, error);
+            return response!;
+        }
+
+        await Task.WhenAll(runs.Keys.Select(user => ReportAsync(user, 600)));
+        await using (var check = scratch.Context())
+            Assert.Equal(4000 - players * 600, (await check.RiftbornWakings.SingleAsync()).Left);
+
+        await Task.WhenAll(runs.Keys.Select(user => ReportAsync(user, 5000)));
+        await using var after = scratch.Context();
+        var fallen = await after.RiftbornWakings.SingleAsync();
+        Assert.Equal(0, fallen.Left);
+        Assert.NotNull(fallen.FellAt);
+        Assert.Equal(4000, await after.RiftbornShares.SumAsync(s => s.Amount));
+        Assert.Equal(4000, await after.RiftbornAttempts.SumAsync(a => a.Total));
+        Assert.Equal(players, await after.SeasonScores.CountAsync(s => s.ClearingPoints > 0));
+        Assert.Equal(players, await after.Letters.CountAsync(l => l.Kind == nameof(LetterKind.SovereignFell)));
     }
 }
 

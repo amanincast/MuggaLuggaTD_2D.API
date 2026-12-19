@@ -102,6 +102,9 @@ public partial class WorldPveService
 
     /// <summary>Treasure maps and their caches (Active Content D). Optional so tests can leave it out.</summary>
     private readonly TreasureMapService? _maps;
+
+    /// <summary>The Sovereign Beyond, the realm's own foe (riftborn-world §9). Optional so tests can leave it out.</summary>
+    private readonly SovereignService? _sovereign;
     private readonly IHubContext<GameHub>? _hub;
 
     private readonly RiftSettings _riftSettings;
@@ -124,9 +127,11 @@ public partial class WorldPveService
         TreasureMapService? maps = null,
         RiftSettings? riftSettings = null,
         IHubContext<GameHub>? hub = null,
-        RegionTendingService? tending = null)
+        RegionTendingService? tending = null,
+        SovereignService? sovereign = null)
     {
         _tending = tending;
+        _sovereign = sovereign;
         _hub = hub;
         _riftSettings = riftSettings ?? new RiftSettings();
         _maps = maps;
@@ -383,6 +388,10 @@ public partial class WorldPveService
             var (gateOutcome, gateResponse) = await ClaimGateAsync(gameInstanceId, userId, run, request);
             return (gateOutcome, gateResponse, null);
         }
+
+        // An attempt at the Sovereign is never won: what it did was reported, and paid as it ended (§9.2).
+        if (SovereignRules.IsSite(run.LocationId))
+            return (new PveOutcome(PveError.NotPveTarget, "An attempt at the Sovereign is settled by its reports."), null, null);
 
         if (RiftbornWorldRules.IsRoadPlace(run.LocationId))
         {

@@ -29,6 +29,8 @@ public partial class WorldPveService
         // A road place of the Riftborn's world: as its claim pays (WorldPveService.Road), never as an empowered rift.
         if (rift?.SiteId != null && RiftbornWorldRules.IsRoadPlace(rift.SiteId))
             return RoadPayOf(rift, await RoadTypeOfAsync(gameInstanceId, rift.SiteId));
+        // An attempt at the Sovereign pays shards by what it did, which nothing here can say.
+        if (rift?.Sovereign != null) return null;
         if (rift != null)
         {
             var r = Price(rift.Level, rift.Tier, RiftRules.SiteType);

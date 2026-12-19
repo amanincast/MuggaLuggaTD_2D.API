@@ -1083,7 +1083,9 @@ public class WorldPveServiceTests : IDisposable
     {
         // The fight shows this as it goes (IF YOU WIN). The client's own tally ran ~60% over the grant, because a
         // wave arena pays a share of each kill: so it is priced by the server, the way the claim prices it.
-        var region = TestWorld.OwnedBy(TestIds.Player);
+        // Nobody's land: held land may have a Plague of Rats by the hour, and the clear is made to begin in the past, which is another
+        // hour when one has just turned.
+        var region = TestWorld.Region();
         var instanceId = await SeedWorldAsync(region);
         var siteId = TestWorld.DungeonIn(region);
 

@@ -162,6 +162,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         GuardDriven,
 
         /// <summary>
+        /// The Sovereign Beyond woke (riftborn-world §9.1, §9.3). Actor: who freed the last region of their road, for the first
+        /// waking. Subject: the waking. Detail: its number.
+        /// </summary>
+        SovereignWoke,
+
+        /// <summary>
+        /// The Sovereign Beyond fell, to everyone who hurt it (§9.3). Subject: the waking. Detail: "{number}:{amount}:{chest rarity}:{points}".
+        /// ⚑ until the chest is opened. Items: what was in it.
+        /// </summary>
+        SovereignFell,
+
+        /// <summary>
         /// What became of the trouble that came while you were away (bases B8a), in one letter in place of <see cref="TroubleCame"/>; or, while
         /// you were there, the one thing that broke. Region and subject: the first still standing (else the first break's region). Detail:
         /// <see cref="TroubleReport"/>.
@@ -201,7 +213,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.RiftOmen || kind == LetterKind.RegionInvaded || kind == LetterKind.RiftSealed ||
             kind == LetterKind.CaravanAmbushed || kind == LetterKind.CaravanDelivered ||
             kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls ||
-            kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
+            kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding || kind == LetterKind.SovereignFell;
 
         /// <summary>Kinds that need the player only until they are read: there is nothing else to do about them.</summary>
         public static bool FlagEndsWhenRead(LetterKind kind) => kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
@@ -237,6 +249,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.GearTakenOff:
                 case LetterKind.SeasonEnding:
                 case LetterKind.RiftbornGate:
+                case LetterKind.SovereignWoke:
+                case LetterKind.SovereignFell:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

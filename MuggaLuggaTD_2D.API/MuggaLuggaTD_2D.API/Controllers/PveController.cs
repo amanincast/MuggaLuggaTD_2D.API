@@ -85,6 +85,7 @@ public class PveController : ControllerBase
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
+              || SovereignRules.IsSite(request.SiteId)
                 ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
                 : await begin();
         if (!outcome.Succeeded)
@@ -133,6 +134,12 @@ public class PveController : ControllerBase
         {
             var (outcome, runId, road) = await _pve.BeginRoadAsync(gameInstanceId, userId, request);
             return (outcome, runId, road, null, null, null, null, null);
+        }
+        // The realm's own foe, at the world's centre (next-direction #22).
+        if (SovereignRules.IsSite(request.SiteId))
+        {
+            var (outcome, runId, sovereign) = await _pve.BeginSovereignAsync(gameInstanceId, userId, request);
+            return (outcome, runId, sovereign, null, null, null, null, null);
         }
         if (BountyRules.IsSiteId(request.SiteId))
         {
@@ -354,7 +361,8 @@ public class PveController : ControllerBase
             // Trouble met on the road goes on from where it was held: the map is written with the run.
             : TroubleRoad.IsSiteId(at)
                 ? await RealmLock.RunAsync(_context, gameInstanceId, _ => _pve.AbandonAsync(gameInstanceId, userId, request))
-                : await _pve.AbandonAsync(gameInstanceId, userId, request);
+            : at != null && SovereignRules.IsSite(at) ? await _pve.EndSovereignAsync(gameInstanceId, userId, request.RunId)
+            : await _pve.AbandonAsync(gameInstanceId, userId, request);
         if (!outcome.Succeeded)
         {
             _sessionLog.Log("PVE-ABANDON-DENY", $"user={userId} run={request.RunId} {outcome.Error}: {outcome.Message}");
