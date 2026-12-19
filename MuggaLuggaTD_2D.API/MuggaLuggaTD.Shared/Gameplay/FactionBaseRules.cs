@@ -136,11 +136,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
             foreach (var square in inside.Concat(anywhere))
                 if (Put(BuildKind.Barracks, square.X, square.Y, level: BarracksLevelOf(region))) break;
 
-            var posts = inside.OrderBy(s => gates.Count == 0 ? 0 : gates.Min(g => Steps(g.At, s)) / 3).Concat(anywhere).ToList();
+            var posts = inside.OrderBy(s => gates.Count == 0 ? 0 : gates.Min(g => Steps(g.At, s)) / 3).ToList();
             var (towers, towerLevel) = TowersOf(region);
             var up = new List<GridCell>();
-            foreach (int apart in new[] { 4, 2, 1 })
-                foreach (var square in posts)
+            foreach (var (ground, apart) in new[] { (posts, 4), (posts, 2), (anywhere, 2), (anywhere, 1) })
+                foreach (var square in ground)
                 {
                     if (up.Count >= towers) break;
                     if (up.Any(u => Steps(u, square) < apart)) continue;

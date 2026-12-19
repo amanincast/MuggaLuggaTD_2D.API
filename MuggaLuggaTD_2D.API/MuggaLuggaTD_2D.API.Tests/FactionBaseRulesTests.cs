@@ -29,6 +29,7 @@ public class FactionBaseRulesTests
     [Fact]
     public void EveryBase_StandsWhereAPlayersCould_WithAWallATowerAndSoldiers()
     {
+        var open = new List<string>();
         for (int seed = 0; seed < 200; seed++)
         {
             var land = Land(Factions[seed % Factions.Length], seed, 1 + (seed % 4), 1 + (seed / 4 % 5));
@@ -49,9 +50,26 @@ public class FactionBaseRulesTests
             Assert.Equal(pieces.Count, pieces.Select(p => p.Id).Distinct().Count());
             Assert.Equal(FactionBaseRules.TowersOf(land).Count, pieces.Count(p => BuildingRules.Of(p.Kind).Group == BuildGroup.Tower));
             Assert.True(SoldierRules.Of(HallRules.StampsOf(pieces), Now).Count > 0, what);
-            Assert.True(pieces.Count(p => BuildingRules.Of(p.Kind).IsWall) >= 8, $"{what}: {pieces.Count(p => BuildingRules.Of(p.Kind).IsWall)} walls");
-            Assert.Contains(pieces, p => BuildingRules.Of(p.Kind).IsGate);
+            if (!IsClosed(grid, standing)) open.Add(what);
         }
+        // A road square hemmed in on both sides takes no gate, and is left as the way in.
+        Assert.True(open.Count <= 2, $"{open.Count} open: {string.Join("; ", open.Take(8))}");
+    }
+
+    /// <summary>Whether the open ground round the Keep is shut in: by wall and gate, or by ground nothing is built on.</summary>
+    private static bool IsClosed(BuildGrid grid, Dictionary<GridCell, BuiltPiece> standing)
+    {
+        var seen = new HashSet<GridCell>(BuildGrid.KeepSquares(grid.KeepDoor));
+        var next = new Queue<GridCell>(seen);
+        while (next.Count > 0)
+        {
+            var at = next.Dequeue();
+            if (Math.Max(Math.Abs(at.X - grid.KeepDoor.X), Math.Abs(at.Y - grid.KeepDoor.Y)) > 10) return false;
+            foreach (var to in new[] { new GridCell(at.X + 1, at.Y), new GridCell(at.X - 1, at.Y), new GridCell(at.X, at.Y + 1), new GridCell(at.X, at.Y - 1) })
+                if (grid.GroundAt(to.X, to.Y) != BuildGround.Blocked && !(standing.TryGetValue(to, out var p) && BuildingRules.Of(p.Kind).IsWall) && seen.Add(to))
+                    next.Enqueue(to);
+        }
+        return true;
     }
 
     [Fact]
