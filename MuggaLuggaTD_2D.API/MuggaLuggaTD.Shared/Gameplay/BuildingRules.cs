@@ -431,7 +431,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// when a study far away is finished, broken or lost. It may lift capped walls past what stands behind them, by its 10% at most.
         /// </summary>
         public static int BuiltAt(WorldRegionData region, IEnumerable<WorldRegionData> regions, DateTime at) =>
-            region == null ? 0 : region.Toughened <= 0 ? region.Built
+            region == null ? 0
+            // A faction's base is worked out, not written on the map (B11).
+            : FactionBaseRules.Stands(region) ? Built(FactionBaseRules.PiecesOf(region, regions), region.Tier, at)
+            : region.Toughened <= 0 ? region.Built
             : Lifted(region.Built, region.Toughened, HallRules.StrengthPercent(region.OwnerUserId, regions, at));
 
         /// <summary>A rating with a strength study of <paramref name="percent"/> on the part it lifts.</summary>

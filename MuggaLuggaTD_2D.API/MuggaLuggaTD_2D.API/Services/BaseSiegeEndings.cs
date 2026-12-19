@@ -68,9 +68,12 @@ public class BaseSiegeEndings
         else await SendHomeAsync(_context, siege, world, now);
         siege.ReportJson = report.Write();
 
-        int points = BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
+        // A faction keeps no score of its own here, and has no letters or goods to get back; holding costs it a little strength.
+        bool faction = !LandHolder.IsPlayer(siege.DefenderUserId);
+        if (faction && !won && broken > 0) await TireAsync(siege);
+        int points = faction && !won ? 0 : BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
         if (won) siege.AttackerPoints = points;
-        else siege.DefenderPoints = points;
+        else if (!faction) siege.DefenderPoints = points;
         await _context.SaveChangesAsync();
         // Either settles the realm on the map as it is by now: both players earn by it from here, and the loser's workers go home.
         if (points > 0)
@@ -102,7 +105,8 @@ public class BaseSiegeEndings
             WorldRegionBlob.NeedSteward(node, true);
         await realm.SaveMapAsync(_hub);
 
-        var walked = await GuardEndings.WalkOffAsync(_context, siege.GameInstanceId, world, siege.RegionId, siege.DefenderUserId, now);
+        var walked = !LandHolder.IsPlayer(siege.DefenderUserId) ? new List<string>()
+            : await GuardEndings.WalkOffAsync(_context, siege.GameInstanceId, world, siege.RegionId, siege.DefenderUserId, now);
         await StandAtKeepAsync(siege, node, now);
 
         if (report.Returned.Count > 0)
@@ -114,6 +118,13 @@ public class BaseSiegeEndings
     }
 
     /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-18), so it can be left to guard it at once.</summary>
+    private async Task TireAsync(BaseSiege siege)
+    {
+        var id = LandHolder.FactionOf(siege.DefenderUserId);
+        if (await _context.FactionStates.FirstOrDefaultAsync(f => f.GameInstanceId == siege.GameInstanceId && f.Faction == id) is { } state)
+            state.Strength *= 1 - FactionBaseRules.HeldCost;
+    }
+
     private async Task StandAtKeepAsync(BaseSiege siege, JsonNode node, DateTime now)
     {
         var company = await _context.PlayerParties.FirstOrDefaultAsync(p => p.Id == siege.CompanyId && p.UserId == siege.AttackerUserId);
@@ -141,6 +152,10 @@ public class BaseSiegeEndings
     {
         var since = now - BaseSiegeRules.PointsEvery;
         string a = siege.AttackerUserId, b = siege.DefenderUserId;
+        // Two players could trade land for points. A faction won't, so it pays for every region of its own, though for each only once in the time.
+        if (!LandHolder.IsPlayer(b))
+            return _context.BaseSieges.AnyAsync(s => s.GameInstanceId == siege.GameInstanceId && s.Id != siege.Id && s.ResolvedAt > since
+                && s.AttackerUserId == a && s.RegionId == siege.RegionId && s.AttackerPoints > 0);
         return _context.BaseSieges.AnyAsync(s => s.GameInstanceId == siege.GameInstanceId && s.Id != siege.Id && s.ResolvedAt > since
             && ((s.AttackerUserId == a && s.DefenderUserId == b) || (s.AttackerUserId == b && s.DefenderUserId == a))
             && (won ? s.AttackerPoints > 0 : s.DefenderPoints > 0));
@@ -194,5 +209,6 @@ public class BaseSiegeEndings
 
     /// <summary>What a player is called, short enough for wherever it is written: nothing limits what they may call themselves.</summary>
     internal static async Task<string?> NameOfAsync(ApplicationDbContext context, string userId) =>
+        FactionCatalog.Of(LandHolder.FactionOf(userId)) is { } faction ? faction.Title :
         await context.Users.Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync() is { } name ? SeasonScoreService.Cut(name, 64) : null;
 }

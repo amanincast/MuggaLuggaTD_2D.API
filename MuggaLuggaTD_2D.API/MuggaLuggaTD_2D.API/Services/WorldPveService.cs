@@ -721,6 +721,8 @@ public partial class WorldPveService
             return new PveOutcome(PveError.LocationNotFound, "There is nothing there to fight.");
         // Nobody holds the middle, whatever a fight there would win (bases §3). A backstop: the middle's keep already does
         // not stand (above), and no other place there captures today; a new capturing site kind would still be refused.
+        if (FactionBaseRules.WhyNotFought(region, resolved.Site.Type) is { } besiege)
+            return new PveOutcome(PveError.NotPveTarget, besiege);
         if (ConquestResolver.ResolveOnPlayerVictory(resolved.Site.Type) == ConquestOutcome.CaptureForPlayer &&
             WorldRuleSets.WhyUninhabitable(region) is { } wild)
             return new PveOutcome(PveError.NotPveTarget, wild);
