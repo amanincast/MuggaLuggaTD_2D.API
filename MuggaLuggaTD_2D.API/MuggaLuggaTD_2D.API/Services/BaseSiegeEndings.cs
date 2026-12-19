@@ -68,9 +68,10 @@ public class BaseSiegeEndings
         else await SendHomeAsync(_context, siege, world, now);
         siege.ReportJson = report.Write();
 
-        // A faction keeps no score of its own here, and has no letters or goods to get back; holding costs it a little strength.
+        // A faction keeps no score of its own here, and has no letters or goods to get back; holding with something broken costs it a little strength.
         bool faction = !LandHolder.IsPlayer(siege.DefenderUserId);
-        if (faction && !won && broken > 0) await TireAsync(siege);
+        if (faction && !won && broken > 0)
+            await FactionService.TakeStrengthAsync(_context, siege.GameInstanceId, LandHolder.FactionOf(siege.DefenderUserId), FactionBaseRules.HeldCost, world, now);
         int points = faction && !won ? 0 : BaseSiegeRules.PointsFor(won, broken, await PaidLatelyAsync(siege, won, now));
         if (won) siege.AttackerPoints = points;
         else if (!faction) siege.DefenderPoints = points;
@@ -118,13 +119,6 @@ public class BaseSiegeEndings
     }
 
     /// <summary>The company that took the land stands at its Keep (Mike, 2026-12-18), so it can be left to guard it at once.</summary>
-    private async Task TireAsync(BaseSiege siege)
-    {
-        var id = LandHolder.FactionOf(siege.DefenderUserId);
-        if (await _context.FactionStates.FirstOrDefaultAsync(f => f.GameInstanceId == siege.GameInstanceId && f.Faction == id) is { } state)
-            state.Strength *= 1 - FactionBaseRules.HeldCost;
-    }
-
     private async Task StandAtKeepAsync(BaseSiege siege, JsonNode node, DateTime now)
     {
         var company = await _context.PlayerParties.FirstOrDefaultAsync(p => p.Id == siege.CompanyId && p.UserId == siege.AttackerUserId);
@@ -176,7 +170,7 @@ public class BaseSiegeEndings
         realm.After(() => _letters.DeliverAsync(letters));
         // A lapse is logged as held: they did come, and were not heard of again.
         await _warLog.RecordAsync(siege.GameInstanceId, won ? WarLogKind.SiegeWon : WarLogKind.SiegeRepelled, siege.AttackerUserId, siege.DefenderUserId,
-            siege.RegionId, at: now, lettersWritten: true);
+            siege.RegionId, at: now, actorName: attacker, subjectName: defender, lettersWritten: true);
     }
 
     /// <summary>The holder's letter for a siege whose attacker left the realm, where nothing else follows. Saves nothing.</summary>

@@ -18,5 +18,5 @@ public static class LandHolder
 
     public static FactionId FactionOf(string? holder) =>
         holder?.StartsWith(FactionService.WarLogPrefix, StringComparison.Ordinal) == true
-        && Enum.TryParse<FactionId>(holder[FactionService.WarLogPrefix.Length..], out var faction) ? faction : FactionId.None;
+        && Enum.TryParse<FactionId>(holder[FactionService.WarLogPrefix.Length..], out var faction) && FactionCatalog.Has(faction) ? faction : FactionId.None;
 }

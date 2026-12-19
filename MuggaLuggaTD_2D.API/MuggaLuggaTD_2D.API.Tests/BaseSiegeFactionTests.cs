@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using MuggaLuggaTD_2D.API.Models;
@@ -74,7 +75,11 @@ public partial class BaseSiegeTests
         Assert.Equal(new[] { wall.Id }, held.BrokenPieceIds);
         Assert.Null((await RowAsync()).DefenderPoints);
         Assert.DoesNotContain(await _db.SeasonScores.AsNoTracking().ToListAsync(), s => s.UserId.StartsWith("faction:"));
-        Assert.Equal(1000 * (1 - FactionBaseRules.HeldCost), (await _db.FactionStates.AsNoTracking().SingleAsync()).Strength, 3);
+        // What it regrew in the meantime counts before the share is taken.
+        double cap = FactionStrengthRules.Cap(FactionId.Ashkin, WorldRegionBlob.ReadAllRegions(await _db.ReadWorldAsync(_realm)));
+        double settled = FactionStrengthRules.Settle(1000, _now.AddMinutes(-14), _now, cap, null);
+        Assert.Equal(settled * (1 - FactionBaseRules.HeldCost), (await _db.FactionStates.AsNoTracking().SingleAsync()).Strength, 3);
+        Assert.Contains(await _db.WarLog.AsNoTracking().ToListAsync(), e => e.Kind == WarLogKind.SiegeRepelled.ToString() && e.SubjectName == "The Ashkin");
         Assert.Equal("r2", Assert.Single((await Service.ListAsync(_realm)).Shields).RegionId);
         Assert.Contains("held against a siege", (await QuoteAsync("r2")).Refusal);
     }
@@ -88,6 +93,55 @@ public partial class BaseSiegeTests
         _now = run.WinFrom;
         Assert.Equal("CalledOff", (await ClaimAsync(run.SiegeId, true)).State);
         Assert.Equal(Rich, (await PurseAsync()).Timber);
+    }
+
+    [Fact]
+    public async Task AnAttackerWhoLeavesTheRealm_WritesNoLetterToAFaction()
+    {
+        await SetUpFactionAsync();
+        await BegunAsync("r2");
+        await RealmLock.RunAsync(_db, _realm, async realm =>
+        {
+            Assert.True(await BaseSiegeService.LeaveAsync(realm, Attacker, await realm.LoadMapAsync(), _now, _hub));
+            await _db.SaveChangesAsync();
+            return 0;
+        });
+        Assert.DoesNotContain(await _db.Letters.AsNoTracking().ToListAsync(), l => l.UserId.StartsWith("faction:"));
+    }
+
+    [Fact]
+    public async Task EachOfAFactionsRegions_PaysPointsOnceADay()
+    {
+        await SetUpFactionAsync();
+        var run = await BegunAsync("r2");
+        _now = run.WinFrom;
+        await ClaimAsync(run.SiegeId, true);
+        int first = (await RowAsync()).AttackerPoints!.Value;
+        Assert.True(first > 0);
+
+        // Another region of theirs pays too; the same one, lost and taken again the same day, doesn't.
+        async Task<int> AgainAsync(string id, string request)
+        {
+            await ChangeWorldAsync(w =>
+            {
+                var node = WorldRegionBlob.FindRegion(w, id)!;
+                node["Ownership"] = (int)LocationOwnership.Enemy;
+                node["OwnerUserId"] = "";
+                node["Faction"] = (int)FactionId.Ashkin;
+                node["ClaimedAtUtcTicks"] = 0L;
+            });
+            await Service.RestedAsync(_realm, Attacker);
+            var company = await _db.PlayerParties.SingleAsync(p => p.Id == _company);
+            (company.State, company.RegionId, company.SiteId) = (CompanyState.Idle, "r0", TestWorld.KeepIn(await RegionAsync("r0")));
+            await _db.SaveChangesAsync();
+            _db.ChangeTracker.Clear();
+            var next = await BegunAsync(id, request);
+            _now = next.WinFrom;
+            await ClaimAsync(next.SiegeId, true);
+            return (await RowAsync()).AttackerPoints!.Value;
+        }
+        Assert.Equal(0, await AgainAsync("r2", "two"));
+        Assert.Equal(first, await AgainAsync("r1", "three"));
     }
 
     [Fact]

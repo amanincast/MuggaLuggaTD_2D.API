@@ -322,7 +322,7 @@ public class BaseSiegeService
             {
                 Id = p.Id, Kind = p.Kind, X = p.X, Y = p.Y, Turned = p.Turned, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks, PlacedAtUtcTicks = p.PlacedAtUtcTicks
             }).ToList(),
-            KeepLevel = FactionBaseRules.Stands(land) ? FactionBaseRules.KeepLevelOf(land) : BuildingRules.KeepLevelOf(land),
+            KeepLevel = FactionBaseRules.KeepLevelOf(land),
             StrengthPercent = HallRules.StrengthPercent(land.OwnerUserId, weighed.Regions, now),
             Side = weighed.Side!.Value,
             SoldierCount = soldiers.Count, SoldierStrength = soldiers.Strength, SoldierCaptain = soldiers.Captain,
@@ -531,7 +531,7 @@ public class BaseSiegeService
             siege.ResolvedAt = now;
             if (world == null) continue;
             await ResolveAsync(realm, siege, world, Array.Empty<int>(), now);
-            await BaseSiegeEndings.TellHeldAsync(context, siege, now);
+            if (LandHolder.IsPlayer(siege.DefenderUserId)) await BaseSiegeEndings.TellHeldAsync(context, siege, now);
             ended = true;
         }
         context.BaseSiegeHeroes.RemoveRange(await context.BaseSiegeHeroes.Where(h => h.GameInstanceId == realm.Realm && h.UserId == userId).ToListAsync());

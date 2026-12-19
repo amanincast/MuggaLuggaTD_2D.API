@@ -75,7 +75,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // Asked for at every reading of a rating, and the roads under it are dear to lay. Emptied when full: it is only ever worked out again.
         private static readonly ConcurrentDictionary<string, IReadOnlyList<BuiltPiece>> Known = new ConcurrentDictionary<string, IReadOnlyList<BuiltPiece>>();
-        private const int MostKnown = 1024;
+        private const int MostKnown = 8192;
 
         /// <summary>
         /// The pieces standing on a faction's land; none on anyone else's. Every caller shares the list: never change a piece in it.
@@ -84,13 +84,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static IReadOnlyList<BuiltPiece> PiecesOf(WorldRegionData region, IEnumerable<WorldRegionData> regions)
         {
             if (!Stands(region)) return Array.Empty<BuiltPiece>();
-            var beside = new HashSet<HexCoord>((regions ?? Enumerable.Empty<WorldRegionData>())
-                .Where(r => r != null && HexCoord.Distance(r.Hex, region.Hex) == 1).Select(r => r.Hex));
-            string sides = string.Concat(region.Hex.Neighbours().Select(h => beside.Contains(h) ? '1' : '0'));
+            int sides = 0;
+            foreach (var other in regions ?? Array.Empty<WorldRegionData>())
+                if (other != null && HexCoord.Distance(other.Hex, region.Hex) == 1) sides |= 1 << DirectionOf(region.Hex, other.Hex);
             string key = $"{region.RegionId}|{region.Seed}|{region.Biome}|{region.Tier}|{region.RuleSet}|{region.Faction}|{KeepLevelOf(region)}|{sides}";
             if (Known.TryGetValue(key, out var known)) return known;
             if (Known.Count >= MostKnown) Known.Clear();
-            return Known[key] = Lay(region, BuildGrid.For(region, beside.Contains));
+            return Known[key] = Lay(region, BuildGrid.For(region, hex => (sides & (1 << DirectionOf(region.Hex, hex))) != 0));
+        }
+
+        private static int DirectionOf(HexCoord from, HexCoord next)
+        {
+            for (int direction = 0; direction < 6; direction++)
+                if (from.Neighbour(direction).Equals(next)) return direction;
+            return 6;   // no neighbour: a side nobody sets
         }
 
         private static List<BuiltPiece> Lay(WorldRegionData region, BuildGrid grid)

@@ -651,6 +651,22 @@ public partial class FactionService
         return rows;
     }
 
+    /// <summary>
+    /// Takes a share of a faction's strength as it stands now: settled first, or what it has regrown since would be left out. Static, for the services
+    /// this one depends on. Saves nothing.
+    /// </summary>
+    internal static async Task TakeStrengthAsync(ApplicationDbContext context, Guid gameInstanceId, FactionId faction, double share, JsonNode world, DateTime now)
+    {
+        var row = await context.FactionStates.FirstOrDefaultAsync(f => f.GameInstanceId == gameInstanceId && f.Faction == faction);
+        if (row == null) return;
+        if (now > row.SettledAtUtc)
+        {
+            row.Strength = FactionStrengthRules.Settle(row.Strength, row.SettledAtUtc, now, CapOf(row, WorldRegionBlob.ReadAllRegions(world)), row.BloodiedUntilUtc);
+            row.SettledAtUtc = now;
+        }
+        row.Strength *= 1 - share;
+    }
+
     /// <summary>The region each faction's live siege musters against.</summary>
     private async Task<Dictionary<FactionId, string>> MusteringAsync(Guid gameInstanceId)
     {
