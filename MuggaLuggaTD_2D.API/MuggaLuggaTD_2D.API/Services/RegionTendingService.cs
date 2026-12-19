@@ -252,12 +252,12 @@ public class RegionTendingService
         // What happened while they were away goes into the one report (§4.1).
         bool Away(DateTime at) => at < onlineFrom || at >= onlineUntil;
         foreach (var (region, trouble) in came)
-            if (Away(trouble.CameAt)) arrivals.Tell(region.Region.RegionId, trouble.Id);
+            if (Away(trouble.CameAt)) arrivals.Tell(region.Region.RegionId, trouble);
         var wallPay = new List<AutoFightService.WallPay>();
         foreach (var moment in strikes)
         {
             bool away = Away(moment.At);
-            if (away) arrivals.Tell(moment.Region.Region.RegionId, moment.Trouble.Id);
+            if (away) arrivals.Tell(moment.Region.Region.RegionId, moment.Trouble);
             if (moment.Strike.Stopped)
             {
                 await FactionService.RaidBeatenAsync(_context, realm, moment.Trouble, world, now);
@@ -275,7 +275,7 @@ public class RegionTendingService
         {
             await FactionService.RaidBeatenAsync(_context, realm, beaten.Trouble, world, now);
             if (!Away(beaten.At)) continue;
-            arrivals.Tell(beaten.RegionId, beaten.Trouble.Id);
+            arrivals.Tell(beaten.RegionId, beaten.Trouble);
             arrivals.Beaten[beaten.Company] = arrivals.Beaten.GetValueOrDefault(beaten.Company) + 1;
         }
 
@@ -310,7 +310,7 @@ public class RegionTendingService
             foreach (var above in played.Above.Where(a => !Away(a.Trouble.CameAt) && list.Any(l => l.Tended.State.Troubles.Contains(a.Trouble))))
                 if (await _letters.AddAsync(realm, ownerId, LetterKind.TroubleAbove, above.Trouble.CameAt,
                         $"trouble:above:{above.RegionId}:{above.Trouble.Id}:{above.Trouble.ArrivesAtUtcTicks}", above.Trouble.SiteId,
-                        $"{(int)above.Trouble.Kind}:{above.Trouble.Level}:{above.Level}:{above.Company}", above.RegionId) is { } told)
+                        $"{(int)above.Trouble.Kind}{(above.Trouble.Faction == FactionId.None ? "" : $",{(int)above.Trouble.Faction}")}:{above.Trouble.Level}:{above.Level}:{above.Company}", above.RegionId) is { } told)
                     Deliver(new[] { told });
         }
         if (read != null && online && arrivals.Untold.Count > 0)
@@ -323,6 +323,7 @@ public class RegionTendingService
                 Beaten = arrivals.Beaten.OrderByDescending(b => b.Value).ThenBy(b => b.Key, StringComparer.Ordinal).Select(b => (b.Key, b.Value)).ToList(),
                 Broken = arrivals.Broken.Select(b => (b.RegionId, (BuildKind)b.Kind)).ToList(),
                 Places = standing.Select(s => (s.Trouble.Kind, s.Trouble.SiteId)).ToList(),
+                Raiders = arrivals.Raiders.Select(f => (FactionId)f).ToList(),
             };
             var where = standing.Select(s => s.Region.RegionId).Concat(arrivals.Broken.Select(b => b.RegionId)).Concat(arrivals.Untold.Select(u => u.RegionId)).First();
             var key = $"trouble:return:{kingdom.ReportedUpTo.Ticks}";
@@ -340,6 +341,7 @@ public class RegionTendingService
                 var (land, trouble) = (moment.Region.Region.RegionId, moment.Trouble);
                 var report = new TroubleReport { Watched = true, Came = 1 };
                 report.Broken.Add((land, moment.Strike.Broke.Kind));
+                if (trouble.Faction != FactionId.None) report.Raiders.Add(trouble.Faction);
                 if (moment.Region.State.Troubles.Contains(trouble))
                 {
                     report.Standing = 1;
@@ -720,9 +722,13 @@ public class RegionTendingService
         public Dictionary<string, int> Beaten { get; set; } = new();
         public List<Breakage> Broken { get; set; } = new();
 
-        public void Tell(string regionId, int troubleId)
+        /// <summary>The factions whose raids are among the untold.</summary>
+        public List<int> Raiders { get; set; } = new();
+
+        public void Tell(string regionId, TroubleStanding trouble)
         {
-            if (!Untold.Any(u => u.RegionId == regionId && u.Id == troubleId)) Untold.Add(new Untold { RegionId = regionId, Id = troubleId });
+            if (!Untold.Any(u => u.RegionId == regionId && u.Id == trouble.Id)) Untold.Add(new Untold { RegionId = regionId, Id = trouble.Id });
+            if (trouble.Faction != FactionId.None && !Raiders.Contains((int)trouble.Faction)) Raiders.Add((int)trouble.Faction);
         }
 
         /// <summary>The report has gone out.</summary>
@@ -733,6 +739,7 @@ public class RegionTendingService
             Gold = Goods = 0;
             Beaten.Clear();
             Broken.Clear();
+            Raiders.Clear();
         }
         public List<long> Recent { get; set; } = new();
         public List<Untold> Untold { get; set; } = new();
