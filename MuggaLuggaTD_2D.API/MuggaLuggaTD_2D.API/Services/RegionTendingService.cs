@@ -470,10 +470,11 @@ public class RegionTendingService
         var state = row == null ? null : ReadState(row.State);
         var trouble = state?.Troubles.FirstOrDefault(t => t.SiteId == siteId && t.SettlesAtUtcTicks <= runStartedAt.Ticks);
         if (row == null || state == null || trouble == null) return null;
-        TroubleRules.Clear(state, trouble.Id, now);
+        var node = WorldRegionBlob.FindRegion(world, regionId);
+        TroubleRules.Clear(state, trouble.Id, now, node == null ? TroubleRules.ClearDrops : StewardBonusRules.UnrestDrop(WorldRegionBlob.ReadRegion(node)));
         row.State = WriteState(state);
         row.NextAt = TroubleRules.NextAt(state, now);
-        if (WorldRegionBlob.FindRegion(world, regionId) is { } node) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
+        if (node != null) WorldRegionBlob.SetTending(node, state.Troubles, state.Unrest);
         return trouble;
     }
 

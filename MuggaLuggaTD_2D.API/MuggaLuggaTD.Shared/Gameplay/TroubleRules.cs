@@ -236,16 +236,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>
-        /// Clears a trouble from a region's state (it was beaten): unrest is anchored first, and drops by <see cref="ClearDrops"/> when it had settled.
+        /// Clears a trouble from a region's state (it was beaten): unrest is anchored first, and drops when it had settled, by
+        /// <paramref name="drop"/> (<see cref="StewardBonusRules.UnrestDrop"/>) or <see cref="ClearDrops"/>.
         /// By <see cref="TroubleStanding.Judged"/>, not the time: one killed at the walls, or on the road as its march ends, never settled.
         /// </summary>
-        public static bool Clear(TendingState state, int troubleId, DateTime at)
+        public static bool Clear(TendingState state, int troubleId, DateTime at, double drop = ClearDrops)
         {
             var trouble = state.Troubles.FirstOrDefault(t => t.Id == troubleId);
             if (trouble == null) return false;
             AnchorAt(state, at);
             // A new anchor, never the old one changed: the map's copy may be that very object.
-            if (trouble.Judged) state.Unrest = new UnrestAnchor { Value = Clamp(state.Unrest.Value - ClearDrops), AtUtcTicks = state.Unrest.AtUtcTicks };
+            if (trouble.Judged) state.Unrest = new UnrestAnchor { Value = Clamp(state.Unrest.Value - drop), AtUtcTicks = state.Unrest.AtUtcTicks };
             state.Troubles.Remove(trouble);
             return true;
         }

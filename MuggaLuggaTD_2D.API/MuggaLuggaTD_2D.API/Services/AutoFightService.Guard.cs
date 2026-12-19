@@ -395,7 +395,7 @@ public partial class AutoFightService
             var land = watch.Tended[regionId];
             var trouble = land.State.Troubles.First(x => x.Id == id);
             if (!SettleFight(party, watch.Day, site, trouble.Level, at, trouble.Kind)) return;
-            TroubleRules.Clear(land.State, id, at);
+            TroubleRules.Clear(land.State, id, at, StewardBonusRules.UnrestDrop(land.Region));
             watch.Result.Beaten.Add((regionId, trouble, party.Name, at));
             return;
         }

@@ -143,6 +143,22 @@ public class StewardBonusTests : IDisposable
     }
 
     [Fact]
+    public void InABasesRealm_AChaplain_CalmsTheLandInstead()
+    {
+        var chaplain = Stewarded("Cleric", 19);
+        (chaplain.RuleSet, chaplain.GuardId) = (WorldRuleSets.Bases, "vanguard");
+        Assert.Equal("Chaplain · trouble cleared calms +50%", StewardBonusRules.DescribeAt(chaplain));
+        Assert.Equal(TroubleRules.ClearDrops * 1.5, StewardBonusRules.UnrestDrop(chaplain), 6);
+        Assert.Equal(TroubleRules.ClearDrops, StewardBonusRules.UnrestDrop(Stewarded("Mage", 19)), 6);
+
+        var at = DateTime.UtcNow;
+        var state = new TendingState { Unrest = new UnrestAnchor { Value = 80, AtUtcTicks = at.Ticks } };
+        state.Troubles.Add(new TroubleStanding { Id = 1, Judged = true });
+        Assert.True(TroubleRules.Clear(state, 1, at, StewardBonusRules.UnrestDrop(chaplain)));
+        Assert.Equal(50, state.Unrest!.Value, 6);
+    }
+
+    [Fact]
     public void ItsLine_SaysWhatItGives()
     {
         Assert.Equal("Warden · hold +15%", StewardBonusRules.DescribeAt(Stewarded("Warrior", 14)));
