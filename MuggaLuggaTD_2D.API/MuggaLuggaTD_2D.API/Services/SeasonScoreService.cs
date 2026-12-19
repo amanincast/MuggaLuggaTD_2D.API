@@ -281,8 +281,7 @@ public class SeasonScoreService
         // The road (long road §7): how far each player has come here this season, and last season for the title.
         var chapters = await RoadRecord.RecordedAsync(_context, gameInstanceId, members);
         int lastSeason = instance.SeasonNumber - 1;
-        // Not read while chapter X does not exist (R7): nobody can hold the title yet.
-        var lastRoad = RoadRules.LastChapter < RoadRules.HeraldChapter ? new Dictionary<string, int?>() : await _context.SeasonResults.AsNoTracking()
+        var lastRoad = await _context.SeasonResults.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == lastSeason && r.RoadChapter != null)
             .GroupBy(r => r.UserId).Select(g => new { g.Key, Chapter = g.Max(r => r.RoadChapter) })
             .ToDictionaryAsync(g => g.Key, g => g.Chapter);
@@ -635,7 +634,7 @@ public class SeasonScoreService
             var walkers = chapters.Keys.ToList();
             var walked = await _context.Users.AsNoTracking().Where(u => walkers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.RoadWalked);
             foreach (var (user, chapter) in chapters)
-                if (chapter > walked.GetValueOrDefault(user)) await RoadRecord.RaiseAsync(_context, user, chapter);
+                if (chapter.Learned > walked.GetValueOrDefault(user)) await RoadRecord.RaiseAsync(_context, user, chapter.Learned);
             // What each player is remembered by is read before a full reset takes it (D13).
             var saves = await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToDictionaryAsync(p => p.UserId);
             // Everyone ranked, factions too: the rank counts them, so "3rd of 3" must as well.
@@ -691,7 +690,7 @@ public class SeasonScoreService
                 result.FullReset = inFull;
                 (result.BestHero, result.BestPiece) = Keepsake(saves.GetValueOrDefault(score.UserId));
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
-                result.RoadChapter = chapters.GetValueOrDefault(score.UserId);
+                result.RoadChapter = chapters.GetValueOrDefault(score.UserId).Finished;
                 (result.RiftbornRoad, result.SovereignFalls) = beyond(score.UserId);
 
                 written.Add(result);

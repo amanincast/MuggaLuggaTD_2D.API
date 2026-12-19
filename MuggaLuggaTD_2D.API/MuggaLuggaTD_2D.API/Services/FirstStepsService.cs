@@ -64,17 +64,17 @@ public class FirstStepsService
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
         int ChaptersBefore, int Walked, int Season, string? Camp, bool Bases)
     {
-        public int Finished => RoadRules.Finished(Path, Road);
+        public int Learned => RoadRules.Learned(Path, Road);
 
         public List<string> FreshPath => GuidedPathRules.Steps.Select(s => s.Key)
             .Where(k => Path.Contains(k) && Row?.DoneSteps.Contains(k) != true).ToList();
         public List<string> FreshRoad => RoadRules.StepsIn(Bases).Select(s => s.Key)
             .Where(k => Road.Contains(k) && Row?.RoadKeys.Contains(k) != true).ToList();
 
-        /// <summary>The chapters to pay. Each in its turn, once every chapter before it is done too.</summary>
+        /// <summary>The chapters to pay. Each in its turn, once every chapter before it is done too (<see cref="RoadRules.Closed"/>).</summary>
         public List<int> Due => GuidedPathRules.RewardedChapters.Where(c => Row?.DoneSteps.Contains(GuidedPathRules.RewardKey(c)) != true)
             .Concat(RoadRules.RewardedChapters.Where(c => Row?.RoadKeys.Contains(RoadRules.RewardKey(c)) != true))
-            .Where(c => c <= Finished).ToList();
+            .Where(c => RoadRules.Closed(c, Path, Road)).ToList();
 
         public bool NamesAnotherTarget => Target != null && Row?.TargetRegionId != Target;
 
@@ -141,7 +141,7 @@ public class FirstStepsService
     }
 
     private bool AnythingNew(Found found) =>
-        found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.CampMoves || found.Finished > found.Walked
+        found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.CampMoves || found.Learned > found.Walked
         || (_wallet != null && found.Due.Count > 0);
 
     private async Task<Found> FindAsync(Guid gameInstanceId, string userId, bool road = true)
@@ -196,7 +196,7 @@ public class FirstStepsService
             _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} chapter={chapter} " +
                                            string.Join(" ", grants.Select(g => $"{g.MaterialName}x{g.Quantity}")));
         }
-        if (found.Finished > found.Walked) await RoadRecord.RaiseAsync(_context, userId, found.Finished);
+        if (found.Learned > found.Walked) await RoadRecord.RaiseAsync(_context, userId, found.Learned);
     }
 
     /// <summary>What a chapter pays: <see cref="GuidedPathRules.RewardedChapters"/>, then <see cref="RoadRules.RewardedChapters"/>.</summary>
@@ -351,9 +351,10 @@ public class FirstStepsService
 
     /// <summary>
     /// Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump). A step of the long
-    /// road takes the whole path with it, the chest opened and its piece not given.
+    /// road takes the whole path with it, the chest opened and its piece not given. <paramref name="passOver"/>: for a step after the
+    /// chapter that may be passed over (<see cref="RoadRules.PassedOver"/>), leaves that one open.
     /// </summary>
-    public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step)
+    public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step, bool passOver = false)
     {
         if (RoadRules.IsStep(step))
         {
@@ -363,7 +364,8 @@ public class FirstStepsService
             var row = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
             row.Done = string.Join(',', row.DoneSteps.Concat(GuidedPathRules.Steps.Select(s => s.Key)).Distinct());
             row.ChestOpenedAt ??= DateTime.UtcNow;
-            var road = steps.TakeWhile(k => k != step).Append(step).ToArray();
+            var road = steps.TakeWhile(k => k != step).Append(step)
+                .Where(k => !passOver || k == step || RoadRules.ChapterOf(k) != RoadRules.PassedOver).ToArray();
             await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
             await _context.SaveChangesAsync();
             return road.Length;

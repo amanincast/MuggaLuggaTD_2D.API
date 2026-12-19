@@ -512,6 +512,8 @@ namespace MuggaLuggaTD.Shared
         // 2.50.0 - The Sovereign Beyond (riftborn-world step 5, next-direction #22): SovereignRules
         //   (its pool, weeks, attempts, what the server believes, what it pays), the long-vigil influence on leg armour,
         //   SeasonDeed.SovereignHurt, LetterKind.SovereignWoke and SovereignFell.
-        public const string Version = "2.50.0";
+        // 2.52.0 - The long road's chapters IX and X (R7, next-direction #30): the player's road in the Riftborn's world, then the Sovereign.
+        //   Chapter VIII may be passed over: RoadRules.Current and Finished go on without it, and Closed says whether a chapter is itself done.
+        public const string Version = "2.52.0";
     }
 }
