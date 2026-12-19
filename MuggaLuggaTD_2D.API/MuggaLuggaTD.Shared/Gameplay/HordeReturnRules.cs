@@ -14,7 +14,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </code>
     /// <list type="bullet">
     /// <item><b>Causes</b> (row P3-1), nothing random: land claimed from the wild with no steward for 12 hours, or land a
-    /// Lesser rift invaded and nobody sealed for 12 hours. Never the seat (P3-2).</item>
+    /// Lesser rift invaded and nobody sealed for 12 hours. Never the seat (P3-2). In a bases realm full unrest in place of the steward, and that at the seat too.</item>
     /// <item><b>A gathering</b> (P3-3): eight hours' warning, a faction's muster. Appointing a steward or sealing the rift
     /// scatters it.</item>
     /// <item><b>The roll</b> (P3-5, P3-10): the region's hold, a patrol's power added, against the horde's strength by
@@ -127,7 +127,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             var busy = new HashSet<string>(regions.Where(IsGathering).Select(r => r.Gathering.UserId ?? r.OwnerUserId), StringComparer.Ordinal);
             var picks = new Dictionary<string, (WorldRegionData Region, HordeCause Cause, DateTime Since)>(StringComparer.Ordinal);
-            var held = regions.Where(r => r != null && !string.IsNullOrEmpty(r.OwnerUserId)).GroupBy(r => r.OwnerUserId, StringComparer.Ordinal)
+            var held = regions.Where(r => r != null && !string.IsNullOrEmpty(r.OwnerUserId) && !HordeRules.IsOverrun(r)).GroupBy(r => r.OwnerUserId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
             foreach (var region in regions.OrderBy(r => r.RegionId, StringComparer.Ordinal))
             {

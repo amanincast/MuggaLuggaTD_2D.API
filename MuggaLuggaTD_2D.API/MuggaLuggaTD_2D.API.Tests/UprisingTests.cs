@@ -104,6 +104,11 @@ public class UprisingTests : IDisposable
         var seat = Land("r0", seat: true, unrest: 100);
         Assert.Empty(ToGather(seat));
         Assert.Equal("r0", ToGather(seat, Land("r2", at: 1)).Single().Region.RegionId);
+        // Land the horde took back is no second region: it has done enough.
+        var fallen = Land("r2", at: 1);
+        fallen.Horde = HordeRules.NewWildHorde(2);
+        Assert.True(HordeRules.IsOverrun(fallen));
+        Assert.Empty(ToGather(seat, fallen));
         Assert.False(HordeReturnRules.CanBeStruck(seat, HordeCause.Invaded));
         // Begun, it goes on, though the second region is lost meanwhile.
         Assert.False(HordeReturnRules.CalledOff(Gathering(seat, T0)));
