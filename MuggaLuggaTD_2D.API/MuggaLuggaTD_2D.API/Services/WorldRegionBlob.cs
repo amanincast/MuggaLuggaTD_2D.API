@@ -30,6 +30,10 @@ public static class WorldRegionBlob
     /// and an older blob's overrides are keyed by site id, so keeping them would attach "this
     /// dungeon is cleared" to whatever site now happens to hold that index. Regenerating loses the
     /// world's progress; carrying it forward would silently corrupt it.</para>
+    ///
+    /// <para>A generator change that moves no site (every site keeps its id and cell) does not bump this; it bumps
+    /// SharedContract.Version alone. Bumping would regenerate every live realm and reset its builds for nothing. Such a
+    /// change must still check what else is numbered from the ground: horde pack ids follow the roads (2.58.0, passes).</para>
     /// </summary>
     public const int CurrentFormatVersion = 4;
 

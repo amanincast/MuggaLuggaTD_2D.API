@@ -533,6 +533,9 @@ namespace MuggaLuggaTD.Shared
         //   from its seed and counted in its hold. There a faction's raid on a player goes as trouble in its colours (TroubleStanding.Faction, From, Share,
         //   RodeOn), and its siege is fought once at the walls (FactionSiegeRules.SiteIdOf, WallsFight) and no longer waits for worn resolve. Every other
         //   realm is unchanged.
-        public const string Version = "2.57.0";
+        // 2.58.0 - No site is walled off: RegionGenerator cuts a pass two cells wide to any site that water and rock shut off from the keep
+        //   (a few home regions in a hundred). Sites never move, so the world format is not bumped; in those regions only, the ground, the roads,
+        //   the horde's packs on them and the walking floor change. Every whole region is unchanged.
+        public const string Version = "2.58.0";
     }
 }

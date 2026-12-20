@@ -44,6 +44,13 @@ namespace MuggaLuggaTD.Shared.World
             var terrain = GenerateTerrain(seed, biome);
             if (RiftbornWorldRules.IsRoadRegion(regionId)) return GenerateRoad(regionId, seed, tier, terrain);
             var sites = PlaceSites(regionId, seed, biome, tier, terrain, ruleSet);
+            // Both rule sets stand on the same ground (a realm can change rules at a season's bell), so the passes are cut to
+            // every site of both: today's first, so the keep the passes start from is the same whichever set is asked for.
+            var today = ruleSet == WorldRuleSets.Today ? sites : PlaceSites(regionId, seed, biome, tier, terrain, WorldRuleSets.Today);
+            var bases = ruleSet == WorldRuleSets.Bases ? sites : PlaceSites(regionId, seed, biome, tier, terrain, WorldRuleSets.Bases);
+            var both = new List<SiteSpec>(today);
+            both.AddRange(bases);
+            ConnectSites(terrain, both);
             return new RegionLayout(Width, Height, terrain, sites, ruleSet);
         }
 
@@ -252,7 +259,7 @@ namespace MuggaLuggaTD.Shared.World
         /// mistake, and a one-cell spit reads as a stray tile. Shaving a spur can expose another, so
         /// this runs to a fixed point, capped so it always terminates.</para>
         /// </summary>
-        private static void Tidy(TerrainClass[] terrain)
+        private static void Tidy(TerrainClass[] terrain, bool fillPinholes = true)
         {
             const int maxPasses = 6;
 
@@ -266,6 +273,8 @@ namespace MuggaLuggaTD.Shared.World
 
                     if (here == TerrainClass.Land)
                     {
+                        if (!fillPinholes) continue;
+
                         // A pinhole: dry ground whose four neighbours are all one feature.
                         var surrounding = SurroundedBy(terrain, cell);
                         if (surrounding != TerrainClass.Land)
@@ -425,6 +434,164 @@ namespace MuggaLuggaTD.Shared.World
             }
 
             return sites;
+        }
+
+        // -----------------------------------------------------------------
+        // Passes: no site walled off
+        // -----------------------------------------------------------------
+
+        /// <summary>What a pass costs to cut through one cell of rock, and of water: rock first, and never far. Changing them moves the passes (a SharedContract bump).</summary>
+        private const int PassRockCost = 3, PassWaterCost = 5;
+
+        /// <summary>
+        /// Cuts a pass to any site that water and rock have shut off from the keep (or, with no keep, the first site).
+        ///
+        /// <para>The terrain grows its patches with no thought for the ground between them, and in a few regions in a
+        /// hundred (Volcanic and Highland most) a ridge or a lake runs edge to edge with sites on both sides. Everything
+        /// that walks treats water and rock as closed: the walk on foot, the roads, the horde's packs on them, the
+        /// server's walking floor. A player could not reach a region's lair (Detriot Wallabies r44, 2026-12-20).</para>
+        ///
+        /// <para>This runs after the sites are placed, so not one moves: their ids, cells and levels, and all that is
+        /// stored against them, stay good. A region that was whole is not touched at all. The pass is two cells wide
+        /// (a path of 2x2 squares), as a one-cell neck can close on foot once the client rounds the land's edges; it is
+        /// the cheapest such path, cutting rock before it fills water. Integer costs and an index tie-break keep it the
+        /// same on both sides.</para>
+        /// </summary>
+        private static void ConnectSites(TerrainClass[] terrain, List<SiteSpec> sites)
+        {
+            if (sites.Count < 2) return;
+
+            var root = sites[0];
+            foreach (var site in sites)
+                if (site.Type == LocationType.Castle) { root = site; break; }
+
+            var area = OpenAreas(terrain);
+            bool cut = false;
+            foreach (var site in sites)
+            {
+                int rootArea = area[At(root.Cell)];
+                int siteArea = area[At(site.Cell)];
+                if (siteArea == rootArea) continue;
+
+                CutPass(terrain, area, rootArea, siteArea);
+                area = OpenAreas(terrain);
+                cut = true;
+            }
+
+            // A pass can leave a spur of rock or a lone cell of water that Tidy would have shaved; on foot a lone rock cell
+            // stands as a little plateau. Shaving only opens ground, so it cannot close the pass or cover a site, and it runs
+            // only where a pass was cut, so a whole region is still not touched.
+            if (cut) Tidy(terrain, fillPinholes: false);
+        }
+
+        private static int At(GridCell cell) => (cell.Y * Width) + cell.X;
+
+        private static bool IsOpen(TerrainClass terrain) => terrain != TerrainClass.Water && terrain != TerrainClass.Mountain;
+
+        /// <summary>Numbers each four-way body of open ground from 1; closed cells are 0.</summary>
+        private static int[] OpenAreas(TerrainClass[] terrain)
+        {
+            var area = new int[terrain.Length];
+            var queue = new Queue<int>();
+            int next = 0;
+            for (int start = 0; start < terrain.Length; start++)
+            {
+                if (area[start] != 0 || !IsOpen(terrain[start])) continue;
+                area[start] = ++next;
+                queue.Enqueue(start);
+                while (queue.Count > 0)
+                {
+                    int cell = queue.Dequeue();
+                    int x = cell % Width, y = cell / Width;
+                    if (x > 0) Spread(cell - 1);
+                    if (x < Width - 1) Spread(cell + 1);
+                    if (y > 0) Spread(cell - Width);
+                    if (y < Height - 1) Spread(cell + Width);
+                }
+
+                void Spread(int cell)
+                {
+                    if (area[cell] != 0 || !IsOpen(terrain[cell])) return;
+                    area[cell] = next;
+                    queue.Enqueue(cell);
+                }
+            }
+            return area;
+        }
+
+        /// <summary>
+        /// The cheapest path of 2x2 squares from a square that touches <paramref name="from"/> to one that
+        /// touches <paramref name="to"/>, every closed cell on it turned to land. A square is named by its lower-left cell.
+        /// </summary>
+        private static void CutPass(TerrainClass[] terrain, int[] area, int from, int to)
+        {
+            const int span = Width - 1, rows = Height - 1;
+            int squares = span * rows;
+
+            int Cell(int square, int corner) =>
+                ((square / span) + (corner >> 1)) * Width + (square % span) + (corner & 1);
+
+            int Cost(int square)
+            {
+                int cost = 0;
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    var here = terrain[Cell(square, corner)];
+                    if (here == TerrainClass.Mountain) cost += PassRockCost;
+                    else if (here == TerrainClass.Water) cost += PassWaterCost;
+                }
+                return cost;
+            }
+
+            bool Touches(int square, int which)
+            {
+                for (int corner = 0; corner < 4; corner++)
+                    if (area[Cell(square, corner)] == which) return true;
+                return false;
+            }
+
+            var distance = new int[squares];
+            var cameFrom = new int[squares];
+            var open = new SortedSet<(int Cost, int Square)>();
+            for (int square = 0; square < squares; square++)
+            {
+                distance[square] = int.MaxValue;
+                cameFrom[square] = -1;
+                if (!Touches(square, from)) continue;
+                distance[square] = Cost(square);
+                open.Add((distance[square], square));
+            }
+
+            int reached = -1;
+            while (open.Count > 0)
+            {
+                var (cost, square) = open.Min;
+                open.Remove(open.Min);
+                if (Touches(square, to)) { reached = square; break; }
+
+                int x = square % span, y = square / span;
+                if (x > 0) Step(square - 1);
+                if (x < span - 1) Step(square + 1);
+                if (y > 0) Step(square - span);
+                if (y < rows - 1) Step(square + span);
+
+                void Step(int next)
+                {
+                    int total = cost + 1 + Cost(next);
+                    if (total >= distance[next]) return;
+                    if (distance[next] != int.MaxValue) open.Remove((distance[next], next));
+                    distance[next] = total;
+                    cameFrom[next] = square;
+                    open.Add((total, next));
+                }
+            }
+
+            for (int square = reached; square >= 0; square = cameFrom[square])
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    int cell = Cell(square, corner);
+                    if (!IsOpen(terrain[cell])) terrain[cell] = TerrainClass.Land;
+                }
         }
 
         // -----------------------------------------------------------------

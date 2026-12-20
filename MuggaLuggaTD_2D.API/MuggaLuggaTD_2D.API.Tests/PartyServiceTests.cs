@@ -1099,11 +1099,13 @@ public class PartyServiceTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    /// <summary>A site in a pocket of water or rock is marched to and from all the same (far-marches, 2026-12-12).</summary>
+    /// <summary>
+    /// Every site of a generated world has an open way from its keep, and the march takes it without fording anything.
+    /// Until shared 2.58.0 a few sites stood in pockets of water or rock; the generator now cuts a pass to them.
+    /// </summary>
     [Fact]
-    public void ASiteRingedByWaterOrRock_IsStillReached_AndLeft()
+    public void EverySite_IsMarchedTo_OverOpenGround()
     {
-        int ringed = 0;
         foreach (var region in WorldMapGenerator.Generate(7919, new List<WorldMapGenerator.PlayerSeat>()))
         {
             var roads = RegionRoadNetwork.For(region, _ => true);
@@ -1112,20 +1114,44 @@ public class PartyServiceTests : IDisposable
             {
                 var open = roads.Search(keep.Cell, c => c == site.Cell,
                     (x, y) => new GridCell(x, y) == site.Cell ? 1f : (float)TravelRules.SecondsFor(roads.Layout, roads, new GridCell(x, y)));
+                Assert.True(open != null, $"{region.RegionId}: {site.SiteId} is walled off");
                 var road = TravelRules.Plan(roads, keep.Cell, site.Cell);
                 Assert.NotNull(road);
-                if (open != null)
-                {
-                    // Never a short cut: with an open way, nothing is forded.
-                    Assert.All(road!.Cells.Skip(1).SkipLast(1), c => Assert.True(TravelRules.SecondsFor(roads.Layout, roads, c) > 0));
-                    continue;
-                }
-                ringed++;
-                Assert.NotNull(TravelRules.Plan(roads, site.Cell, keep.Cell));
-                Assert.InRange(road!.CumulativeSeconds[^1], 1, TravelRules.MaximumJourney.TotalSeconds + 0.01);
+                // Never a short cut: with an open way, nothing is forded.
+                Assert.All(road!.Cells.Skip(1).SkipLast(1), c => Assert.True(TravelRules.SecondsFor(roads.Layout, roads, c) > 0));
             }
         }
-        Assert.True(ringed > 0, "no ringed site in this world to check");
+    }
+
+    /// <summary>
+    /// A site in a pocket of water or rock is marched to and from all the same (far-marches, 2026-12-12). The generator no
+    /// longer makes one, so the pocket is laid by hand: a dungeon inside a ring of rock.
+    /// </summary>
+    [Fact]
+    public void ASiteRingedByWaterOrRock_IsStillReached_AndLeft()
+    {
+        int width = RegionGenerator.Width, height = RegionGenerator.Height;
+        var terrain = new TerrainClass[width * height];
+        var keep = new GridCell(5, 9);
+        var dungeon = new GridCell(25, 9);
+        for (int y = dungeon.Y - 2; y <= dungeon.Y + 2; y++)
+            for (int x = dungeon.X - 2; x <= dungeon.X + 2; x++)
+                if (Math.Max(Math.Abs(x - dungeon.X), Math.Abs(y - dungeon.Y)) == 2)
+                    terrain[(y * width) + x] = (y + x) % 2 == 0 ? TerrainClass.Mountain : TerrainClass.Water;
+        var sites = new List<SiteSpec>
+        {
+            new() { SiteId = "r1:0", Type = LocationType.Castle, Cell = keep },
+            new() { SiteId = "r1:1", Type = LocationType.Dungeon, Cell = dungeon }
+        };
+        var roads = RegionRoadNetwork.Build(new RegionLayout(width, height, terrain, sites), 7919);
+
+        var open = roads.Search(keep, c => c == dungeon,
+            (x, y) => new GridCell(x, y) == dungeon ? 1f : (float)TravelRules.SecondsFor(roads.Layout, roads, new GridCell(x, y)));
+        Assert.Null(open);
+        var road = TravelRules.Plan(roads, keep, dungeon);
+        Assert.NotNull(road);
+        Assert.NotNull(TravelRules.Plan(roads, dungeon, keep));
+        Assert.InRange(road!.CumulativeSeconds[^1], 1, TravelRules.MaximumJourney.TotalSeconds + 0.01);
     }
 
     [Fact]
