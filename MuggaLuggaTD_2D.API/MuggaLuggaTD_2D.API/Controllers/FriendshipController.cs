@@ -17,6 +17,11 @@ public class FriendshipController : ControllerBase
     /// <summary>How long whoever was declined must wait before asking the same player again (co-op: no flood of asks).</summary>
     public static readonly TimeSpan AskAgainAfter = TimeSpan.FromHours(24);
 
+    /// <summary>The most asks one player may have waiting at once.</summary>
+    public const int MostWaiting = 20;
+
+    public const string PendingMessage = "A pending friend request already exists between you and this user.";
+
     private readonly ApplicationDbContext _context;
     private readonly FriendLetters _letters;
     private readonly TimeProvider _clock;
@@ -62,12 +67,15 @@ public class FriendshipController : ControllerBase
             if (existing.Status == FriendshipStatus.Accepted)
                 return BadRequest(new { message = "You are already friends with this user." });
             if (existing.Status == FriendshipStatus.Pending)
-                return BadRequest(new { message = "A pending friend request already exists between you and this user." });
+                return BadRequest(new { message = PendingMessage });
             // Declined: whoever was declined waits a day before asking again (the one who declined may ask at once).
             if (existing.RequesterId == userId && Now - existing.UpdatedAt < AskAgainAfter)
-                return BadRequest(new { message = $"You asked {addressee.DisplayName ?? addressee.UserName} not long ago. Try again tomorrow." });
+                return BadRequest(new { message = PendingMessage });   // the same words as a pending ask: a no is not told
             _context.Friendships.Remove(existing);
         }
+
+        if (await _context.Friendships.CountAsync(f => f.RequesterId == userId && f.Status == FriendshipStatus.Pending) >= MostWaiting)
+            return BadRequest(new { message = $"You have {MostWaiting} asks waiting. Take one back, or wait for answers." });
 
         var requester = await _context.Users.FindAsync(userId);
 

@@ -118,7 +118,7 @@ public class CoopService
         foreach (var other in others.Where(o => !blocked.Contains(o.Id)))
         {
             var tie = ties.FirstOrDefault(f => f.RequesterId == other.Id || f.AddresseeId == other.Id);
-            var (relation, requestId) = RelationOf(tie, userId);
+            var (relation, requestId) = RelationOf(tie, userId, Now);
             string name = other.Name ?? "A player";
             people.Add(relation == CoopRelation.Friend
                 ? new CoopPersonDto(other.Id, name, relation, null, IsOnline(realm, other.Id),
@@ -133,14 +133,17 @@ public class CoopService
 
     private static readonly string[] RelationOrder = { CoopRelation.Friend, CoopRelation.AsksYou, CoopRelation.Asked, CoopRelation.None };
 
-    /// <summary>What one friendship row makes the other player to <paramref name="me"/>. A request of mine they turned down still reads "asked".</summary>
-    public static (string Relation, Guid? RequestId) RelationOf(Friendship? tie, string me) => tie switch
+    /// <summary>
+    /// What one friendship row makes the other player to <paramref name="me"/>. A request of mine they turned down still reads "asked"
+    /// until the day's wait is over (<see cref="Controllers.FriendshipController.AskAgainAfter"/>); then it is "none", and I may ask again.
+    /// </summary>
+    public static (string Relation, Guid? RequestId) RelationOf(Friendship? tie, string me, DateTime now) => tie switch
     {
         null => (CoopRelation.None, null),
         { Status: FriendshipStatus.Accepted } => (CoopRelation.Friend, null),
         { Status: FriendshipStatus.Pending } when tie.AddresseeId == me => (CoopRelation.AsksYou, tie.Id),
         { Status: FriendshipStatus.Pending } => (CoopRelation.Asked, tie.Id),
-        _ when tie.RequesterId == me => (CoopRelation.Asked, null),
+        _ when tie.RequesterId == me && now - tie.UpdatedAt < Controllers.FriendshipController.AskAgainAfter => (CoopRelation.Asked, null),
         _ => (CoopRelation.None, null),
     };
 

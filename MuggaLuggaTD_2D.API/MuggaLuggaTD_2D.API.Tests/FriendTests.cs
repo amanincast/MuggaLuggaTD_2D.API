@@ -153,13 +153,47 @@ public class FriendTests : IDisposable
     public void RelationOf_HidesADecline_FromWhoeverAsked()
     {
         var id = Guid.NewGuid();
-        Friendship Tie(string from, string to, FriendshipStatus status) => new() { Id = id, RequesterId = from, AddresseeId = to, Status = status };
+        var now = _clock.UtcNow;
+        Friendship Tie(string from, string to, FriendshipStatus status, double hoursAgo = 1) =>
+            new() { Id = id, RequesterId = from, AddresseeId = to, Status = status, UpdatedAt = now.AddHours(-hoursAgo) };
 
-        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(null, Ann));
-        Assert.Equal((CoopRelation.Friend, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Accepted), Ann));
-        Assert.Equal((CoopRelation.AsksYou, (Guid?)id), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Pending), Ann));
-        Assert.Equal((CoopRelation.Asked, (Guid?)id), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Pending), Ann));
-        Assert.Equal((CoopRelation.Asked, (Guid?)null), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Declined), Ann));
-        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Declined), Ann));
+        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(null, Ann, now));
+        Assert.Equal((CoopRelation.Friend, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Accepted), Ann, now));
+        Assert.Equal((CoopRelation.AsksYou, (Guid?)id), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Pending), Ann, now));
+        Assert.Equal((CoopRelation.Asked, (Guid?)id), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Pending), Ann, now));
+        Assert.Equal((CoopRelation.Asked, (Guid?)null), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Declined), Ann, now));
+        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Declined, hoursAgo: 25), Ann, now));
+        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Declined), Ann, now));
+    }
+
+    [Fact]
+    public async Task ANo_LooksLikeAWait_AndOutlastsABlock()
+    {
+        await WorldAsync();
+        var request = await AskAsync(Bo, Ann);
+        await As(Ann).DeclineFriendRequest(request);
+        var refused = Assert.IsType<BadRequestObjectResult>((await As(Bo).SendFriendRequest(new SendFriendRequestRequest(Ann))).Result);
+        Assert.Contains(FriendshipController.PendingMessage, refused.Value!.ToString());
+
+        var blocks = new UserBlockController(_db);
+        blocks.ControllerContext = As(Bo).ControllerContext;
+        await blocks.BlockUser(new BlockUserRequest(Ann));
+        await blocks.UnblockUser(Ann);
+        Assert.IsType<BadRequestObjectResult>((await As(Bo).SendFriendRequest(new SendFriendRequestRequest(Ann))).Result);
+    }
+
+    [Fact]
+    public async Task NoMoreThanTwentyAsks_WaitAtOnce()
+    {
+        await WorldAsync();
+        for (int i = 0; i < FriendshipController.MostWaiting; i++)
+        {
+            string id = $"user-x{i}";
+            _db.Users.Add(new ApplicationUser { Id = id, UserName = id });
+            _db.Friendships.Add(new Friendship { RequesterId = Ann, AddresseeId = id, Status = FriendshipStatus.Pending });
+        }
+        await _db.SaveChangesAsync();
+        Assert.IsType<BadRequestObjectResult>((await As(Ann).SendFriendRequest(new SendFriendRequestRequest(Bo))).Result);
+        Assert.Empty(await LettersOf(Bo));
     }
 }
