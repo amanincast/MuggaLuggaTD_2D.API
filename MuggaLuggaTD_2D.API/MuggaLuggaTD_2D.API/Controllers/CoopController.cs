@@ -22,6 +22,10 @@ public class CoopController : ControllerBase
     [HttpGet("friends")]
     public async Task<IActionResult> Friends(Guid gameInstanceId) => Ok(await _coop.FriendsAsync(gameInstanceId, UserId));
 
+    /// <summary>Everyone else in this realm and what they are to the caller: friend, asks you, asked, none.</summary>
+    [HttpGet("people")]
+    public async Task<IActionResult> People(Guid gameInstanceId) => Ok(await _coop.PeopleAsync(gameInstanceId, UserId));
+
     /// <summary>The room the caller is in or invited to, or 204: for a push that was missed.</summary>
     [HttpGet("rooms/mine")]
     public async Task<IActionResult> Mine(Guid gameInstanceId) => await _coop.MineAsync(gameInstanceId, UserId) is { } room ? Ok(room) : NoContent();

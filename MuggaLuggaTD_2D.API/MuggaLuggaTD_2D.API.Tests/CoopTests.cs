@@ -265,6 +265,38 @@ public class CoopTests
     }
 
     [Fact]
+    public async Task People_AreTheRealm_FriendsFirst_AndOnlyFriendsTellWhereTheyAre()
+    {
+        var rig = await Rig.CreateAsync();
+        await using (var db = rig.Db())
+        {
+            db.Friendships.Add(new Friendship { RequesterId = Stranger, AddresseeId = Host, Status = FriendshipStatus.Pending });
+            await db.SaveChangesAsync();
+        }
+        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host));
+        Assert.Equal(new[] { Guest, Stranger }, people.Select(p => p.UserId));
+        Assert.Equal(CoopRelation.Friend, people[0].Relation);
+        Assert.True(people[0].Online);
+        Assert.True(people[0].Unlocked);
+        Assert.Equal(CoopRelation.AsksYou, people[1].Relation);
+        Assert.NotNull(people[1].RequestId);
+        Assert.Null(people[1].Online);                         // a stranger is not told who is here
+        Assert.Null(people[1].Deepest);
+
+        var theirs = await rig.Ask(c => c.PeopleAsync(rig.Realm, Stranger));
+        Assert.Equal(CoopRelation.Asked, theirs.Single(p => p.UserId == Host).Relation);
+        Assert.Equal(CoopRelation.None, theirs.Single(p => p.UserId == Guest).Relation);
+
+        await using (var db = rig.Db())
+        {
+            db.UserBlocks.Add(new UserBlock { BlockerId = Host, BlockedUserId = Stranger });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(new[] { Guest }, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Select(p => p.UserId));
+        Assert.Empty(await rig.Ask(c => c.PeopleAsync(Guid.NewGuid(), Host)));   // not a realm they play in
+    }
+
+    [Fact]
     public async Task ARoom_IsNobodyElses()
     {
         var rig = await Rig.CreateAsync();

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
@@ -13,12 +14,21 @@ namespace MuggaLuggaTD_2D.API.Controllers;
 [Authorize]
 public class FriendshipController : ControllerBase
 {
-    private readonly ApplicationDbContext _context;
+    /// <summary>How long whoever was declined must wait before asking the same player again (co-op: no flood of asks).</summary>
+    public static readonly TimeSpan AskAgainAfter = TimeSpan.FromHours(24);
 
-    public FriendshipController(ApplicationDbContext context)
+    private readonly ApplicationDbContext _context;
+    private readonly FriendLetters _letters;
+    private readonly TimeProvider _clock;
+
+    public FriendshipController(ApplicationDbContext context, FriendLetters letters, TimeProvider clock)
     {
         _context = context;
+        _letters = letters;
+        _clock = clock;
     }
+
+    private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
     [HttpPost("requests")]
     public async Task<ActionResult<FriendRequestResponse>> SendFriendRequest([FromBody] SendFriendRequestRequest request)
@@ -53,7 +63,9 @@ public class FriendshipController : ControllerBase
                 return BadRequest(new { message = "You are already friends with this user." });
             if (existing.Status == FriendshipStatus.Pending)
                 return BadRequest(new { message = "A pending friend request already exists between you and this user." });
-            // If declined, allow re-sending by removing the old record
+            // Declined: whoever was declined waits a day before asking again (the one who declined may ask at once).
+            if (existing.RequesterId == userId && Now - existing.UpdatedAt < AskAgainAfter)
+                return BadRequest(new { message = $"You asked {addressee.DisplayName ?? addressee.UserName} not long ago. Try again tomorrow." });
             _context.Friendships.Remove(existing);
         }
 
@@ -64,12 +76,13 @@ public class FriendshipController : ControllerBase
             RequesterId = userId,
             AddresseeId = request.AddresseeId,
             Status = FriendshipStatus.Pending,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
+            CreatedAt = Now,
+            UpdatedAt = Now
         };
 
         _context.Friendships.Add(friendship);
         await _context.SaveChangesAsync();
+        await _letters.AskedAsync(userId, request.AddresseeId);
 
         return CreatedAtAction(nameof(GetPendingRequests), new FriendRequestResponse(
             friendship.Id,
@@ -153,8 +166,9 @@ public class FriendshipController : ControllerBase
             return BadRequest(new { message = "This friend request is no longer pending." });
 
         friendship.Status = FriendshipStatus.Accepted;
-        friendship.UpdatedAt = DateTime.UtcNow;
+        friendship.UpdatedAt = Now;
         await _context.SaveChangesAsync();
+        await _letters.AcceptedAsync(friendship.Id, friendship.RequesterId, friendship.AddresseeId);
 
         return Ok(new FriendRequestResponse(
             friendship.Id,
@@ -188,7 +202,7 @@ public class FriendshipController : ControllerBase
             return BadRequest(new { message = "This friend request is no longer pending." });
 
         friendship.Status = FriendshipStatus.Declined;
-        friendship.UpdatedAt = DateTime.UtcNow;
+        friendship.UpdatedAt = Now;
         await _context.SaveChangesAsync();
 
         return Ok(new FriendRequestResponse(

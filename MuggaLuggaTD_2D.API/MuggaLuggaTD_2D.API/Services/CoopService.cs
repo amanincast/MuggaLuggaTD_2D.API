@@ -96,6 +96,54 @@ public class CoopService
         return list.OrderByDescending(f => f.Online).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>
+    /// Everyone else who plays in this realm, less anyone blocked either way: friends (online first), then those who ask the
+    /// caller, those the caller asked, the rest; by name. Friendship is how co-op begins, so this is where it is asked for.
+    /// A few queries for the whole realm; only friends are looked up further.
+    /// </summary>
+    public async Task<List<CoopPersonDto>> PeopleAsync(Guid realm, string userId)
+    {
+        if (!_settings.Enabled || !await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId)) return new();
+        var others = await _context.PlayerGameData.AsNoTracking()
+            .Where(p => p.GameInstanceId == realm && p.UserId != userId)
+            .Join(_context.Users, p => p.UserId, u => u.Id, (p, u) => new { u.Id, Name = u.DisplayName ?? u.UserName })
+            .Distinct().ToListAsync();
+        var blocked = (await _context.UserBlocks.AsNoTracking()
+            .Where(b => b.BlockerId == userId || b.BlockedUserId == userId)
+            .Select(b => b.BlockerId == userId ? b.BlockedUserId : b.BlockerId).ToListAsync()).ToHashSet();
+        var ties = await _context.Friendships.AsNoTracking()
+            .Where(f => f.RequesterId == userId || f.AddresseeId == userId).ToListAsync();
+
+        var people = new List<CoopPersonDto>();
+        foreach (var other in others.Where(o => !blocked.Contains(o.Id)))
+        {
+            var tie = ties.FirstOrDefault(f => f.RequesterId == other.Id || f.AddresseeId == other.Id);
+            var (relation, requestId) = RelationOf(tie, userId);
+            string name = other.Name ?? "A player";
+            people.Add(relation == CoopRelation.Friend
+                ? new CoopPersonDto(other.Id, name, relation, null, IsOnline(realm, other.Id),
+                    await DelveService.IsUnlockedAsync(_context, realm, other.Id), await DelveService.DeepestOfAsync(_context, realm, other.Id))
+                : new CoopPersonDto(other.Id, name, relation, requestId, null, null, null));
+        }
+        return people
+            .OrderBy(p => Array.IndexOf(RelationOrder, p.Relation))
+            .ThenByDescending(p => p.Online == true)
+            .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static readonly string[] RelationOrder = { CoopRelation.Friend, CoopRelation.AsksYou, CoopRelation.Asked, CoopRelation.None };
+
+    /// <summary>What one friendship row makes the other player to <paramref name="me"/>. A request of mine they turned down still reads "asked".</summary>
+    public static (string Relation, Guid? RequestId) RelationOf(Friendship? tie, string me) => tie switch
+    {
+        null => (CoopRelation.None, null),
+        { Status: FriendshipStatus.Accepted } => (CoopRelation.Friend, null),
+        { Status: FriendshipStatus.Pending } when tie.AddresseeId == me => (CoopRelation.AsksYou, tie.Id),
+        { Status: FriendshipStatus.Pending } => (CoopRelation.Asked, tie.Id),
+        _ when tie.RequesterId == me => (CoopRelation.Asked, null),
+        _ => (CoopRelation.None, null),
+    };
+
     /// <summary>The caller's room. While it gathers, how far each has reached is read again: a leg won together moves it at the claim.</summary>
     public async Task<CoopRoomDto?> MineAsync(Guid realm, string userId)
     {
