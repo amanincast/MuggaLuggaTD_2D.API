@@ -423,6 +423,52 @@ public class LongRoadTests
     }
 
     [Fact]
+    public async Task TheWallsStep_BringsItsGoods_Once_EvenToWhoeverLeavesAndComesBack()
+    {
+        using var db = TestDb.Create();
+        var realm = await RealmAsync(db, land: ThreeOfBases());
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(0, await HeldAsync(db, "Timber")); // the farm and the mine come first
+
+        await RoadRecord.NoteAsync(db, realm, Player, RoadRules.Found);
+        await db.SaveChangesAsync();
+        for (int read = 0; read < 2; read++)
+            Assert.Equal(RoadRules.Walls, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        Assert.Equal(100, await HeldAsync(db, "Timber"));
+        Assert.Equal(40, await HeldAsync(db, "Stone"));
+
+        await RoadRecord.StripAsync(db, realm, Player);
+        await db.SaveChangesAsync();
+        Assert.Contains(FirstStepsService.WallsGoodsKey, (await RowAsync(db)).RoadKeys);
+    }
+
+    [Fact]
+    public async Task TheWallsGoods_AreNotForWhoeverHasBuiltThem_NorForARealmWithoutBases()
+    {
+        using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: $"{RoadRules.Found},{RoadRules.Walls}", land: ThreeOfBases());
+        await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(0, await HeldAsync(db, "Timber"));
+
+        using var old = TestDb.Create();
+        var land = ThreeOfBases();
+        foreach (var region in land) region.RuleSet = default;
+        realm = await RealmAsync(old, road: RoadRules.Found, land: land);
+        await Steps(old).PathAsync(realm, Player);
+        Assert.Equal(0, await HeldAsync(old, "Timber"));
+    }
+
+    [Fact]
+    public void TheWallsGoods_PayForAGate_SomePalisade_AndATower_WithAFarmRaised()
+    {
+        var bill = new Dictionary<string, int>();
+        foreach (var kind in new[] { BuildKind.Gate, BuildKind.Palisade, BuildKind.Palisade, BuildKind.Palisade, BuildKind.ArcherTower })
+            BuildingRules.Add(bill, BuildingRules.PriceOf(kind, 0));
+        BuildingRules.Add(bill, BuildingRules.CostToRaise(BuildKind.Farm, 2, 0));
+        Assert.All(bill, b => Assert.True(FirstStepsService.WallsGoods.Single(g => g.MaterialName == b.Key).Quantity >= b.Value, $"{b.Key} {b.Value}"));
+    }
+
+    [Fact]
     public async Task AFarmAndAMineOnTheMap_CountInABasesRealmOnly_InOneRegionOrTwo()
     {
         foreach (var (bases, mine) in new[] { (true, true), (true, false), (false, true) })
