@@ -13,16 +13,18 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// </summary>
 public class RegionRuleSetTests
 {
-    /// <summary>FNV-1a over everything a layout says: its ground, then each site's id, kind, cell, tier and level.</summary>
-    private static string Fingerprint(IEnumerable<RegionLayout> layouts)
+    /// <summary>FNV-1a over what layouts say: their ground, and/or each site's id, kind, cell, tier and level.</summary>
+    private static string Fingerprint(IEnumerable<RegionLayout> layouts, bool ground = true, bool sites = true)
     {
         ulong hash = 14695981039346656037UL;
         void Add(string text) { foreach (byte b in Encoding.UTF8.GetBytes(text)) { hash ^= b; hash *= 1099511628211UL; } }
         foreach (var layout in layouts)
         {
-            for (int y = 0; y < layout.Height; y++)
-            for (int x = 0; x < layout.Width; x++) Add(((int)layout.TerrainAt(x, y)).ToString());
-            foreach (var s in layout.Sites) Add($"|{s.SiteId},{(int)s.Type},{s.Cell.X},{s.Cell.Y},{s.Tier},{s.Level}");
+            if (ground)
+                for (int y = 0; y < layout.Height; y++)
+                for (int x = 0; x < layout.Width; x++) Add(((int)layout.TerrainAt(x, y)).ToString());
+            if (sites)
+                foreach (var s in layout.Sites) Add($"|{s.SiteId},{(int)s.Type},{s.Cell.X},{s.Cell.Y},{s.Tier},{s.Level}");
         }
         return hash.ToString("x16");
     }
@@ -36,11 +38,23 @@ public class RegionRuleSetTests
     private static RegionLayout Layout((BiomeType Biome, int Tier, int Seed) s, int ruleSet = WorldRuleSets.Today) =>
         RegionGenerator.Generate("r1", s.Seed, s.Biome, s.Tier, ruleSet);
 
-    /// <summary>Taken from the generator as it stood before rule sets (main 68e4126). If this fails, every live realm's sites moved.</summary>
+    /// <summary>
+    /// If this fails, every live realm's sites moved. Today's sites are as the generator placed them before rule sets
+    /// (main 68e4126, whose ground and sites together hashed 5484b79db8ec95c0); both sets' sites are as before passes
+    /// (shared 2.57.0), which changed only the ground of walled-off regions.
+    /// </summary>
     [Fact]
-    public void Todays_layouts_never_move()
+    public void Sites_never_move()
     {
-        Assert.Equal("5484b79db8ec95c0", Fingerprint(Samples().Select(s => RegionGenerator.Generate("r1", s.Seed, s.Biome, s.Tier))));
+        Assert.Equal("c71efede53c5da0f", Fingerprint(Samples().Select(s => Layout(s)), ground: false));
+        Assert.Equal("8173d9e70d8d10f1", Fingerprint(Samples().Select(s => Layout(s, WorldRuleSets.Bases)), ground: false));
+    }
+
+    /// <summary>The ground as of shared 2.58.0 (passes cut to walled-off sites). A change here changes the land players walk.</summary>
+    [Fact]
+    public void The_ground_is_pinned()
+    {
+        Assert.Equal("61f7ba20c072abd4", Fingerprint(Samples().Select(s => Layout(s)), sites: false));
     }
 
     [Fact]
