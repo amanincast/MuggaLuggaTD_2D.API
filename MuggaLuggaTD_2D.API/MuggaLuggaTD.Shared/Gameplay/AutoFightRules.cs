@@ -84,8 +84,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// its chance, but nothing is ever certain. A loss costs nothing the player holds; the company is
     /// Bloodied instead (<see cref="BloodiedRules"/>).</para>
     ///
-    /// <para><b>It pays a third.</b> Experience, gold and materials come at <see cref="RewardShare"/>
-    /// of a hand-played clear, and gear one rarity down, so playing by hand always stays the better
+    /// <para><b>It pays half the experience and a third of the rest.</b> Experience comes at
+    /// <see cref="ExperienceShare"/> of a hand-played clear, gold and materials at <see cref="RewardShare"/>, and gear one rarity down, so playing by hand always stays the better
     /// use of a player's time. It never pays the realm rewards (<see cref="SiteRotationRules"/>), and
     /// it never starts a lockout.</para>
     ///
