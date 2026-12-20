@@ -536,6 +536,8 @@ namespace MuggaLuggaTD.Shared
         // 2.58.0 - No site is walled off: RegionGenerator cuts a pass two cells wide to any site that water and rock shut off from the keep
         //   (a few home regions in a hundred). Sites never move, so the world format is not bumped; in those regions only, the ground, the roads,
         //   the horde's packs on them and the walking floor change. Every whole region is unchanged.
-        public const string Version = "2.58.0";
+        // 2.59.0 - An auto win (ROAM, PATROL, GUARD's hunting and its trouble, the skirmishes) pays half a hand clear's experience, not a third:
+        //   AutoFightRules.ExperienceShare, ExperienceOf. Gold, items and materials stay at a third (RewardShare).
+        public const string Version = "2.59.0";
     }
 }

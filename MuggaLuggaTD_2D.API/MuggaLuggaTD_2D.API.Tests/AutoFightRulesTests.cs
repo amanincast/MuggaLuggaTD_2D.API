@@ -142,6 +142,16 @@ public class AutoFightRulesTests
     }
 
     [Fact]
+    public void ItsExperienceIsHalf_RoundedByChance_AndTheRestStaysAThird()
+    {
+        Assert.Equal(50, AutoFightRules.ExperienceOf(100, null));
+        Assert.Equal(33, AutoFightRules.Share(100, null));
+        var dice = new Random(7);
+        long total = Enumerable.Range(0, 3000).Sum(_ => AutoFightRules.ExperienceOf(1, dice));
+        Assert.InRange(total, 1400, 1600);
+    }
+
+    [Fact]
     public void ItsGearComesOneRarityDown()
     {
         Assert.Equal(ItemRarityTypes.Magic, AutoFightRules.StepDown(ItemRarityTypes.Rare));

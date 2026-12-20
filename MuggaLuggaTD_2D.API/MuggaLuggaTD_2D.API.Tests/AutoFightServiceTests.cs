@@ -227,6 +227,9 @@ public class AutoFightServiceTests : IDisposable
         Assert.NotEmpty(card.Reports);
         Assert.All(card.Reports, r => Assert.True(r.Experience > 0));
         Assert.All(card.Reports, r => Assert.Equal(new[] { "hero-1", "hero-2", "hero-3" }, r.FighterIds));
+        // Experience is paid at half a hand clear, gold still at a third: the gold is not priced from the larger share.
+        Assert.All(card.Reports, r => Assert.True(r.Gold <= GoldRules.GoldForClear(r.Experience)));
+        Assert.True(card.Reports.Sum(r => r.Gold) < card.Reports.Sum(r => GoldRules.GoldForClear(r.Experience)));
         Assert.True(await _db.PlayerGold.AnyAsync(g => g.GameInstanceId == instance && g.LifetimeFromClears > 0));
 
         // Counted before the heroes are given it, whether or not they ever are.

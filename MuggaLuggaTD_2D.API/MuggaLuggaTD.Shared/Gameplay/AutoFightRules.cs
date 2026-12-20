@@ -84,8 +84,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// its chance, but nothing is ever certain. A loss costs nothing the player holds; the company is
     /// Bloodied instead (<see cref="BloodiedRules"/>).</para>
     ///
-    /// <para><b>It pays a third.</b> Experience, gold and materials come at <see cref="RewardShare"/>
-    /// of a hand-played clear, and gear one rarity down, so playing by hand always stays the better
+    /// <para><b>It pays half the experience and a third of the rest.</b> Experience comes at
+    /// <see cref="ExperienceShare"/> of a hand-played clear, gold and materials at <see cref="RewardShare"/>, and gear one rarity down, so playing by hand always stays the better
     /// use of a player's time. It never pays the realm rewards (<see cref="SiteRotationRules"/>), and
     /// it never starts a lockout.</para>
     ///
@@ -106,8 +106,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
             && status != AutoStatus.OutOfProvisions && status != AutoStatus.NothingToFight
             && status != AutoStatus.RegionLost && status != AutoStatus.NobodyFree;
 
-        /// <summary>The share of a hand-played clear's experience, gold, items and materials an auto win pays.</summary>
+        /// <summary>The share of a hand-played clear's gold, items and materials an auto win pays.</summary>
         public const double RewardShare = 0.33;
+
+        /// <summary>
+        /// The share of a hand-played clear's experience an auto win pays: half, more than the rest (Mike, 2026-12-20: a
+        /// company on GUARD or hunting earned a third, and its heroes looked as if they never levelled).
+        /// </summary>
+        public const double ExperienceShare = 0.5;
 
         /// <summary>How many rarities below a hand drop an auto clear's gear comes.</summary>
         public const int RarityStepsDown = 1;
@@ -237,9 +243,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// A share of a reward, rounded by chance rather than down, so a third of one is sometimes one
         /// and never always nothing.
         /// </summary>
-        public static long Share(long amount, Random random)
+        public static long Share(long amount, Random random) => ShareOf(amount, RewardShare, random);
+
+        /// <summary>An auto win's experience (<see cref="ExperienceShare"/>), rounded by chance as <see cref="Share"/> is.</summary>
+        public static long ExperienceOf(long amount, Random random) => ShareOf(amount, ExperienceShare, random);
+
+        private static long ShareOf(long amount, double share, Random random)
         {
-            double exact = amount * RewardShare;
+            double exact = amount * share;
             long whole = (long)Math.Floor(exact);
             if (random != null && random.NextDouble() < exact - whole) whole++;
             return whole;

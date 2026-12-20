@@ -869,7 +869,8 @@ public partial class AutoFightService
                 SiteSpec.RegionIdOf(site.SiteId) ?? "", at, day.Regions.Values), site.Type);
             var materials = MaterialRewardCalculator.Calculate(siteLevel, site.Tier, _content.RunTuning, _content.Materials, Dice, site: site.Type)
                 .Select(m => (m.MaterialName, (int)AutoFightRules.Share((int)Math.Round(m.Quantity * rats), Dice)));
-            Pay(report, day, AutoFightRules.Share((long)Math.Round(full.Experience * rats), Dice),
+            long clear = (long)Math.Round(full.Experience * rats);
+            Pay(report, day, AutoFightRules.ExperienceOf(clear, Dice), AutoFightRules.Share(clear, Dice),
                 full.Items.Where(_ => Dice.NextDouble() < AutoFightRules.RewardShare).ToList(), materials,
                 boon: day.GoalsReached.Any(r => RealmGoalRules.BoonOn(r, at)));
         }
@@ -907,7 +908,8 @@ public partial class AutoFightService
             Dice, AutoFightRules.RarityStepsDown);
         var materials = MaterialRewardCalculator.Calculate(mobs, AmbushRules.SkirmishTier, _content.RunTuning, _content.Materials, Dice)
             .Select(m => (m.MaterialName, (int)Math.Round(AutoFightRules.Share(AmbushRules.Share(m.Quantity, Dice), Dice) * factor)));
-        Pay(report, day, AutoFightRules.Share((long)Math.Round(full.Experience * AmbushRules.RewardShare * factor), Dice),
+        long clear = (long)Math.Round(full.Experience * AmbushRules.RewardShare * factor);
+        Pay(report, day, AutoFightRules.ExperienceOf(clear, Dice), AutoFightRules.Share(clear, Dice),
             full.Items.Where(_ => Dice.NextDouble() < share).ToList(), materials);
     }
 
@@ -930,13 +932,15 @@ public partial class AutoFightService
         };
     }
 
-    private static void Pay(AutoFightReport report, Day day, long experience, List<ItemSaveData> items,
+    /// <param name="goldOf">The experience the gold is priced from: the third the rest is paid at, not the experience's
+    /// larger share (<see cref="AutoFightRules.ExperienceShare"/>), so raising that raised no gold.</param>
+    private static void Pay(AutoFightReport report, Day day, long experience, long goldOf, List<ItemSaveData> items,
         IEnumerable<(string Name, int Quantity)> materials, bool boon = false)
     {
         if (!day.Paid(report.At)) return;
         var won = materials.Where(m => m.Quantity > 0).ToList();
         report.Experience = experience;
-        report.Gold = GoldRules.GoldForClear(experience);
+        report.Gold = GoldRules.GoldForClear(goldOf);
         // The realm's boon on a site won after the day's goal was reached (Active Content B, phase 3).
         if (boon) report.Gold = RealmGoalRules.WithBoon(report.Gold);
         report.ItemsJson = JsonSerializer.Serialize(items);
