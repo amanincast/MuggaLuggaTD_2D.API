@@ -1579,7 +1579,7 @@
         },
         {
           "Name": "Sweeping Blow",
-          "Description": "Cleaving Blow strikes an additional enemy.",
+          "Description": "Cleaving Blow sweeps 20 degrees wider.",
           "Modifiers": [
             {
               "UpgradeModifierType": 4,
@@ -1627,7 +1627,7 @@
         },
         {
           "Name": "Increased Range",
-          "Description": "Increase the range of Ground Slam by 10%.",
+          "Description": "Ground Slam can land 10% further out.",
           "Modifiers": [
             {
               "UpgradeModifierType": 1,
@@ -1660,7 +1660,7 @@
         },
         {
           "Name": "Aftershock",
-          "Description": "Ground Slam erupts at an additional enemy.",
+          "Description": "Ground Slam breaks the ground in one more ring, further out.",
           "Modifiers": [
             {
               "UpgradeModifierType": 4,
