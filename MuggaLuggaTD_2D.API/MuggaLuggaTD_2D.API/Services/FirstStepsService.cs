@@ -81,6 +81,10 @@ public class FirstStepsService
         /// <summary>The Warlord of the Marches is all that is left of his chapter, so he is camped on the player's land.</summary>
         public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Marches;
         public bool CampMoves => MarchesDue && Row?.MarchesRegionId != Camp;
+
+        /// <summary>The wall and tower are the player's current step, and the goods for them (<see cref="WallsGoods"/>) not yet given.</summary>
+        public bool WallsGoodsDue => Bases && GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Walls
+                                     && Row?.RoadKeys.Contains(WallsGoodsKey) != true;
     }
 
     /// <summary>
@@ -142,7 +146,7 @@ public class FirstStepsService
 
     private bool AnythingNew(Found found) =>
         found.FreshPath.Count > 0 || found.FreshRoad.Count > 0 || found.NamesAnotherTarget || found.CampMoves || found.Learned > found.Walked
-        || (_wallet != null && found.Due.Count > 0);
+        || (_wallet != null && (found.Due.Count > 0 || found.WallsGoodsDue));
 
     private async Task<Found> FindAsync(Guid gameInstanceId, string userId, bool road = true)
     {
@@ -177,7 +181,9 @@ public class FirstStepsService
     {
         var due = _wallet == null ? new List<int>() : found.Due;
         var path = found.FreshPath.Concat(due.Where(GuidedPathRules.RewardedChapters.Contains).Select(GuidedPathRules.RewardKey)).ToList();
-        var road = found.FreshRoad.Concat(due.Where(RoadRules.RewardedChapters.Contains).Select(RoadRules.RewardKey)).ToArray();
+        bool wallsGoods = _wallet != null && found.WallsGoodsDue;
+        var road = found.FreshRoad.Concat(due.Where(RoadRules.RewardedChapters.Contains).Select(RoadRules.RewardKey))
+            .Concat(wallsGoods ? new[] { WallsGoodsKey } : Array.Empty<string>()).ToArray();
 
         var row = await RoadRecord.RowAsync(_context, gameInstanceId, userId);
         row.Done = string.Join(',', row.DoneSteps.Concat(path).Distinct());
@@ -196,8 +202,31 @@ public class FirstStepsService
             _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} chapter={chapter} " +
                                            string.Join(" ", grants.Select(g => $"{g.MaterialName}x{g.Quantity}")));
         }
+        if (wallsGoods)
+        {
+            await _wallet!.GrantAsync(gameInstanceId, userId, WallsGoods, "long road walls goods");
+            _sessionLog.Log("PATH-REWARD", $"user={userId} realm={gameInstanceId} step={RoadRules.Walls} " +
+                                           string.Join(" ", WallsGoods.Select(g => $"{g.MaterialName}x{g.Quantity}")));
+        }
         if (found.Learned > found.Walked) await RoadRecord.RaiseAsync(_context, userId, found.Learned);
     }
+
+    /// <summary>
+    /// The key written once <see cref="WallsGoods"/> are given. A reward key (<see cref="RoadRules.IsRewardKey"/>), so it outlives
+    /// leaving the realm and nobody is given them twice in a season.
+    /// </summary>
+    public const string WallsGoodsKey = "r-reward-walls";
+
+    /// <summary>
+    /// The goods for chapter V's wall and tower, given once as the step comes up (Mike, 2026-12-19). The step before it asks for a
+    /// farm and a mine, which fill a first Keep's works and bring in neither timber nor stone. Enough for a gate, some palisade and
+    /// an archer tower, with a farm raised once on the way.
+    /// </summary>
+    public static List<MaterialGrant> WallsGoods => new()
+    {
+        new MaterialGrant { MaterialName = ResourceNodeRules.Timber, Quantity = 100 },
+        new MaterialGrant { MaterialName = ResourceNodeRules.Stone, Quantity = 40 },
+    };
 
     /// <summary>What a chapter pays: <see cref="GuidedPathRules.RewardedChapters"/>, then <see cref="RoadRules.RewardedChapters"/>.</summary>
     public static List<MaterialGrant> ChapterReward(int chapter, Guid gameInstanceId, string userId) => chapter switch
