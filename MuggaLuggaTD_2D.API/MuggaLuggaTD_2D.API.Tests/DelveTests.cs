@@ -332,6 +332,31 @@ public class DelveTests : IDisposable
     }
 
     [Fact]
+    public void APay_ClimbsFromAThirdAtLegOne_ToAllOfItAtForty()
+    {
+        Assert.Equal(0.35, DelveRules.PayShare(1), 6);
+        Assert.Equal(0.35, DelveRules.PayShare(0), 6);
+        Assert.Equal(1.0, DelveRules.PayShare(DelveRules.FullPayDepth), 6);
+        Assert.Equal(1.0, DelveRules.PayShare(120), 6);
+        Assert.InRange(DelveRules.PayShare(20), 0.66, 0.68);
+        for (int d = 1; d < DelveRules.FullPayDepth; d++) Assert.True(DelveRules.PayShare(d + 1) > DelveRules.PayShare(d));
+    }
+
+    [Fact]
+    public async Task LegOne_PaysItsShareOfARunAtItsLevel_InExperienceGoldAndGear()
+    {
+        var (instance, company) = await SeedAsync();
+        var full = RunRewardCalculator.Calculate(DelveRules.Level(1), DelveRules.Tier(1), _content.RunTuning, null, null,
+            site: DelveRules.SiteType);
+
+        var (_, runId, _) = await BeginAsync(instance, company, 1);
+        var won = await WinAsync(instance, runId);
+
+        Assert.Equal((long)Math.Round(full.Experience * DelveRules.PayShare(1)), won.Experience);
+        Assert.Equal(GoldRules.GoldForClear(won.Experience), won.Gold);
+    }
+
+    [Fact]
     public async Task AWin_ReachesTheCheckpoint_AndPays_AndOnlyANewDepthCountsAsNew()
     {
         var (instance, company) = await SeedAsync();

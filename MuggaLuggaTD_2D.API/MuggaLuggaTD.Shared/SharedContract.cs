@@ -538,6 +538,8 @@ namespace MuggaLuggaTD.Shared
         //   the horde's packs on them and the walking floor change. Every whole region is unchanged.
         // 2.59.0 - An auto win (ROAM, PATROL, GUARD's hunting and its trouble, the skirmishes) pays half a hand clear's experience, not a third:
         //   AutoFightRules.ExperienceShare, ExperienceOf. Gold, items and materials stay at a third (RewardShare).
-        public const string Version = "2.59.0";
+        // 2.60.0 - A delve leg pays DelveRules.PayShare of a run at its level and tier: 35% at leg 1, all of it from depth 40
+        //   (experience, gold, the planned pieces and materials kept). Glimmer, Geodes and influenced pieces uncut.
+        public const string Version = "2.60.0";
     }
 }
