@@ -546,6 +546,8 @@ namespace MuggaLuggaTD.Shared
         //   (FortifyRules.CostFor(region, ...), BasesShare); a base siege's goods go by tier and Keep (BaseSiegeRules.Supplies, no Hides),
         //   not strength; chapter V's step wants a farm and a timber stand (RoadRules.SecondWork; a mine still counts). The house sells
         //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
-        public const string Version = "2.63.0";
+        // 2.65.0 - A base siege takes no Grain (guards eat it hunting): BaseSiegeRules.Supplies is Timber 40, Ore 30, Stone 20 per tier, and
+        //   GoodsFor's floor is what the holder gets back for the loss (1x BuildingRules.OwedForLoss), not twice it.
+        public const string Version = "2.65.0";
     }
 }
