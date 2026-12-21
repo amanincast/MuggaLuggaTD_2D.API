@@ -347,7 +347,7 @@ public class PveController : ControllerBase
         return Ok(response);
     }
 
-    /// <summary>The player gave a run up: it closes, and its fighters are Bloodied.</summary>
+    /// <summary>The player gave a run up: it closes. Nobody is Bloodied (Mike, 2026-12-21).</summary>
     [HttpPost("abandon")]
     public async Task<ActionResult<PveAbandonResponse>> Abandon(Guid gameInstanceId, [FromBody] PveAbandonRequest request)
     {

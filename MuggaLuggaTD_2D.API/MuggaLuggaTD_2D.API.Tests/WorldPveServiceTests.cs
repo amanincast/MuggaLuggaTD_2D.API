@@ -284,13 +284,13 @@ public class WorldPveServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GivingUpARunClosesIt_AndBloodiesWhoeverWentIn()
+    public async Task GivingUpARunClosesIt_AndBloodiesNobody()
     {
         var region = TestWorld.Region();
         var instanceId = await SeedWorldAsync(region);
         var (_, runId) = await Service.BeginAsync(instanceId, TestIds.Player, await HereAsync(instanceId, TestWorld.DungeonIn(region)));
 
-        // Heroes below level 5 are never Bloodied (BloodiedRules): this one is seasoned.
+        // A seasoned hero, who could be Bloodied (BloodiedRules): giving up Bloodies nobody (Mike, 2026-12-21).
         var row = await _db.PlayerGameData.SingleAsync(p => p.GameInstanceId == instanceId && p.UserId == TestIds.Player);
         row.GameData = TestSave.ToJson(TestSave.Roster(TestSave.Character(Hero, 10)));
         await _db.SaveChangesAsync();
@@ -298,7 +298,7 @@ public class WorldPveServiceTests : IDisposable
         var (outcome, response) = await Service.AbandonAsync(instanceId, TestIds.Player, new PveAbandonRequest(runId, Contract));
 
         Assert.True(outcome.Succeeded, outcome.Message);
-        Assert.Equal(Hero, Assert.Single(response!.Bloodied).CharacterId);
+        Assert.Empty(response!.Bloodied);
         Assert.NotNull((await _db.PveRuns.SingleAsync()).ClaimedAt);
 
         // Given up is settled: it can be neither claimed nor given up again.

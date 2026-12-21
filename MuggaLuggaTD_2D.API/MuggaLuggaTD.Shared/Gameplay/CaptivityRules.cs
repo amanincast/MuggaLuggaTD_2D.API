@@ -20,8 +20,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// season, the second is the best story the system has, and the third is for the player who needs
     /// the army back for a counterattack and would rather pay than wait.</para>
     ///
-    /// <para>Two hours, the same as <see cref="SiteRotationRules"/>' window for a site's realm rewards. It was eight,
-    /// matching the old muster; the evening pace (Mike, 2026-10-15) shortened all three together.</para>
+    /// <para>Thirty minutes (Mike, 2026-12-21: being held stops people playing). It was eight, matching the old muster, then
+    /// two with the evening pace (Mike, 2026-10-15), the same as <see cref="SiteRotationRules"/>' window; it no longer
+    /// matches that window. A lost run takes nobody at all now (the client's <c>DefeatConsequenceService.CaptureOnLoss</c>),
+    /// so this is a won siege's prisoners only.</para>
     ///
     /// <para><b>Nothing ticks.</b> Captivity is a stamp plus a rule, read on the spot, exactly like a
     /// cleared site's recovery. A stamp of zero reads as <i>returned</i> rather than as <i>captured at
@@ -31,7 +33,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     public static class CaptivityRules
     {
         /// <summary>How long a captured character is held before walking home on their own.</summary>
-        public const double PrisonerReturnHours = 2.0;
+        public const double PrisonerReturnHours = 0.5;
 
         /// <summary>
         /// Gold to ransom one prisoner back immediately.

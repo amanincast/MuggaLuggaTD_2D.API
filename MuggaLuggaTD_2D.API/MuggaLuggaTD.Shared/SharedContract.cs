@@ -546,6 +546,8 @@ namespace MuggaLuggaTD.Shared
         //   (FortifyRules.CostFor(region, ...), BasesShare); a base siege's goods go by tier and Keep (BaseSiegeRules.Supplies, no Hides),
         //   not strength; chapter V's step wants a farm and a timber stand (RoadRules.SecondWork; a mine still counts). The house sells
         //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
-        public const string Version = "2.63.0";
+        // 2.66.0 - A won siege's prisoners walk home after 30 minutes, not 2 hours (CaptivityRules.PrisonerReturnHours). (A lost run
+        //   takes nobody any more; that is the client's.)
+        public const string Version = "2.66.0";
     }
 }
