@@ -112,25 +112,26 @@ public class BaseSiegeRulesTests
     [Fact]
     public void ASimpleBase_CostsJustItsTiersSupplies()
     {
-        // A farm, a timber stand, a gate, eight palisades and an archer tower: 118 timber, 50 stone and 10 ore paid, a quarter of it
-        // given back for the loss. All of it is under a tier-1 bill, so the first siege is met around hour six (Mike, 2026-12-21).
-        var paid = new List<BuiltPiece>
-        {
-            Paid(1, BuildKind.Farm, (ResourceNodeRules.Timber, 30), (ResourceNodeRules.Stone, 10)),
-            Paid(2, BuildKind.TimberStand, (ResourceNodeRules.Stone, 20), (ResourceNodeRules.Ore, 10)),
-            Paid(3, BuildKind.Gate, (ResourceNodeRules.Timber, 16)),
-            Paid(4, BuildKind.ArcherTower, (ResourceNodeRules.Timber, 40), (ResourceNodeRules.Stone, 20))
-        };
-        paid.AddRange(Enumerable.Range(5, 8).Select(i => Piece(i, BuildKind.Palisade, timber: 4)));
+        // A farm, a timber stand, a gate, eight palisades and an archer tower, each paid at its price: a quarter of it is given back for
+        // the loss, all under a tier-1 bill, so the first siege is met around hour six (Mike, 2026-12-21).
+        var kinds = new[] { BuildKind.Farm, BuildKind.TimberStand, BuildKind.Gate, BuildKind.ArcherTower }
+            .Concat(Enumerable.Repeat(BuildKind.Palisade, 8)).ToList();
+        var paid = kinds.Select((kind, i) => Paid(i + 1, kind)).ToList();
         var land = Land(Holder, "r1", 1, 0, tier: 1);
-        Assert.Equal(BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>()), BaseSiegeRules.GoodsFor(land, paid));
+        var bill = BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>());
+        // Standing or not, every paid piece counts toward what the holder gets back.
+        foreach (var (good, owed) in BuildingRules.OwedForLoss(paid))
+            Assert.True(owed <= bill[good], $"{good}: {owed} owed against a bill of {bill[good]}");
+        Assert.Equal(bill, BaseSiegeRules.GoodsFor(land, paid));
     }
 
-    private static BuiltPiece Paid(int id, BuildKind kind, params (string Good, int Quantity)[] paid) => new()
+    /// <summary>A piece paid at its price.</summary>
+    private static BuiltPiece Paid(int id, BuildKind kind)
     {
-        Id = id, Kind = kind, Level = 1, PlacedAtUtcTicks = T0.AddDays(-9).Ticks,
-        Paid = paid.ToDictionary(p => p.Good, p => p.Quantity)
-    };
+        var piece = Piece(id, kind);
+        piece.Paid = BuildingRules.Of(kind)!.Price.ToDictionary(p => p.Good, p => p.Quantity);
+        return piece;
+    }
 
     [Fact]
     public void ASiegesSupplies_GrowWithTheTierAndTheKeep_NotTheGuard()
