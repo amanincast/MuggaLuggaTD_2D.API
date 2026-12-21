@@ -989,10 +989,12 @@
     },
     {
       "AbilityName": "Magic Missile",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Magic_Missile_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_Small_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Magic_Missile_2",
       "AbilityLinkName": "Magic_Missile_1",
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 5
@@ -1658,10 +1660,12 @@
     {
       "AbilityName": "Smite",
       "Description": "A bolt of light at the nearest foe that also mends the most wounded ally a little.",
-      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Magic_Missile_1",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_Small_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Smite_1",
       "AbilityLinkName": "Smite_1",
+      "MovementType": 0,
       "AnimationState": {
-        "ActivationFrameCount": 5
+        "ActivationFrameCount": 1
       },
       "ActivationCooldown": {
         "BaseValue": 3
