@@ -83,6 +83,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return FirstLegPayShare + (1.0 - FirstLegPayShare) * (d - 1) / (FullPayDepth - 1);
         }
 
+        /// <summary>A leg's experience: <see cref="PayShare"/> of <paramref name="fullExperience"/>, a run at its level and tier.
+        /// The claim and the pay shown before the fight both ask this, so they never disagree; gold follows from it.</summary>
+        public static long PaidExperience(long fullExperience, int depth) => (long)Math.Round(fullExperience * PayShare(depth));
+
         /// <summary>
         /// The depths at which the delve's pieces reach each lowest gear tier (riftborn-world §8, D14: the same difficulty pays the
         /// same gear tier in both worlds). Tier 1 up to depth 34, as before.

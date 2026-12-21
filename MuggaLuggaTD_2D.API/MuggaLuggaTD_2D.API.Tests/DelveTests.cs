@@ -352,8 +352,46 @@ public class DelveTests : IDisposable
         var (_, runId, _) = await BeginAsync(instance, company, 1);
         var won = await WinAsync(instance, runId);
 
-        Assert.Equal((long)Math.Round(full.Experience * DelveRules.PayShare(1)), won.Experience);
+        Assert.Equal(DelveRules.PaidExperience(full.Experience, 1), won.Experience);
+        Assert.Equal((long)Math.Round(full.Experience * 0.35), won.Experience);
         Assert.Equal(GoldRules.GoldForClear(won.Experience), won.Gold);
+    }
+
+    [Fact]
+    public async Task ThePayShownBeforeALeg_IsWhatItsClaimPays()
+    {
+        var (instance, company) = await SeedAsync();
+        var (_, runId, encounter) = await BeginAsync(instance, company, 1);
+        var shown = await Pve.PayOfAsync(instance, DelveRules.SiteId(1), null, null, null, null, encounter);
+        var won = await WinAsync(instance, runId);
+
+        Assert.NotNull(shown);
+        Assert.Equal(shown!.Experience, won.Experience);
+        Assert.Equal(shown.Gold, won.Gold);
+    }
+
+    [Fact]
+    public async Task LegOne_KeepsAboutItsShareOfTheGear_AndEveryGeode()
+    {
+        var (instance, company) = await SeedAsync(glimmer: 200);
+        int legs = 60, kept = 0;
+        var geodes = GemRules.Drops(1, 100).Select(d => d.Material).ToHashSet();
+        for (int i = 0; i < legs; i++)
+        {
+            var (began, runId, _) = await BeginAsync(instance, company, 1);
+            Assert.True(began.Succeeded, began.Message);
+            var json = (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == runId)).DropsJson;
+            var plan = System.Text.Json.JsonSerializer.Deserialize<List<RunDrop>>(json!,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            kept += plan.Count(d => d.Item != null);
+            Assert.Superset(geodes, plan.Where(d => d.Material != null).Select(d => d.Material).ToHashSet());
+        }
+
+        var dice = new Random(11);
+        double whole = Enumerable.Range(0, 400).Average(_ => RunDropPlan.Roll(DelveRules.Level(1), DelveRules.Tier(1), _content.RunTuning,
+            _content.DroppableItems, null, dice, DelveRules.SiteType).Count(d => d.Item != null));
+        double share = kept / (double)legs / whole;
+        Assert.InRange(share, 0.22, 0.48);
     }
 
     [Fact]

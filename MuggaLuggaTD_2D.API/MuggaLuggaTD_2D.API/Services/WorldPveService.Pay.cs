@@ -61,7 +61,7 @@ public partial class WorldPveService
         if (delve != null)
         {
             var r = Price(delve.Level, delve.Tier, DelveRules.SiteType);
-            long xp = (long)Math.Round(r.Experience * DelveRules.PayShare(delve.Depth));
+            long xp = DelveRules.PaidExperience(r.Experience, delve.Depth);
             return new PvePayDto(xp, GoldRules.GoldForClear(xp), RunRewardCalculator.PlannedEnemies(delve.Tier, tuning, DelveRules.SiteType));
         }
         if (marches != null)

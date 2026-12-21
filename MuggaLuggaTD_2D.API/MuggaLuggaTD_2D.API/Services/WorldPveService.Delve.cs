@@ -174,7 +174,7 @@ public partial class WorldPveService
 
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
             null, Random.Shared, site: DelveRules.SiteType);
-        rewards.Experience = (long)Math.Round(rewards.Experience * DelveRules.PayShare(depth));
+        rewards.Experience = DelveRules.PaidExperience(rewards.Experience, depth);
         rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
         if (run.CoopFightId != null) rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
