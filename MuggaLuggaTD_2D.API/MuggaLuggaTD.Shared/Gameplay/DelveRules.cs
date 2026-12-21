@@ -64,6 +64,29 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static int Level(int depth) => 10 + Math.Max(1, depth) / 2;
 
+        /// <summary>The share of a run at its level and tier that leg 1 pays (<see cref="PayShare"/>).</summary>
+        public const double FirstLegPayShare = 0.35;
+
+        /// <summary>The depth from which a leg pays in full: the party cap's even fight (<see cref="Level"/> 30).</summary>
+        public const int FullPayDepth = 40;
+
+        /// <summary>
+        /// The share of a run at its level and tier that leg <paramref name="depth"/> pays: its experience, gold, and the chance
+        /// each planned piece and material is kept. 35% at leg 1, climbing evenly to all of it at <see cref="FullPayDepth"/>.
+        /// Mike, 2026-12-20: the first co-op leg paid about two regions' experience and some 17 pieces with a Legendary each,
+        /// because the curve starts at level 10 for a long cave. Glimmer, Geodes and a boss's influenced piece are not cut.
+        /// </summary>
+        public static double PayShare(int depth)
+        {
+            if (depth >= FullPayDepth) return 1.0;
+            int d = Math.Max(1, depth);
+            return FirstLegPayShare + (1.0 - FirstLegPayShare) * (d - 1) / (FullPayDepth - 1);
+        }
+
+        /// <summary>A leg's experience: <see cref="PayShare"/> of <paramref name="fullExperience"/>, a run at its level and tier.
+        /// The claim and the pay shown before the fight both ask this, so they never disagree; gold follows from it.</summary>
+        public static long PaidExperience(long fullExperience, int depth) => (long)Math.Round(fullExperience * PayShare(depth));
+
         /// <summary>
         /// The depths at which the delve's pieces reach each lowest gear tier (riftborn-world §8, D14: the same difficulty pays the
         /// same gear tier in both worlds). Tier 1 up to depth 34, as before.

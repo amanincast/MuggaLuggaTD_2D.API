@@ -124,7 +124,10 @@ public partial class WorldPveService
             GlimmerPaid = coopFight == null ? null : GlimmerRules.Cost(depth)
         };
         // Deep legs pay better gear: each piece's lowest tier climbs with depth (riftborn-world §8, D14).
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r));
+        // Kept at the leg's share (DelveRules.PayShare): a shallow leg is a long cave at level 10 and paid far too well.
+        var plan = RunDropPlan.Kept(
+            PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r)),
+            DelveRules.PayShare(depth), Random.Shared);
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
         // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
         // itself: leg 10 burns 1 and its boss gave 2 (Mike, 2026-12-10).
@@ -171,6 +174,8 @@ public partial class WorldPveService
 
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
             null, Random.Shared, site: DelveRules.SiteType);
+        rewards.Experience = DelveRules.PaidExperience(rewards.Experience, depth);
+        rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
         if (run.CoopFightId != null) rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType),

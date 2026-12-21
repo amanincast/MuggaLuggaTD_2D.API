@@ -332,6 +332,69 @@ public class DelveTests : IDisposable
     }
 
     [Fact]
+    public void APay_ClimbsFromAThirdAtLegOne_ToAllOfItAtForty()
+    {
+        Assert.Equal(0.35, DelveRules.PayShare(1), 6);
+        Assert.Equal(0.35, DelveRules.PayShare(0), 6);
+        Assert.Equal(1.0, DelveRules.PayShare(DelveRules.FullPayDepth), 6);
+        Assert.Equal(1.0, DelveRules.PayShare(120), 6);
+        Assert.InRange(DelveRules.PayShare(20), 0.66, 0.68);
+        for (int d = 1; d < DelveRules.FullPayDepth; d++) Assert.True(DelveRules.PayShare(d + 1) > DelveRules.PayShare(d));
+    }
+
+    [Fact]
+    public async Task LegOne_PaysItsShareOfARunAtItsLevel_InExperienceGoldAndGear()
+    {
+        var (instance, company) = await SeedAsync();
+        var full = RunRewardCalculator.Calculate(DelveRules.Level(1), DelveRules.Tier(1), _content.RunTuning, null, null,
+            site: DelveRules.SiteType);
+
+        var (_, runId, _) = await BeginAsync(instance, company, 1);
+        var won = await WinAsync(instance, runId);
+
+        Assert.Equal(DelveRules.PaidExperience(full.Experience, 1), won.Experience);
+        Assert.Equal((long)Math.Round(full.Experience * 0.35), won.Experience);
+        Assert.Equal(GoldRules.GoldForClear(won.Experience), won.Gold);
+    }
+
+    [Fact]
+    public async Task ThePayShownBeforeALeg_IsWhatItsClaimPays()
+    {
+        var (instance, company) = await SeedAsync();
+        var (_, runId, encounter) = await BeginAsync(instance, company, 1);
+        var shown = await Pve.PayOfAsync(instance, DelveRules.SiteId(1), null, null, null, null, encounter);
+        var won = await WinAsync(instance, runId);
+
+        Assert.NotNull(shown);
+        Assert.Equal(shown!.Experience, won.Experience);
+        Assert.Equal(shown.Gold, won.Gold);
+    }
+
+    [Fact]
+    public async Task LegOne_KeepsAboutItsShareOfTheGear_AndEveryGeode()
+    {
+        var (instance, company) = await SeedAsync(glimmer: 200);
+        int legs = 60, kept = 0;
+        var geodes = GemRules.Drops(1, 100).Select(d => d.Material).ToHashSet();
+        for (int i = 0; i < legs; i++)
+        {
+            var (began, runId, _) = await BeginAsync(instance, company, 1);
+            Assert.True(began.Succeeded, began.Message);
+            var json = (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == runId)).DropsJson;
+            var plan = System.Text.Json.JsonSerializer.Deserialize<List<RunDrop>>(json!,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+            kept += plan.Count(d => d.Item != null);
+            Assert.Superset(geodes, plan.Where(d => d.Material != null).Select(d => d.Material).ToHashSet());
+        }
+
+        var dice = new Random(11);
+        double whole = Enumerable.Range(0, 400).Average(_ => RunDropPlan.Roll(DelveRules.Level(1), DelveRules.Tier(1), _content.RunTuning,
+            _content.DroppableItems, null, dice, DelveRules.SiteType).Count(d => d.Item != null));
+        double share = kept / (double)legs / whole;
+        Assert.InRange(share, 0.22, 0.48);
+    }
+
+    [Fact]
     public async Task AWin_ReachesTheCheckpoint_AndPays_AndOnlyANewDepthCountsAsNew()
     {
         var (instance, company) = await SeedAsync();
