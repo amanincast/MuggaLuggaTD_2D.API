@@ -67,7 +67,7 @@ public class WorksTests : IDisposable
         return outcome.Response!;
     }
 
-    /// <summary>A player under the gifts from before 2.64.0 (FirstStepsRules.IsLegacy): founding pays, but for the capital's first work.</summary>
+    /// <summary>A player under the gifts from before 2.68.0 (FirstStepsRules.IsLegacy): founding pays, but for the capital's first work.</summary>
     private async Task OldGiftsAsync(params string[] marks)
     {
         _db.FirstStepsProgress.Add(new FirstStepsProgress
@@ -191,7 +191,7 @@ public class WorksTests : IDisposable
     public async Task UnderTheOldGifts_TheCapitalsFirstWorkIsFree_Once_AndTakingItDownGivesNoGold()
     {
         await RealmAsync(Land(keep: 3, capital: true));
-        // Had the first farm's farmer before 2.64.0, not yet the capital's work.
+        // Had the first farm's farmer before 2.68.0, not yet the capital's work.
         await OldGiftsAsync(FirstStepsRules.FreeWorker);
         var first = await FoundAsync(At(BuildKind.Mine, 0));
         Assert.Equal(0, first.Gold);
@@ -309,7 +309,7 @@ public class WorksTests : IDisposable
     {
         await RealmAsync(Land(keep: 1));
         await FoundAsync(At(BuildKind.ArcherTower, 0));
-        // As if built before 2.64.0, when a tower alone noted nothing.
+        // As if built before 2.68.0, when a tower alone noted nothing.
         await Steps.DebugCompleteToAsync(_realm, Player, RoadRules.Found);
         var row = await _db.FirstStepsProgress.SingleAsync(p => p.GameInstanceId == _realm && p.UserId == Player);
         row.Road = string.Join(',', row.RoadKeys.Where(k => k != RoadRules.Walls));

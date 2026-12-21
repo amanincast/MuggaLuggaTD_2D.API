@@ -372,7 +372,7 @@ public class RegionBuildServiceTests : IDisposable
         await PlaceAsync(At(BuildKind.Palisade, 0));
         Assert.Empty(await RoadAsync());
         var both = await PlaceAsync(At(BuildKind.ArcherTower, 1));
-        // The step is the tower (2.64.0); the wall beside it changes nothing.
+        // The step is the tower (2.68.0); the wall beside it changes nothing.
         Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
 
         Assert.True((await Builds.TakeDownAsync(_realm, Player, "r1", both.Pieces.Select(p => p.Id).ToArray())).Succeeded);

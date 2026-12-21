@@ -269,7 +269,7 @@ public class HiringService
     }
 
     /// <summary>
-    /// A founded work's free worker (bases B6, §5.1; one a trade from 2.64.0), in place of reclaiming's: a Skilled worker of the
+    /// A founded work's free worker (bases B6, §5.1; one a trade from 2.68.0), in place of reclaiming's: a Skilled worker of the
     /// work's trade already at work at <paramref name="siteId"/>. It arrives whatever the beds (Mike, 2026-12-21). The map must
     /// already carry the work.
     /// </summary>

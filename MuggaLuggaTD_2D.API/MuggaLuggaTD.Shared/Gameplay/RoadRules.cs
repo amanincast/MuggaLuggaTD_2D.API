@@ -96,7 +96,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The steps what is built in one region shows done: <see cref="Found"/> (one of each work there) and <see cref="Walls"/> (a tower).
         /// Broken pieces count, as they were built. The server keeps them with the order (<c>RegionBuildService</c>), and reads both from
         /// the realm too (<see cref="Facts.Founded"/>, <see cref="Facts.Walled"/>), so works spread over several regions count.
-        /// <para>Until 2.64.0 the steps were a farm and a mine (a timber stand in 2.63.0), and a wall with a tower (Mike, 2026-12-21: a
+        /// <para>Until 2.68.0 the steps were a farm and a mine (a timber stand in 2.63.0), and a wall with a tower (Mike, 2026-12-21: a
         /// single wall made no sense, and testers spent the tower's goods on other pieces). The keys stayed, so a step done stays done.</para>
         /// </summary>
         public static List<string> BuildingSteps(IEnumerable<BuiltPiece> pieces)
@@ -149,7 +149,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             public bool Fortified;
             /// <summary>One of each work on land held (<see cref="HasFounded"/>).</summary>
             public bool Founded;
-            /// <summary>A tower standing on land held (bases): the step is noted with the order, but one built before 2.64.0 counts too.</summary>
+            /// <summary>A tower standing on land held (bases): the step is noted with the order, but one built before 2.68.0 counts too.</summary>
             public bool Walled;
             public bool Patrolled;
             public bool EarthOpen;

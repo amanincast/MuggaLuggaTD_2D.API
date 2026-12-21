@@ -44,16 +44,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Once-only gifts of a bases realm (B6), kept in the same record as the steps so they outlive the land they were given
-        /// on. Before 2.64.0: the first work in the capital founded free, and the worker who comes with the first farm. Now by trade
+        /// on. Before 2.68.0: the first work in the capital founded free, and the worker who comes with the first farm. Now by trade
         /// (<see cref="FreeWorkKey"/>, <see cref="FreeWorkerKey"/>); a player who had either of these keeps them (<see cref="IsLegacy"/>).
         /// </summary>
         public const string FreeWork = "free-work", FreeWorker = "free-worker";
 
-        /// <summary>The two gifts as they were before 2.64.0. A player who has either keeps those rules (<see cref="IsLegacy"/>).</summary>
+        /// <summary>The two gifts as they were before 2.68.0. A player who has either keeps those rules (<see cref="IsLegacy"/>).</summary>
         public static readonly IReadOnlyList<string> Marks = new[] { FreeWork, FreeWorker };
 
         /// <summary>
-        /// The gifts from 2.64.0 (chapter V, Mike 2026-12-21), one of each per trade: the first work of a trade founded costs no gold,
+        /// The gifts from 2.68.0 (chapter V, Mike 2026-12-21), one of each per trade: the first work of a trade founded costs no gold,
         /// and brings a Skilled worker of its trade. Keyed by the trade's number, which never changes (as in <c>WorksRules.SiteIdOf</c>).
         /// </summary>
         public static string FreeWorkKey(ResourceTrade trade) => FreeWork + ":" + (int)trade;
@@ -69,7 +69,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             && (Marks.Contains(key) || key.StartsWith(FreeWork + ":", StringComparison.Ordinal) || key.StartsWith(FreeWorker + ":", StringComparison.Ordinal));
 
         /// <summary>
-        /// A player who had a gift before 2.64.0: they keep the two old ones (the capital's first work, the first farm's farmer) and are
+        /// A player who had a gift before 2.68.0: they keep the two old ones (the capital's first work, the first farm's farmer) and are
         /// given none of the per-trade ones (Mike: those are for new players, to smooth the chapter).
         /// </summary>
         public static bool IsLegacy(IEnumerable<string> marks) => marks != null && marks.Any(m => Marks.Contains(m));

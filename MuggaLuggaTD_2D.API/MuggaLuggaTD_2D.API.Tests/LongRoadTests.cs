@@ -152,7 +152,7 @@ public class LongRoadTests
         Assert.Empty(Shown());
         Assert.Empty(RoadRules.BuildingSteps(null));
         Assert.Empty(Shown(BuildKind.Palisade, BuildKind.Gate, BuildKind.Barracks, BuildKind.Spikes));
-        // A tower alone is the step (2.64.0: a single wall made no sense).
+        // A tower alone is the step (2.68.0: a single wall made no sense).
         Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Quarry));
         Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower));
         // One of each work, and nothing less.

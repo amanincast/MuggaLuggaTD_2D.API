@@ -221,7 +221,7 @@ public class FirstStepsService
 
     /// <summary>
     /// The goods for chapter V's tower, given once as the step comes up (Mike, 2026-12-19). The works founded just before have brought
-    /// in little yet. An archer tower costs 40 Timber and 20 Stone; BUILD allows nothing else meanwhile (RoadRules.BuildLock, 2.64.0),
+    /// in little yet. An archer tower costs 40 Timber and 20 Stone; BUILD allows nothing else meanwhile (RoadRules.BuildLock, 2.68.0),
     /// so the rest is there when the step is done.
     /// </summary>
     public static List<MaterialGrant> WallsGoods => new()
