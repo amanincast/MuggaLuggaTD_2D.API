@@ -548,6 +548,12 @@ namespace MuggaLuggaTD.Shared
         //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
         // 2.65.0 - A base siege takes no Grain (guards eat it hunting): BaseSiegeRules.Supplies is Timber 40, Ore 30, Stone 20 per tier, and
         //   GoodsFor's floor is what the holder gets back for the loss (1x BuildingRules.OwedForLoss), not twice it.
-        public const string Version = "2.65.0";
+        // 2.66.0 and 2.67.0 were claimed by other branches (no-capture, tester feedback) while this one merged first.
+        // 2.68.0 - Chapter V in a bases realm (testers: the wall step wasted the tower's goods). RoadRules.Found asks for one of each
+        //   work (FoundKinds; SecondWork gone), Walls for a tower alone (Facts.Walled reads one from before); RoadRules.BuildLock keeps
+        //   BUILD to the step's pieces and holds raises and the Keep. WorksRules.Cap is Keep + 4. New players' gifts go by trade
+        //   (FirstStepsRules.FreeWorkKey/FreeWorkerKey: the first work of each trade free, with a Skilled worker); a player with an old
+        //   gift mark keeps the old two (IsLegacy). Beds: HiringRules.StartingBeds 5 plus BedsPerRegion 5 a region (was 2 a region).
+        public const string Version = "2.68.0";
     }
 }

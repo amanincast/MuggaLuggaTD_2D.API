@@ -107,7 +107,8 @@ public class HiringRulesTests
     [Fact]
     public void BedsAreLand()
     {
-        Assert.Equal(2, HiringRules.BedsFor(1));
-        Assert.Equal(10, HiringRules.BedsFor(5));
+        // Five to start, and five a region (Mike, 2026-12-21).
+        Assert.Equal(10, HiringRules.BedsFor(1));
+        Assert.Equal(30, HiringRules.BedsFor(5));
     }
 }

@@ -4,6 +4,7 @@ using System.Linq;
 using Enums;
 using Items.Models;
 using StateManagement.Models;
+using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
@@ -43,13 +44,47 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Once-only gifts of a bases realm (B6), kept in the same record as the steps so they outlive the land they were given
-        /// on: the first work in the capital founded free, and the worker who comes with the first farm.
+        /// on. Before 2.68.0: the first work in the capital founded free, and the worker who comes with the first farm. Now by trade
+        /// (<see cref="FreeWorkKey"/>, <see cref="FreeWorkerKey"/>); a player who had either of these keeps them (<see cref="IsLegacy"/>).
         /// </summary>
         public const string FreeWork = "free-work", FreeWorker = "free-worker";
 
+        /// <summary>The two gifts as they were before 2.68.0. A player who has either keeps those rules (<see cref="IsLegacy"/>).</summary>
         public static readonly IReadOnlyList<string> Marks = new[] { FreeWork, FreeWorker };
 
-        public static bool IsStep(string key) => key != null && (Steps.Contains(key) || Marks.Contains(key));
+        /// <summary>
+        /// The gifts from 2.68.0 (chapter V, Mike 2026-12-21), one of each per trade: the first work of a trade founded costs no gold,
+        /// and brings a Skilled worker of its trade. Keyed by the trade's number, which never changes (as in <c>WorksRules.SiteIdOf</c>).
+        /// </summary>
+        public static string FreeWorkKey(ResourceTrade trade) => FreeWork + ":" + (int)trade;
+        public static string FreeWorkerKey(ResourceTrade trade) => FreeWorker + ":" + (int)trade;
+
+        /// <summary>Every trade a work is founded for.</summary>
+        public static IEnumerable<ResourceTrade> Trades => (ResourceTrade[])Enum.GetValues(typeof(ResourceTrade));
+
+        /// <summary>Every gift mark there is: for a reader that knows none, so nothing is given (tests, a missing service).</summary>
+        public static IEnumerable<string> AllGiftMarks => Marks.Concat(Trades.Select(FreeWorkKey)).Concat(Trades.Select(FreeWorkerKey));
+
+        public static bool IsMark(string key) => key != null
+            && (Marks.Contains(key) || key.StartsWith(FreeWork + ":", StringComparison.Ordinal) || key.StartsWith(FreeWorker + ":", StringComparison.Ordinal));
+
+        /// <summary>
+        /// A player who had a gift before 2.68.0: they keep the two old ones (the capital's first work, the first farm's farmer) and are
+        /// given none of the per-trade ones (Mike: those are for new players, to smooth the chapter).
+        /// </summary>
+        public static bool IsLegacy(IEnumerable<string> marks) => marks != null && marks.Any(m => Marks.Contains(m));
+
+        /// <summary>Whether the first work of this trade founded brings a free worker.</summary>
+        public static bool FreeWorkerDue(ResourceTrade trade, ICollection<string> marks)
+        {
+            marks = marks ?? Array.Empty<string>();
+            return IsLegacy(marks) ? trade == ResourceTrade.Farmer && !marks.Contains(FreeWorker) : !marks.Contains(FreeWorkerKey(trade));
+        }
+
+        /// <summary>The mark a free worker of this trade writes, by the rules the player is under.</summary>
+        public static string FreeWorkerMark(ResourceTrade trade, ICollection<string> marks) => IsLegacy(marks) ? FreeWorker : FreeWorkerKey(trade);
+
+        public static bool IsStep(string key) => key != null && (Steps.Contains(key) || IsMark(key));
 
         public static bool MayClientReport(string key) => key != null && ClientReported.Contains(key);
 

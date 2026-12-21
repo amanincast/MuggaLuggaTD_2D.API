@@ -75,7 +75,11 @@ public static class RoadRecord
 
         if (Missing(RoadRules.Land)) facts.Land = Land(userId, recorded, regions);
         bool bases = WorldRuleSets.IsBases(regions.FirstOrDefault());
-        if (bases) facts.Founded = RoadRules.HasFounded(userId, regions);
+        if (bases)
+        {
+            facts.Founded = RoadRules.HasFounded(userId, regions);
+            if (Missing(RoadRules.Walls)) facts.Walled = await TowerStandsAsync(context, realm, userId, regions);
+        }
         else if (Missing(RoadRules.Fortify))
             facts.Fortified = await context.RegionFortifications.AnyAsync(f => f.GameInstanceId == realm && f.UserId == userId);
         if (Missing(RoadRules.Patrol))
@@ -139,6 +143,40 @@ public static class RoadRecord
         facts.StoodAgainst = attempts.Count > 0;
         facts.SovereignBest = attempts.GroupBy(a => a.WakingId).Select(w => w.Sum(a => a.Total)).DefaultIfEmpty().Max();
         facts.SovereignFell = attempts.Any(a => a.Fell && a.Total > 0);
+    }
+
+    /// <summary>
+    /// Whether a tower stands on land the player holds (<see cref="RoadRules.Facts.Walled"/>): walls and towers are on no map, so from the
+    /// rows of what is built. Asked only while <see cref="RoadRules.Walls"/> is not recorded.
+    /// </summary>
+    public static async Task<bool> TowerStandsAsync(ApplicationDbContext context, Guid realm, string userId, IReadOnlyList<WorldRegionData> regions)
+    {
+        var held = regions.Where(r => r.IsOwnedByPlayer(userId)).ToDictionary(r => r.RegionId, StringComparer.Ordinal);
+        if (held.Count == 0) return false;
+        var ids = held.Keys.ToList();
+        var rows = await context.RegionBuilds.AsNoTracking()
+            .Where(b => b.GameInstanceId == realm && b.OwnerUserId == userId && ids.Contains(b.RegionId)).ToListAsync();
+        return rows.Any(row => RegionBuildService.PiecesOn(held[row.RegionId], row).Pieces.Any(p => RoadRules.IsTower(p.Kind)));
+    }
+
+    /// <summary>
+    /// What BUILD allows the player now (<see cref="RoadRules.BuildLock"/>), or null when nothing is locked. From the record and the map
+    /// in hand, with nothing written: it is asked inside a build order or a Keep raise, under the realm's lock. A path step the realm shows
+    /// but the record lacks reads as the path unfinished, so the lock stays off: any doubt leaves BUILD open.
+    /// </summary>
+    public static async Task<RoadRules.BuildLock?> BuildLockAsync(ApplicationDbContext context, Guid realm, string userId,
+        FirstStepsProgress? row, IReadOnlyList<WorldRegionData> regions)
+    {
+        if (row == null || !WorldRuleSets.IsBases(regions.FirstOrDefault())) return null;
+        if (GuidedPathRules.Current(PathOf(row)) != null) return null;
+        var facts = new RoadRules.Facts
+        {
+            Land = Land(userId, row.RoadKeys, regions),
+            Founded = RoadRules.HasFounded(userId, regions),
+        };
+        var current = RoadRules.Current(RoadRules.Done(row.RoadKeys, facts), bases: true);
+        if (current == RoadRules.Walls && await TowerStandsAsync(context, realm, userId, regions)) return null;
+        return RoadRules.BuildLock.For(current, RoadRules.MissingWorks(userId, regions));
     }
 
     /// <summary>The regions that count for <see cref="RoadRules.Land"/>: held now, shared in cleansing, or kept from when they were.</summary>
