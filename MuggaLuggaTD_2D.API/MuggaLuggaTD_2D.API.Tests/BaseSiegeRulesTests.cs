@@ -91,22 +91,46 @@ public class BaseSiegeRulesTests
     }
 
     [Fact]
-    public void ItCostsAnArmysSupplies_AndNeverLessThanTwiceWhatItsLoserGetsBack()
+    public void ItCostsAnArmysSupplies_AndNeverLessThanWhatItsLoserGetsBack()
     {
         Assert.Equal(500, BaseSiegeRules.GoldFor(2));
         var land = Land(Holder, "r1", 1, 0, tier: 1);
         var plain = BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>());
-        // By tier and Keep, not strength (goods flow): a tier-1 Keep I is 150 grain, 75 timber (rounded up to 80) and 50 ore, and no hides.
-        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Grain] = 150, [ResourceNodeRules.Timber] = 80, [ResourceNodeRules.Ore] = 50 }, plain);
+        // By tier and Keep, not strength: a tier-1 Keep I is 40 timber, 30 ore and 20 stone. No grain (guards eat it hunting), no hides.
+        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Timber] = 40, [ResourceNodeRules.Ore] = 30, [ResourceNodeRules.Stone] = 20 }, plain);
 
         // Nine timber each is two given back for each alone, but a quarter of them all together.
         var rich = Enumerable.Range(1, 1000).Select(i => Piece(i, BuildKind.Palisade, timber: 9)).ToList();
         rich[0].BrokenAtUtcTicks = 5;
         int owed = BuildingRules.OwedForLoss(rich)[ResourceNodeRules.Timber];
         Assert.Equal(2250, owed);
-        Assert.Equal(owed * 2, BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Timber]);
-        Assert.Equal(plain[ResourceNodeRules.Grain], BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Grain]);
+        Assert.Equal(owed, BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Timber]);
+        Assert.Equal(plain[ResourceNodeRules.Ore], BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Ore]);
+        Assert.False(BaseSiegeRules.GoodsFor(land, rich).ContainsKey(ResourceNodeRules.Grain));
     }
+
+    [Fact]
+    public void ASimpleBase_CostsJustItsTiersSupplies()
+    {
+        // A farm, a timber stand, a gate, eight palisades and an archer tower: 118 timber, 50 stone and 10 ore paid, a quarter of it
+        // given back for the loss. All of it is under a tier-1 bill, so the first siege is met around hour six (Mike, 2026-12-21).
+        var paid = new List<BuiltPiece>
+        {
+            Paid(1, BuildKind.Farm, (ResourceNodeRules.Timber, 30), (ResourceNodeRules.Stone, 10)),
+            Paid(2, BuildKind.TimberStand, (ResourceNodeRules.Stone, 20), (ResourceNodeRules.Ore, 10)),
+            Paid(3, BuildKind.Gate, (ResourceNodeRules.Timber, 16)),
+            Paid(4, BuildKind.ArcherTower, (ResourceNodeRules.Timber, 40), (ResourceNodeRules.Stone, 20))
+        };
+        paid.AddRange(Enumerable.Range(5, 8).Select(i => Piece(i, BuildKind.Palisade, timber: 4)));
+        var land = Land(Holder, "r1", 1, 0, tier: 1);
+        Assert.Equal(BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>()), BaseSiegeRules.GoodsFor(land, paid));
+    }
+
+    private static BuiltPiece Paid(int id, BuildKind kind, params (string Good, int Quantity)[] paid) => new()
+    {
+        Id = id, Kind = kind, Level = 1, PlacedAtUtcTicks = T0.AddDays(-9).Ticks,
+        Paid = paid.ToDictionary(p => p.Good, p => p.Quantity)
+    };
 
     [Fact]
     public void ASiegesSupplies_GrowWithTheTierAndTheKeep_NotTheGuard()
@@ -114,7 +138,7 @@ public class BaseSiegeRulesTests
         var land = Land(Holder, "r1", 1, 0, tier: 2);
         land.Entrenchment = 3;
         // Tier 2, Keep III: x2 x1.5 = x3.
-        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Grain] = 450, [ResourceNodeRules.Timber] = 230, [ResourceNodeRules.Ore] = 150 },
+        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Timber] = 120, [ResourceNodeRules.Ore] = 90, [ResourceNodeRules.Stone] = 60 },
             BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>()));
         Assert.Empty(BuildingRules.OwedForLoss(new[] { Piece(1, BuildKind.Palisade) }));
     }

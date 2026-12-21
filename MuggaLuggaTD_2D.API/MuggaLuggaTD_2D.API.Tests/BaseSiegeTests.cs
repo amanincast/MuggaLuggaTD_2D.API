@@ -98,7 +98,7 @@ public partial class BaseSiegeTests : IDisposable
             Document = new RegionBuildDocument { NextId = 100, Pieces = pieces.ToList() }.Write()
         });
         db.PlayerGold.Add(new PlayerGold { GameInstanceId = realm, UserId = Attacker, SettledGold = Rich, LastSettledAt = DateTime.UtcNow });
-        foreach (var (good, _) in SiegeSupplyRules.Rates)
+        foreach (var (good, _) in BaseSiegeRules.Supplies)
             db.PlayerMaterials.Add(new PlayerMaterial { GameInstanceId = realm, UserId = Attacker, MaterialName = good, Quantity = Rich });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
