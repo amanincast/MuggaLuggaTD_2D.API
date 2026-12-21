@@ -14,7 +14,7 @@ using MuggaLuggaTD_2D.API.Tests.TestSupport;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// Friends in game (co-op, shared 2.60.0): asking writes a FriendAsked letter in every live realm the two share, at most once a
+/// Friends in game (co-op, shared 2.62.0): asking writes a FriendAsked letter in every live realm the two share, at most once a
 /// day per pair, needing the player while the request waits; accepting writes FriendAccepted to whoever asked; whoever was
 /// turned down waits a day before asking again.
 /// </summary>
