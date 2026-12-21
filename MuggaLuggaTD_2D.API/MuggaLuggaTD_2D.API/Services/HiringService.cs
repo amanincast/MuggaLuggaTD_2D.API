@@ -154,10 +154,11 @@ public class HiringService
                 $"Every bed is taken ({used} of {beds}). Hold more land to house more workers."), null);
 
         IReadOnlyList<WorldRegionData>? regions = null;
+        HiringSite? target = null;
         if (siteId != null)
         {
             regions = await RegionsAsync(gameInstanceId);
-            var target = (await SitesAsync(gameInstanceId, userId)).FirstOrDefault(s => s.SiteId == siteId);
+            target = (await SitesAsync(gameInstanceId, userId)).FirstOrDefault(s => s.SiteId == siteId);
             if (target == null) return (new HiringOutcome(HiringError.NoSuchSite, "There is no work of yours there."), null);
             if (!HiringRules.CanWork(candidate.Trade, candidate.SecondTrade, target.Trade))
                 return (new HiringOutcome(HiringError.WrongTrade,
@@ -172,25 +173,32 @@ public class HiringService
         var now = Clock();
         // Those already at the site are paid up to now, at the rates they had before a newcomer (perhaps a Foreman) joined them.
         if (regions != null) await SettleAllAsync(gameInstanceId, regions, now, userId);
-        var worker = new HiredWorker
+        var worker = await PlacingAsync(gameInstanceId, userId, async used =>
         {
-            GameInstanceId = gameInstanceId,
-            UserId = userId,
-            Name = candidate.Name,
-            Trade = candidate.Trade,
-            Tier = candidate.Tier,
-            Traits = candidate.Traits,
-            SecondTrade = candidate.SecondTrade,
-            HomeBiome = candidate.HomeBiome,
-            Look = candidate.Look,
-            HiredAt = now,
-            LastSettledAt = now,
-            SiteId = siteId,
-            AssignedAt = siteId == null ? null : now
-        };
-        _context.HiringCandidates.Remove(candidate);
-        _context.HiredWorkers.Add(worker);
-        await _context.SaveChangesAsync();
+            // Filled by another call since the check (two hires at once): the gold is spent, so the worker is hired and waits at the
+            // Hall, and walks there at the next read if a place frees.
+            if (siteId != null && target!.Slots <= used.GetValueOrDefault(siteId)) siteId = null;
+            var hired = new HiredWorker
+            {
+                GameInstanceId = gameInstanceId,
+                UserId = userId,
+                Name = candidate.Name,
+                Trade = candidate.Trade,
+                Tier = candidate.Tier,
+                Traits = candidate.Traits,
+                SecondTrade = candidate.SecondTrade,
+                HomeBiome = candidate.HomeBiome,
+                Look = candidate.Look,
+                HiredAt = now,
+                LastSettledAt = now,
+                SiteId = siteId,
+                AssignedAt = siteId == null ? null : now
+            };
+            _context.HiringCandidates.Remove(candidate);
+            _context.HiredWorkers.Add(hired);
+            await _context.SaveChangesAsync();
+            return hired;
+        });
         if (siteId != null) await RerateAsync(gameInstanceId, regions!, new[] { siteId });
 
         _sessionLog.Log("HIRING-HIRE", $"user={userId} realm={gameInstanceId} {worker.Name} {worker.Trade}/{worker.Tier} traits={worker.Traits} cost={cost} at={siteId ?? "hall"}");
@@ -217,25 +225,31 @@ public class HiringService
         await SettleAllAsync(gameInstanceId, regions, now, userId);
 
         var touched = new List<string>();
-        foreach (var site in open)
+        int walked = await PlacingAsync(gameInstanceId, userId, async used =>
         {
-            var best = idle.Where(w => w.SiteId == null && w.Trade == site.Trade)
-                .OrderByDescending(w => WorkerLevelRules.RateAt(w.Sheet(), site.Trade, site.Biome, site.Tier, 0)).ThenBy(w => w.HiredAt)
-                .Take(site.Slots - site.Used).ToList();
-            foreach (var worker in best)
+            int count = 0;
+            foreach (var site in open)
             {
-                worker.SiteId = site.SiteId;
-                worker.AssignedAt = now;
-                // Paid from the moment they arrive, not for the hours they sat at the Hall.
-                worker.LastSettledAt = now;
-                _sessionLog.Log("HIRING-WALK", $"user={userId} worker={worker.Id} hall->{site.SiteId}");
+                // The places counted again under the lock: a hire or another read may have taken one since.
+                var best = idle.Where(w => w.SiteId == null && w.Trade == site.Trade)
+                    .OrderByDescending(w => WorkerLevelRules.RateAt(w.Sheet(), site.Trade, site.Biome, site.Tier, 0)).ThenBy(w => w.HiredAt)
+                    .Take(Math.Max(0, site.Slots - used.GetValueOrDefault(site.SiteId))).ToList();
+                foreach (var worker in best)
+                {
+                    worker.SiteId = site.SiteId;
+                    worker.AssignedAt = now;
+                    // Paid from the moment they arrive, not for the hours they sat at the Hall.
+                    worker.LastSettledAt = now;
+                    _sessionLog.Log("HIRING-WALK", $"user={userId} worker={worker.Id} hall->{site.SiteId}");
+                }
+                if (best.Count > 0) touched.Add(site.SiteId);
+                count += best.Count;
             }
-            if (best.Count > 0) touched.Add(site.SiteId);
-        }
-        if (touched.Count == 0) return 0;
-        await _context.SaveChangesAsync();
-        await RerateAsync(gameInstanceId, regions, touched);
-        return idle.Count(w => w.SiteId != null);
+            if (count > 0) await _context.SaveChangesAsync();
+            return count;
+        });
+        if (walked > 0) await RerateAsync(gameInstanceId, regions, touched);
+        return walked;
     }
 
     /// <summary>
@@ -370,16 +384,46 @@ public class HiringService
         var now = Clock();
         await SettleAllAsync(gameInstanceId, regions, now, userId);
 
-        string? from = worker.SiteId;
-        worker.SiteId = siteId;
-        worker.AssignedAt = siteId == null ? null : now;
-        worker.LastSettledAt = now;
-        await _context.SaveChangesAsync();
+        string? from = null;
+        bool full = await PlacingAsync(gameInstanceId, userId, async used =>
+        {
+            // Counted again under the lock: two sends at once must not both take the last place.
+            if (target != null && worker.SiteId != siteId && used.GetValueOrDefault(siteId!) >= target.Slots) return true;
+            from = worker.SiteId;
+            worker.SiteId = siteId;
+            worker.AssignedAt = siteId == null ? null : now;
+            worker.LastSettledAt = now;
+            await _context.SaveChangesAsync();
+            return false;
+        });
+        if (full) return new HiringOutcome(HiringError.SiteFull, "Every place at that site is taken.");
 
         await RerateAsync(gameInstanceId, regions, new[] { from, siteId });
         _sessionLog.Log("HIRING-ASSIGN", $"user={userId} worker={worker.Id} {from ?? "hall"}->{siteId ?? "hall"}");
         return new HiringOutcome(HiringError.None);
     }
+
+    /// <summary>
+    /// Puts workers in places under a lock on this player's workers (goods flow, Gate B): <paramref name="work"/> gets how many work at
+    /// each site now, counted after the lock, so two calls at once (a hire and a Hall read, two sends) never fill a place twice. Run it
+    /// after <see cref="SettleAllAsync"/>, never around it: settling hands goods over, and holding the workers while waiting for the
+    /// goods could meet a claim that holds the goods.
+    /// </summary>
+    private Task<T> PlacingAsync<T>(Guid gameInstanceId, string userId, Func<Dictionary<string, int>, Task<T>> work) =>
+        Concurrency.TransactionAsync(_context, async () =>
+        {
+            if (_context.Database.IsRelational())
+            {
+                await _context.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM \"HiredWorkers\" WHERE \"GameInstanceId\" = {gameInstanceId} AND \"UserId\" = {userId} ORDER BY \"Id\" FOR UPDATE");
+                await Concurrency.RefreshAsync<HiredWorker>(_context, w => w.GameInstanceId == gameInstanceId && w.UserId == userId);
+            }
+            var used = await _context.HiredWorkers
+                .Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.SiteId != null)
+                .GroupBy(w => w.SiteId!).Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Key, g => g.Count);
+            return await work(used);
+        });
 
     // -----------------------------------------------------------------
     // Settling
