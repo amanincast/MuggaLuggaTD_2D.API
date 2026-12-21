@@ -325,16 +325,13 @@ public class HordeReturnService
         return broken.Count;
     }
 
-    /// <summary>Closes the fight at the walls its holder left, so it can't be claimed, and Bloodies who was in it, as giving it up does.</summary>
+    /// <summary>Closes the fight at the walls its holder left, so it can't be claimed. Like giving it up, it Bloodies nobody
+    /// (Mike, 2026-12-21).</summary>
     internal static async Task EndLeftFightAsync(ApplicationDbContext context, Guid gameInstanceId, string site, string holder, DateTime now)
     {
         var open = await context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == holder && r.LocationId == site && r.ClaimedAt == null).ToListAsync();
-        foreach (var run in open)
-        {
-            run.ClaimedAt = now;
-            await AutoFightService.BloodyAsync(context, gameInstanceId, holder, MarchingArmy.ReadIds(run.FighterIdsJson), now);
-        }
+        foreach (var run in open) run.ClaimedAt = now;
     }
 
     /// <summary>
