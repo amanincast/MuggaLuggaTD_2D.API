@@ -548,6 +548,8 @@ namespace MuggaLuggaTD.Shared
         //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
         // 2.65.0 - A base siege takes no Grain (guards eat it hunting): BaseSiegeRules.Supplies is Timber 40, Ore 30, Stone 20 per tier, and
         //   GoodsFor's floor is what the holder gets back for the loss (1x BuildingRules.OwedForLoss), not twice it.
-        public const string Version = "2.65.0";
+        // 2.67.0 - A piece takes ForgeRules.MostReforges (2) reforges in its life: IItemData.Reforges counts those used, CantReforge refuses past it.
+        //   Pieces from before start at 0. Nothing gives one back. (2.66.0 was taken by another branch.)
+        public const string Version = "2.67.0";
     }
 }

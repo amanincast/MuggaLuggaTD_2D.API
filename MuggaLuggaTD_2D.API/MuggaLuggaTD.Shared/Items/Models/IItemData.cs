@@ -22,5 +22,11 @@ namespace Items.Models
         /// by id; null on every other piece. Not an affinity influence (<see cref="Influences"/>): no Forge action touches it.
         /// </summary>
         string BossInfluence { get; set; }
+
+        /// <summary>
+        /// How many times the Forge has re-rolled this piece: reforges <b>used</b>, for the piece's whole life
+        /// (<see cref="MuggaLuggaTD.Shared.Gameplay.ForgeRules.MostReforges"/>). Nothing sets it back, a sale included.
+        /// </summary>
+        int Reforges { get; set; }
     }
 }

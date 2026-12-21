@@ -316,7 +316,8 @@ faction per realm, and `FactionRaid` rows for what they do.
     affinity reaches + `WorthAdded`.
   - **Reforge:** re-rolls the non-bonus explicits from the content pool (same count); the implicit,
     influences and their bonuses are kept. Cost: one essence of the tier's band (`EssenceFor`) + 100 gold
-    a tier. No worth-added: it is a gamble, not a step up.
+    a tier. No worth-added: it is a gamble, not a step up. A piece takes `MostReforges` (2) in its life
+    (`IItemData.Reforges` counts those used; shared 2.67.0): `CantReforge` refuses before anything is paid.
   - **Rift-touch** (`POST forge/rift-touch`, rift-fights §7, shared 2.2.0): Rift Shards (10) + 150 gold a tier + worth
     added buy one Dark/Arcane line flagged `IsRiftTouched` (damage % or, on a defense-only pool, defense %; 0.5-1 of
     1.5× an ordinary top). One per piece. Not `IsOrdinary`: no slot, a reforge keeps it, Raise uses `MaxValueOf`.
