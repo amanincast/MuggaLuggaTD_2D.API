@@ -479,6 +479,8 @@ public class RegionBuildService
                     await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWorker);
                     await _context.SaveChangesAsync();
                 }
+                // Idle workers walk to a new work of their trade (goods flow). After the free farmer, who takes no account of places.
+                await _hiring.SendIdleAsync(gameInstanceId, userId);
             }
 
             _sessionLog.Log($"BUILD-{name}", $"user={userId} realm={gameInstanceId} region={regionId} pieces={site.Document.Pieces.Count} built={built} " +

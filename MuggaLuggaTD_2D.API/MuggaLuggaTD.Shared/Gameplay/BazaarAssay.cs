@@ -85,6 +85,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public const long GoodsUnitPrice = 2;
 
+        /// <summary>
+        /// One unit of goods bought from the house (Mike, 2026-12-21, goods flow): any quantity, gold in and goods out, so the gold fights pay
+        /// can build what workers have not yet made. Five times what the Assay pays for one, so selling and buying back never pays.
+        /// </summary>
+        public const long GoodsHousePrice = 10;
+
+        /// <summary>The most goods one purchase from the house may be for.</summary>
+        public const int GoodsHouseMostAtOnce = 1000;
+
 
         /// <summary>The price of one unit of a material.</summary>
         public static long PriceOf(MaterialCategory category, MaterialTier tier)

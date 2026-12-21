@@ -286,7 +286,8 @@ public class HallsTests : IDisposable
         int stone = await StockAsync(ResourceNodeRules.Stone);
         var begun = await fortify.BeginAsync(_realm, Player, "r1");
         Assert.True(begun.Succeeded, begun.Message);
-        int full = FortifyRules.CostFor(4, 1).Single(b => b.Good == ResourceNodeRules.Stone).Quantity;
+        // A bases realm's Keep costs half (goods flow), then the study takes its 2%.
+        int full = FortifyRules.CostFor(await RegionAsync(), 4).Single(b => b.Good == ResourceNodeRules.Stone).Quantity;
         Assert.Equal((int)Math.Ceiling(full * 0.98), stone - await StockAsync(ResourceNodeRules.Stone));
     }
 

@@ -75,6 +75,20 @@ public class FortifyTests : IDisposable
         Assert.Empty(FortifyRules.CostFor(6, 1));
     }
 
+    [Fact]
+    public void ABasesRealmsKeep_CostsHalf_AndAnOlderRealmsWallsTheSame()
+    {
+        var bases = TestWorld.OwnedBy(Player, "r1", tier: 1);
+        bases.RuleSet = WorldRuleSets.Bases;
+        Assert.Equal(new[] { (Stone, 150), (Timber, 150) }, FortifyRules.CostFor(bases, 2));
+        Assert.Equal(new[] { (Stone, 300), (Timber, 300), (Ore, 50) }, FortifyRules.CostFor(bases, 4));
+        // The cost study comes off after the halving, rounded up.
+        Assert.Equal(new[] { (Stone, 135), (Timber, 135) }, FortifyRules.CostFor(bases, 2, 0.1));
+
+        var older = TestWorld.OwnedBy(Player, "r1", tier: 1);
+        Assert.Equal(FortifyRules.CostFor(2, 1), FortifyRules.CostFor(older, 2));
+    }
+
     // -----------------------------------------------------------------
     // Starting the works
     // -----------------------------------------------------------------

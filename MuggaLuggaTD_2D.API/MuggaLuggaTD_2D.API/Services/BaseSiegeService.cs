@@ -180,7 +180,7 @@ public class BaseSiegeService
         double guard = await MarchingArmy.GuardPowerAsync(_context, _content, _logger, realm.Realm, land, world) ?? 0;
         weighed.Strength = BaseSiegeRules.Strength(land, regions, guard, now);
         weighed.Gold = BaseSiegeRules.GoldFor(land.Tier);
-        weighed.Goods = BaseSiegeRules.GoodsFor(weighed.Strength, weighed.Pieces);
+        weighed.Goods = BaseSiegeRules.GoodsFor(land, weighed.Pieces);
         weighed.Refusal = await WhyNotCompanyAsync(realm.Realm, userId, companyId, weighed, now);
         return weighed;
     }

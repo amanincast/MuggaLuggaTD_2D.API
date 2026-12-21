@@ -63,7 +63,8 @@ public record HiringHallResponse(
     DateTime NextArrivalAt,
     long Gold);
 
-public record HiringHireRequest(int Slot, string SharedContractVersion);
+/// <summary>HIRE. With <c>SiteId</c> (a work's own card, goods flow) the worker goes straight there.</summary>
+public record HiringHireRequest(int Slot, string SharedContractVersion, string? SiteId = null);
 
 public record HiringRefreshRequest(string SharedContractVersion);
 

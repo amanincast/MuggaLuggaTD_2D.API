@@ -137,6 +137,18 @@ public class BazaarController : ControllerBase
         return Ok(new BazaarTradeResponse(await _gold.BalanceAsync(gameInstanceId, userId!), bought.Spent, bought.Quantity));
     }
 
+    /// <summary>Goods from the house, at <c>BazaarAssay.GoodsHousePrice</c> a unit (goods flow).</summary>
+    [HttpPost("buy-goods")]
+    public async Task<ActionResult<BazaarTradeResponse>> BuyGoods(Guid gameInstanceId, [FromBody] BazaarBuyMaterialRequest request)
+    {
+        var (userId, refusal) = await GateAsync(gameInstanceId, request.SharedContractVersion);
+        if (refusal != null) return refusal;
+
+        var bought = await _bazaar.BuyGoodsAsync(gameInstanceId, userId!, request.MaterialName, request.Quantity, request.QuotedUnitPrice);
+        if (!bought.Outcome.Succeeded) return Refuse(bought.Outcome);
+        return Ok(new BazaarTradeResponse(await _gold.BalanceAsync(gameInstanceId, userId!), bought.Spent, bought.Quantity));
+    }
+
     [HttpPost("orders")]
     public async Task<ActionResult<BazaarTradeResponse>> PostOrder(Guid gameInstanceId, [FromBody] BazaarPostOrderRequest request)
     {

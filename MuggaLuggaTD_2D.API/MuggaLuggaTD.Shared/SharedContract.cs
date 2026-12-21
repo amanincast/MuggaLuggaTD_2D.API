@@ -542,6 +542,10 @@ namespace MuggaLuggaTD.Shared
         //   (experience, gold, the planned pieces and materials kept). Glimmer, Geodes and influenced pieces uncut.
         // 2.62.0 - Friends in game (co-op): LetterKind.FriendAsked (needs you while the request is pending) and FriendAccepted, both
         //   letters of the realm. No gameplay result changes.
-        public const string Version = "2.62.0";
+        // 2.63.0 - Goods flow (testers: costs far above what workers make). In a bases realm: the Keep's bill is halved
+        //   (FortifyRules.CostFor(region, ...), BasesShare); a base siege's goods go by tier and Keep (BaseSiegeRules.Supplies, no Hides),
+        //   not strength; chapter V's step wants a farm and a timber stand (RoadRules.SecondWork; a mine still counts). The house sells
+        //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
+        public const string Version = "2.63.0";
     }
 }

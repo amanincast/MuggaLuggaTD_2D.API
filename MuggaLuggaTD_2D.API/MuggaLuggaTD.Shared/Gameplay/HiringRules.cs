@@ -165,10 +165,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Rolls one local looking for work. <paramref name="biome"/> is where they come from, which
         /// leans their trade the way the land leans its sites (<see cref="ResourceNodeRules.WeightsFor"/>).
         /// </summary>
-        public static WorkerRoll Roll(Random random, BiomeType biome)
+        public static WorkerRoll Roll(Random random, BiomeType biome) => Roll(random, biome, null);
+
+        /// <summary>Of a local whose trade the land picked outside <c>wanted</c>, how many in <see cref="WantedOutOf"/> take a wanted trade instead.</summary>
+        public const int WantedIn = 2, WantedOutOf = 3;
+
+        /// <summary>
+        /// As above, leaning toward the trades in <paramref name="wanted"/> (goods flow): the player's works with a free place nobody waits
+        /// for. A local the land made of another trade takes one of them, evenly, <see cref="WantedIn"/> times in <see cref="WantedOutOf"/>,
+        /// so at least two arrivals in three can be put to work. Null or empty draws exactly as <see cref="Roll(Random, BiomeType)"/> did.
+        /// </summary>
+        public static WorkerRoll Roll(Random random, BiomeType biome, IReadOnlyList<ResourceTrade> wanted)
         {
             var weights = ResourceNodeRules.WeightsFor(biome);
             var trade = Pick(ResourceNodeRules.Trades.ToList(), weights, random);
+            if (wanted != null && wanted.Count > 0 && !wanted.Contains(trade) && random.Next(WantedOutOf) < WantedIn)
+                trade = wanted[random.Next(wanted.Count)];
             var tier = Pick(TierWeights.Keys.ToList(), TierWeights.Values.ToArray(), random);
 
             int traitCount = tier == WorkerTier.Master ? 2 : tier == WorkerTier.Skilled ? 1 : random.Next(2);

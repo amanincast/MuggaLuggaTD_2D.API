@@ -97,12 +97,28 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int GoldFor(int tier) => GoldPerTier * Math.Max(1, tier);
 
         /// <summary>
-        /// The goods a siege costs: an army's supplies by the land's strength, and of each good never less than twice what its holder is
-        /// given back for losing it, so two friends can't trade a region to and fro for goods.
+        /// An army's supplies for each tier of the land (Mike, 2026-12-21, goods flow): grain to eat, timber for engines, ore for arms. No
+        /// hides: nothing in a bases realm makes many. Billed by strength they came to thousands, which no realm's workers make.
         /// </summary>
-        public static Dictionary<string, int> GoodsFor(long strength, IEnumerable<BuiltPiece> pieces)
+        public static readonly IReadOnlyList<(string Good, int PerTier)> Supplies = new[]
         {
-            var bill = SiegeSupplyRules.CostFor(strength).ToDictionary(c => c.Good, c => c.Quantity);
+            (ResourceNodeRules.Grain, 150),
+            (ResourceNodeRules.Timber, 75),
+            (ResourceNodeRules.Ore, 50)
+        };
+
+        /// <summary>What each level of the land's Keep above I adds to its supplies.</summary>
+        public const double SuppliesPerKeepLevel = 0.25;
+
+        /// <summary>
+        /// The goods a siege costs: an army's supplies by the land's tier and its Keep (<see cref="Supplies"/>), each rounded up to a ten, and
+        /// of each good never less than twice what its holder is given back for losing it, so two friends can't trade a region to and fro for goods.
+        /// </summary>
+        public static Dictionary<string, int> GoodsFor(WorldRegionData land, IEnumerable<BuiltPiece> pieces)
+        {
+            int tier = Math.Max(1, land?.Tier ?? 1);
+            double factor = tier * (1 + SuppliesPerKeepLevel * (FactionBaseRules.KeepLevelOf(land) - 1));
+            var bill = Supplies.ToDictionary(s => s.Good, s => (int)(Math.Ceiling(s.PerTier * factor / 10.0) * 10));
             foreach (var owed in BuildingRules.OwedForLoss(pieces))
                 bill[owed.Key] = Math.Max(bill.TryGetValue(owed.Key, out int had) ? had : 0, owed.Value * 2);
             return bill;

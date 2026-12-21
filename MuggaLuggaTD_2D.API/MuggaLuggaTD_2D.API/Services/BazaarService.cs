@@ -623,6 +623,45 @@ public class BazaarService
         return new BazaarPurchase(BazaarOutcome.Ok, total, quantity);
     }
 
+    /// <summary>
+    /// Buys goods from the house (goods flow, Mike 2026-12-21): any quantity up to <see cref="BazaarAssay.GoodsHouseMostAtOnce"/>, at
+    /// <see cref="BazaarAssay.GoodsHousePrice"/> a unit, from nobody's listing. Gold is spent first, then the goods are granted, in one trade.
+    /// Only a worker's goods: everything else is bought from other players.
+    /// </summary>
+    public Task<BazaarPurchase> BuyGoodsAsync(Guid realmId, string buyerId, string? materialName, int quantity, long? quotedUnitPrice)
+        => TradeAsync(_context, () => BuyGoodsCoreAsync(realmId, buyerId, materialName, quantity, quotedUnitPrice));
+
+    private async Task<BazaarPurchase> BuyGoodsCoreAsync(Guid realmId, string buyerId, string? materialName, int quantity, long? quotedUnitPrice)
+    {
+        var material = MaterialNamed(materialName);
+        if (material == null || material.Category != MaterialCategory.Goods)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "The house sells only a worker's goods."));
+        if (quantity <= 0)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.NothingNamed, "Buy at least one."));
+        if (quantity > BazaarAssay.GoodsHouseMostAtOnce)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.NothingNamed, $"The house sells at most {BazaarAssay.GoodsHouseMostAtOnce:N0} at once."));
+
+        // Only where the Keep and the works are what goods are for: in an older realm goods buy entrenchment, hold and points.
+        var map = await _context.WorldViewGameData.AsNoTracking().Where(w => w.GameInstanceId == realmId).Select(w => w.GameData).FirstOrDefaultAsync();
+        if (map == null || !WorldRegionBlob.IsBasesText(map))
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "The house sells goods only in a realm of bases."));
+
+        long unit = BazaarAssay.GoodsHousePrice;
+        if (quotedUnitPrice.HasValue && quotedUnitPrice.Value != unit)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.PriceChanged, $"The house now sells it at {unit}g."));
+
+        long total = unit * quantity;
+        var paid = await _gold.SpendAsync(realmId, buyerId, total, $"house-goods {material.MaterialName}x{quantity}");
+        if (!paid.Succeeded)
+            return new BazaarPurchase(new BazaarOutcome(BazaarError.CannotAfford, paid.Message));
+
+        await _wallet.GrantAsync(realmId, buyerId,
+            new[] { new MaterialGrant { MaterialName = material.MaterialName, Quantity = quantity } }, "house-goods");
+
+        _sessionLog.Log("BAZAAR-HOUSE-GOODS", $"buyer={buyerId} realm={realmId} material={material.MaterialName} x{quantity} price={total}");
+        return new BazaarPurchase(BazaarOutcome.Ok, total, quantity);
+    }
+
     // -----------------------------------------------------------------
     // Buy orders (Marketplace row 2)
     // -----------------------------------------------------------------

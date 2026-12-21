@@ -156,7 +156,10 @@ public class LongRoadTests
         Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Gate));
         Assert.Empty(Shown(BuildKind.Mine, BuildKind.Mine));
         Assert.Empty(Shown(BuildKind.Farm, BuildKind.Quarry));
+        // The step wants a timber stand beside the farm (goods flow); a mine founded while it asked for one still counts.
+        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.TimberStand, BuildKind.Farm));
         Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine, BuildKind.Farm));
+        Assert.Empty(Shown(BuildKind.TimberStand, BuildKind.Quarry));
         Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Palisade, BuildKind.ArcherTower));
     }
 
