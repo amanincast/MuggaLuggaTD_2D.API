@@ -546,6 +546,11 @@ namespace MuggaLuggaTD.Shared
         //   (FortifyRules.CostFor(region, ...), BasesShare); a base siege's goods go by tier and Keep (BaseSiegeRules.Supplies, no Hides),
         //   not strength; chapter V's step wants a farm and a timber stand (RoadRules.SecondWork; a mine still counts). The house sells
         //   goods at BazaarAssay.GoodsHousePrice; the hiring board leans to wanted trades (HiringRules.Roll(..., wanted)). Older realms unchanged.
-        public const string Version = "2.63.0";
+        // 2.64.0 - Chapter V in a bases realm (testers: the wall step wasted the tower's goods). RoadRules.Found asks for one of each
+        //   work (FoundKinds; SecondWork gone), Walls for a tower alone (Facts.Walled reads one from before); RoadRules.BuildLock keeps
+        //   BUILD to the step's pieces and holds raises and the Keep. WorksRules.Cap is Keep + 4. New players' gifts go by trade
+        //   (FirstStepsRules.FreeWorkKey/FreeWorkerKey: the first work of each trade free, with a Skilled worker); a player with an old
+        //   gift mark keeps the old two (IsLegacy). Beds: HiringRules.StartingBeds 5 plus BedsPerRegion 5 a region (was 2 a region).
+        public const string Version = "2.64.0";
     }
 }

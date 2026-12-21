@@ -53,26 +53,41 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ------------------------------------------------ how many
 
-        /// <summary>How many works a region may hold: 2 at Keep level 1, one more a level, 6 at level 5 (D30).</summary>
-        public static int Cap(int keepLevel) => Math.Max(1, Math.Min(FortifyRules.MaxLevel, keepLevel)) + 1;
+        /// <summary>
+        /// How many works a region may hold: 5 at Keep level 1, one of each trade, then one more a level, 9 at level 5 (Mike, 2026-12-21:
+        /// chapter V founds one of each; it was 2 to 6, D30).
+        /// </summary>
+        public static int Cap(int keepLevel) => Math.Max(1, Math.Min(FortifyRules.MaxLevel, keepLevel)) + 4;
 
         public static int CountIn(IEnumerable<BuiltPiece> pieces) => (pieces ?? Enumerable.Empty<BuiltPiece>()).Count(p => IsWork(p.Kind));
 
         /// <summary>Why one more work cannot be founded in a region, in words for the player; null when it can.</summary>
-        public static string Refuses(WorldRegionData region, IEnumerable<BuiltPiece> pieces, int founding = 1)
+        /// <param name="keepWaits">The Keep can't be raised now (chapter V's lock, <see cref="RoadRules.BuildLock"/>): say what can be done instead.</param>
+        public static string Refuses(WorldRegionData region, IEnumerable<BuiltPiece> pieces, int founding = 1, bool keepWaits = false)
         {
             int cap = Cap(BuildingRules.KeepLevelOf(region));
             return CountIn(pieces) + founding <= cap ? null
+                : keepWaits ? $"This region holds {cap} works. Take one down, or found it on other land you hold."
                 : cap >= Cap(FortifyRules.MaxLevel) ? $"A region holds no more than {cap} works."
                 : $"The Keep allows {cap} works here. Raise it for more.";
         }
 
         /// <summary>
-        /// Whether the next work founded in a region comes free: the capital's first, while the player's free work
-        /// (<see cref="FirstStepsRules.FreeWork"/>) is unused. The server decides; the client only shows it.
+        /// Whether a work of this kind founded in a region comes free. Under the old rules (<see cref="FirstStepsRules.IsLegacy"/>): the
+        /// capital's first work, while <see cref="FirstStepsRules.FreeWork"/> is unused. Otherwise the first of each trade, anywhere
+        /// (<see cref="FirstStepsRules.FreeWorkKey"/>). The server decides; the client only shows it.
         /// </summary>
-        public static bool FreeWorkDue(WorldRegionData region, IEnumerable<string> marks) =>
-            region != null && region.IsCapital && !(marks ?? Enumerable.Empty<string>()).Contains(FirstStepsRules.FreeWork);
+        public static bool FreeWorkDue(WorldRegionData region, BuildKind kind, ICollection<string> marks)
+        {
+            if (region == null || !(TradeOf(kind) is ResourceTrade trade)) return false;
+            marks = marks ?? Array.Empty<string>();
+            return FirstStepsRules.IsLegacy(marks) ? region.IsCapital && !marks.Contains(FirstStepsRules.FreeWork)
+                : !marks.Contains(FirstStepsRules.FreeWorkKey(trade));
+        }
+
+        /// <summary>The mark a free work writes, by the rules the player is under.</summary>
+        public static string FreeWorkMark(BuildKind kind, ICollection<string> marks) =>
+            FirstStepsRules.IsLegacy(marks) || !(TradeOf(kind) is ResourceTrade trade) ? FirstStepsRules.FreeWork : FirstStepsRules.FreeWorkKey(trade);
 
         /// <summary>The land a kind of work is best beside, in words: "water", "mountains".</summary>
         public static string LandOf(BuildKind kind)

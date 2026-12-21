@@ -67,6 +67,20 @@ public class WorksTests : IDisposable
         return outcome.Response!;
     }
 
+    /// <summary>A player under the gifts from before 2.64.0 (FirstStepsRules.IsLegacy): founding pays, but for the capital's first work.</summary>
+    private async Task OldGiftsAsync(params string[] marks)
+    {
+        _db.FirstStepsProgress.Add(new FirstStepsProgress
+        {
+            GameInstanceId = _realm, UserId = Player,
+            Done = string.Join(',', marks.Length == 0 ? new[] { FirstStepsRules.FreeWork, FirstStepsRules.FreeWorker } : marks),
+        });
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task<List<HiredWorker>> WorkersAsync() =>
+        await _db.HiredWorkers.AsNoTracking().Where(w => w.GameInstanceId == _realm && w.UserId == Player).ToListAsync();
+
     private async Task<WorldRegionData> RegionAsync() => TestWorld.ReadRegion(await _db.ReadWorldAsync(_realm), "r1");
     private Task<long> GoldAsync() => Gold.BalanceAsync(_realm, Player);
 
@@ -75,8 +89,9 @@ public class WorksTests : IDisposable
     [Fact]
     public void TheKeepCapsWorks_AndALevelAddsAPlace()
     {
-        Assert.Equal(2, WorksRules.Cap(1));
-        Assert.Equal(6, WorksRules.Cap(5));
+        // One of each trade at Keep I, for chapter V (Mike, 2026-12-21), then one more a level.
+        Assert.Equal(5, WorksRules.Cap(1));
+        Assert.Equal(9, WorksRules.Cap(5));
         Assert.Equal(2, WorksRules.PlacesAt(1));
         Assert.Equal(4, WorksRules.PlacesAt(3));
         Assert.All(BuildingRules.All.Where(i => i.IsWork), i => Assert.True(i.Gold > 0 && i.Trade.HasValue && i.CanRise));
@@ -135,6 +150,7 @@ public class WorksTests : IDisposable
     public async Task AWorkIsFoundedWithGold_AndTheMapCarriesIt_ButNotInTheDefence()
     {
         await RealmAsync(Land());
+        await OldGiftsAsync();
         var founded = await FoundAsync(At(BuildKind.TimberStand, 0));
 
         Assert.Equal(120, founded.Gold);
@@ -150,18 +166,20 @@ public class WorksTests : IDisposable
     [Fact]
     public async Task TheKeepsCapRefusesOneMore_AndTooLittleGoldBuildsNothing()
     {
-        await RealmAsync(Land(keep: 1), gold: 300);
-        await FoundAsync(At(BuildKind.Farm, 0), At(BuildKind.TimberStand, 1));
-        var third = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.TrappingGround, 2) });
-        Assert.Equal(RegionBuildError.Refused, third.Error);
-        Assert.Contains("Raise it", third.Message);
-        Assert.Equal(60, await GoldAsync());
+        await RealmAsync(Land(keep: 1), gold: 800);
+        await OldGiftsAsync();
+        await FoundAsync(At(BuildKind.Farm, 0), At(BuildKind.TimberStand, 1), At(BuildKind.TrappingGround, 2), At(BuildKind.Mine, 3), At(BuildKind.Quarry, 4));
+        var sixth = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 5) });
+        Assert.Equal(RegionBuildError.Refused, sixth.Error);
+        Assert.Contains("Raise it", sixth.Message);
+        Assert.Equal(80, await GoldAsync());
     }
 
     [Fact]
     public async Task WithoutTheGold_NothingOfTheOrderIsBuilt_OrPaid()
     {
         await RealmAsync(Land(keep: 3), gold: 100);
+        await OldGiftsAsync();
         var poor = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Palisade, 0), At(BuildKind.Farm, 1) });
         Assert.Equal(RegionBuildError.CannotAfford, poor.Error);
         Assert.Equal(100, await GoldAsync());
@@ -170,9 +188,11 @@ public class WorksTests : IDisposable
     }
 
     [Fact]
-    public async Task TheCapitalsFirstWorkIsFree_Once_AndTakingItDownGivesNoGold()
+    public async Task UnderTheOldGifts_TheCapitalsFirstWorkIsFree_Once_AndTakingItDownGivesNoGold()
     {
         await RealmAsync(Land(keep: 3, capital: true));
+        // Had the first farm's farmer before 2.64.0, not yet the capital's work.
+        await OldGiftsAsync(FirstStepsRules.FreeWorker);
         var first = await FoundAsync(At(BuildKind.Mine, 0));
         Assert.Equal(0, first.Gold);
         var second = await FoundAsync(At(BuildKind.Quarry, 1));
@@ -191,6 +211,81 @@ public class WorksTests : IDisposable
     }
 
     [Fact]
+    public async Task ANewPlayer_FoundsTheFirstOfEachTradeFree_WithASkilledWorker_AndASecondPays()
+    {
+        await RealmAsync(Land(keep: 1));
+        // Two farms in one order: one comes free, with one farmer.
+        var first = await FoundAsync(At(BuildKind.Farm, 0), At(BuildKind.Farm, 1), At(BuildKind.Mine, 2));
+        Assert.Equal(120, first.Gold);
+        Assert.Equal(880, await GoldAsync());
+        var workers = await WorkersAsync();
+        Assert.Equal(new[] { ResourceTrade.Farmer, ResourceTrade.Miner }, workers.Select(w => w.Trade).OrderBy(t => t.ToString()));
+        Assert.All(workers, w => Assert.Equal(HordeRules.ReclaimWorkerTier, w.Tier));
+
+        // Taken down and founded again, a trade's gifts are not given twice.
+        var mine = first.Pieces.Single(p => p.Kind == BuildKind.Mine).Id;
+        Assert.True((await Builds.TakeDownAsync(_realm, Player, "r1", new[] { mine })).Succeeded);
+        Assert.Equal(180, (await FoundAsync(At(BuildKind.Mine, 3))).Gold);
+        Assert.Equal(2, (await WorkersAsync()).Count);
+
+        var row = await _db.FirstStepsProgress.AsNoTracking().SingleAsync(p => p.GameInstanceId == _realm && p.UserId == Player);
+        Assert.False(FirstStepsRules.IsLegacy(row.DoneSteps));
+        Assert.Contains(FirstStepsRules.FreeWorkKey(ResourceTrade.Miner), row.DoneSteps);
+        Assert.Contains(FirstStepsRules.FreeWorkerKey(ResourceTrade.Farmer), row.DoneSteps);
+    }
+
+    [Fact]
+    public async Task AFreeWorker_ComesWhateverTheBeds()
+    {
+        await RealmAsync(Land(keep: 1));
+        for (int i = 0; i < HiringRules.BedsFor(1); i++)
+            _db.HiredWorkers.Add(new HiredWorker { GameInstanceId = _realm, UserId = Player, Name = "Tam", Trade = ResourceTrade.Miner, HiredAt = _now, LastSettledAt = _now });
+        await _db.SaveChangesAsync();
+        await FoundAsync(At(BuildKind.Quarry, 0));
+        Assert.Contains(await WorkersAsync(), w => w.Trade == ResourceTrade.Quarrier);
+    }
+
+    [Fact]
+    public async Task UnderTheOldGifts_OnlyTheFirstFarmBringsAWorker()
+    {
+        await RealmAsync(Land(keep: 1), gold: 2000);
+        await OldGiftsAsync(FirstStepsRules.FreeWork);
+        var founded = await FoundAsync(At(BuildKind.Mine, 0), At(BuildKind.Farm, 1));
+        Assert.Equal(300, founded.Gold);
+        Assert.Equal(ResourceTrade.Farmer, Assert.Single(await WorkersAsync()).Trade);
+    }
+
+    // ------------------------------------------------ chapter V's hold on BUILD
+
+    [Fact]
+    public async Task WhileFoundIsTheStep_OnlyTheMissingWorksGoUp_AndNothingIsRaised()
+    {
+        await RealmAsync(Land(keep: 1));
+        await Steps.DebugCompleteToAsync(_realm, Player, RoadRules.Land);
+
+        var wall = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Palisade, 0) });
+        Assert.Equal(RegionBuildError.Refused, wall.Error);
+        Assert.Contains("one of each work", wall.Message);
+        // Within one order too: the second farm is not missing once the first is founded.
+        var two = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 0), At(BuildKind.Farm, 1) });
+        Assert.Equal(RegionBuildError.Refused, two.Error);
+
+        var farm = await FoundAsync(At(BuildKind.Farm, 0));
+        var raise = await Builds.RaiseAsync(_realm, Player, "r1", farm.Pieces.Single().Id);
+        Assert.Equal(RegionBuildError.Refused, raise.Error);
+        Assert.Contains("Raising waits", raise.Message);
+
+        await FoundAsync(At(BuildKind.Mine, 1), At(BuildKind.Quarry, 2), At(BuildKind.TimberStand, 3), At(BuildKind.TrappingGround, 4));
+        var road = (await _db.FirstStepsProgress.AsNoTracking().SingleAsync(p => p.GameInstanceId == _realm && p.UserId == Player)).RoadKeys;
+        Assert.Contains(RoadRules.Found, road);
+
+        // Then only a tower, until one stands; then everything again.
+        Assert.Equal(RegionBuildError.Refused, (await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Palisade, 5) })).Error);
+        await FoundAsync(At(BuildKind.ArcherTower, 5));
+        await FoundAsync(At(BuildKind.Palisade, 6));
+    }
+
+    [Fact]
     public async Task GoodsShortAfterTheGold_GivesTheGoldBack()
     {
         await RealmAsync(Land(keep: 3), gold: 1000);
@@ -206,7 +301,7 @@ public class WorksTests : IDisposable
     public async Task OneOrderOverTheCap_IsRefusedWhole()
     {
         await RealmAsync(Land(keep: 1));
-        var order = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 0), At(BuildKind.Mine, 1), At(BuildKind.Quarry, 2) });
+        var order = await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Farm, 0), At(BuildKind.Mine, 1), At(BuildKind.Quarry, 2), At(BuildKind.TimberStand, 3), At(BuildKind.TrappingGround, 4), At(BuildKind.Farm, 5) });
         Assert.Equal(RegionBuildError.Refused, order.Error);
         Assert.Equal(1000, await GoldAsync());
     }

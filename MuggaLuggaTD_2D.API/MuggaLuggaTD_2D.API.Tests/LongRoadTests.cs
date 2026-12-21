@@ -146,21 +146,20 @@ public class LongRoadTests
     }
 
     [Fact]
-    public void WhatStandsInOneRegion_ShowsAWork_AndAWallWithATower()
+    public void WhatStandsInOneRegion_ShowsOneOfEachWork_AndATower()
     {
         static List<string> Shown(params BuildKind[] kinds) => RoadRules.BuildingSteps(kinds.Select(k => new BuiltPiece { Kind = k, Level = 1 }));
         Assert.Empty(Shown());
         Assert.Empty(RoadRules.BuildingSteps(null));
         Assert.Empty(Shown(BuildKind.Palisade, BuildKind.Gate, BuildKind.Barracks, BuildKind.Spikes));
-        Assert.Empty(Shown(BuildKind.ArcherTower, BuildKind.Quarry));
-        Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Gate));
-        Assert.Empty(Shown(BuildKind.Mine, BuildKind.Mine));
-        Assert.Empty(Shown(BuildKind.Farm, BuildKind.Quarry));
-        // The step wants a timber stand beside the farm (goods flow); a mine founded while it asked for one still counts.
-        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.TimberStand, BuildKind.Farm));
-        Assert.Equal(new[] { RoadRules.Found }, Shown(BuildKind.Mine, BuildKind.Farm));
-        Assert.Empty(Shown(BuildKind.TimberStand, BuildKind.Quarry));
-        Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Palisade, BuildKind.ArcherTower));
+        // A tower alone is the step (2.64.0: a single wall made no sense).
+        Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower, BuildKind.Quarry));
+        Assert.Equal(new[] { RoadRules.Walls }, Shown(BuildKind.ArcherTower));
+        // One of each work, and nothing less.
+        Assert.Empty(Shown(BuildKind.Farm, BuildKind.Mine));
+        Assert.Empty(Shown(BuildKind.Farm, BuildKind.Mine, BuildKind.Quarry, BuildKind.TimberStand, BuildKind.TimberStand));
+        Assert.Equal(new[] { RoadRules.Found }, Shown(RoadRules.FoundKinds.ToArray()));
+        Assert.Equal(new[] { RoadRules.Found, RoadRules.Walls }, Shown(RoadRules.FoundKinds.Append(BuildKind.Palisade).Append(BuildKind.ArcherTower).ToArray()));
     }
 
     // -----------------------------------------------------------------
@@ -472,9 +471,9 @@ public class LongRoadTests
     }
 
     [Fact]
-    public async Task AFarmAndAMineOnTheMap_CountInABasesRealmOnly_InOneRegionOrTwo()
+    public async Task OneOfEachWorkOnTheMap_CountsInABasesRealmOnly_SpreadOverRegions()
     {
-        foreach (var (bases, mine) in new[] { (true, true), (true, false), (false, true) })
+        foreach (var (bases, all) in new[] { (true, true), (true, false), (false, true) })
         {
             using var db = TestDb.Create();
             var land = ThreeOfBases();
@@ -482,11 +481,18 @@ public class LongRoadTests
             var realm = await RealmAsync(db, land: land);
             await RealmLock.RunAsync(db, realm, async it =>
             {
-                WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-1")!, new[] { new FoundedWork { Id = "won-1:w1", Kind = BuildKind.Farm } });
-                if (mine) WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-2")!, new[] { new FoundedWork { Id = "won-2:w1", Kind = BuildKind.Mine } });
+                WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-1")!, new[]
+                {
+                    new FoundedWork { Id = "won-1:w1", Kind = BuildKind.Farm }, new FoundedWork { Id = "won-1:w2", Kind = BuildKind.Mine },
+                });
+                if (all) WorldRegionBlob.SetWorks(WorldRegionBlob.FindRegion(await it.LoadMapAsync(), "won-2")!, new[]
+                {
+                    new FoundedWork { Id = "won-2:w1", Kind = BuildKind.Quarry }, new FoundedWork { Id = "won-2:w2", Kind = BuildKind.TimberStand },
+                    new FoundedWork { Id = "won-2:w3", Kind = BuildKind.TrappingGround },
+                });
                 await it.SaveMapAsync(null);
             });
-            Assert.Equal(!bases ? RoadRules.Fortify : mine ? RoadRules.Walls : RoadRules.Found, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+            Assert.Equal(!bases ? RoadRules.Fortify : all ? RoadRules.Walls : RoadRules.Found, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
         }
     }
 

@@ -243,10 +243,11 @@ public class HiringServiceTests : IDisposable
         await Gold.GrantAsync(_realm, Player, 50_000, "test");
         await Hiring.ReadBoardAsync(_realm, Player);
 
-        for (int slot = 0; slot < HiringRules.BedsPerRegion; slot++)
-            Assert.True((await Hiring.HireAsync(_realm, Player, slot)).Outcome.Succeeded);
+        // More beds than a board has seats: all but one are filled already.
+        for (int i = 1; i < HiringRules.BedsFor(1); i++) await WorkerAsync(ResourceTrade.Farmer);
+        Assert.True((await Hiring.HireAsync(_realm, Player, 0)).Outcome.Succeeded);
 
-        var (refused, _) = await Hiring.HireAsync(_realm, Player, HiringRules.BedsPerRegion);
+        var (refused, _) = await Hiring.HireAsync(_realm, Player, 1);
         Assert.Equal(HiringError.NoBeds, refused.Error);
     }
 

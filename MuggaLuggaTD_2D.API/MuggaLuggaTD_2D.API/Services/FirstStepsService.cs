@@ -58,7 +58,7 @@ public class FirstStepsService
     /// </summary>
     public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
         bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
-        MarchesCampDto? Marches, bool Bases);
+        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null);
 
     /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
@@ -131,7 +131,9 @@ public class FirstStepsService
             found.MarchesDue && found.Row?.MarchesRegionId is { } camp && camp == found.Camp
                 ? new MarchesCampDto(camp, found.Row.MarchesTries, MarchesRules.SeedKey(gameInstanceId.ToString(), found.Season, userId))
                 : null,
-            found.Bases);
+            found.Bases,
+            // The once-only gifts had (FirstStepsRules.IsMark), so BUILD shows which works still come free.
+            (found.Row?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToList());
     }
 
     /// <summary>

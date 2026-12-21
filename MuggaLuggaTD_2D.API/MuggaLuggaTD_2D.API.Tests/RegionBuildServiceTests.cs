@@ -372,6 +372,7 @@ public class RegionBuildServiceTests : IDisposable
         await PlaceAsync(At(BuildKind.Palisade, 0));
         Assert.Empty(await RoadAsync());
         var both = await PlaceAsync(At(BuildKind.ArcherTower, 1));
+        // The step is the tower (2.64.0); the wall beside it changes nothing.
         Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
 
         Assert.True((await Builds.TakeDownAsync(_realm, Player, "r1", both.Pieces.Select(p => p.Id).ToArray())).Succeeded);
@@ -391,16 +392,17 @@ public class RegionBuildServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AWallHere_AndATowerThere_IsNotAWallAndATower()
+    public async Task AWallAlone_IsNotTheStep_ATowerAnywhereIs()
     {
         var other = TestWorld.OwnedBy(Player, "r2", tier: 1);
         other.RuleSet = WorldRuleSets.Bases;
         await RealmAsync(also: other);
 
         await PlaceAsync(At(BuildKind.Palisade, 0));
+        Assert.Empty(await RoadAsync());
         var spot = OpenSquares(other)[0];
         Assert.True((await Builds.PlaceAsync(_realm, Player, "r2", new[] { new PlacePiece(BuildKind.ArcherTower, spot.X, spot.Y, false) })).Succeeded);
-        Assert.Empty(await RoadAsync());
+        Assert.Equal(new[] { RoadRules.Walls }, await RoadAsync());
     }
 
     // ------------------------------------------------ at once
