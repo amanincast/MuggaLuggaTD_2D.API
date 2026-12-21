@@ -187,6 +187,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Another player besieges your land (bases B10a). Region: where. Subject: the siege. Detail: who.</summary>
         BaseBesieged,
+
+        /// <summary>
+        /// Another player asks to be your friend (co-op). Sent in every realm the two share, at most once a day per pair.
+        /// Subject: the asker's user id. Actor: their name. Flagged while their request to you is still pending.
+        /// </summary>
+        FriendAsked,
+
+        /// <summary>The player you asked is now your friend. Sent in every realm the two share. Subject: their user id. Actor: their name.</summary>
+        FriendAccepted,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -221,7 +230,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             kind == LetterKind.RiftOmen || kind == LetterKind.RegionInvaded || kind == LetterKind.RiftSealed ||
             kind == LetterKind.CaravanAmbushed || kind == LetterKind.CaravanDelivered ||
             kind == LetterKind.HordeGathers || kind == LetterKind.RegionFell || kind == LetterKind.EnvoyCalls ||
-            kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding || kind == LetterKind.SovereignFell;
+            kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding || kind == LetterKind.SovereignFell ||
+            kind == LetterKind.FriendAsked;
 
         /// <summary>Kinds that need the player only until they are read: there is nothing else to do about them.</summary>
         public static bool FlagEndsWhenRead(LetterKind kind) => kind == LetterKind.GearTakenOff || kind == LetterKind.SeasonEnding;
@@ -259,6 +269,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.RiftbornGate:
                 case LetterKind.SovereignWoke:
                 case LetterKind.SovereignFell:
+                case LetterKind.FriendAsked:
+                case LetterKind.FriendAccepted:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

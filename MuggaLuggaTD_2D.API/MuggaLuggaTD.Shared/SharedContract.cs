@@ -540,6 +540,8 @@ namespace MuggaLuggaTD.Shared
         //   AutoFightRules.ExperienceShare, ExperienceOf. Gold, items and materials stay at a third (RewardShare).
         // 2.61.0 - A delve leg pays DelveRules.PayShare of a run at its level and tier: 35% at leg 1, all of it from depth 40
         //   (experience, gold, the planned pieces and materials kept). Glimmer, Geodes and influenced pieces uncut.
-        public const string Version = "2.61.0";
+        // 2.62.0 - Friends in game (co-op): LetterKind.FriendAsked (needs you while the request is pending) and FriendAccepted, both
+        //   letters of the realm. No gameplay result changes.
+        public const string Version = "2.62.0";
     }
 }

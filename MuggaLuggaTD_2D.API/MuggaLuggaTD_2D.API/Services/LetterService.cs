@@ -474,6 +474,22 @@ public class LetterService
             foreach (var letter in seasons)
                 if (letter.SubjectId != null && unopened.Contains(letter.SubjectId)) flagged.Add(letter.Id);
         }
+
+        // A friend's ask, while their request to this player is still pending and neither has blocked the other. Only the
+        // newest letter from each asker: asking again on another day writes another letter, and one ⚑ is enough.
+        var asks = candidates.Where(l => l.SubjectId != null && l.Kind == nameof(LetterKind.FriendAsked))
+            .GroupBy(l => l.SubjectId!).Select(g => g.OrderByDescending(l => l.OccurredAt).First()).ToList();
+        if (asks.Count > 0)
+        {
+            var askers = asks.Select(l => l.SubjectId!).ToList();
+            var pending = (await _context.Friendships.AsNoTracking()
+                .Where(f => f.AddresseeId == userId && f.Status == FriendshipStatus.Pending && askers.Contains(f.RequesterId))
+                .Where(f => !_context.UserBlocks.Any(b =>
+                    (b.BlockerId == userId && b.BlockedUserId == f.RequesterId) || (b.BlockerId == f.RequesterId && b.BlockedUserId == userId)))
+                .Select(f => f.RequesterId).ToListAsync()).ToHashSet();
+            foreach (var letter in asks)
+                if (pending.Contains(letter.SubjectId!)) flagged.Add(letter.Id);
+        }
         return flagged;
     }
 

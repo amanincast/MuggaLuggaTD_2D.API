@@ -6,6 +6,18 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 /// <summary>A friend who plays in this realm, and whether they could come along.</summary>
 public record CoopFriendDto(string UserId, string Name, bool Online, bool Unlocked, int Deepest);
 
+/// <summary>
+/// Another player in this realm, and what they are to the caller. <c>Relation</c>: friend, asksYou (their request waits for the
+/// caller: <c>RequestId</c> answers it), asked (the caller's request waits, or was turned down: they are not told which), or none.
+/// Whether they are here and how deep they have gone is told of friends only; null for anyone else.
+/// </summary>
+public record CoopPersonDto(string UserId, string Name, string Relation, Guid? RequestId, bool? Online, bool? Unlocked, int? Deepest);
+
+public static class CoopRelation
+{
+    public const string Friend = "friend", AsksYou = "asksYou", Asked = "asked", None = "none";
+}
+
 public record CoopHeroDto(string Id, string Name, string LinkName, long Level);
 
 public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes,

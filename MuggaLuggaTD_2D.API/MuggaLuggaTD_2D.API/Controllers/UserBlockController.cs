@@ -43,7 +43,8 @@ public class UserBlockController : ControllerBase
             .FirstOrDefaultAsync(f =>
                 (f.RequesterId == userId && f.AddresseeId == request.BlockedUserId) ||
                 (f.RequesterId == request.BlockedUserId && f.AddresseeId == userId));
-        if (friendship != null)
+        // A no stands through a block and an unblock: whoever was declined still waits out the day.
+        if (friendship != null && friendship.Status != FriendshipStatus.Declined)
             _context.Friendships.Remove(friendship);
 
         var block = new UserBlock
