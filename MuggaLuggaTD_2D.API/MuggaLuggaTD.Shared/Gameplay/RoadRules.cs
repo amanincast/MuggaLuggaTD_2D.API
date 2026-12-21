@@ -17,7 +17,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         // Chapter 5: Hold your ground.
         public const string Land = "r-land", Fortify = "r-fortify", Patrol = "r-patrol";
-        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm and a mine founded, and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
+        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm and a timber stand founded (a mine still counts), and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
         public const string Found = "r-found", Walls = "r-walls";
         /// <summary>The Warlord of the Marches: recorded with the win, never read from the realm.</summary>
         public const string Marches = "r-marches";
@@ -95,28 +95,37 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// The steps what is built in one region shows done: <see cref="Found"/> and <see cref="Walls"/>. Broken pieces count, as they
         /// were built. The server keeps them with the order (<c>RegionBuildService</c>): walls are on no map. A farm in one region and a
-        /// mine in another count too, read from the map (<see cref="HasFounded"/>).
+        /// timber stand in another count too, read from the map (<see cref="HasFounded"/>).
+        /// <para>The step asked for a mine until 2.63.0 (goods flow: a mine makes no timber, which nearly everything is built of). A mine
+        /// still counts beside the farm, so nobody who founded one goes back a step.</para>
         /// </summary>
         public static List<string> BuildingSteps(IEnumerable<BuiltPiece> pieces)
         {
-            bool farm = false, mine = false, wall = false, tower = false;
+            bool farm = false, second = false, wall = false, tower = false;
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
                 farm |= piece.Kind == BuildKind.Farm;
-                mine |= piece.Kind == BuildKind.Mine;
+                second |= IsSecondWork(piece.Kind);
                 var group = BuildingRules.Of(piece.Kind)?.Group;
                 wall |= group == BuildGroup.Wall;
                 tower |= group == BuildGroup.Tower;
             }
             var steps = new List<string>();
-            if (farm && mine) steps.Add(Found);
+            if (farm && second) steps.Add(Found);
             if (wall && tower) steps.Add(Walls);
             return steps;
         }
 
-        /// <summary>Whether the player has both a farm and a mine, on any land they hold, as the map shows it.</summary>
+        /// <summary>The work the step asks for beside the farm.</summary>
+        public const BuildKind SecondWork = BuildKind.TimberStand;
+
+        /// <summary>Whether a kind counts as the step's second work: <see cref="SecondWork"/>, or a mine founded while the step asked for one.</summary>
+        public static bool IsSecondWork(BuildKind kind) => kind == SecondWork || kind == BuildKind.Mine;
+
+        /// <summary>Whether the player has both a farm and a timber stand (or a mine), on any land they hold, as the map shows it.</summary>
         public static bool HasFounded(string userId, IReadOnlyCollection<WorldRegionData> regions) =>
-            HasFounded(userId, regions, BuildKind.Farm) && HasFounded(userId, regions, BuildKind.Mine);
+            HasFounded(userId, regions, BuildKind.Farm)
+            && (HasFounded(userId, regions, SecondWork) || HasFounded(userId, regions, BuildKind.Mine));
 
         /// <summary>Whether the player has a work of this kind on land they hold.</summary>
         public static bool HasFounded(string userId, IEnumerable<WorldRegionData> regions, BuildKind kind) =>
@@ -132,7 +141,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             /// </summary>
             public HashSet<string> Land = new HashSet<string>(StringComparer.Ordinal);
             public bool Fortified;
-            /// <summary>A farm and a mine on land held (<see cref="HasFounded"/>).</summary>
+            /// <summary>A farm and a timber stand (or a mine) on land held (<see cref="HasFounded"/>).</summary>
             public bool Founded;
             public bool Patrolled;
             public bool EarthOpen;

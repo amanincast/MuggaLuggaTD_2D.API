@@ -94,16 +94,28 @@ public class BaseSiegeRulesTests
     public void ItCostsAnArmysSupplies_AndNeverLessThanTwiceWhatItsLoserGetsBack()
     {
         Assert.Equal(500, BaseSiegeRules.GoldFor(2));
-        var plain = BaseSiegeRules.GoodsFor(1000, new List<BuiltPiece>());
-        Assert.Equal(SiegeSupplyRules.CostFor(1000).ToDictionary(c => c.Good, c => c.Quantity), plain);
+        var land = Land(Holder, "r1", 1, 0, tier: 1);
+        var plain = BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>());
+        // By tier and Keep, not strength (goods flow): a tier-1 Keep I is 150 grain, 75 timber (rounded up to 80) and 50 ore, and no hides.
+        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Grain] = 150, [ResourceNodeRules.Timber] = 80, [ResourceNodeRules.Ore] = 50 }, plain);
 
         // Nine timber each is two given back for each alone, but a quarter of them all together.
         var rich = Enumerable.Range(1, 1000).Select(i => Piece(i, BuildKind.Palisade, timber: 9)).ToList();
         rich[0].BrokenAtUtcTicks = 5;
         int owed = BuildingRules.OwedForLoss(rich)[ResourceNodeRules.Timber];
         Assert.Equal(2250, owed);
-        Assert.Equal(owed * 2, BaseSiegeRules.GoodsFor(1000, rich)[ResourceNodeRules.Timber]);
-        Assert.Equal(plain[ResourceNodeRules.Grain], BaseSiegeRules.GoodsFor(1000, rich)[ResourceNodeRules.Grain]);
+        Assert.Equal(owed * 2, BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Timber]);
+        Assert.Equal(plain[ResourceNodeRules.Grain], BaseSiegeRules.GoodsFor(land, rich)[ResourceNodeRules.Grain]);
+    }
+
+    [Fact]
+    public void ASiegesSupplies_GrowWithTheTierAndTheKeep_NotTheGuard()
+    {
+        var land = Land(Holder, "r1", 1, 0, tier: 2);
+        land.Entrenchment = 3;
+        // Tier 2, Keep III: x2 x1.5 = x3.
+        Assert.Equal(new Dictionary<string, int> { [ResourceNodeRules.Grain] = 450, [ResourceNodeRules.Timber] = 230, [ResourceNodeRules.Ore] = 150 },
+            BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>()));
         Assert.Empty(BuildingRules.OwedForLoss(new[] { Piece(1, BuildKind.Palisade) }));
     }
 

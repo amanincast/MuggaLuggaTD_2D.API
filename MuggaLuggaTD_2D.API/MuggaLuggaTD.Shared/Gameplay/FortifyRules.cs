@@ -83,6 +83,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static IReadOnlyList<(string Good, int Quantity)> CostFor(int toLevel, int tier, double discount) =>
             CostFor(toLevel, tier).Select(b => (b.Good, BuildingRules.Less(b.Quantity, discount))).ToList();
 
+        /// <summary>In a bases realm the Keep costs this share of the bill (Mike, 2026-12-21, goods flow: Keep II is 150 stone and 150 timber).</summary>
+        public const double BasesShare = 0.5;
+
+        /// <summary>
+        /// The bill for raising this region to <paramref name="toLevel"/>, as its realm charges it: halved in a bases realm (<see cref="BasesShare"/>),
+        /// where the Keep is how a region grows, then less the building-cost study. Ask this one, not the bare bill, wherever a region is in hand.
+        /// </summary>
+        public static IReadOnlyList<(string Good, int Quantity)> CostFor(WorldRegionData region, int toLevel, double discount = 0)
+        {
+            var bill = CostFor(toLevel, region?.Tier ?? 1);
+            if (WorldRuleSets.IsBases(region))
+                bill = bill.Select(b => (b.Good, (int)Math.Ceiling(b.Quantity * BasesShare))).ToList();
+            return bill.Select(b => (b.Good, BuildingRules.Less(b.Quantity, discount))).ToList();
+        }
+
         /// <summary>Whether works are under way on the region, as the world says at <paramref name="now"/>.</summary>
         public static bool IsUnderWay(WorldRegionData region)
             => region != null && region.FortifyingTo > 0;

@@ -219,7 +219,7 @@ public class FirstStepsService
 
     /// <summary>
     /// The goods for chapter V's wall and tower, given once as the step comes up (Mike, 2026-12-19). The step before it asks for a
-    /// farm and a mine, which fill a first Keep's works and bring in neither timber nor stone. Enough for a gate, some palisade and
+    /// farm and a timber stand (a mine until 2.63.0), which bring in no stone and only a little timber by then. Enough for a gate, some palisade and
     /// an archer tower, with a farm raised once on the way.
     /// </summary>
     public static List<MaterialGrant> WallsGoods => new()

@@ -152,6 +152,72 @@ public class HiringServiceTests : IDisposable
     }
 
     // -----------------------------------------------------------------
+    // Goods flow: idle workers walk, a work's card hires straight to it
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task IdleWorkers_WalkToFreePlacesOfTheirOwnTrade_BestFirst_AndAreNotPaidForTheWait()
+    {
+        var (region, site, trade) = await WorldAsync(regions: 3);
+        int places = ResourceNodeRules.SlotsFor(region.Tier);
+        var other = ResourceNodeRules.Trades.First(t => t != trade);
+        var idle = new List<HiredWorker>();
+        for (int i = 0; i < places + 1; i++) idle.Add(await WorkerAsync(trade));
+        idle[^1].Tier = WorkerTier.Master;          // the best goes first
+        var wrong = await WorkerAsync(other);
+        await _db.SaveChangesAsync();
+
+        _now += TimeSpan.FromHours(10);             // they sat at the Hall all that time
+        int walked = await Hiring.SendIdleAsync(_realm, Player);
+
+        // Other land of the world may have sites too: count what walked, and look at this site.
+        Assert.Equal(await _db.HiredWorkers.CountAsync(w => w.SiteId != null), walked);
+        var at = await _db.HiredWorkers.Where(w => w.SiteId == site.SiteId).ToListAsync();
+        Assert.Equal(places, at.Count);
+        Assert.Contains(at, w => w.Tier == WorkerTier.Master);
+        Assert.All(at, w => Assert.Equal(trade, w.Trade));
+        Assert.All(await _db.HiredWorkers.Where(w => w.SiteId != null).ToListAsync(), w => Assert.Equal(_now, w.LastSettledAt));
+        Assert.NotEqual(site.SiteId, (await _db.HiredWorkers.FindAsync(wrong.Id))!.SiteId);
+        Assert.Equal(0, await Hiring.SendIdleAsync(_realm, Player));
+        Assert.Empty(await Wallet.ReadAsync(_realm, Player));
+    }
+
+    [Fact]
+    public async Task AHireForASite_GoesStraightThere_AndIsRefusedBeforeAnyGoldWhenItCannotWorkIt()
+    {
+        var (_, site, trade) = await WorldAsync(regions: 3);
+        await Gold.GrantAsync(_realm, Player, 50_000, "test");
+        var board = await Hiring.ReadBoardAsync(_realm, Player);
+        board[0].Trade = trade; board[0].SecondTrade = null;
+        board[1].Trade = ResourceNodeRules.Trades.First(t => t != trade); board[1].SecondTrade = null;
+        await _db.SaveChangesAsync();
+
+        long before = await Gold.BalanceAsync(_realm, Player);
+        var (refused, _) = await Hiring.HireAsync(_realm, Player, 1, site.SiteId);
+        Assert.Equal(HiringError.WrongTrade, refused.Error);
+        Assert.Equal(before, await Gold.BalanceAsync(_realm, Player));
+
+        var (outcome, worker) = await Hiring.HireAsync(_realm, Player, 0, site.SiteId);
+        Assert.True(outcome.Succeeded);
+        Assert.Equal(site.SiteId, worker!.SiteId);
+        Assert.True(worker.RatePerHour > 0);
+    }
+
+    [Fact]
+    public void TheBoardLeans_TowardWantedTrades_AndDrawsAsEverWithNone()
+    {
+        var wanted = new[] { ResourceTrade.Forester };
+        int foresters = 0, n = 3000;
+        var dice = new Random(11);
+        for (int i = 0; i < n; i++) if (HiringRules.Roll(dice, BiomeType.Volcanic, wanted).Trade == ResourceTrade.Forester) foresters++;
+        Assert.True(foresters > n * 2 / 3, $"{foresters} of {n}");
+
+        var a = HiringRules.Roll(new Random(5), BiomeType.Grassland);
+        var b = HiringRules.Roll(new Random(5), BiomeType.Grassland, Array.Empty<ResourceTrade>());
+        Assert.Equal((a.Trade, a.Tier, a.Look, a.Name), (b.Trade, b.Tier, b.Look, b.Name));
+    }
+
+    // -----------------------------------------------------------------
     // Hiring
     // -----------------------------------------------------------------
 

@@ -42,6 +42,8 @@ public class HiringController : ControllerBase
         var (userId, refusal) = await GateAsync(gameInstanceId, SharedContract.Version);
         if (refusal != null) return refusal;
         await _hiring.SettlePlayerAsync(gameInstanceId, userId!);
+        // A work raised since the last read has its new places now: whoever waits at the Hall for one walks there.
+        await _hiring.SendIdleAsync(gameInstanceId, userId!);
         return Ok(await HallAsync(gameInstanceId, userId!));
     }
 
@@ -50,7 +52,8 @@ public class HiringController : ControllerBase
     {
         var (userId, refusal) = await GateAsync(gameInstanceId, request.SharedContractVersion);
         if (refusal != null) return refusal;
-        var (outcome, _) = await _hiring.HireAsync(gameInstanceId, userId!, request.Slot);
+        if (request.SiteId != null) await _tending.SettleIfDueAsync(gameInstanceId, userId!);
+        var (outcome, _) = await _hiring.HireAsync(gameInstanceId, userId!, request.Slot, request.SiteId);
         return outcome.Succeeded ? Ok(await HallAsync(gameInstanceId, userId!)) : Refuse(outcome);
     }
 

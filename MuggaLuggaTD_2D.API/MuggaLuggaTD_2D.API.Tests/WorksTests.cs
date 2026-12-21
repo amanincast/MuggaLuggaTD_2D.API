@@ -252,7 +252,7 @@ public class WorksTests : IDisposable
     // ------------------------------------------------ workers
 
     [Fact]
-    public async Task TheFirstFarmBringsItsWorker_Once_WhoGoesHomeWhenItComesDown()
+    public async Task TheFirstFarmBringsItsWorker_Once_WhoWalksToAnotherFarmWhenItComesDown()
     {
         await RealmAsync(Land(keep: 3));
         var farm = await FoundAsync(At(BuildKind.Farm, 0));
@@ -273,9 +273,31 @@ public class WorksTests : IDisposable
         var down = await Builds.TakeDownAsync(_realm, Player, "r1", new[] { farm.Pieces.First(p => p.Kind == BuildKind.Farm).Id });
         Assert.True(down.Succeeded, down.Message);
         _db.ChangeTracker.Clear();
-        var home = Assert.Single(await Hiring.WorkersAsync(_realm, Player));
-        Assert.Null(home.SiteId);
-        Assert.True(home.LifetimeOutput > 0, "the hours worked before it came down were paid");
+        var moved = Assert.Single(await Hiring.WorkersAsync(_realm, Player));
+        // Sent home from the farm that came down, then on to the farm still standing (goods flow: idle workers walk).
+        Assert.NotNull(moved.SiteId);
+        Assert.NotEqual(siteId, moved.SiteId);
+        Assert.True(moved.LifetimeOutput > 0, "the hours worked before it came down were paid");
+    }
+
+    [Fact]
+    public async Task FoundingTheFirstFarm_WithFarmersIdle_NeverOverfillsIt()
+    {
+        await RealmAsync(Land(keep: 3, capital: true), gold: 5000);
+        for (int i = 0; i < 3; i++)
+            _db.HiredWorkers.Add(new HiredWorker
+            {
+                GameInstanceId = _realm, UserId = Player, Name = $"Idle {i}", Trade = ResourceTrade.Farmer, Tier = WorkerTier.Local,
+                HomeBiome = BiomeType.Grassland, HiredAt = _now, LastSettledAt = _now
+            });
+        await _db.SaveChangesAsync();
+
+        var farm = await FoundAsync(At(BuildKind.Farm, 0));
+        string siteId = Assert.Single(farm.Works).Id;
+        _db.ChangeTracker.Clear();
+        var site = Assert.Single(await Hiring.SitesAsync(_realm, Player));
+        Assert.Equal(site.Slots, site.Used);
+        Assert.Equal(site.Slots, (await Hiring.WorkersAsync(_realm, Player)).Count(w => w.SiteId == siteId));
     }
 
     [Fact]

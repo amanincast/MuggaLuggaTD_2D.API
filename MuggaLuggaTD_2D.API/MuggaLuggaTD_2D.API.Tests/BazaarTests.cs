@@ -32,6 +32,7 @@ public class BazaarTests : IDisposable
         {
             new MaterialTemplate { MaterialName = "Lesser Essence", Category = MaterialCategory.Essence, Tier = MaterialTier.Tier1 },
             new MaterialTemplate { MaterialName = "Legendary Shard", Category = MaterialCategory.RarityShard, Tier = MaterialTier.Tier3 },
+            new MaterialTemplate { MaterialName = "Timber", Category = MaterialCategory.Goods, Tier = MaterialTier.Tier1 },
         }
     };
 
@@ -476,5 +477,35 @@ public class BazaarTests : IDisposable
         await Gold.GrantAsync(Frostmere, "stranger", 100_000, "test");
         Assert.True((await Bazaar.BuyEquipmentAsync(Frostmere, "stranger", first!.Id, null)).Outcome.Succeeded);
         Assert.Equal(BazaarError.TooStrong, (await Bazaar.BuyEquipmentAsync(Frostmere, "stranger", second!.Id, null)).Outcome.Error);
+    }
+    // -----------------------------------------------------------------
+    // Goods from the house (goods flow, Mike 2026-12-21)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task TheHouseSellsGoods_InARealmOfBases_AtItsPrice_AndNothingElse()
+    {
+        var land = TestWorld.OwnedBy(Buyer, "r0", tier: 1);
+        land.RuleSet = MuggaLuggaTD.Shared.World.WorldRuleSets.Bases;
+        await _db.AddWorldAsync(Frostmere, TestWorld.Blob(land));
+        await Gold.GrantAsync(Frostmere, Buyer, 2_000, "test");
+
+        var bought = await Bazaar.BuyGoodsAsync(Frostmere, Buyer, "Timber", 150, BazaarAssay.GoodsHousePrice);
+        Assert.True(bought.Outcome.Succeeded, bought.Outcome.Message);
+        Assert.Equal(150 * BazaarAssay.GoodsHousePrice, bought.Spent);
+        Assert.Equal(150, await Held(Frostmere, Buyer, "Timber"));
+        Assert.Equal(2_000 - 1_500, await Gold.BalanceAsync(Frostmere, Buyer));
+
+        Assert.Equal(BazaarError.CannotAfford, (await Bazaar.BuyGoodsAsync(Frostmere, Buyer, "Timber", 100, null)).Outcome.Error);
+        Assert.Equal(BazaarError.PriceChanged, (await Bazaar.BuyGoodsAsync(Frostmere, Buyer, "Timber", 1, 2)).Outcome.Error);
+        Assert.Equal(BazaarError.UnknownGoods, (await Bazaar.BuyGoodsAsync(Frostmere, Buyer, "Lesser Essence", 1, null)).Outcome.Error);
+        Assert.False((await Bazaar.BuyGoodsAsync(Frostmere, Buyer, "Timber", BazaarAssay.GoodsHouseMostAtOnce + 1, null)).Outcome.Succeeded);
+        Assert.Equal(150, await Held(Frostmere, Buyer, "Timber"));
+
+        // A realm of the older rules buys goods only from other players.
+        await Gold.GrantAsync(Emberhold, Buyer, 2_000, "test");
+        await _db.AddWorldAsync(Emberhold, TestWorld.Blob(TestWorld.OwnedBy(Buyer, "r0", tier: 1)));
+        Assert.False((await Bazaar.BuyGoodsAsync(Emberhold, Buyer, "Timber", 1, null)).Outcome.Succeeded);
+        Assert.Equal(2_000, await Gold.BalanceAsync(Emberhold, Buyer));
     }
 }
