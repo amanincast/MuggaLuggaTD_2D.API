@@ -106,13 +106,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
                 kinds.Add(piece.Kind);
-                tower |= BuildingRules.Of(piece.Kind)?.Group == BuildGroup.Tower;
+                tower |= IsTower(piece.Kind);
             }
             var steps = new List<string>();
             if (FoundKinds.All(kinds.Contains)) steps.Add(Found);
             if (tower) steps.Add(Walls);
             return steps;
         }
+
+        /// <summary>A piece <see cref="Walls"/> asks for.</summary>
+        public static bool IsTower(BuildKind kind) => BuildingRules.Of(kind)?.Group == BuildGroup.Tower;
 
         /// <summary>The works <see cref="Found"/> asks for: one of each trade's.</summary>
         public static readonly IReadOnlyList<BuildKind> FoundKinds = new[]
@@ -294,29 +297,30 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
             /// <summary>The lock for a step, or null when it locks nothing.</summary>
             /// <param name="missing">For <see cref="Found"/>: <see cref="MissingWorks"/>.</param>
+            /// <param name="missing">The works not yet founded (<see cref="MissingWorks"/>). On <see cref="Walls"/> they may still go up: a work is
+            /// founded with gold, never the tower's goods, and someone who came to the tower under the old steps needs them to make any.</param>
             public static BuildLock For(string current, IEnumerable<BuildKind> missing)
             {
-                if (current == Walls) return new BuildLock { Step = Walls, Missing = new HashSet<BuildKind>() };
-                if (current != Found) return null;
                 var left = new HashSet<BuildKind>(missing ?? Enumerable.Empty<BuildKind>());
+                if (current == Walls) return new BuildLock { Step = Walls, Missing = left };
+                if (current != Found) return null;
                 return left.Count == 0 ? null : new BuildLock { Step = Found, Missing = left };
             }
 
-            public bool Allows(BuildKind kind) =>
-                Step == Walls ? BuildingRules.Of(kind)?.Group == BuildGroup.Tower : Missing.Contains(kind);
+            public bool Allows(BuildKind kind) => Missing.Contains(kind) || Step == Walls && IsTower(kind);
 
             /// <summary>A piece the order founds: the next must be another kind.</summary>
             public void Took(BuildKind kind) => Missing.Remove(kind);
 
             /// <summary>Why a piece can't be put up now.</summary>
-            public string Refusal(BuildKind kind) => Step == Walls
-                ? "Build a tower first: the rest of BUILD opens once one stands."
+            public string Refusal(BuildKind kind) => Step == Walls ? "Build a tower first: the rest of BUILD opens once one stands."
+                : Missing.Count == 0 ? "Found the five works first: the rest of BUILD opens once they stand."
                 : WorksRules.IsWork(kind) ? $"You have a {BuildingRules.Of(kind)?.Name.ToLowerInvariant()} already. Found {MissingWords()} first."
                 : $"Found one of each work first: {MissingWords()}. The rest of BUILD opens after.";
 
             /// <summary>Why nothing is raised now: pieces, the Keep, a study's subject.</summary>
-            public string Waits => Step == Walls
-                ? "Build a tower first: raising waits until one stands."
+            public string Waits => Step == Walls ? "Build a tower first: raising waits until one stands."
+                : Missing.Count == 0 ? "Found the five works first: raising waits until they stand."
                 : $"Found one of each work first: {MissingWords()}. Raising waits until then.";
 
             /// <summary>"a quarry and a trapping ground".</summary>

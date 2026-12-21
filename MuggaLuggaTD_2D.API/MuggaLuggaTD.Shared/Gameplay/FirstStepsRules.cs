@@ -44,7 +44,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// Once-only gifts of a bases realm (B6), kept in the same record as the steps so they outlive the land they were given
-        /// on: the first work in the capital founded free, and the worker who comes with the first farm.
+        /// on. Before 2.64.0: the first work in the capital founded free, and the worker who comes with the first farm. Now by trade
+        /// (<see cref="FreeWorkKey"/>, <see cref="FreeWorkerKey"/>); a player who had either of these keeps them (<see cref="IsLegacy"/>).
         /// </summary>
         public const string FreeWork = "free-work", FreeWorker = "free-worker";
 

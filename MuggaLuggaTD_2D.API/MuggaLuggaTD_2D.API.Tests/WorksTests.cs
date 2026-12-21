@@ -286,6 +286,40 @@ public class WorksTests : IDisposable
     }
 
     [Fact]
+    public async Task WhileFoundIsTheStep_TheKeepWaits_AndOnTheTowerStep_AMissingWorkMayStillBeFounded()
+    {
+        await RealmAsync(Land(keep: 1), gold: 2000);
+        await Steps.DebugCompleteToAsync(_realm, Player, RoadRules.Land);
+        var seasons = new SeasonScoreService(_db, Gold, new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance), _hub, _log,
+            NullLogger<SeasonScoreService>.Instance);
+        var fortify = new FortifyService(_db, Wallet, seasons,
+            new WarLogService(_db, _hub, NullLogger<WarLogService>.Instance, new FakeClock()), _hub, _log, Hiring) { Clock = () => _now };
+        var keep = await fortify.BeginAsync(_realm, Player, "r1");
+        Assert.False(keep.Succeeded);
+        Assert.Contains("Raising waits", keep.Message);
+
+        // Someone who reached the tower under the old steps (a farm and a mine) may still found the works they lack: gold, not the tower's goods.
+        await Steps.DebugCompleteToAsync(_realm, Player, RoadRules.Found);
+        await FoundAsync(At(BuildKind.Quarry, 0));
+        Assert.Equal(RegionBuildError.Refused, (await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Palisade, 1) })).Error);
+    }
+
+    [Fact]
+    public async Task ATowerFromBeforeTheStep_CountsForIt_AndLeavesBuildOpen()
+    {
+        await RealmAsync(Land(keep: 1));
+        await FoundAsync(At(BuildKind.ArcherTower, 0));
+        // As if built before 2.64.0, when a tower alone noted nothing.
+        await Steps.DebugCompleteToAsync(_realm, Player, RoadRules.Found);
+        var row = await _db.FirstStepsProgress.SingleAsync(p => p.GameInstanceId == _realm && p.UserId == Player);
+        row.Road = string.Join(',', row.RoadKeys.Where(k => k != RoadRules.Walls));
+        await _db.SaveChangesAsync();
+
+        Assert.NotEqual(RoadRules.Walls, (await Steps.PathAsync(_realm, Player)).RoadCurrent);
+        await FoundAsync(At(BuildKind.Palisade, 1));
+    }
+
+    [Fact]
     public async Task GoodsShortAfterTheGold_GivesTheGoldBack()
     {
         await RealmAsync(Land(keep: 3), gold: 1000);

@@ -499,10 +499,11 @@ public class RegionBuildService
                 foreach (var (trade, piece) in bill.Founded)
                 {
                     if (!FirstStepsRules.FreeWorkerDue(trade, marks)) continue;
-                    if (await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, piece)) == null) continue;
+                    // The mark first, so the grant's own save writes it with the worker: never a worker without its mark.
                     var mark = FirstStepsRules.FreeWorkerMark(trade, marks);
                     await MarkAsync(gameInstanceId, userId, mark);
                     marks.Add(mark);
+                    await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, piece));
                     gifted = true;
                 }
                 if (gifted) await _context.SaveChangesAsync();
@@ -523,7 +524,7 @@ public class RegionBuildService
         _steps == null ? FirstStepsRules.AllGiftMarks.ToHashSet(StringComparer.Ordinal)
         : (steps?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToHashSet(StringComparer.Ordinal);
     /// <summary>
-    /// Adds a once-only gift's mark to the player's steps (<see cref="FirstStepsRules.Marks"/>), saved with whatever the caller
+    /// Adds a once-only gift's mark to the player's steps (<see cref="FirstStepsRules.IsMark"/>), saved with whatever the caller
     /// saves next. Unlike <see cref="FirstStepsService.RecordAsync"/> it never lets one go: a lost mark would give the gift again.
     /// </summary>
     private async Task MarkAsync(Guid gameInstanceId, string userId, string mark)

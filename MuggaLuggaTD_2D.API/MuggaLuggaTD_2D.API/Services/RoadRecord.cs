@@ -156,8 +156,7 @@ public static class RoadRecord
         var ids = held.Keys.ToList();
         var rows = await context.RegionBuilds.AsNoTracking()
             .Where(b => b.GameInstanceId == realm && b.OwnerUserId == userId && ids.Contains(b.RegionId)).ToListAsync();
-        return rows.Any(row => RegionBuildService.PiecesOn(held[row.RegionId], row).Pieces
-            .Any(p => BuildingRules.Of(p.Kind)?.Group == BuildGroup.Tower));
+        return rows.Any(row => RegionBuildService.PiecesOn(held[row.RegionId], row).Pieces.Any(p => RoadRules.IsTower(p.Kind)));
     }
 
     /// <summary>
