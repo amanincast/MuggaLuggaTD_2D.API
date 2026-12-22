@@ -93,8 +93,11 @@ public partial class WorldPveService
     ///
     /// <para>Only the latest settled try is kept: giving up is free, so tries kept for ever could be piled up until every begin,
     /// which holds the realm, had thousands to read.</para>
+    ///
+    /// <para>A fight of two only reads the plan (<paramref name="remove"/> false): its own run's is a pair's share and is never
+    /// carried, so the tries alone stay for the next one alone to take.</para>
     /// </summary>
-    private async Task<List<RunDrop>?> ReplaceMarchesRunsAsync(Guid gameInstanceId, string userId)
+    private async Task<List<RunDrop>?> ReplaceMarchesRunsAsync(Guid gameInstanceId, string userId, bool remove = true)
     {
         var tries = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId.EndsWith(MarchesRules.Suffix)
@@ -103,7 +106,7 @@ public partial class WorldPveService
             .ToListAsync();
         var plan = tries.Select(DropsOf).FirstOrDefault(p => p != null);
         var keep = tries.FirstOrDefault(r => r.ClaimedAt != null);
-        _context.PveRuns.RemoveRange(tries.Where(r => r != keep));
+        if (remove) _context.PveRuns.RemoveRange(tries.Where(r => r != keep));
         return plan;
     }
 

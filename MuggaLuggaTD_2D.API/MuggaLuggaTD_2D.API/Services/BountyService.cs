@@ -175,7 +175,8 @@ public class BountyService
         var since = now - BountyRules.AttemptEvery;
         var runs = await _context.PveRuns.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
-                        && r.LocationId.StartsWith(BountyRules.SitePrefix) && r.StartedAt > since)
+                        && r.LocationId.StartsWith(BountyRules.SitePrefix) && r.StartedAt > since
+                        && r.CoopGuest != true)   // a helper's hunt uses no hour of theirs (coop-fights #6)
             .Select(r => new { r.LocationId, r.StartedAt })
             .ToListAsync();
         return runs.GroupBy(r => r.LocationId).ToDictionary(g => g.Key, g => g.Max(r => r.StartedAt));

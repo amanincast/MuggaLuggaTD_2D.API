@@ -32,59 +32,108 @@ public partial class WorldPveService
         var resent = await SameAttemptAsync(gameInstanceId, userId, request);
         if (resent != null) return (new PveOutcome(PveError.None), resent.Id, encounter);
 
+        var (refused, leg) = await CheckGateAsync(gameInstanceId, userId, request.SiteId, request.PartyId);
+        if (leg == null) return (refused, Guid.Empty, null);
+        var run = await OpenGateAsync(gameInstanceId, userId, request.SiteId, encounter, leg.Fighters, leg.Company, request.AttemptKey);
+        return (new PveOutcome(PveError.None), run.Id, encounter);
+    }
+
+    /// <summary>The host's side of a fight at the gate, checked: the company at the gate and who fights.</summary>
+    internal sealed record GateLeg(PlayerParty Company, List<string> Fighters);
+
+    /// <summary>
+    /// Whether this player may fight at a place of the gate now: open, its places in order, the company at the gate, its fighters free.
+    /// A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, GateLeg? Leg)> CheckGateAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
+        IReadOnlyCollection<string>? heroes = null)
+    {
+        if (!RiftbornWorldRules.TryParseGateSiteId(siteId, out int place))
+            return (new PveOutcome(PveError.LocationNotFound, "There is no such fight at the gate."), null);
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
-        if (world == null) return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), Guid.Empty, null);
+        if (world == null) return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null);
 
         bool open = await RiftbornWorldService.OpenedByAsync(_context, gameInstanceId, season) != null;
         int won = await RiftbornWorldService.WonAsync(_context, gameInstanceId, season, userId, WorldRegionBlob.ReadAllRegions(world));
         var why = RiftbornWorldRules.WhyNotGate(open, won, place);
-        if (why != null) return (new PveOutcome(PveError.NotPveTarget, why), Guid.Empty, null);
+        if (why != null) return (new PveOutcome(PveError.NotPveTarget, why), null);
 
-        var (company, notThere) = await PartyService.CompanyAtTheGateAsync(_context, world, gameInstanceId, userId, request.PartyId);
-        if (company == null) return (new PveOutcome(PveError.NoCompanyThere, notThere!), Guid.Empty, null);
+        var (company, notThere) = await PartyService.CompanyAtTheGateAsync(_context, world, gameInstanceId, userId, partyId);
+        if (company == null) return (new PveOutcome(PveError.NoCompanyThere, notThere!), null);
 
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
-        if (cannot != null) return (new PveOutcome(PveError.FightersUnavailable, cannot), Guid.Empty, null);
+        if (cannot != null) return (new PveOutcome(PveError.FightersUnavailable, cannot), null);
+        return (new PveOutcome(PveError.None), new GateLeg(company, fighters));
+    }
 
-        // One fight open at the gate at a time. Only the gate's: another world's leg or attempt is settled by its own rules.
-        var gateSites = RiftbornWorldRules.GateSiteIds.ToList();
-        _context.PveRuns.RemoveRange(await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && gateSites.Contains(r.LocationId)
-                        && r.CoopFightId == null)   // a fight of two's are settled with its other player
-            .ToListAsync());
-        PartyService.ClearPurpose(company);
+    /// <summary>
+    /// A gate fight's run, after <see cref="CheckGateAsync"/>. Alone, it closes the player's other open gate fight. The host's plan
+    /// for the place is settled at their first try and kept on their record whole until they win it; a fight of two
+    /// (<paramref name="coopFight"/>) takes a pair's share of it. The helper (<paramref name="guest"/>) rolls a plan of their own and
+    /// keeps nothing on their record.
+    /// </summary>
+    internal async Task<PveRun> OpenGateAsync(Guid gameInstanceId, string userId, string siteId, RiftEncounterDto encounter,
+        List<string> fighters, PlayerParty? company, string? attemptKey = null, Guid? coopFight = null, bool guest = false)
+    {
+        RiftbornWorldRules.TryParseGateSiteId(siteId, out int place);
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        if (coopFight == null)
+        {
+            // One fight open at the gate at a time. Only the gate's: another world's leg or attempt is settled by its own rules.
+            var gateSites = RiftbornWorldRules.GateSiteIds.ToList();
+            _context.PveRuns.RemoveRange(await _context.PveRuns
+                .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && gateSites.Contains(r.LocationId)
+                            && r.CoopFightId == null)   // a fight of two's are settled with its other player
+                .ToListAsync());
+        }
+        if (company != null) PartyService.ClearPurpose(company);
 
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = siteId,
             LocationType = (int)RiftRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow,
-            AttemptKey = request.AttemptKey,
+            AttemptKey = attemptKey,
             FightLevel = encounter.Level,
+            CoopFightId = coopFight,
+            CoopGuest = coopFight == null ? null : guest,
         };
 
-        // What the place drops is settled at the first try and kept until it is won.
-        var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
-        var plans = GatePlansOf(traveller);
-        if (!plans.TryGetValue(place, out var plan) || plan == null)
+        List<RunDrop>? plan = null;
+        if (!guest)
         {
-            plan = PlanRiftDrops(run, RiftKind.Great, place, encounter);
-            plans[place] = plan;
-            traveller.GateDropsJson = JsonSerializer.Serialize(plans, DropJson);
+            // What the place drops is settled at the first try and kept until it is won.
+            var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+            var plans = GatePlansOf(traveller);
+            if (!plans.TryGetValue(place, out plan) || plan == null)
+            {
+                plan = PlanRiftDrops(run, RiftKind.Great, place, encounter);
+                plans[place] = plan;
+                traveller.GateDropsJson = JsonSerializer.Serialize(plans, DropJson);
+            }
         }
-        StoreDrops(run, plan);
+        plan ??= PlanRiftDrops(run, RiftKind.Great, place, encounter);
+        StoreDrops(run, coopFight != null ? RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared) : plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Gate fight {Place} opened by {User} with {Company} (run {RunId}, level {Level}, tier {Tier}, {Donor}, {Mutators}).",
-            place + 1, userId, company.Name, run.Id, encounter.Level, encounter.Tier, encounter.DonorBiome, string.Join("+", encounter.Mutators));
-        return (new PveOutcome(PveError.None), run.Id, encounter);
+        _logger.LogInformation("Gate fight {Place} opened by {User} (run {RunId}, level {Level}, tier {Tier}, {Donor}, {Mutators}, coop {Coop}).",
+            place + 1, userId, run.Id, encounter.Level, encounter.Tier, encounter.DonorBiome, string.Join("+", encounter.Mutators),
+            coopFight == null ? "-" : guest ? "guest" : "host");
+        return run;
     }
 
     /// <summary>What waits at a place of the gate in this realm this season: the same for everyone in it.</summary>
@@ -136,5 +185,30 @@ public partial class WorldPveService
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: null, WorldRewardsBackAt: null,
             Gate: new RiftbornGateWinDto(place, won, RiftbornWorldRules.GatePassed(won))));
+    }
+
+    /// <summary>
+    /// The helper's side of a gate fight won together (coop-fights #6): the rift fight's pay at a pair's share, their drops and kills.
+    /// The place is won for the host only. The run is already taken; a claim too soon gives it back, as the host's refuses before it
+    /// takes the run.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGateGuestAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request)
+    {
+        RiftbornWorldRules.TryParseGateSiteId(run.LocationId, out int place);
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        var encounter = EncounterOfGate(gameInstanceId, season, place);
+        if (WhyTooFast(run, userId, encounter.Tier, DateTime.UtcNow, "The gate is as it was") is { } tooFast)
+        {
+            run.ClaimedAt = null;
+            await _context.SaveChangesAsync();
+            return (tooFast, null);
+        }
+
+        var (rewards, materials, goldBalance) = await PayRiftWinAsync(gameInstanceId, userId, run, request, encounter, 0, null, "coop-helper-claim");
+        _logger.LogInformation("Co-op helper {User} paid at gate fight {Place} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
+            userId, place + 1, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
+            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null));
     }
 }

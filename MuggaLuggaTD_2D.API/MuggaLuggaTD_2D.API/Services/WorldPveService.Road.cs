@@ -173,9 +173,12 @@ public partial class WorldPveService
         return (new PveOutcome(PveError.None), run.Id, fight.Encounter);
     }
 
-    /// <summary>The player's company beyond the Riftborn's gate and who of it fights, or why it can't.</summary>
+    /// <summary>
+    /// The player's company beyond the Riftborn's gate and who of it fights, or why it can't. A fight of two names the two
+    /// <paramref name="heroes"/> of the company that go in.
+    /// </summary>
     private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> BeyondTheGateAsync(Guid gameInstanceId,
-        string userId, Guid? partyId)
+        string userId, Guid? partyId, IReadOnlyCollection<string>? heroes = null)
     {
         var none = new List<string>();
         var company = partyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
@@ -188,11 +191,17 @@ public partial class WorldPveService
             return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not ready to fight."));
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (null, none, new PveOutcome(PveError.FightersUnavailable, notTwo));
+            fighters = heroes.ToList();
+        }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
         return cannot == null ? (company, fighters, null) : (null, none, new PveOutcome(PveError.FightersUnavailable, cannot));
     }
 
-    private static readonly string RoadPlacePrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
+    internal static readonly string RoadPlacePrefix = OtherWorldRules.Id(OtherWorld.Riftborn) + ":r";
 
     /// <summary>A road fight lost: its region a step weaker, and its place a loss nearer easing while the region was never freed.</summary>
     private async Task CountRoadLossAsync(RiftbornTraveller traveller, Dictionary<int, RiftbornRegion> rows, RoadRunData lost, int days,
@@ -246,21 +255,186 @@ public partial class WorldPveService
         var run = await _context.PveRuns.FirstOrDefaultAsync(r => r.Id == runId && r.GameInstanceId == gameInstanceId && r.UserId == userId);
         if (run == null) return (new PveOutcome(PveError.RunNotFound, "No such run for this player."), null);
         if (run.ClaimedAt != null) return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
+        // A fight of two ends with its other player (CoopService), which counts the host's loss: a helper's run is no road of theirs.
+        if (run.CoopFightId != null)
+            return (new PveOutcome(PveError.CoopFight, "That fight has two players: leave it instead."), null);
 
-        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
-        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
         run.ClaimedAt = DateTime.UtcNow;
-        if (RoadRunData.Read(run.RiftbornJson) is { } data
-            && await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: false) == data.Road)
-        {
-            var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
-            var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
-            foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, run.ClaimedAt.Value);
-            await CountRoadLossAsync(traveller, rows, data, days, run.StartedAt, run.ClaimedAt.Value);
-        }
+        await CountRoadLossOfAsync(run, run.ClaimedAt.Value);
         await _context.SaveChangesAsync();
         _logger.LogInformation("Road fight at {Site} lost by {User} (run {RunId}).", run.LocationId, userId, run.Id);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
+    }
+
+    /// <summary>
+    /// A road run ended lost at <paramref name="endedAt"/>, alone or as the host of two: its region a step weaker, as
+    /// <see cref="CountRoadLossAsync"/> says, if the road is still the player's this season. Unsaved.
+    /// </summary>
+    internal async Task CountRoadLossOfAsync(PveRun run, DateTime endedAt)
+    {
+        if (RoadRunData.Read(run.RiftbornJson) is not { } data) return;
+        int season = await RiftbornWorldService.SeasonAsync(_context, run.GameInstanceId);
+        if (await RiftbornWorldService.RoadOfAsync(_context, run.GameInstanceId, season, run.UserId, give: false) != data.Road) return;
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, run.GameInstanceId);
+        var traveller = await RiftbornWorldService.TravellerAsync(_context, run.GameInstanceId, season, run.UserId);
+        var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: true);
+        foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, endedAt);
+        await CountRoadLossAsync(traveller, rows, data, days, run.StartedAt, endedAt);
+    }
+
+    /// <summary>The host's side of a road fight of two, checked: the company beyond the gate, who fights, and the fight as it stands.</summary>
+    internal sealed record RoadLeg(PlayerParty Company, List<string> Fighters, RoadFightOf Fight);
+
+    /// <summary>
+    /// Whether this player may fight at a place of their own road now, with two heroes of a company beyond the gate (coop-fights #6):
+    /// as a begin alone checks it, but writes nothing. A road not yet given is refused: the host walks the road they were given, and
+    /// a fight of two gives none. Open runs alone are left for the next begin alone to count.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, RoadLeg? Leg)> CheckRoadAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
+        IReadOnlyCollection<string> heroes)
+    {
+        if (!RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out _, out _))
+            return (new PveOutcome(PveError.LocationNotFound, "There is no such place."), null);
+        if (!await RiftbornWorldService.IsOpenAsync(_context, gameInstanceId, userId))
+            return (new PveOutcome(PveError.NotPveTarget, "The Riftborn's world is not open to you: pass the trial at its gate first."), null);
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        if (await RiftbornWorldService.RoadOfAsync(_context, gameInstanceId, season, userId, give: false) != road)
+            return (new PveOutcome(PveError.NotPveTarget, "That road is not yours. Each player walks the road they were given."), null);
+
+        var (company, fighters, unready) = await BeyondTheGateAsync(gameInstanceId, userId, partyId, heroes);
+        if (company == null) return (unready!, null);
+
+        var (fight, why, refill) = await NextRoadFightAsync(gameInstanceId, userId, siteId);
+        if (fight == null) return (new PveOutcome(PveError.NotPveTarget, why ?? "That land is not open to you yet."), null);
+        // A place won together in this refill is the host's to claim, or to win alone (Gate B, #6): never led again, so a win left
+        // unclaimed can't pay a helper over and over while the place stays held.
+        if ((await WonTogetherThisSeasonAsync(gameInstanceId, userId, siteId, asHost: true))
+            .Any(r => RoadRunData.Read(r.RiftbornJson)?.Refill == refill))
+            return (new PveOutcome(PveError.NotPveTarget, "You won this place with a friend already. Claim it, or free it alone."), null);
+        return (new PveOutcome(PveError.None), new RoadLeg(company, fighters, fight));
+    }
+
+    /// <summary>
+    /// The fight a player would meet next at a place of their road, as a begin alone would find it (refills settled, their step and
+    /// their easing there), or why it can't be fought. Reads only.
+    /// </summary>
+    internal async Task<(RoadFightOf? Fight, string? Why, int Refill)> NextRoadFightAsync(Guid gameInstanceId, string userId, string siteId)
+    {
+        if (!RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place)) return (null, "There is no such place.", 0);
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
+        var traveller = await _context.RiftbornTravellers.AsNoTracking().FirstOrDefaultAsync(t =>
+            t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == userId);
+        if (traveller == null || traveller.Road != road) return (null, "That road is not yours.", 0);
+        var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: false);
+        var now = DateTime.UtcNow;
+        foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, now);
+
+        bool regionOpen = RiftbornWorldRules.IsRegionOpen(region, RiftbornWorldService.FirstFreedMask(rows.Values));
+        rows.TryGetValue(region, out var here);
+        // A region open but never fought has no row yet: as the one a begin would make.
+        int freed = !regionOpen ? 0 : here?.Freed ?? RiftbornWorldRules.StartFreed(days);
+        var why = RiftbornWorldRules.WhyNotRoadPlace(regionOpen, freed, place);
+        if (why != null) return (null, why, 0);
+        return (RoadEncounter(gameInstanceId, season, road, region, place, here?.Step ?? 0, RiftbornWorldService.EasedAt(here, place)), null,
+            here?.Refill ?? 0);
+    }
+
+    /// <summary>
+    /// A road run of a fight of two, after <see cref="CheckRoadAsync"/>, both at the host's fight (<paramref name="hostFight"/>). The
+    /// host's is begun on their region's row as alone (made if new, a refill settled), its plan settled there whole at the first begin
+    /// in the refill and taken at a pair's share. The helper's keeps the host's road, step and level for its claim's price, and
+    /// nothing of theirs: no row, no road given, no plan kept.
+    /// </summary>
+    internal async Task<PveRun> OpenRoadForTwoAsync(Guid gameInstanceId, string userId, string siteId, RoadFightOf hostFight,
+        List<string> fighters, PlayerParty? company, Guid coopFight, bool guest)
+    {
+        RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place);
+        var now = DateTime.UtcNow;
+        if (company != null) PartyService.ClearPurpose(company);
+
+        var encounter = hostFight.Encounter;
+        var run = new PveRun
+        {
+            GameInstanceId = gameInstanceId,
+            UserId = userId,
+            LocationId = siteId,
+            LocationType = (int)hostFight.Type,
+            FighterIdsJson = MarchingArmy.WriteIds(fighters),
+            StartedAt = now,
+            FightLevel = encounter.Level,
+            CoopFightId = coopFight,
+            CoopGuest = guest,
+        };
+
+        List<RunDrop> plan;
+        if (guest)
+        {
+            // Eased 0: the helper's claim prices at the run's own level (FightLevel), which is the host's, easing and all.
+            run.RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, 0, encounter.Step, 0).Write();
+            plan = PlanRoadDrops(run, hostFight, place);
+        }
+        else
+        {
+            int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+            int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
+            var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+            var here = await RiftbornWorldService.RegionRowAsync(_context, traveller, region, days);
+            RiftbornWorldService.Settle(here, days, now);
+            run.RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, here.Refill, here.Step,
+                RiftbornWorldService.EasedAt(here, place)).Write();
+            // What the place drops is settled at its first begin in this refill and kept until it is won (§6.4).
+            var plans = RoadPlansOf(here);
+            if (!plans.TryGetValue(place, out var kept) || kept == null)
+            {
+                kept = PlanRoadDrops(run, hostFight, place);
+                plans[place] = kept;
+                here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
+            }
+            plan = kept;
+        }
+        StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
+        _context.PveRuns.Add(run);
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Road fight of two at {Site} opened by {User} as {Role} (run {RunId}, level {Level}, step {Step}, {Type}).",
+            siteId, userId, guest ? "guest" : "host", run.Id, encounter.Level, encounter.Step, hostFight.Type);
+        return run;
+    }
+
+    /// <summary>
+    /// The helper's side of a road fight won together (coop-fights #6): the road's pay for the host's fight at a pair's share, their
+    /// drops and kills. Nothing of the road: no place freed, no region, star, prize or points, and no road of theirs touched. The run
+    /// is already taken; a claim too soon gives it back.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRoadGuestAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request)
+    {
+        var data = RoadRunData.Read(run.RiftbornJson);
+        if (data == null || run.LocationId != RiftbornWorldRules.PlaceId(data.Road, data.Region, data.Place))
+        {
+            run.ClaimedAt = null;   // given back: the caller took it
+            await _context.SaveChangesAsync();
+            return (new PveOutcome(PveError.RunNotFound, "That fight can't be read, so it can't be counted."), null);
+        }
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        var fight = RoadEncounter(gameInstanceId, season, data.Road, data.Region, data.Place, data.Step, data.Eased);
+        if (run.FightLevel is int level) fight = fight with { Encounter = fight.Encounter with { Level = level } };
+
+        int tier = RiftbornWorldRules.TierOf(data.Region);
+        if (WhyTooFast(run, userId, RiftbornWorldRules.MinimumRoadSeconds(tier), DateTime.UtcNow,
+                $"tier {tier} road place", "The Riftborn still hold it") is { } tooFast)
+        {
+            run.ClaimedAt = null;
+            await _context.SaveChangesAsync();
+            return (tooFast, null);
+        }
+
+        var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
+        _logger.LogInformation("Co-op helper {User} paid at road place {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
+            userId, run.LocationId, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
+            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null));
     }
 
     /// <summary>Pays a won road fight, if its place is still held in the refill it was begun in, and frees the place.</summary>
@@ -388,8 +562,10 @@ public partial class WorldPveService
         rewards.Items = dropped;
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftbornWorldRules.Paid(grant.Quantity, tier, step);
+        // A fight of two, either player (coop-fights #6): split, not doubled. Its drops were kept at a pair's share; the prizes are the host's, whole.
+        HalveForTwo(run, rewards);
 
-        string source = $"riftborn-road run={run.Id}";
+        string source = run.CoopGuest == true ? $"coop-helper-claim run={run.Id}" : $"riftborn-road run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, source);
         long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);

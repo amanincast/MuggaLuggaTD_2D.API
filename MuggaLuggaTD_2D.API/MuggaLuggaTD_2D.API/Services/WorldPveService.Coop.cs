@@ -103,6 +103,20 @@ public partial class WorldPveService
     }
 
     /// <summary>
+    /// This player's runs of fights of two at <paramref name="target"/> stored as won this season, as its host or as its helper
+    /// (Gate B, #6): what pays once alone pays a pair once too, though a win left unclaimed outlives the claim's own window.
+    /// </summary>
+    internal async Task<List<PveRun>> WonTogetherThisSeasonAsync(Guid gameInstanceId, string userId, string target, bool asHost)
+    {
+        bool guest = !asHost;
+        var since = await _context.GameInstances.AsNoTracking().Where(g => g.Id == gameInstanceId).Select(g => g.SeasonStartedAt).FirstOrDefaultAsync();
+        return await _context.PveRuns.AsNoTracking()
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == target
+                        && r.CoopGuest == guest && r.CoopOutcome == CoopOutcome.Won && r.StartedAt >= since)
+            .ToListAsync();
+    }
+
+    /// <summary>
     /// The host of a fight of two is paid the fight's own experience and gold at a pair's share (the plan was halved as the run opened).
     /// What the world gives for the win (a chest, reclaim gold, a worker) stays whole: it is the host's credit.
     /// </summary>

@@ -411,11 +411,13 @@ public class CoopService
         // a host who never claims would keep a cache unopened for their helper to be paid again and again. Not the delve, whose
         // every leg is paid for in Glimmer, and which may be won twice before a claim (as before kinds).
         // For the horde, a win anywhere (Gate B, #5): its site is freed only by the host's claim, so a host who never claims could take
-        // helpers from held site to held site, each paid, the land never changing. Alone a held site pays once.
+        // helpers from held site to held site, each paid, the land never changing. Alone a held site pays once. The road's the same
+        // (#6): a place is freed only by the host's claim, and its region has several.
         var since = Now - WorldPveService.RunExpiry;
-        bool anyHorde = kind.Kind == CoopRules.Kinds.Horde;
+        string? anyOf = kind.Kind == CoopRules.Kinds.Horde ? HordeRules.SitePrefix
+            : kind.Kind == CoopRules.Kinds.Road ? WorldPveService.RoadPlacePrefix : null;
         if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId
-                && (r.LocationId == room.Target || (anyHorde && r.LocationId.StartsWith(HordeRules.SitePrefix)))
+                && (r.LocationId == room.Target || (anyOf != null && r.LocationId.StartsWith(anyOf)))
                 && r.CoopOutcome == CoopOutcome.Won && r.ClaimedAt == null && r.StartedAt >= since))
             throw new CoopRefused($"{seat.Name} has a won fight to claim first.");
         return check;
@@ -594,7 +596,8 @@ public class CoopService
                 if (CoopKinds.ForSite(run.LocationId) is not { } kind) continue;
                 var c = Ctx(run.GameInstanceId);
                 if (end.Outcome == CoopOutcome.Won) await kind.OnWonAsync(c, run);
-                else if (run.CoopGuest == false && HostLosses.Contains(end.Outcome)) await kind.OnLostAsync(c, run, end.Outcome);
+                // Not a host who never reached the fight (a drop refunded): they have seen none of it (Gate B, #6).
+                else if (run.CoopGuest == false && HostLosses.Contains(end.Outcome) && !end.Refund) await kind.OnLostAsync(c, run, end.Outcome);
                 if (end.Refund && await kind.RefundAsync(c, run) is > 0 and int paid) returned[run.UserId] = paid;
             }
             return (returned, settled);
