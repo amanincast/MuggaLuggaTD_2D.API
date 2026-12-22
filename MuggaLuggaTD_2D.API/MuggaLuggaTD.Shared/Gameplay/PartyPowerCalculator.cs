@@ -257,19 +257,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return power;
         }
 
-        public static float GetRarityMultiplier(ItemRarityTypes rarity)
-        {
-            switch (rarity)
-            {
-                case ItemRarityTypes.Common: return 1f;
-                case ItemRarityTypes.Uncommon: return 1.5f;
-                case ItemRarityTypes.Magic: return 2.5f;
-                case ItemRarityTypes.Rare: return 4f;
-                case ItemRarityTypes.Legendary: return 6f;
-                case ItemRarityTypes.Celestial: return 9f;
-                case ItemRarityTypes.GodLike: return 13f;
-                default: return 1f;
-            }
-        }
+        public static float GetRarityMultiplier(ItemRarityTypes rarity) => ItemRarityRules.Power(rarity);
     }
 }

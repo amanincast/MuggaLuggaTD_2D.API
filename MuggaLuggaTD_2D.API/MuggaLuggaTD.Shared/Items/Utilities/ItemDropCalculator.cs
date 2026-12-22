@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Enums;
 using Items.Models;
+using MuggaLuggaTD.Shared.Gameplay;
 
 namespace Items.Utilities
 {
@@ -73,13 +74,16 @@ namespace Items.Utilities
         /// The least creature level each rarity drops from (Mike, 2026-11-12): a first fight once dropped a
         /// Celestial, since every rarity could roll at any level. Below its level a rarity's weight is
         /// nothing; at or above it the weights are unchanged. Chests and the Forge set their own rarities.
+        /// <para>Since 2.73.0 (worlds-story §6.2) nothing above Legendary is an ordinary drop: a world's own rarity falls there by
+        /// one roll a fight (<see cref="TopRarityRules"/>). The two last levels are only for a season from before
+        /// (<see cref="RarityOdds.BeforeWorlds"/>).</para>
         /// </summary>
-        public const int LegendaryFromLevel = 8, CelestialFromLevel = 18, GodLikeFromLevel = 26;
+        public const int LegendaryFromLevel = 8, RiftforgedFromLevel = 18, GodLikeFromLevel = 26;
 
         /// <summary>The best rarity a creature of <paramref name="creatureLevel"/> can drop.</summary>
-        public static ItemRarityTypes MaxRarityFor(int creatureLevel) =>
-            creatureLevel >= GodLikeFromLevel ? ItemRarityTypes.GodLike
-            : creatureLevel >= CelestialFromLevel ? ItemRarityTypes.Celestial
+        public static ItemRarityTypes MaxRarityFor(int creatureLevel, RarityOdds odds = RarityOdds.Worlds) =>
+            odds == RarityOdds.BeforeWorlds && creatureLevel >= GodLikeFromLevel ? ItemRarityTypes.GodLike
+            : odds == RarityOdds.BeforeWorlds && creatureLevel >= RiftforgedFromLevel ? ItemRarityTypes.Riftforged
             : creatureLevel >= LegendaryFromLevel ? ItemRarityTypes.Legendary
             : ItemRarityTypes.Rare;
 
@@ -89,7 +93,7 @@ namespace Items.Utilities
         /// </summary>
         /// <param name="creatureLevel">The level of the creature.</param>
         /// <returns>The rolled rarity.</returns>
-        public static ItemRarityTypes CalculateRarity(int creatureLevel, Random random = null)
+        public static ItemRarityTypes CalculateRarity(int creatureLevel, Random random = null, RarityOdds odds = RarityOdds.Worlds)
         {
             var weights = new Dictionary<ItemRarityTypes, float>
             {
@@ -98,13 +102,13 @@ namespace Items.Utilities
                 { ItemRarityTypes.Magic,     200f + (creatureLevel * 8f) },
                 { ItemRarityTypes.Rare,      50f + (creatureLevel * 5f) },
                 { ItemRarityTypes.Legendary, 10f + (creatureLevel * 2f) },
-                { ItemRarityTypes.Celestial, 2f + (creatureLevel * 0.5f) },
+                { ItemRarityTypes.Riftforged, 2f + (creatureLevel * 0.5f) },
                 { ItemRarityTypes.GodLike,   0.1f + (creatureLevel * 0.1f) }
             };
 
-            var best = MaxRarityFor(creatureLevel);
+            var best = MaxRarityFor(creatureLevel, odds);
             foreach (var rarity in new List<ItemRarityTypes>(weights.Keys))
-                if (rarity > best) weights.Remove(rarity);
+                if (!ItemRarityRules.AtLeast(best, rarity)) weights.Remove(rarity);
 
             return WeightedRandomSelect(weights, random);
         }
@@ -218,10 +222,11 @@ namespace Items.Utilities
             List<ItemExplicitTypes> explicitPool = null,
             ItemRarityTypes? rarity = null,
             Random random = null,
-            int lowestTier = 1)
+            int lowestTier = 1,
+            RarityOdds odds = RarityOdds.Worlds)
         {
             // Calculate rarity and tier based on creature level
-            item.Rarity = rarity ?? CalculateRarity(creatureLevel, random);
+            item.Rarity = rarity ?? CalculateRarity(creatureLevel, random, odds);
             item.PowerTier = CalculatePowerTier(creatureLevel, random, lowestTier);
 
             // Calculate influence chance and generate attributes

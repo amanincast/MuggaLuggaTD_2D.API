@@ -9,7 +9,8 @@ namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
 /// The drop roll's rarity by creature level (Mike, 2026-11-12): a first fight once dropped a Celestial, because
-/// every rarity could roll at any level. Legendary now drops from level 8, Celestial from 18, GodLike from 26.
+/// every rarity could roll at any level. Legendary now drops from level 8, and nothing above it does (2.73.0); a season
+/// from before has Riftforged (then called Celestial) from 18 and GodLike from 26.
 /// </summary>
 public class ItemDropRarityTests
 {
@@ -18,27 +19,34 @@ public class ItemDropRarityTests
     [InlineData(7, ItemRarityTypes.Rare)]
     [InlineData(8, ItemRarityTypes.Legendary)]
     [InlineData(17, ItemRarityTypes.Legendary)]
-    [InlineData(18, ItemRarityTypes.Celestial)]
-    [InlineData(25, ItemRarityTypes.Celestial)]
-    [InlineData(26, ItemRarityTypes.GodLike)]
-    [InlineData(30, ItemRarityTypes.GodLike)]
+    [InlineData(30, ItemRarityTypes.Legendary)]
+    [InlineData(60, ItemRarityTypes.Legendary)]
     public void EachLevelHasABestRarity(int level, ItemRarityTypes best) =>
         Assert.Equal(best, ItemDropCalculator.MaxRarityFor(level));
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(17)]
-    [InlineData(25)]
-    public void NoRollGoesAboveTheLevelsBest(int level)
+    [InlineData(17, ItemRarityTypes.Legendary)]
+    [InlineData(18, ItemRarityTypes.Riftforged)]
+    [InlineData(25, ItemRarityTypes.Riftforged)]
+    [InlineData(26, ItemRarityTypes.GodLike)]
+    public void ASeasonFromBefore_KeepsItsOwnBest(int level, ItemRarityTypes best) =>
+        Assert.Equal(best, ItemDropCalculator.MaxRarityFor(level, RarityOdds.BeforeWorlds));
+
+    [Theory]
+    [InlineData(1, RarityOdds.Worlds)]
+    [InlineData(7, RarityOdds.Worlds)]
+    [InlineData(30, RarityOdds.Worlds)]
+    [InlineData(17, RarityOdds.BeforeWorlds)]
+    [InlineData(25, RarityOdds.BeforeWorlds)]
+    public void NoRollGoesAboveTheLevelsBest(int level, RarityOdds odds)
     {
         var random = new Random(level);
-        var best = ItemDropCalculator.MaxRarityFor(level);
+        var best = ItemDropCalculator.MaxRarityFor(level, odds);
         var seen = new HashSet<ItemRarityTypes>();
         for (int i = 0; i < 50_000; i++)
         {
-            var rarity = ItemDropCalculator.CalculateRarity(level, random);
-            Assert.True(rarity <= best, $"level {level} rolled {rarity}");
+            var rarity = ItemDropCalculator.CalculateRarity(level, random, odds);
+            Assert.True(ItemRarityRules.AtLeast(best, rarity), $"level {level} rolled {rarity}");
             seen.Add(rarity);
         }
         Assert.Contains(best, seen);   // the best is still reachable, not just allowed

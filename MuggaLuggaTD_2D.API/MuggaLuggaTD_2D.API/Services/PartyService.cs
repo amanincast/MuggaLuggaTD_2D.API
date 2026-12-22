@@ -1022,7 +1022,7 @@ public partial class PartyService
             StartedAt = now,
         };
         // What it drops, decided now (ClickUp 32, phase 2): the fight shows these and the claim grants them.
-        var drops = PlanAmbushDrops(ambush, IsCaravan(party));
+        var drops = PlanAmbushDrops(ambush, IsCaravan(party), await RealmRarities.OddsAsync(_context, gameInstanceId));
         WorldPveService.StoreDrops(run, drops);
         var studies = RunStudies.Of(userId, WorldRegionBlob.ReadAllRegions(world).ToList(), now);
         WorldPveService.StoreStudies(run, studies);
@@ -1046,11 +1046,11 @@ public partial class PartyService
     /// waves of a tier-1 open field, a caravan fight <see cref="CaravanRules.Waves"/> waves at its tier. Either keeps half (the skirmish's share),
     /// cut here so that what falls is what is kept.
     /// </summary>
-    internal List<RunDrop> PlanAmbushDrops(AmbushDto ambush, bool caravan)
+    internal List<RunDrop> PlanAmbushDrops(AmbushDto ambush, bool caravan, RarityOdds odds = RarityOdds.Worlds)
     {
         var plan = RunDropPlan.Roll(Math.Max(1, ambush.Level), caravan ? CaravanRules.Tier : AmbushRules.SkirmishTier,
             _content.RunTuning, _content.DroppableItems, _content.Materials, Dice, LocationType.Portal,
-            waves: caravan ? CaravanRules.Waves : SkirmishWaves);
+            waves: caravan ? CaravanRules.Waves : SkirmishWaves, odds: odds);
         return RunDropPlan.Kept(plan, AmbushRules.RewardShare, Dice);
     }
 

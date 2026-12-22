@@ -29,14 +29,11 @@ namespace Items.Utilities
 
         /// <summary>
         /// Calculates the number of explicit attributes from rarity contribution.
-        /// Common/Uncommon (0-1): +1, Magic/Rare (2-3): +2, Legendary/Celestial (4-5): +3, GodLike (6): +4
+        /// Common/Uncommon +1, Magic/Rare +2, Legendary to Celestial +3, Infernal +4, GodLike +5
         /// </summary>
         public static int GetRarityAttributeCount(ItemRarityTypes rarity)
         {
-            int rarityIndex = (int)rarity;
-            int baseCount = 1 + (rarityIndex / 2);
-            int godlikeBonus = rarityIndex == 6 ? 1 : 0;
-            return baseCount + godlikeBonus;
+            return MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.Lines(rarity);
         }
 
         /// <summary>
@@ -392,12 +389,11 @@ namespace Items.Utilities
         }
 
         /// <summary>
-        /// Scales the base max value by rarity (doubles each tier).
+        /// Scales the base max value by rarity (ItemRarityRules.RollScale).
         /// </summary>
         private static float GetRarityScaledMax(float baseMax, ItemRarityTypes rarity)
         {
-            // Each rarity level doubles the max value
-            return baseMax * (float)Math.Pow(2, (int)rarity);
+            return baseMax * MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.RollScale(rarity);
         }
 
         /// <summary>

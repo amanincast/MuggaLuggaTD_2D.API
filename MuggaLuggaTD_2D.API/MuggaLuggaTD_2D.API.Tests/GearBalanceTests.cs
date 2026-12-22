@@ -61,9 +61,8 @@ public class GearBalanceTests
         // A green weapon is half a purple one and a godlike twice it: greens must still be a struggle.
         Assert.Equal(8, WeaponRules.Damage(10, ItemPowerTier.Tier5, ItemRarityTypes.Uncommon));
         Assert.Equal(32, WeaponRules.Damage(10, ItemPowerTier.Tier5, ItemRarityTypes.GodLike));
-        var rising = new[] { ItemRarityTypes.Common, ItemRarityTypes.Uncommon, ItemRarityTypes.Magic, ItemRarityTypes.Rare,
-            ItemRarityTypes.Legendary, ItemRarityTypes.Celestial, ItemRarityTypes.GodLike };
-        for (int i = 1; i < rising.Length; i++)
+        var rising = ItemRarityRules.InOrder;
+        for (int i = 1; i < rising.Count; i++)
             Assert.True(WeaponRules.RarityFactor(rising[i]) > WeaponRules.RarityFactor(rising[i - 1]));
     }
 

@@ -117,7 +117,7 @@ public partial class WorldPveService
         // At his full strength, whatever he has eased to.
         var plan = settled;
         if (plan != null) StoreDrops(run, plan);
-        else plan = PlanDrops(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
+        else plan = await PlanDropsAsync(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
         if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();

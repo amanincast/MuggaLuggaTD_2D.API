@@ -129,7 +129,7 @@ public partial class WorldPveService
         // Deep legs pay better gear: each piece's lowest tier climbs with depth (riftborn-world §8, D14).
         // Kept at the leg's share (DelveRules.PayShare): a shallow leg is a long cave at level 10 and paid far too well.
         var plan = RunDropPlan.Kept(
-            PlanDrops(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r)),
+            await PlanDropsAsync(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r)),
             DelveRules.PayShare(depth) * share, Random.Shared);
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
         // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
@@ -194,7 +194,7 @@ public partial class WorldPveService
         // leg is claimed and the boss falls last. Its first defeat this season (a new deepest at a stratum boss) always
         // drops one and pays season points, which the controller awards; a replay drops one 25% of the time.
         var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared,
-            DelveRules.LowestGearTier(depth, Random.Shared));
+            DelveRules.LowestGearTier(depth, Random.Shared), await RealmRarities.OddsAsync(_context, gameInstanceId));
         // A pair's replay is half as likely to leave one each (the split). Its first defeat is each player's own, as its Glimmer is.
         if (influenced != null && run.CoopFightId != null && !isNew && Random.Shared.NextDouble() >= CoopRules.Share) influenced = null;
         if (influenced != null) rewards.Items.Add(influenced);

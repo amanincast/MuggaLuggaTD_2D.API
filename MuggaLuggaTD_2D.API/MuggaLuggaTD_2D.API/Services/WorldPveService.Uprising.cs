@@ -79,7 +79,7 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters), StartedAt = now, FightLevel = level
         };
         if (carried != null) StoreDrops(run, carried);
-        else PlanDrops(run, level, Math.Max(1, region.Tier), HordeRules.SiteType);
+        else await PlanDropsAsync(run, level, Math.Max(1, region.Tier), HordeRules.SiteType);
         _context.PveRuns.Add(run);
         return run;
     }

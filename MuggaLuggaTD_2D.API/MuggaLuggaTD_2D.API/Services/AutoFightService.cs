@@ -340,6 +340,9 @@ public partial class AutoFightService
     private sealed class Day
     {
         public required Guid Instance { get; init; }
+
+        /// <summary>The rarities the realm's drops may be this season.</summary>
+        public required RarityOdds Odds { get; init; }
         public required string UserId { get; init; }
         public required DateTime Now { get; init; }
         public required Dictionary<string, WorldRegionData> Regions { get; init; }
@@ -526,6 +529,7 @@ public partial class AutoFightService
         var day = new Day
         {
             Instance = gameInstanceId,
+            Odds = await RealmRarities.OddsAsync(_context, gameInstanceId),
             UserId = userId,
             Now = now,
             Regions = regions.ToDictionary(r => r.RegionId),
@@ -863,7 +867,7 @@ public partial class AutoFightService
         if (won)
         {
             var full = RunRewardCalculator.Calculate(siteLevel, site.Tier, _content.RunTuning, _content.DroppableItems,
-                Dice, AutoFightRules.RarityStepsDown, site: site.Type);
+                Dice, AutoFightRules.RarityStepsDown, site: site.Type, odds: day.Odds);
             // A Plague of Rats in the hour it was fought: a cave or ruin pays more (Active Content C, phase 2).
             double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(day.Instance.ToString(),
                 SiteSpec.RegionIdOf(site.SiteId) ?? "", at, day.Regions.Values), site.Type);
@@ -905,7 +909,7 @@ public partial class AutoFightService
     {
         double share = AmbushRules.RewardShare * AutoFightRules.RewardShare;
         var full = RunRewardCalculator.Calculate(mobs, AmbushRules.SkirmishTier, _content.RunTuning, _content.DroppableItems,
-            Dice, AutoFightRules.RarityStepsDown);
+            Dice, AutoFightRules.RarityStepsDown, odds: day.Odds);
         var materials = MaterialRewardCalculator.Calculate(mobs, AmbushRules.SkirmishTier, _content.RunTuning, _content.Materials, Dice)
             .Select(m => (m.MaterialName, (int)Math.Round(AutoFightRules.Share(AmbushRules.Share(m.Quantity, Dice), Dice) * factor)));
         long clear = (long)Math.Round(full.Experience * AmbushRules.RewardShare * factor);

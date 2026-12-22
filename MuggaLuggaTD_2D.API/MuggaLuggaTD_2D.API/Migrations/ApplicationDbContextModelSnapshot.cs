@@ -1016,6 +1016,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("WorldRaritiesFromSeason")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("OwnerId");
@@ -2999,6 +3002,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0);
+
+                    b.Property<string>("TopDropsJson")
+                        .HasColumnType("text");
 
                     b.Property<Guid>("TravellerId")
                         .HasColumnType("uuid");

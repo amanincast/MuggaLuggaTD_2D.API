@@ -12,7 +12,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// believes what a client says it did. The fight's own numbers (half damage, the pulses) are in <see cref="RiftbornWorldRules"/>.
     ///
     /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), Mike's figure (2026-12-18), beside the bench's (§7.2):
-    /// a level 30 party in Celestial gear of tier 8 to 10, who hit for about 1,000, does 75,000. A player's <b>fair share</b> is three of them.</para>
+    /// a level 30 party in Riftforged gear of tier 8 to 10, who hit for about 1,000, does 75,000. A player's <b>fair share</b> is three of them.</para>
     /// Pure functions: both sides ask here.
     /// </summary>
     public static class SovereignRules
@@ -183,7 +183,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static ItemRarityTypes? ChestRarity(long amount)
         {
             if (amount <= 0) return null;
-            if (amount >= FairShare) return ItemRarityTypes.Celestial;
+            if (amount >= FairShare) return ItemRarityTypes.Riftforged;
             if (amount >= FairShare / 2) return ItemRarityTypes.Legendary;
             return amount >= GoodAttempt ? ItemRarityTypes.Rare : ItemRarityTypes.Magic;
         }
@@ -208,10 +208,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool HoldsInfluence(long amount, bool hadOneThisSeason, double roll) =>
             amount >= LeastForInfluence && (!hadOneThisSeason || roll < InfluenceChance);
 
-        /// <summary>The leg armour itself: at level 30, Celestial or better, of the chest's lowest gear tier. Null when no template fits.</summary>
-        public static StateManagement.Models.ItemSaveData Piece(IList<ItemTemplate> templates, Random random) =>
+        /// <summary>The leg armour itself: at level 30, Riftforged (or better, in a season from before the worlds' rarities), of the chest's lowest gear tier. Null when no template fits.</summary>
+        public static StateManagement.Models.ItemSaveData Piece(IList<ItemTemplate> templates, Random random,
+            RarityOdds odds = RarityOdds.Worlds) =>
             BossInfluenceRules.MakeWith(BossInfluenceRules.OfRiftbornTier(RiftbornWorldRules.SovereignTier), RiftbornWorldRules.PrizeLevel,
-                templates, BossInfluenceRules.RollFrom(ItemRarityTypes.Celestial, random), random, LowestGearTier);
+                templates, BossInfluenceRules.RollFrom(ItemRarityTypes.Riftforged, random, ItemRarityTypes.Riftforged, odds), random, LowestGearTier);
 
         // -----------------------------------------------------------------
         // Its ground

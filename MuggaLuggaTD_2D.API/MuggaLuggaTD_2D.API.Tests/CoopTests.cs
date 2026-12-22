@@ -1480,6 +1480,13 @@ public class CoopTests
         Assert.Equal(host.Rift!.Level, guest.Rift!.Level);
         Assert.Equal(target, guest.Rift.SiteId);
         await rig.LongAgoAsync();
+        // Each has a roll of their own for the world's rarity, both kept with the host's place (worlds-story §6.1).
+        await using (var db = rig.Db())
+        {
+            var place = await db.RiftbornRegions.AsNoTracking().SingleAsync();
+            Assert.Contains("\"1\":", place.TopDropsJson);
+            Assert.Contains($"\"1:{Guest}\":", place.TopDropsJson);
+        }
 
         Good(await rig.ResultAsync(room, host.FightId, won: true));
         var (hostPaid, mine) = await rig.ClaimAsync(Host, host.RunId);

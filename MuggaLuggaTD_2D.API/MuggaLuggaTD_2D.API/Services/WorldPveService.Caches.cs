@@ -106,7 +106,7 @@ public partial class WorldPveService
         if (carried != null) StoreDrops(run, carried);
         else
         {
-            PlanDrops(run, state.Level, state.Tier, TreasureMapRules.SiteType);
+            await PlanDropsAsync(run, state.Level, state.Tier, TreasureMapRules.SiteType);
             // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
             if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         }

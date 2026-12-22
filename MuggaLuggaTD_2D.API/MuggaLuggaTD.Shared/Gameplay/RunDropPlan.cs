@@ -63,7 +63,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             LocationType? site = null,
             int rarityStepsDown = 0,
             int? waves = null,
-            Func<Random, int> lowestTier = null)
+            Func<Random, int> lowestTier = null,
+            RarityOdds odds = RarityOdds.Worlds)
         {
             var drops = new List<RunDrop>();
             if (tuning == null || random == null) return drops;
@@ -90,7 +91,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     {
                         // The lowest gear tier is asked per piece: the delve's climbs between depths by a roll (riftborn-world §8).
                         var item = RunRewardCalculator.RollItem(GearClassRules.Pick(itemTemplates, random), enemyLevel, rarityStepsDown, random,
-                            lowestTier?.Invoke(random) ?? 1);
+                            lowestTier?.Invoke(random) ?? 1, odds);
                         if (item != null) drops.Add(new RunDrop { Kill = kill, Item = item, Quantity = 1 });
                     }
                     if (stuff && random.NextDouble() < MaterialRewardCalculator.DropChanceFor(enemyLevel) * share)

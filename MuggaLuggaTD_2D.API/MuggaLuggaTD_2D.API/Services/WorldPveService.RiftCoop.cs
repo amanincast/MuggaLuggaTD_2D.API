@@ -167,7 +167,7 @@ public partial class WorldPveService
         var plan = carried;
         if (plan == null)
         {
-            plan = PlanRiftDrops(run, go.Rift.Kind, go.Index, go.Encounter);
+            plan = await PlanRiftDropsAsync(run, go.Rift.Kind, go.Index, go.Encounter);
             // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
             if (coopFight != null) plan = RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared);
         }
@@ -178,7 +178,7 @@ public partial class WorldPveService
         {
             var empowered = RiftLoot.RollEmpowered(go.Encounter.Level,
                 RunRewardCalculator.PlannedEnemies(go.Encounter.Tier, _content.RunTuning, RiftRules.SiteType),
-                _content.DroppableItems, Random.Shared);
+                _content.DroppableItems, Random.Shared, await RealmRarities.OddsAsync(_context, gameInstanceId));
             plan.AddRange(coopFight != null ? RunDropPlan.Kept(empowered, CoopRules.Share, Random.Shared) : empowered);
         }
         StoreDrops(run, plan);

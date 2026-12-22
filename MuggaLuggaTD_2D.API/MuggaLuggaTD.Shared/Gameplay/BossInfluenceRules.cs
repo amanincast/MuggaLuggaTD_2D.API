@@ -183,26 +183,31 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static bool Drops(int depth) =>
             DelveRules.IsStratumBoss(depth) && LiveLooks.Contains(DelveRules.Look(DelveRules.Stratum(depth)));
 
-        /// <summary>The floor: Magic on the first pass (depth 1-40), a tier higher each pass below that, at most GodLike.</summary>
-        public static ItemRarityTypes MinimumRarity(int depth)
-        {
-            int rarity = (int)ItemRarityTypes.Magic + DelveRules.Pass(DelveRules.Stratum(depth));
-            return (ItemRarityTypes)Math.Min(rarity, (int)ItemRarityTypes.GodLike);
-        }
+        /// <summary>The floor: Magic on the first pass (depth 1-40), a tier higher each pass below that, at most Legendary (GodLike in a season from before).</summary>
+        public static ItemRarityTypes MinimumRarity(int depth, RarityOdds odds = RarityOdds.Worlds) =>
+            ItemRarityRules.Step(ItemRarityTypes.Magic, DelveRules.Pass(DelveRules.Stratum(depth)), BestOf(odds, ItemRarityRules.BestAtHome), odds);
+
+        private static ItemRarityTypes BestOf(RarityOdds odds, ItemRarityTypes best) =>
+            odds == RarityOdds.BeforeWorlds ? ItemRarityTypes.GodLike : best;
 
         /// <summary>The piece's rarity: the floor, sometimes a tier or two above it.</summary>
-        public static ItemRarityTypes RollRarity(int depth, Random random) => RollFrom(MinimumRarity(depth), random);
+        public static ItemRarityTypes RollRarity(int depth, Random random, RarityOdds odds = RarityOdds.Worlds) =>
+            RollFrom(MinimumRarity(depth, odds), random, ItemRarityRules.BestAtHome, odds);
 
-        /// <summary>An influenced piece's rarity from its floor: sometimes a tier or two above it, at most GodLike.</summary>
-        public static ItemRarityTypes RollFrom(ItemRarityTypes floor, Random random)
+        /// <summary>
+        /// An influenced piece's rarity from its floor: sometimes a tier or two above it, at most <paramref name="best"/>, the top of the
+        /// land it falls in (worlds-story §6.1: no climb undoes how rare a world's own rarity is). GodLike in a season from before.
+        /// </summary>
+        public static ItemRarityTypes RollFrom(ItemRarityTypes floor, Random random, ItemRarityTypes best = ItemRarityRules.BestAtHome,
+            RarityOdds odds = RarityOdds.Worlds)
         {
-            int rarity = (int)floor;
+            int steps = 0;
             if (random.NextDouble() < StepUpChance)
             {
-                rarity++;
-                if (random.NextDouble() < SecondStepChance) rarity++;
+                steps++;
+                if (random.NextDouble() < SecondStepChance) steps++;
             }
-            return (ItemRarityTypes)Math.Min(rarity, (int)ItemRarityTypes.GodLike);
+            return ItemRarityRules.Step(floor, steps, BestOf(odds, best), odds);
         }
 
         /// <summary>
@@ -211,20 +216,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// first defeat always drops one. Rolled at the leg's level like any drop, then the influence is written on it.
         /// </summary>
         public static ItemSaveData Roll(int depth, int level, IList<ItemTemplate> templates, bool firstDefeat, Random random,
-            int lowestTier = 1)
+            int lowestTier = 1, RarityOdds odds = RarityOdds.Worlds)
         {
             if (!Drops(depth) || templates == null) return null;
             if (!firstDefeat && random.NextDouble() >= DropChance) return null;
-            return Make(depth, level, templates, random, lowestTier);
+            return Make(depth, level, templates, random, lowestTier, odds);
         }
 
         /// <summary>The piece itself, with no chance roll (the roll above, and the debug route).</summary>
-        public static ItemSaveData Make(int depth, int level, IList<ItemTemplate> templates, Random random, int lowestTier = 1)
+        public static ItemSaveData Make(int depth, int level, IList<ItemTemplate> templates, Random random, int lowestTier = 1,
+            RarityOdds odds = RarityOdds.Worlds)
         {
             var pool = PoolOf(DelveRules.Look(DelveRules.Stratum(depth)));
             if (pool.Count == 0 || templates == null) return null;
             var influence = pool[random.Next(pool.Count)];
-            return MakeWith(influence, level, templates, RollRarity(depth, random), random, lowestTier);
+            return MakeWith(influence, level, templates, RollRarity(depth, random, odds), random, lowestTier);
         }
 
         /// <summary>

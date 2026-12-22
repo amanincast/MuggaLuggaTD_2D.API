@@ -75,6 +75,7 @@ public partial class RiftbornWorldService
         row.Step = RiftbornWorldRules.StepAfterRefill(row.Step);
         row.LordFellAt = null;
         row.DropsJson = null;
+        row.TopDropsJson = null;
         return true;
     }
 
@@ -160,6 +161,7 @@ public partial class RiftbornWorldService
             row.Freed = request.Freed & ((1 << RiftbornWorldRules.Places) - 1);
             row.Step = Math.Clamp(request.Step, 0, RiftbornWorldRules.MaxStep);
             row.DropsJson = null;
+            row.TopDropsJson = null;
             var now = DateTime.UtcNow;
             if (!RiftbornWorldRules.IsHeld(row.Freed, RiftbornWorldRules.SeatIndex))
             {
