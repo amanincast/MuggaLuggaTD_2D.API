@@ -59,22 +59,26 @@ public partial class WorldPveService
     /// <see cref="ReplaceOpenRunsAsync"/>, with the level the carried plan was rolled at (<see cref="PveRun.FightLevel"/>,
     /// null when none was kept), so a site's re-begin keeps pricing at the level its drops came from.
     /// </summary>
+    /// <param name="coop">A fight of two (coop-fights #8): it reads only the player's tries of two there, whose plans are a pair's share,
+    /// and closes nothing: their solo run stays, and a pair's is settled with the other player (CoopService). A try of two ends
+    /// its plan only when it is won; leaving it, losing it or the server going does not, or leaving would be a free reroll.</param>
     private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
-        string siteId, DateTime now, DateTime? startedFrom = null)
+        string siteId, DateTime now, DateTime? startedFrom = null, bool coop = false)
     {
-        // Not a fight of two's run: it is settled with the other player (CoopService), and its plan is a pair's share.
+        // A solo try never reads a fight of two's run: it is settled with the other player (CoopService), and its plan is a pair's share.
         var since = now - RunExpiry;
         var recent = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId
-                        && r.CoopFightId == null && (r.ClaimedAt == null || r.StartedAt >= since))
+                        && (coop ? r.CoopFightId != null : r.CoopFightId == null) && (r.ClaimedAt == null || r.StartedAt >= since))
             .OrderByDescending(r => r.StartedAt)
             .ToListAsync();
-        var open = recent.Where(r => r.ClaimedAt == null).ToList();
+        var open = coop ? new List<PveRun>() : recent.Where(r => r.ClaimedAt == null).ToList();
         _context.PveRuns.RemoveRange(open);
         // The latest plan since the last win here: an open try's, or one given up. Given-up rows stay (counts of tries read them).
         foreach (var r in recent)
         {
-            if (r.ClaimedAt != null && r.GivenUpAt == null) break;   // won: that plan is spent
+            bool won = coop ? r.CoopOutcome == CoopOutcome.Won : r.ClaimedAt != null && r.GivenUpAt == null;
+            if (won) break;   // that plan is spent
             if (now - r.StartedAt > RunExpiry || (startedFrom != null && r.StartedAt < startedFrom)) continue;
             if (DropsOf(r) is { } plan) return (plan, r.FightLevel);
         }

@@ -58,12 +58,12 @@ public record CoopFighterDto(CharacterSaveData Hero, List<ItemSaveData> Items, b
 /// The caller's own side of a fight, never the other player's run: what <c>pve/begin</c> would have sent for it
 /// (<c>RunId</c>, <c>Drops</c> and <c>Pay</c> are null while co-op pays nothing), the other player's heroes, and the way
 /// to the relay. Exactly one encounter is set, the host's, the same for both: the fields <c>pve/begin</c> sends (a gate or a road
-/// place comes as <c>Rift</c>; an ordinary site needs none). <c>Pay</c> is already the player's share (<see cref="CoopRules.Share"/>).
+/// place comes as <c>Rift</c>; a site of the world sends only <c>FightLevel</c>, the host's, which both fight at). <c>Pay</c> is already the player's share (<see cref="CoopRules.Share"/>).
 /// </summary>
 public record CoopRunDto(Guid FightId, string Role, Guid? RunId, DelveEncounterDto? Delve, List<RunDrop>? Drops,
     PvePayDto? Pay, List<CoopFighterDto> Partner, string PartnerName, string RelayPath, string Ticket,
     string Kind, string Target, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null, CacheEncounterDto? Cache = null,
-    HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null);
+    HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? FightLevel = null);
 
 public record CoopBegunNotification(Guid RoomId, Guid FightId);
 

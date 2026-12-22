@@ -167,77 +167,118 @@ public partial class WorldPveService
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, Guid.Empty);
 
-        var worldRow = await _context.WorldViewGameData
+        var (refused, leg) = await CheckSiteAsync(gameInstanceId, userId, request.SiteId, request.PartyId);
+        if (leg == null) return (refused, Guid.Empty);
+
+        var run = await OpenSiteAsync(gameInstanceId, userId, leg.Resolved, leg.Fighters, leg.Company, leg.Hunt);
+        _logger.LogInformation("PvE run {RunId} opened by {User} at {Site}.", run.Id, userId, request.SiteId);
+        return (new PveOutcome(PveError.None), run.Id);
+    }
+
+    /// <summary>A site a player may begin with this company: everything checked, nothing written (<see cref="CheckSiteAsync"/>).</summary>
+    internal sealed record SiteLeg(SiteResolution Resolved, PlayerParty Company, List<string> Fighters, Opening? Hunt);
+
+    /// <summary>
+    /// Whether the player may begin <paramref name="siteId"/> with this company, or with <paramref name="heroes"/> of it (co-op: only
+    /// the two named go in). The solo begin's checks, shared with a fight of two (<see cref="Coop.SiteKind"/>). Reads only.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, SiteLeg? Leg)> CheckSiteAsync(Guid gameInstanceId, string userId, string siteId,
+        Guid? partyId, IReadOnlyCollection<string>? heroes = null)
+    {
+        var worldRow = await _context.WorldViewGameData.AsNoTracking()
             .FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
 
         if (worldRow == null)
-            return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), Guid.Empty);
+            return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null);
 
         var world = JsonNode.Parse(worldRow.GameData);
 
         // The site is resolved by regenerating its region from the stored seed, so a client naming a
         // site the world does not actually contain is refused here rather than at claim time.
-        var resolved = WorldRegionBlob.ResolveSite(world, request.SiteId);
+        var resolved = WorldRegionBlob.ResolveSite(world, siteId);
         if (resolved == null)
-            return (new PveOutcome(PveError.LocationNotFound, "Site not found in this world."), Guid.Empty);
+            return (new PveOutcome(PveError.LocationNotFound, "Site not found in this world."), null);
 
         var check = ValidatePveTarget(resolved, userId);
         if (!check.Succeeded)
-            return (check, Guid.Empty);
+            return (check, null);
         var wild = await WhyNotClaimWildAsync(gameInstanceId, userId, world, resolved);
         if (wild != null)
-            return (new PveOutcome(PveError.NotPveTarget, wild), Guid.Empty);
+            return (new PveOutcome(PveError.NotPveTarget, wild), null);
 
         // Cleansed land is clear (bases B3b): its caves, ruins, camps and portals open only to the player's own hunt, or to trouble
         // settled on their own land (B3c).
         var (closed, hunt) = await HuntAtAsync(gameInstanceId, userId, resolved);
         if (closed != null)
-            return (closed, Guid.Empty);
+            return (closed, null);
 
         // The rotation (SiteRotationRules): a player who has just cleared this site fights elsewhere
         // for ten minutes. Their own clear only - nobody else is locked out by it.
-        var clear = await ClearOfAsync(gameInstanceId, userId, request.SiteId);
+        var clear = await ClearOfAsync(gameInstanceId, userId, siteId);
         if (SiteRotationRules.IsLocked(clear?.LastClearedAt, DateTime.UtcNow))
         {
             var minutes = Math.Max(1, (int)Math.Ceiling((SiteRotationRules.LockedUntil(clear!.LastClearedAt) - DateTime.UtcNow).TotalMinutes));
             return (new PveOutcome(PveError.SiteLocked,
-                $"You cleared this site moments ago. Fight elsewhere; it is open to you again in {minutes} min."), Guid.Empty);
+                $"You cleared this site moments ago. Fight elsewhere; it is open to you again in {minutes} min."), null);
         }
 
         // You fight where you stand (1.33.0): a company must have walked there, and it is who goes in.
-        if (request.PartyId == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), Guid.Empty);
-        var company = await PartyService.CompanyAtAsync(_context, gameInstanceId, userId, request.PartyId.Value, request.SiteId);
+        if (partyId == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), null);
+        var company = await PartyService.CompanyAtAsync(_context, gameInstanceId, userId, partyId.Value, siteId);
         if (company == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "That company is not standing there. Send it, and fight when it arrives."), Guid.Empty);
+            return (new PveOutcome(PveError.NoCompanyThere, "That company is not standing there. Send it, and fight when it arrives."), null);
 
         // Who is going in. A garrisoned, captive or sieging character cannot also be in a dungeon;
         // the server used to take the client's word for the party entirely.
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
         if (why != null)
-            return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty);
+            return (new PveOutcome(PveError.FightersUnavailable, why), null);
+        return (new PveOutcome(PveError.None), new SiteLeg(resolved, company, fighters, hunt));
+    }
 
+    /// <summary>
+    /// Opens a run at a site of the world. Alone, the company's run, at the site's level or its hunt's. In a fight of two
+    /// (<paramref name="coopFight"/>), each player's own, at the host's level (<paramref name="level"/>), its plan a pair's share
+    /// (<see cref="CoopRules.Share"/>); the helper (<paramref name="guest"/>) brings no company and opens under no hunt.
+    /// </summary>
+    internal async Task<PveRun> OpenSiteAsync(Guid gameInstanceId, string userId, SiteResolution resolved, List<string> fighters,
+        PlayerParty? company, Opening? hunt, int? level = null, Guid? coopFight = null, bool guest = false)
+    {
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
         var started = DateTime.UtcNow;
+        string siteId = resolved.Site.SiteId;
         // A hunt's run carries only a plan rolled under this same hunt (or trouble): one begun before it opened was another fight.
-        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, request.SiteId, started, hunt?.OpenedAt);
+        // A fight of two carries from the tries of two there (a pair's share), never a solo plan, and leaves the solo run open.
+        var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, started, hunt?.OpenedAt,
+            coop: coopFight != null);
 
         // It has gone in: what it was sent for is done.
-        PartyService.ClearPurpose(company);
+        if (company != null) PartyService.ClearPurpose(company);
 
+        // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's. A pair fights at the host's level, and
+        // keeps a plan carried from another level all the same: dropping it would be a reroll (Gate B).
+        int fightLevel = level ?? (carried != null && carriedLevel.HasValue ? carriedLevel.Value : hunt?.Level ?? FightLevel(resolved));
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = siteId,
             LocationType = (int)resolved.Site.Type,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = started,
-            // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's.
-            FightLevel = carried != null && carriedLevel.HasValue ? carriedLevel : hunt?.Level ?? FightLevel(resolved),
+            FightLevel = fightLevel,
+            CoopFightId = coopFight,
+            CoopGuest = coopFight == null ? null : guest,
         };
         if (carried != null)
         {
@@ -245,14 +286,14 @@ public partial class WorldPveService
         }
         else
         {
-            PlanSiteDrops(run, run.FightLevel.Value, resolved.Site);
+            PlanSiteDrops(run, fightLevel, resolved.Site);
+            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
+            if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         }
 
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
-
-        _logger.LogInformation("PvE run {RunId} opened by {User} at {Site}.", run.Id, userId, request.SiteId);
-        return (new PveOutcome(PveError.None), run.Id);
+        return run;
     }
 
     /// <summary>
@@ -504,6 +545,15 @@ public partial class WorldPveService
         if (notWild != null)
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
 
+        // One clear per rotation (Gate B, coop-fights #8): a run begun before this player's last clear here is another try at a
+        // fight already won. A fight of two leaves a solo run open beside it, so two could otherwise be claimed for one clear.
+        if (outcome == ConquestOutcome.RemoveLocation
+            && (await ClearOfAsync(gameInstanceId, userId, run.LocationId))?.LastClearedAt is { } lastClear && lastClear > run.StartedAt)
+        {
+            await TakeRunAsync(run, DateTime.UtcNow);
+            return (new PveOutcome(PveError.SiteLocked, "You cleared this site after this fight began."), null, null);
+        }
+
         // Every check has passed: the run is taken before anything else is written. A second claim racing this one must
         // meet the run first (refused, RunAlreadyClaimed), not the site-clear row below (a duplicate key, a 500).
         await TakeRunAsync(run, DateTime.UtcNow);
@@ -605,6 +655,12 @@ public partial class WorldPveService
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
         // The same factors the fight was shown at its start (PayOfAsync).
         ApplySiteFactors(rewards, rats, realmBoon);
+        // The host of a fight of two: as alone, at a pair's share (the plan was halved as the run opened).
+        if (run.CoopFightId != null)
+        {
+            rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
+            rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+        }
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pve-claim run={run.Id}");
 
@@ -1016,7 +1072,7 @@ public partial class WorldPveService
     }
 
     /// <summary>What opened a cleansed place to a player: a hunt or a trouble (bases B3b, B3c).</summary>
-    private sealed record Opening(RegionHunt? Hunt, TroubleStanding? Trouble)
+    internal sealed record Opening(RegionHunt? Hunt, TroubleStanding? Trouble)
     {
         public int? Level => Hunt?.Level ?? Trouble?.Level;
 
