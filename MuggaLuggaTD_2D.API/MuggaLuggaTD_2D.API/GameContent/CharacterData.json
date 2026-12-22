@@ -1107,7 +1107,7 @@
       "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling4",
       "LinkName": "Enemy_Rift_Voidling4",
       "MovementSpeed": {
-        "BaseValue": 4.0
+        "BaseValue": 4
       },
       "MaxHealth": {
         "BaseValue": 35
@@ -1133,7 +1133,7 @@
       "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling1",
       "LinkName": "Enemy_Rift_Voidling1",
       "MovementSpeed": {
-        "BaseValue": 4.0
+        "BaseValue": 4
       },
       "MaxHealth": {
         "BaseValue": 35
@@ -1159,7 +1159,7 @@
       "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling2",
       "LinkName": "Enemy_Rift_Voidling2",
       "MovementSpeed": {
-        "BaseValue": 4.0
+        "BaseValue": 4
       },
       "MaxHealth": {
         "BaseValue": 35
@@ -1185,7 +1185,7 @@
       "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Rift/Enemy_Rift_Voidling3",
       "LinkName": "Enemy_Rift_Voidling3",
       "MovementSpeed": {
-        "BaseValue": 4.0
+        "BaseValue": 4
       },
       "MaxHealth": {
         "BaseValue": 35
@@ -4427,7 +4427,7 @@
           ]
         },
         {
-          "AbilityLinkName": "Magic_Missile_1",
+          "AbilityLinkName": "Sunbeam_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
@@ -4499,7 +4499,7 @@
           ]
         },
         {
-          "AbilityLinkName": "Magic_Missile_1",
+          "AbilityLinkName": "Lightning_Strike_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
@@ -4644,6 +4644,582 @@
         },
         {
           "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Grassland Boarman Gorger",
+      "Biome": "Grassland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Grasslands/Enemy_Grassland_Boarman_Boss_2",
+      "LinkName": "Enemy_Grassland_Boarman_Boss_2",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 98
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Grassland Goblin Hexmonger",
+      "Biome": "Grassland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Grasslands/Enemy_Grassland_Goblin_Boss_1",
+      "LinkName": "Enemy_Grassland_Goblin_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.7
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Arcane_Detonation_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Grassland Orc Reaver",
+      "Biome": "Grassland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Grasslands/Enemy_Grassland_Orc_Boss_1",
+      "LinkName": "Enemy_Grassland_Orc_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Inferno_Blast_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Grassland Half-Wolf Bandit King",
+      "Biome": "Grassland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Grasslands/Enemy_Grassland_HalfWolf_Boss_1",
+      "LinkName": "Enemy_Grassland_HalfWolf_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Plasma_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Lightning_Strike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Forest Wolf Packlord",
+      "Biome": "Forest",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Forest/Enemy_Forest_Wolf_Boss_1",
+      "LinkName": "Enemy_Forest_Wolf_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.7
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Frost_Nova_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Forest Faun Thornwarden",
+      "Biome": "Forest",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Forest/Enemy_Forest_Faun_Boss_1",
+      "LinkName": "Enemy_Forest_Faun_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Radiant_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Lakeland Rat Drownpriest",
+      "Biome": "Lakeland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Lakeland/Enemy_Lakeland_Rat_Boss_1",
+      "LinkName": "Enemy_Lakeland_Rat_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.7
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shadow_Explosion_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Frost_Nova_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Lakeland Lizard Harpooner",
+      "Biome": "Lakeland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Lakeland/Enemy_Lakeland_Lizard_Boss_2",
+      "LinkName": "Enemy_Lakeland_Lizard_Boss_2",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Plasma_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Lightning_Strike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Highland Cyclops Crag-breaker",
+      "Biome": "Highland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Highland/Enemy_Highland_Cyclops_Boss_1",
+      "LinkName": "Enemy_Highland_Cyclops_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.3
+      },
+      "MaxHealth": {
+        "BaseValue": 105
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Highland Minotaur Storm-mother",
+      "Biome": "Highland",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Highland/Enemy_Highland_Minotaur_Boss_2",
+      "LinkName": "Enemy_Highland_Minotaur_Boss_2",
+      "MovementSpeed": {
+        "BaseValue": 2.3
+      },
+      "MaxHealth": {
+        "BaseValue": 105
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Plasma_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Sunbeam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Volcanic Drake Ember Tyrant",
+      "Biome": "Volcanic",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Volcanic/Enemy_Volcanic_Drake_Boss_1",
+      "LinkName": "Enemy_Volcanic_Drake_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Volatile_Eruption_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Stone_Spike_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Volcanic Demon Ash Witch",
+      "Biome": "Volcanic",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Volcanic/Enemy_Volcanic_Demon_Boss_2",
+      "LinkName": "Enemy_Volcanic_Demon_Boss_2",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shadow_Explosion_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Volatile_Eruption_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Swamp Wartotaur Mire-tusk",
+      "Biome": "Swamp",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Swamp/Enemy_Swamp_Worotour_Boss_1",
+      "LinkName": "Enemy_Swamp_Worotour_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Tremor_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Shadow_Explosion_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Swamp Lizard Bog Witch",
+      "Biome": "Swamp",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Swamp/Enemy_Swamp_Lizard_Boss_2",
+      "LinkName": "Enemy_Swamp_Lizard_Boss_2",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Frost_Nova_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Desert Marked Sunspeaker",
+      "Biome": "Desert",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Desert/Enemy_Desert_Marked_Boss_1",
+      "LinkName": "Enemy_Desert_Marked_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Stab_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Radiant_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Sunbeam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Desert Half-Cat Dune Prince",
+      "Biome": "Desert",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Desert/Enemy_Desert_HalfCat_Boss_1",
+      "LinkName": "Enemy_Desert_HalfCat_Boss_1",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Inferno_Blast_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Arcane_Detonation_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
