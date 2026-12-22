@@ -122,7 +122,7 @@ public class PlaytestSeederTests : IDisposable
     }
 
     /// <summary>Points the real content provider at the API project's GameContent folder.</summary>
-    private sealed class ShippedContent : IWebHostEnvironment
+    internal sealed class ShippedContent : IWebHostEnvironment
     {
         public ShippedContent()
         {

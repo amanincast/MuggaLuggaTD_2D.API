@@ -307,13 +307,13 @@ public class PlayerSaveValidatorTests
     [Fact]
     public void ALevelInsideTheCurveIsLeftAlone()
     {
-        var save = SaveWithLevels(1, 12, CharacterProgression.MaxLevel);
+        var save = SaveWithLevels(1, 12, CharacterProgression.FirstCap);
 
-        var result = ValidatorOfferingTheUsualPool().ClampLevels(save);
+        var result = ValidatorOfferingTheUsualPool().ClampLevels(save, CharacterProgression.FirstCap);
 
         Assert.False(result.Changed);
-        Assert.Equal(CharacterProgression.MaxLevel, result.HighestSeen);
-        Assert.Equal(new long[] { 1, 12, CharacterProgression.MaxLevel }, LevelsIn(save));
+        Assert.Equal(CharacterProgression.FirstCap, result.HighestSeen);
+        Assert.Equal(new long[] { 1, 12, CharacterProgression.FirstCap }, LevelsIn(save));
     }
 
     [Fact]
@@ -323,12 +323,12 @@ public class PlayerSaveValidatorTests
         // level 9999 in a save file is a power rating in a siege.
         var save = SaveWithLevels(9999, 4);
 
-        var result = ValidatorOfferingTheUsualPool().ClampLevels(save);
+        var result = ValidatorOfferingTheUsualPool().ClampLevels(save, CharacterProgression.FirstCap);
 
         Assert.True(result.Changed);
         Assert.Equal(1, result.Clamped);
         Assert.Equal(9999, result.HighestSeen);
-        Assert.Equal(new long[] { CharacterProgression.MaxLevel, 4 }, LevelsIn(save));
+        Assert.Equal(new long[] { CharacterProgression.FirstCap, 4 }, LevelsIn(save));
     }
 
     [Fact]
@@ -336,7 +336,7 @@ public class PlayerSaveValidatorTests
     {
         var save = SaveWithLevels(0, -7);
 
-        var result = ValidatorOfferingTheUsualPool().ClampLevels(save);
+        var result = ValidatorOfferingTheUsualPool().ClampLevels(save, CharacterProgression.FirstCap);
 
         Assert.Equal(2, result.Clamped);
         Assert.Equal(new long[] { 1, 1 }, LevelsIn(save));
@@ -347,9 +347,9 @@ public class PlayerSaveValidatorTests
     {
         var validator = ValidatorOfferingTheUsualPool();
 
-        Assert.False(validator.ClampLevels(JsonNode.Parse("{}")).Changed);
-        Assert.False(validator.ClampLevels(JsonNode.Parse("[]")).Changed);
-        Assert.False(validator.ClampLevels(null).Changed);
+        Assert.False(validator.ClampLevels(JsonNode.Parse("{}"), CharacterProgression.FirstCap).Changed);
+        Assert.False(validator.ClampLevels(JsonNode.Parse("[]"), CharacterProgression.FirstCap).Changed);
+        Assert.False(validator.ClampLevels(null, CharacterProgression.FirstCap).Changed);
     }
 
     [Fact]
@@ -359,7 +359,7 @@ public class PlayerSaveValidatorTests
         // bound it.
         var save = JsonNode.Parse("""{"Characters":[{"CharacterName":"Nameless"}]}""");
 
-        var result = ValidatorOfferingTheUsualPool().ClampLevels(save);
+        var result = ValidatorOfferingTheUsualPool().ClampLevels(save, CharacterProgression.FirstCap);
 
         Assert.False(result.Changed);
         Assert.Null(save!["Characters"]![0]!["Level"]);

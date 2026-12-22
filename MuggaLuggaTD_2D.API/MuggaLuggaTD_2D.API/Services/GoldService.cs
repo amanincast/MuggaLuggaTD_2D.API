@@ -142,7 +142,9 @@ public class GoldService
     /// experience is paid, with all of it, before the answer goes out: what is left out here is taken off the heroes at
     /// their next save. Apart from <see cref="GrantAsync"/>, which does nothing for a fight too small to pay gold.
     /// </summary>
-    public async Task AddExperienceAsync(Guid gameInstanceId, string userId, long experience)
+    /// <param name="foughtBefore">How much of it was won before a moment, for fights paid later than they were fought: what
+    /// was won before the level cap was last lifted buys no level past the old one.</param>
+    public async Task AddExperienceAsync(Guid gameInstanceId, string userId, long experience, Func<DateTime, long>? foughtBefore = null)
     {
         if (experience <= 0 || string.IsNullOrEmpty(userId)) return;
 
@@ -150,7 +152,22 @@ public class GoldService
         {
             await Concurrency.RefreshAsync<PlayerGold>(_context, g => g.GameInstanceId == gameInstanceId && g.UserId == userId);
             var row = await FindOrCreateAsync(gameInstanceId, userId);
-            if (row.ExperienceEarned is { } earned) row.ExperienceEarned = earned + experience;
+            if (row.ExperienceEarned is { } earned)
+            {
+                row.ExperienceEarned = earned + experience;
+                // Read each try: a lift that came between raced for this same purse.
+                if (foughtBefore != null)
+                {
+                    var realm = await RealmLevels.LiftsAsync(_context, gameInstanceId);
+                    var notes = row.EarnedAtLifts(realm.Lifts);
+                    int step = 0;
+                    foreach (var lifted in realm.Times)
+                    {
+                        row.NoteLift(step + 1, notes[step] + (lifted is { } at ? foughtBefore(at) : 0));
+                        step++;
+                    }
+                }
+            }
             else if (_context.Entry(row).State == EntityState.Unchanged) return;   // nothing is counted in this realm
 
             row.UpdatedAt = DateTime.UtcNow;
@@ -158,9 +175,9 @@ public class GoldService
         });
     }
 
-    /// <summary>What a purse made now starts counting experience from: 0 in a realm that has been fully reset, else null.</summary>
+    /// <summary>What a purse made now starts counting experience from: 0 in a realm that counts it (<see cref="RealmLevels.CountsAsync"/>), else null.</summary>
     private async Task<long?> CountFromAsync(Guid gameInstanceId) =>
-        await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0) ? 0 : null;
+        await RealmLevels.CountsAsync(_context, gameInstanceId) ? 0 : null;
 
     /// <summary>
     /// Pays gold that changed hands rather than gold the game made: a Bazaar sale collected, or a

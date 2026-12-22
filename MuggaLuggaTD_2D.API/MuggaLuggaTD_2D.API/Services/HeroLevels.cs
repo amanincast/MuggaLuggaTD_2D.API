@@ -17,11 +17,12 @@ public sealed record LoweredHero(string Id, long Level, long Experience, long To
 public static class HeroLevels
 {
     /// <summary>
-    /// The heroes in <paramref name="save"/> that hold more than <paramref name="earned"/>; with
+    /// The heroes in <paramref name="save"/> that hold more than <paramref name="held"/>, the most their player was paid that can
+    /// still be held under the realm's <paramref name="cap"/> (<see cref="CharacterProgression.MostHeld"/>); with
     /// <paramref name="enforce"/> each is put down to what that buys, and every hero's health is written as its level's:
     /// the server prices power from the saved health, so the client's word for it would be worth a level.
     /// </summary>
-    public static List<LoweredHero> HoldTo(JsonNode? save, long earned, IReadOnlyDictionary<string, HeroTemplate>? templates, bool enforce = true)
+    public static List<LoweredHero> HoldTo(JsonNode? save, long held, long cap, IReadOnlyDictionary<string, HeroTemplate>? templates, bool enforce = true)
     {
         var lowered = new List<LoweredHero>();
         if (save is not JsonObject root || root["Characters"] is not JsonArray characters) return lowered;
@@ -29,16 +30,16 @@ public static class HeroLevels
         foreach (var node in characters)
         {
             if (node is not JsonObject hero) continue;
-            long level = Math.Clamp(Number(hero["Level"]) ?? 1, 1, CharacterProgression.MaxLevel);
+            long level = Math.Clamp(Number(hero["Level"]) ?? 1, 1, cap);
             // A debt of experience would pay for levels. At the cap there is none to hold.
-            long experience = CharacterProgression.IsAtCap(level) ? 0 : Math.Max(0, Number(hero["CurrentExperience"]) ?? 0);
-            if (experience <= earned - CharacterProgression.CumulativeExperienceFor(level))
+            long experience = CharacterProgression.IsAtCap(level, cap) ? 0 : Math.Max(0, Number(hero["CurrentExperience"]) ?? 0);
+            if (experience <= held - CharacterProgression.CumulativeExperienceFor(level))
             {
                 if (enforce) SetHealth(hero, level, templates);
                 continue;
             }
 
-            long to = CharacterProgression.LevelFor(earned, out long left);
+            long to = CharacterProgression.LevelFor(held, cap, out long left);
             lowered.Add(new LoweredHero(Text(hero["Id"]) ?? "", level, experience, to, left));
             if (enforce) SetLevel(hero, to, left, templates);
         }

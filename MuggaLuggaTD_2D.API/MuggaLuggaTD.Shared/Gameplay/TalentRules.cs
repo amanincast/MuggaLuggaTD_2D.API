@@ -438,6 +438,26 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int Unspent(IReadOnlyDictionary<string, int> ranks, long level)
             => Math.Max(0, PointsFor(level) - Spent(ranks));
 
+        /// <summary>
+        /// The free points this tree still has room for. A tree is full at 41, so past level 38 a hero has points nothing can be
+        /// bought with yet: they are saved, not waiting to be spent, and nothing should ask the player to.
+        /// </summary>
+        public static int Spendable(IReadOnlyDictionary<string, int> ranks, long level, string className)
+        {
+            var tree = TreeFor(className);
+            if (tree == null) return 0;
+            int room = tree.Nodes.Where(n => !n.IsOath).Sum(n => n.MaxRank - Math.Min(n.MaxRank, RankOf(ranks, n.Id)))
+                + Enumerable.Range(0, RowCount).Count(row => IsOathRow(row) && SwornIn(ranks, row) == null);
+            return Math.Min(room, Unspent(ranks, level));
+        }
+
+        /// <summary>The most points this class's tree can hold: every talent, and one side of each oath.</summary>
+        public static int Holds(string className)
+        {
+            var tree = TreeFor(className);
+            return tree == null ? 0 : tree.Nodes.Where(n => !n.IsOath).Sum(n => n.MaxRank) + Enumerable.Range(0, RowCount).Count(IsOathRow);
+        }
+
         /// <summary>The oath sworn in an oath row, or null.</summary>
         public static TalentNode SwornIn(IReadOnlyDictionary<string, int> ranks, int row)
             => Held(ranks).Where(h => h.node.Row == row && h.node.IsOath).Select(h => h.node).FirstOrDefault();

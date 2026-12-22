@@ -56,10 +56,31 @@ public class PlayerGold : IRevisioned
 
     /// <summary>
     /// All the hero experience the server has paid this player since the realm's last full reset, or null where none has
-    /// happened: nothing is counted there, and nothing checked. No hero may hold more than this
+    /// happened and the level cap was never lifted either (<see cref="Services.RealmLevels.CountsAsync"/>): nothing is counted there, and nothing checked. No hero may hold more than this
     /// (<see cref="Services.HeroLevels"/>). Here because every fight that pays experience pays this purse too.
     /// </summary>
     public long? ExperienceEarned { get; set; }
+
+    /// <summary>
+    /// What <see cref="ExperienceEarned"/> was as each lift of the realm's level cap came, or null: no such lift yet, nothing
+    /// counted, or a purse made since. Levels past the old cap are bought only with what was paid after.
+    /// </summary>
+    public long? EarnedAtLift1 { get; set; }
+
+    public long? EarnedAtLift2 { get; set; }
+
+    public long? EarnedAtLift3 { get; set; }
+
+    /// <summary>The notes of the realm's first <paramref name="lifts"/> lifts, oldest first.</summary>
+    public IReadOnlyList<long> EarnedAtLifts(int lifts) =>
+        new[] { EarnedAtLift1, EarnedAtLift2, EarnedAtLift3 }.Take(Math.Max(0, lifts)).Select(note => note ?? 0).ToList();
+
+    public void NoteLift(int lift, long? earned)
+    {
+        if (lift == 1) EarnedAtLift1 = earned;
+        else if (lift == 2) EarnedAtLift2 = earned;
+        else if (lift == 3) EarnedAtLift3 = earned;
+    }
 
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

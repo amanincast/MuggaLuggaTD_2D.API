@@ -156,6 +156,21 @@ public class SeasonController : ControllerBase
         return Ok(new { });
     }
 
+    /// <summary>Debug, Development only: lifts the realm's level cap (1 to 3) as a world's last lord falling does, whatever the setting says.</summary>
+    [HttpPost("debug/lift")]
+    public async Task<IActionResult> DebugLift(Guid gameInstanceId, [FromQuery] int lift, [FromServices] ISessionLog sessionLog)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+        if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
+
+        await RealmLock.QueueAsync(_context, gameInstanceId, () =>
+            RealmLevels.LiftAsync(_context, sessionLog, new LevelCapSettings(true), gameInstanceId, lift, DateTime.UtcNow));
+        return Ok(new { levelCap = await RealmLevels.CapAsync(_context, gameInstanceId) });
+    }
+
     private async Task<bool> HasAccessToGameInstance(Guid gameInstanceId, string userId)
     {
         return await _context.GameInstances

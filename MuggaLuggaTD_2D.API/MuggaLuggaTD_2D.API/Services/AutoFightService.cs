@@ -227,7 +227,8 @@ public partial class AutoFightService
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.CollectedAt == null)
             .OrderBy(r => r.At)
             .ToListAsync();
-        return new AutoReportsResponse(rows.Select(ToDto).ToList(), Clock());
+        var lifts = await RealmLevels.LiftsAsync(_context, gameInstanceId);
+        return new AutoReportsResponse(rows.Select(r => ToDto(r) with { LevelCap = lifts.CapAt(r.At) }).ToList(), Clock(), lifts.Cap);
     }
 
     /// <summary>
@@ -584,7 +585,8 @@ public partial class AutoFightService
         if (day.Items.Count > 0) await _items.GrantAsync(gameInstanceId, userId, day.Items, source);
         if (day.Gold > 0) await _gold.GrantAsync(gameInstanceId, userId, day.Gold, source);
         // Counted now, though the heroes get it when the reports are collected.
-        await _gold.AddExperienceAsync(gameInstanceId, userId, day.Reports.Sum(r => r.Experience));
+        await _gold.AddExperienceAsync(gameInstanceId, userId, day.Reports.Sum(r => r.Experience),
+            lifted => day.Reports.Where(r => r.At < lifted).Sum(r => r.Experience));
     }
 
     private static bool IsStep(AutoStatus status) =>

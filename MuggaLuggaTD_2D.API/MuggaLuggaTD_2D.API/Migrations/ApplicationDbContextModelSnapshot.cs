@@ -995,6 +995,18 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<int>("FullResetSeason")
                         .HasColumnType("integer");
 
+                    b.Property<DateTime?>("LevelLift1At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LevelLift2At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LevelLift3At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("LevelLifts")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1880,6 +1892,15 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<long?>("EarnedAtLift1")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("EarnedAtLift2")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("EarnedAtLift3")
+                        .HasColumnType("bigint");
 
                     b.Property<long?>("ExperienceEarned")
                         .HasColumnType("bigint");

@@ -216,6 +216,27 @@ public class AutoFightServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FightsFoughtBeforeTheCapWasLifted_CountAsBeforeIt_HoweverLateTheyAreSettled()
+    {
+        var (instance, company, home, _) = await SeedAsync();
+        await _db.CountExperienceAsync(instance);
+        await SendAsync(instance, company, AutoOrder.Roam, home.RegionId);
+        var lifted = _now + TimeSpan.FromMinutes(40);
+        Assert.True(await RealmLevels.LiftAsync(_db, new FakeSessionLog(), new LevelCapSettings(true), instance, RealmLevels.Sovereign, lifted));
+        _now += TimeSpan.FromHours(3);
+
+        var card = await Auto.ReportsAsync(instance, TestIds.Player);
+
+        long before = card.Reports.Where(r => r.At < lifted).Sum(r => r.Experience);
+        Assert.InRange(before, 1, card.Reports.Sum(r => r.Experience) - 1);
+        var purse = await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.GameInstanceId == instance && g.UserId == TestIds.Player);
+        Assert.Equal(before, purse.EarnedAtLift1);
+        Assert.Equal(card.Reports.Sum(r => r.Experience), purse.ExperienceEarned);
+        Assert.Equal(35, card.LevelCap);
+        Assert.All(card.Reports, r => Assert.Equal(r.At < lifted ? 30 : 35, r.LevelCap));
+    }
+
+    [Fact]
     public async Task AWinPaysGoldIntoThePurseAndBanksTheExperienceForTheClient()
     {
         var (instance, company, home, _) = await SeedAsync();

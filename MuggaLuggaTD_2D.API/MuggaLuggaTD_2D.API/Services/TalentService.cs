@@ -380,9 +380,9 @@ public class TalentService
         return new Found(TalentError.None, null, row, root, character);
     }
 
-    private static TalentOutcome Describe(string characterId, JsonObject character, Dictionary<string, int> ranks, long level, long? gold)
+    private TalentOutcome Describe(string characterId, JsonObject character, Dictionary<string, int> ranks, long level, long? gold)
         => new TalentOutcome(TalentError.None, null, characterId, ranks,
-            TalentRules.PointsFor(level), TalentRules.Unspent(ranks, level), TalentRules.RespecCost(level), gold,
+            TalentRules.PointsFor(level), TalentRules.Spendable(ranks, level, ClassOf(character, _content?.Signatures) ?? ""), TalentRules.RespecCost(level), gold,
             ReadDirection(character));
 
     /// <summary>The direction the character follows (ClickUp 12), or null.</summary>

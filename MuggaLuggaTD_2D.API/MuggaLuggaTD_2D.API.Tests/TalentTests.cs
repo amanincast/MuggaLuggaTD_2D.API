@@ -53,9 +53,30 @@ public class TalentTests : IDisposable
     [InlineData(10, 11)]
     [InlineData(28, 30)]
     [InlineData(30, 33)]
-    [InlineData(99, 33)]
+    [InlineData(45, 48)]
+    [InlineData(99, 48)]
     public void PointsAreALevelPlusTheBonuses(long level, int points)
         => Assert.Equal(points, TalentRules.PointsFor(level));
+
+    /// <summary>A full tree holds 41: from level 39 there are points it has no room for, and nobody is asked to spend them.</summary>
+    [Fact]
+    public void PointsAFullTreeHasNoRoomFor_AreNotToSpend()
+    {
+        foreach (var tree in TalentRules.Trees)
+        {
+            Assert.Equal(41, TalentRules.Holds(tree.Class));
+            Assert.Equal(41, TalentRules.Spendable(null!, 38, tree.Class));
+            Assert.Equal(41, TalentRules.Spendable(null!, 45, tree.Class));
+            Assert.Equal(TalentRules.Unspent(null!, 12), TalentRules.Spendable(null!, 12, tree.Class));
+
+            var full = tree.Nodes.Where(n => !n.IsOath).ToDictionary(n => n.Id, n => n.MaxRank);
+            Assert.Equal(3, TalentRules.Spendable(full, 39, tree.Class));   // the oaths
+            foreach (int row in new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII }) full[tree.Row(row).First().Id] = 1;
+            Assert.Equal(1, TalentRules.Unspent(full, 39));
+            Assert.Equal(0, TalentRules.Spendable(full, 39, tree.Class));
+        }
+        Assert.Equal(0, TalentRules.Spendable(null!, 20, "Baker"));
+    }
 
     [Fact]
     public void EveryClassHasATree_ShapedAsTheDesignSays()
