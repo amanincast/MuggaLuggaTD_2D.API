@@ -1128,12 +1128,8 @@ public partial class WorldPveService
         // (Mike, 2026-12-10: 1-3 / 2-4 / 3-5 a win, as designed).
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftEmpowerRules.Paid(grant.Quantity, empower);
-        // A fight of two, either player (the host's claim, coop-fights #4): split, not doubled. Its drops were kept at a pair's share.
-        if (run.CoopFightId != null)
-        {
-            rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-            rewards.Gold = CoopRules.GoldFor(rewards.Gold);
-        }
+        // A fight of two, either player (coop-fights #4): split, not doubled. Its drops were kept at a pair's share.
+        HalveForTwo(run, rewards);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"{source} run={run.Id}");
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"{source} run={run.Id}");
