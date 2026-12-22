@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -32,6 +33,10 @@ public sealed class CacheKind : ICoopKind
     {
         if (!host)
         {
+            // A cache pays each helper once (Gate B): a host who never opens it would otherwise dig it with them for ever.
+            if (await c.Db.PveRuns.AnyAsync(r => r.GameInstanceId == c.Realm && r.UserId == userId && r.LocationId == terms.Target
+                    && r.CoopOutcome == CoopOutcome.Won))
+                return CoopSeatCheck.No("You have already helped dig this cache.");
             var (refused, company, fighters) = await c.Pve.CheckHelperAsync(c.Realm, userId, companyId, heroIds);
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }

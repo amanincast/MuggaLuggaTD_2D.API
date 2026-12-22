@@ -1080,4 +1080,64 @@ public class CoopTests
         Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (guestPaid.Response.Experience, guestPaid.Response.Gold));
     }
 
+
+    [PostgresFact]
+    public async Task AWinNotClaimed_IsClaimedBeforeTheNextFightThere()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        var again = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(0, rig.Companies[Host], Rig.HeroesOf(Host)))));
+        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room, Host, rig.Ready(again, Host) with { Kind = again.Kind, Target = again.Target })),
+            "a win here to claim first");
+    }
+
+    [PostgresFact]
+    public async Task OneClearPaysOnce_ASoloRunBesideAFightOfTwoIsNotClaimedToo()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        Guid solo;
+        await using (var db = rig.Db())
+        {
+            var (began, run) = await rig.Pve(db).BeginAsync(rig.Realm, Host, new PveBeginRequest(cave, SharedContract.Version, PartyId: rig.Companies[Host]));
+            Assert.True(began.Succeeded, began.Message);
+            solo = run;
+        }
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        Assert.Contains(await rig.RunsAsync(), r => r.Id == solo && r.ClaimedAt == null);   // the fight of two leaves it open
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.True((await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded);
+        await using (var db = rig.Db())
+        {
+            var older = await db.PveRuns.SingleAsync(r => r.Id == solo);
+            older.StartedAt = DateTime.UtcNow.AddMinutes(-4);   // begun before the clear, and long enough ago to be claimed
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(PveError.SiteLocked, (await rig.ClaimAsync(Host, solo)).Outcome.Error);
+    }
+
+    [PostgresFact]
+    public async Task ACachePaysEachHelperOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cache = await rig.CacheForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Cache, cache);
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+        // The host never opens it, and their win grows too old to claim: the map is still theirs to dig, but not with this helper.
+        await using (var db = rig.Db())
+        {
+            foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromMinutes(1);
+            await db.SaveChangesAsync();
+        }
+        var again = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(0, rig.Companies[Host], Rig.HeroesOf(Host)))));
+        Refused(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Guest, new CoopTermsRequest(0, rig.Companies[Guest], Rig.HeroesOf(Guest)))),
+            "already helped dig this cache");
+    }
+
 }

@@ -28,7 +28,10 @@ public partial class WorldPveService
         var notTwo = CoopRules.WhyNotHeroes(heroes, members);
         if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null, null);
         var fighters = heroes.ToList();
-        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
+        // The world says who is garrisoned or held.
+        var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
+        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters, abroadMayFight: true);
         return cannot != null ? (new PveOutcome(PveError.FightersUnavailable, cannot), null, null) : (new PveOutcome(PveError.None), company, fighters);
     }
 

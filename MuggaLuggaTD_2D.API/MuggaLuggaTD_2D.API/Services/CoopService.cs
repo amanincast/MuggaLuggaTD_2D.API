@@ -324,6 +324,9 @@ public class CoopService
             if (await _seasons.EnsureSeasonCurrentAsync(realm) || room.State == CoopRoomState.Closed)
                 return CoopAnswer<CoopRoomDto>.No(SeasonBellFilter.Message);
 
+            // Both players' land brought up to date, as before a fight alone (PveController.Begin): a hunt or trouble read below is today's.
+            foreach (var s in room.Seats) await _pve.SettleLandAsync(realm, s.UserId);
+
             var fight = Guid.NewGuid();
             (Dictionary<CoopSeat, Guid> Runs, CoopEncounter Encounter) opened;
             try
@@ -404,6 +407,13 @@ public class CoopService
         if (check.Why != null) throw new CoopRefused(who + check.Why);
         if (!host && await kind.WhyNotFriendAsync(c, room.Terms, seat.UserId, seat.Name) is { } cannot) throw new CoopRefused(cannot);   // it names them already
         if (_settings.Pays && await kind.WhyShortAsync(c, room.Terms, seat.UserId, host) is { } tooLittle) throw new CoopRefused(who + tooLittle);
+        // A win here waiting for its claim is claimed first (Gate B, coop-fights #8): wins piled up unclaimed would each pay, and
+        // a host who never claims would keep a cache unopened for their helper to be paid again and again. Not the delve, whose
+        // every leg is paid for in Glimmer, and which may be won twice before a claim (as before kinds).
+        var since = Now - WorldPveService.RunExpiry;
+        if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId && r.LocationId == room.Target
+                && r.CoopOutcome == CoopOutcome.Won && r.ClaimedAt == null && r.StartedAt >= since))
+            throw new CoopRefused($"{seat.Name} has a win here to claim first.");
         return check;
     }
 

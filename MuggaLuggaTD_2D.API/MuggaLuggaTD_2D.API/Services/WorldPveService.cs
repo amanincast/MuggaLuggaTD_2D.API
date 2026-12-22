@@ -265,9 +265,8 @@ public partial class WorldPveService
         // It has gone in: what it was sent for is done.
         if (company != null) PartyService.ClearPurpose(company);
 
-        // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's. A pair fights at the host's level,
-        // so a plan carried from another is not this fight's.
-        if (level != null && carriedLevel != level) carried = null;
+        // A carried plan keeps the level it was rolled at; a fresh one is rolled at today's. A pair fights at the host's level, and
+        // keeps a plan carried from another level all the same: dropping it would be a reroll (Gate B).
         int fightLevel = level ?? (carried != null && carriedLevel.HasValue ? carriedLevel.Value : hunt?.Level ?? FightLevel(resolved));
         var run = new PveRun
         {
@@ -545,6 +544,15 @@ public partial class WorldPveService
             : null;
         if (notWild != null)
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
+
+        // One clear per rotation (Gate B, coop-fights #8): a run begun before this player's last clear here is another try at a
+        // fight already won. A fight of two leaves a solo run open beside it, so two could otherwise be claimed for one clear.
+        if (outcome == ConquestOutcome.RemoveLocation
+            && (await ClearOfAsync(gameInstanceId, userId, run.LocationId))?.LastClearedAt is { } lastClear && lastClear > run.StartedAt)
+        {
+            await TakeRunAsync(run, DateTime.UtcNow);
+            return (new PveOutcome(PveError.SiteLocked, "You cleared this site after this fight began."), null, null);
+        }
 
         // Every check has passed: the run is taken before anything else is written. A second claim racing this one must
         // meet the run first (refused, RunAlreadyClaimed), not the site-clear row below (a duplicate key, a 500).
