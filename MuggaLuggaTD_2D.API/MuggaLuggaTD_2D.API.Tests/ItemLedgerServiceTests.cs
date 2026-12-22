@@ -97,6 +97,56 @@ public class ItemLedgerServiceTests : IDisposable
         Assert.Equal("hero-7", (string)item["EquippedByCharacterId"]!);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]   // a client from before the count, which does not send it
+    public async Task ASaveCannotGiveAPieceItsReforgesBack(bool fieldMissing)
+    {
+        var used = Sword("s1");
+        used.Reforges = 2;
+        await Ledger.GrantAsync(Realm, Player, new[] { used }, "pve-claim run=1");
+
+        var save = SaveHolding(Sword("s1"));
+        if (fieldMissing) Items(save).Single()!.AsObject().Remove("Reforges");
+        var result = await Ledger.ReconcileSaveAsync(Realm, Player, save);
+
+        Assert.Equal((1, 0), (result.Corrected, result.Dropped));
+        Assert.Equal(2, (int)Items(save).Single()!["Reforges"]!);
+    }
+
+    [Fact]
+    public async Task AGrantFromBeforeTheReforgeCount_ReadsAsNoneUsed()
+    {
+        await Ledger.GrantAsync(Realm, Player, new[] { Sword("s1") }, "pve-claim run=1");
+        var grant = _db.ItemGrants.Single();
+        var old = JsonNode.Parse(grant.ItemJson)!.AsObject();
+        Assert.True(old.Remove("Reforges"));
+        grant.ItemJson = old.ToJsonString();
+        _db.SaveChanges();
+
+        var result = await Ledger.ReconcileSaveAsync(Realm, Player, SaveHolding(Sword("s1")));
+
+        Assert.Equal(1, result.Kept);
+        Assert.False(result.Changed);
+    }
+
+    [Fact]
+    public async Task ASaleToAnotherRealm_KeepsTheReforgesUsed_EvenUnderAFreshId()
+    {
+        var other = Guid.NewGuid();
+        var used = Sword("s1");
+        used.Reforges = 2;
+        await Ledger.GrantAsync(Realm, Player, new[] { used }, "pve-claim run=1");
+        await Ledger.GrantAsync(other, Buyer, new[] { Sword("s1") }, "pve-claim run=2");   // the id is taken there
+        var listing = Guid.NewGuid();
+        await Ledger.EscrowAsync(Realm, Player, "s1", listing);
+
+        var sold = JsonNode.Parse((await Ledger.TransferAsync(Realm, listing, Buyer, other))!)!;
+
+        Assert.NotEqual("s1", (string)sold["Id"]!);
+        Assert.Equal(2, (int)sold["Reforges"]!);
+    }
+
     [Fact]
     public async Task OneGrantCannotBeCarriedTwice()
     {

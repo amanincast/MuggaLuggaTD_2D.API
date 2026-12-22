@@ -219,5 +219,6 @@ namespace StateManagement.Models
         public ItemImplicitAttribute ImplicitAttribute { get; set; }
         public List<ItemExplicitAttribute> ExplicitAttributes { get; set; } = new List<ItemExplicitAttribute>();
         public string BossInfluence { get; set; }
+        public int Reforges { get; set; }
     }
 }
