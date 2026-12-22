@@ -1317,9 +1317,16 @@ public class CoopTests
         Good(await rig.ResultAsync(room, host.FightId, true));
         await using (var db = rig.Db())
         {
-            var locked = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == site).Select(c => c.UserId).ToListAsync();
-            Assert.Equal(new[] { Guest, Host }.OrderBy(x => x), locked.OrderBy(x => x));   // both, when the win is stored
+            // The host's clear is written when the win is stored. The helper gets none: a Great Rift's place cleared is a place won.
+            var cleared = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == site).Select(c => c.UserId).ToListAsync();
+            Assert.Equal(new[] { Host }, cleared);
+            var rift = await db.Rifts.AsNoTracking().SingleAsync();
+            Assert.Empty(await RiftService.GreatPlacesWonAsync(db, rig.Realm, rift.SeasonNumber, Guest,
+                WorldRegionBlob.ReadAllRegions(System.Text.Json.Nodes.JsonNode.Parse((await db.WorldViewGameData.AsNoTracking().SingleAsync()).GameData)), rift.Id));
         }
+        // ...but the helper is locked out too, by the won run itself.
+        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Rift, site));
+        Assert.Contains("too lately", people.Single(p => p.UserId == Guest).WhyNot);
 
         var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
         Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
@@ -1362,16 +1369,77 @@ public class CoopTests
         Assert.Contains("too lately", people.Single(p => p.UserId == Guest).WhyNot);
 
         // Empowering is a Great Rift's; a Lesser one's lord is the host here, so the helper's company may stand anywhere.
-        Assert.NotEqual(200, (await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site, Empower = 1 }))).Status);
         await using (var db = rig.Db())
         {
             db.PlayerSiteClears.RemoveRange(db.PlayerSiteClears);
             await db.SaveChangesAsync();
         }
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site, Empower = 1 })),
+            "Only a Great Rift's fight can be empowered");
         var room = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site })));
         Assert.Equal((CoopRules.Kinds.Rift, 0), (room.Kind, room.Crystals));
         Assert.Contains("Lesser", room.TargetName);
         Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, room.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+    }
+
+    [Fact]
+    public async Task ARift_IsSharedOnlyUnderItsSitesOneTrueId()
+    {
+        var rig = await Rig.CreateAsync();
+        string site = await rig.RiftForHostAsync();
+        RiftRules.TryParseSiteId(site, out var key, out _);
+        foreach (var spelling in new[] { RiftRules.SiteId(key.ToUpperInvariant(), 0), $"rift:{key}:00", $"rift:{{{key}}}:0" })
+            Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = spelling })), CoopService.NotShared);
+        Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site })));
+    }
+
+    [PostgresFact]
+    public async Task AHelpersRiftWinClaimedTooFast_IsGivenBack_ToClaimWhenItMay()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string site = await rig.RiftForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Rift, site);
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        await using (var db = rig.Db())
+        {
+            (await db.PveRuns.SingleAsync(r => r.Id == guest.RunId)).StartedAt = DateTime.UtcNow;   // as if won at once
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(PveError.RunTooFast, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
+        Assert.Null((await rig.RunsAsync()).Single(r => r.Id == guest.RunId).ClaimedAt);
+        await using (var db = rig.Db())
+        {
+            (await db.PveRuns.SingleAsync(r => r.Id == guest.RunId)).StartedAt = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+    }
+
+    [PostgresFact]
+    public async Task OneRiftWinPerLockout_ASoloRunBesideAFightOfTwoIsNotClaimedToo()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string site = await rig.RiftForHostAsync();
+        Guid solo;
+        await using (var db = rig.Db())
+        {
+            var (began, run, _) = await rig.Pve(db).BeginRiftAsync(rig.Realm, Host, new PveBeginRequest(site, SharedContract.Version, PartyId: rig.Companies[Host]));
+            Assert.True(began.Succeeded, began.Message);
+            solo = run;
+        }
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Rift, site);
+        Assert.Contains(await rig.RunsAsync(), r => r.Id == solo && r.ClaimedAt == null);   // the fight of two leaves it open
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        Assert.True((await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded);
+        await using (var db = rig.Db())
+        {
+            var older = await db.PveRuns.SingleAsync(r => r.Id == solo);
+            older.StartedAt = DateTime.UtcNow.AddMinutes(-4);   // begun before the win, and long enough ago to be claimed
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(PveError.SiteLocked, (await rig.ClaimAsync(Host, solo)).Outcome.Error);
     }
 
 }

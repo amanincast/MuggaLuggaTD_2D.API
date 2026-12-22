@@ -23,13 +23,15 @@ public sealed class RiftCoopKind : ICoopKind
 
     public bool GuestClaimsAsAlone => false;
 
+    /// <summary>Only the site's one true id: another spelling of it (<c>:00</c>, a capital id) would miss every lockout and claim kept under it.</summary>
     public string? WhyNotTerms(CoopTerms terms) =>
-        RiftRules.TryParseSiteId(terms.Target, out var key, out _) && Guid.TryParse(key, out _) && terms.Empower >= 0 && terms.Empower <= RiftEmpowerRules.MaxLevel
+        RiftRules.TryParseSiteId(terms.Target, out var key, out var index) && Guid.TryParse(key, out var id)
+        && terms.Target == RiftRules.SiteId(id.ToString(), index) && terms.Empower >= 0 && terms.Empower <= RiftEmpowerRules.MaxLevel
             ? null : CoopService.NotShared;
 
     public async Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms)
     {
-        var (rift, index, _) = await c.Pve.RiftOfSiteAsync(c.Realm, terms.Target);
+        var (rift, index, _) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         if (rift == null) return "A rift";
         if (rift.Kind == RiftKind.Lesser) return "A Lesser Rift";
         string place = index switch { 0 => "the Breach", 1 => "the Hollow", _ => "the Heart" };
@@ -45,7 +47,7 @@ public sealed class RiftCoopKind : ICoopKind
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
     {
-        var (rift, index, refusal) = await c.Pve.RiftOfSiteAsync(c.Realm, terms.Target);
+        var (rift, index, refusal) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         if (rift == null) return CoopSeatCheck.No(refusal?.Message ?? "That rift is gone.");
         if (!host)
         {
@@ -65,16 +67,13 @@ public sealed class RiftCoopKind : ICoopKind
     public async Task<string?> WhyShortAsync(CoopCtx c, CoopTerms terms, string userId, bool host)
     {
         if (!host || !c.Pays || terms.Empower <= 0) return null;
-        var held = await c.Wallet.ReadAsync(c.Realm, userId);
-        long Of(string crystal) => held.FirstOrDefault(m => m.MaterialName == crystal)?.Quantity ?? 0;
-        return RiftEmpowerRules.WhyShort(terms.Empower, Of(RiftEmpowerRules.MinorCrystal), Of(RiftEmpowerRules.MajorCrystal),
-            Of(RiftEmpowerRules.PerfectCrystal));
+        return await c.Pve.WhyShortOfCrystalsAsync(c.Realm, userId, terms.Empower);
     }
 
     /// <summary>The host's rift fight, at the host's empower level.</summary>
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId)
     {
-        var (rift, index, _) = await c.Pve.RiftOfSiteAsync(c.Realm, terms.Target);
+        var (rift, index, _) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         var encounter = rift == null ? null : await c.Pve.RiftEncounterAsync(c.Realm, rift, index, terms.Empower);
         return new CoopEncounter(Rift: encounter ?? throw new CoopRefused("That rift is gone."));
     }
@@ -92,22 +91,27 @@ public sealed class RiftCoopKind : ICoopKind
                 if (tooLittle != null) throw new CoopRefused(tooLittle.Message ?? "Not enough Dark crystals.");
                 paid = spent;
             }
-            return (await c.Pve.OpenRiftAsync(c.Realm, userId, go, paid, go.Company, fight, guest: false)).Id;
+            return (await c.Pve.OpenRiftAsync(c.Realm, userId, go, paid, fight, guest: false)).Id;
         }
         // The helper fights the host's rift, at the host's empower level, with their own two.
-        var (rift, index, _) = await c.Pve.RiftOfSiteAsync(c.Realm, terms.Target);
+        var (rift, index, _) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         if (rift == null || encounter.Rift == null) throw new CoopRefused("That rift is gone.");
         var theirs = new WorldPveService.RiftGo(rift, index, RiftRules.SiteId(rift.Id.ToString(), index), encounter.Rift, null,
             seat.Fighters ?? new List<string>());
-        return (await c.Pve.OpenRiftAsync(c.Realm, userId, theirs, null, null, fight, guest: true)).Id;
+        return (await c.Pve.OpenRiftAsync(c.Realm, userId, theirs, null, fight, guest: true)).Id;
     }
 
     /// <summary>What the rift pays alone at the host's empower level: both are rewarded for it.</summary>
     public Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId) =>
         c.Pve.PayOfAsync(c.Realm, terms.Target, encounter.Rift, null, null, null, null);
 
-    /// <summary>The win stored: the site locks for this player now, host or helper, before either claims.</summary>
-    public Task OnWonAsync(CoopCtx c, PveRun run) => c.Pve.MarkRiftFoughtAsync(run.GameInstanceId, run.UserId, run.LocationId, DateTime.UtcNow);
+    /// <summary>
+    /// The win stored: the host's clear is written now, before either claims (their lockout, and the place won). The helper's lockout
+    /// is the won run itself (<see cref="WorldPveService.WhyRiftLockedAsync"/>): a clear would count as a place won.
+    /// </summary>
+    public Task OnWonAsync(CoopCtx c, PveRun run) => run.CoopGuest == false
+        ? c.Pve.MarkRiftFoughtAsync(run.GameInstanceId, run.UserId, run.LocationId, DateTime.UtcNow)
+        : Task.CompletedTask;
 
     public Task OnLostAsync(CoopCtx c, PveRun hostRun, CoopOutcome how) => Task.CompletedTask;
 

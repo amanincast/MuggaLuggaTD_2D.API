@@ -880,7 +880,7 @@ public partial class WorldPveService
         var (paid, tooLittle) = await SpendOnEmpowerAsync(gameInstanceId, userId, request.Empower, request.SiteId);
         if (tooLittle != null) return (tooLittle, Guid.Empty, null);
 
-        var run = await OpenRiftAsync(gameInstanceId, userId, go, paid, go.Company, attemptKey: request.AttemptKey);
+        var run = await OpenRiftAsync(gameInstanceId, userId, go, paid, attemptKey: request.AttemptKey);
         _logger.LogInformation("Rift run {RunId} opened by {User} at {Site} (tier {Tier}, {Donor}, {Mutators}, empower {Empower}).",
             run.Id, userId, request.SiteId, go.Encounter.Tier, go.Encounter.DonorBiome, string.Join("+", go.Encounter.Mutators), request.Empower);
         return (new PveOutcome(PveError.None), run.Id, go.Encounter);
@@ -916,9 +916,7 @@ public partial class WorldPveService
     {
         if (empower <= 0) return (null, null);
 
-        var held = await _wallet.ReadAsync(gameInstanceId, userId);
-        long Of(string crystal) => held.FirstOrDefault(m => m.MaterialName == crystal)?.Quantity ?? 0;
-        long minor = Of(RiftEmpowerRules.MinorCrystal), major = Of(RiftEmpowerRules.MajorCrystal), perfect = Of(RiftEmpowerRules.PerfectCrystal);
+        var (minor, major, perfect) = await CrystalsHeldAsync(gameInstanceId, userId);
 
         var payment = RiftEmpowerRules.Payment(empower, minor, major, perfect);
         if (payment == null)
@@ -1015,7 +1013,7 @@ public partial class WorldPveService
     }
 
     /// <summary>The rift a rift site's id names, in this realm, and which of its sites; or why not.</summary>
-    private async Task<(Rift? Rift, int Index, PveOutcome? Refusal)> RiftSiteAsync(Guid gameInstanceId, string siteId)
+    internal async Task<(Rift? Rift, int Index, PveOutcome? Refusal)> RiftSiteAsync(Guid gameInstanceId, string siteId)
     {
         if (!RiftRules.TryParseSiteId(siteId, out var key, out var index) || !Guid.TryParse(key, out var riftId))
             return (null, -1, new PveOutcome(PveError.LocationNotFound, "No such rift site."));
@@ -1052,19 +1050,22 @@ public partial class WorldPveService
         var encounter = EncounterOf(rift, index, region) with { Empower = empower };
         var now = DateTime.UtcNow;
 
+        // One win per lockout (Gate B, coop-fights #4): a fight of two leaves a solo run open beside it, so a solo run begun before
+        // this player's last clear here is another try at a fight already won. Its crystals go back: it can pay nothing.
+        if (run.CoopFightId == null && (await ClearOfAsync(gameInstanceId, userId, run.LocationId))?.LastClearedAt is { } lastWon
+            && lastWon > run.StartedAt)
+        {
+            await TakeRunAsync(run, now);
+            await ReturnEmpowerAsync(gameInstanceId, userId, run);
+            return (new PveOutcome(PveError.SiteLocked, "You won at this rift site after this fight began."), null);
+        }
+
         var tooFast = WhyTooFast(run, userId, encounter.Tier, now, "The rift is as it was");
         if (tooFast != null) return (tooFast, null);
 
         await TakeRunAsync(run, now);
 
-        var clear = await ClearOfAsync(gameInstanceId, userId, run.LocationId);
-        if (clear == null)
-        {
-            clear = new PlayerSiteClear { GameInstanceId = gameInstanceId, UserId = userId, SiteId = run.LocationId };
-            _context.PlayerSiteClears.Add(clear);
-        }
-        clear.LastClearedAt = now;
-        await _context.SaveChangesAsync();
+        await MarkRiftFoughtAsync(gameInstanceId, userId, run.LocationId, now);
 
         // A rift that closed before this win is not sealed by it, but the fight was entered, and its crystals paid, while the
         // rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win), a Heart's chest too.
