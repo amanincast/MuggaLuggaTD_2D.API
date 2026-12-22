@@ -49,7 +49,7 @@ public class SeasonResetService
         instance.FullResetSeason = instance.SeasonNumber;
         // Everyone is level 1 again, so the cap is the first one again.
         instance.LevelLifts = 0;
-        instance.LevelLiftedAt = null;
+        instance.LevelLift1At = instance.LevelLift2At = instance.LevelLift3At = null;
 
         await ClearAsync(realm);
         var players = new List<Starter>();

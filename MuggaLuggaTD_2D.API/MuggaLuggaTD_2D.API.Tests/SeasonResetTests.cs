@@ -300,7 +300,7 @@ public class SeasonResetTests : IDisposable
     {
         var realm = await OverdueAsync(_db);
         var instance = await _db.GameInstances.SingleAsync();
-        (instance.LevelLifts, instance.LevelLiftedAt) = (2, DateTime.UtcNow);
+        (instance.LevelLifts, instance.LevelLift1At, instance.LevelLift2At) = (2, DateTime.UtcNow, DateTime.UtcNow);
         var purse = await _db.PlayerGold.SingleAsync();
         (purse.ExperienceEarned, purse.EarnedAtLift1, purse.EarnedAtLift2) = (9000, 10, 20);
         await _db.SaveChangesAsync();
@@ -308,7 +308,7 @@ public class SeasonResetTests : IDisposable
         Assert.True(await Seasons(_db).EnsureSeasonCurrentAsync(realm));
 
         instance = await _db.GameInstances.AsNoTracking().SingleAsync();
-        Assert.Equal((0, null), (instance.LevelLifts, instance.LevelLiftedAt));
+        Assert.Equal((0, null, null), (instance.LevelLifts, instance.LevelLift1At, instance.LevelLift2At));
         Assert.Equal(new long[] { 0, 0, 0 }, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.UserId == Player)).EarnedAtLifts(3));
     }
 

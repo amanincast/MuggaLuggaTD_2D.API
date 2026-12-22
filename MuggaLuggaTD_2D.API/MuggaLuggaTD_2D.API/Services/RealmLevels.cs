@@ -12,6 +12,18 @@ public sealed record LevelCapSettings(bool Lifts = false)
     public static LevelCapSettings From(IConfiguration configuration) => new(configuration.GetValue("LevelCap:Lifts", false));
 }
 
+/// <summary>How often a realm's cap was lifted this season, and when.</summary>
+public sealed record RealmLifts(int Lifts, DateTime? First, DateTime? Second, DateTime? Third)
+{
+    public long Cap => CharacterProgression.CapFor(Lifts);
+
+    /// <summary>When each came, oldest first.</summary>
+    public IEnumerable<DateTime?> Times => new[] { First, Second, Third }.Take(Lifts);
+
+    /// <summary>The cap that held at <paramref name="at"/>, for a fight settled or collected later than it was fought.</summary>
+    public long CapAt(DateTime at) => CharacterProgression.CapFor(Times.Count(lifted => lifted == null || lifted <= at));
+}
+
 /// <summary>
 /// A realm's level cap this season (worlds-story §5, Unity repo): 30, and 5 more for each core world whose last lord has
 /// fallen in it. The one place it is lifted, and asked for.
@@ -22,18 +34,25 @@ public static class RealmLevels
     public const int Sovereign = 1, LordOfDeath = 2, JudgingLight = 3;
 
     /// <summary>The realm's cap now. A realm that isn't there has the first.</summary>
-    public static async Task<long> CapAsync(ApplicationDbContext context, Guid gameInstanceId) =>
-        CharacterProgression.CapFor(await context.GameInstances.AsNoTracking()
-            .Where(g => g.Id == gameInstanceId).Select(g => g.LevelLifts).FirstOrDefaultAsync());
+    public static async Task<long> CapAsync(ApplicationDbContext context, Guid gameInstanceId) => (await LiftsAsync(context, gameInstanceId)).Cap;
 
-    /// <summary>The cap that held when a fight was fought at <paramref name="at"/>, which may be before the last lift.</summary>
-    public static long CapAt(int lifts, DateTime? liftedAt, DateTime at) =>
-        CharacterProgression.CapFor(liftedAt is { } lifted && at < lifted ? lifts - 1 : lifts);
+    /// <summary>The realm's lifts now, read afresh.</summary>
+    public static async Task<RealmLifts> LiftsAsync(ApplicationDbContext context, Guid gameInstanceId) =>
+        await context.GameInstances.AsNoTracking().Where(g => g.Id == gameInstanceId)
+            .Select(g => new RealmLifts(g.LevelLifts, g.LevelLift1At, g.LevelLift2At, g.LevelLift3At)).FirstOrDefaultAsync()
+        ?? new RealmLifts(0, null, null, null);
+
+    /// <summary>
+    /// Whether the realm counts the experience it pays: from its first full reset, or from the first lift of its cap. A lift in
+    /// a realm that didn't count would otherwise give the new levels to whoever wrote them in their save.
+    /// </summary>
+    public static Task<bool> CountsAsync(ApplicationDbContext context, Guid gameInstanceId) =>
+        context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && (g.FullResetSeason > 0 || g.LevelLifts > 0));
 
     /// <summary>
     /// Lifts the realm's cap for the fall of a world's last lord, and notes what every player had been paid by then: a level
     /// past the old cap is bought only with what is paid after (<see cref="CharacterProgression.MostHeld"/>). A later fall of
-    /// the same lord changes nothing. Call it in the realm's turn (<see cref="RealmLock"/>), with the fall.
+    /// the same lord changes nothing, and one while the setting is off is not made up for. Call it in the realm's turn (<see cref="RealmLock"/>), with the fall.
     /// </summary>
     /// <param name="lift">Which: <see cref="Sovereign"/>, <see cref="LordOfDeath"/> or <see cref="JudgingLight"/>.</param>
     /// <returns>Whether the cap rose.</returns>
@@ -53,12 +72,29 @@ public static class RealmLevels
 
             // A purse made after this has no note, which reads as nothing paid by then.
             await Concurrency.RefreshAsync<PlayerGold>(context, g => g.GameInstanceId == gameInstanceId);
-            foreach (var purse in await context.PlayerGold.Where(g => g.GameInstanceId == gameInstanceId).ToListAsync())
+            var purses = await context.PlayerGold.Where(g => g.GameInstanceId == gameInstanceId).ToListAsync();
+            bool counted = realm.FullResetSeason > 0 || had > 0;
+            if (!counted)
+            {
+                // Nothing was counted here until now, so everyone may keep what they have, up to the cap they had it under.
+                var members = await context.PlayerGameData.Where(p => p.GameInstanceId == gameInstanceId).Select(p => p.UserId).Distinct().ToListAsync();
+                foreach (var user in members.Except(purses.Select(p => p.UserId)).ToList())
+                {
+                    var made = context.PlayerGold.Local.FirstOrDefault(g => g.GameInstanceId == gameInstanceId && g.UserId == user);
+                    if (made == null) context.PlayerGold.Add(made = new PlayerGold { GameInstanceId = gameInstanceId, UserId = user });
+                    purses.Add(made);
+                }
+                foreach (var purse in purses)
+                    purse.ExperienceEarned = CharacterProgression.CumulativeExperienceFor(CharacterProgression.FirstCap);
+            }
+            foreach (var purse in purses)
                 for (int step = had + 1; step <= lift; step++)
                     purse.NoteLift(step, purse.ExperienceEarned);
 
             realm.LevelLifts = lift;
-            realm.LevelLiftedAt = at;
+            if (had < 1) realm.LevelLift1At = at;
+            if (had < 2 && lift >= 2) realm.LevelLift2At = at;
+            if (lift >= 3) realm.LevelLift3At = at;
             await context.SaveChangesAsync();
             sessionLog.Log("LEVEL-CAP", $"instance={gameInstanceId} season={realm.SeasonNumber} lift={lift} cap={CharacterProgression.CapFor(lift)}");
             return true;

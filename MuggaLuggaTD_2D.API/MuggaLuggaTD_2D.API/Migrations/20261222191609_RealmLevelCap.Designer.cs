@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MuggaLuggaTD_2D.API.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261222190209_RealmLevelCap")]
+    [Migration("20261222191609_RealmLevelCap")]
     partial class RealmLevelCap
     {
         /// <inheritdoc />
@@ -998,7 +998,13 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<int>("FullResetSeason")
                         .HasColumnType("integer");
 
-                    b.Property<DateTime?>("LevelLiftedAt")
+                    b.Property<DateTime?>("LevelLift1At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LevelLift2At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("LevelLift3At")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("LevelLifts")

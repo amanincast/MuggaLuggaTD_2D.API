@@ -56,7 +56,7 @@ public class PlayerGold : IRevisioned
 
     /// <summary>
     /// All the hero experience the server has paid this player since the realm's last full reset, or null where none has
-    /// happened: nothing is counted there, and nothing checked. No hero may hold more than this
+    /// happened and the level cap was never lifted either (<see cref="Services.RealmLevels.CountsAsync"/>): nothing is counted there, and nothing checked. No hero may hold more than this
     /// (<see cref="Services.HeroLevels"/>). Here because every fight that pays experience pays this purse too.
     /// </summary>
     public long? ExperienceEarned { get; set; }

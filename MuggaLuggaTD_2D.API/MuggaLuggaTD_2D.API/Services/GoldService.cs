@@ -156,10 +156,17 @@ public class GoldService
             {
                 row.ExperienceEarned = earned + experience;
                 // Read each try: a lift that came between raced for this same purse.
-                var realm = foughtBefore == null ? null : await _context.GameInstances.AsNoTracking().Where(g => g.Id == gameInstanceId)
-                    .Select(g => new { g.LevelLifts, g.LevelLiftedAt }).FirstOrDefaultAsync();
-                if (realm is { LevelLifts: > 0, LevelLiftedAt: { } lifted })
-                    row.NoteLift(realm.LevelLifts, row.EarnedAtLifts(realm.LevelLifts)[^1] + foughtBefore!(lifted));
+                if (foughtBefore != null)
+                {
+                    var realm = await RealmLevels.LiftsAsync(_context, gameInstanceId);
+                    var notes = row.EarnedAtLifts(realm.Lifts);
+                    int step = 0;
+                    foreach (var lifted in realm.Times)
+                    {
+                        row.NoteLift(step + 1, notes[step] + (lifted is { } at ? foughtBefore(at) : 0));
+                        step++;
+                    }
+                }
             }
             else if (_context.Entry(row).State == EntityState.Unchanged) return;   // nothing is counted in this realm
 
@@ -168,9 +175,9 @@ public class GoldService
         });
     }
 
-    /// <summary>What a purse made now starts counting experience from: 0 in a realm that has been fully reset, else null.</summary>
+    /// <summary>What a purse made now starts counting experience from: 0 in a realm that counts it (<see cref="RealmLevels.CountsAsync"/>), else null.</summary>
     private async Task<long?> CountFromAsync(Guid gameInstanceId) =>
-        await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0) ? 0 : null;
+        await RealmLevels.CountsAsync(_context, gameInstanceId) ? 0 : null;
 
     /// <summary>
     /// Pays gold that changed hands rather than gold the game made: a Bazaar sale collected, or a

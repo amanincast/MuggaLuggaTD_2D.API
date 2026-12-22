@@ -308,7 +308,7 @@ public class PlayerGameDataController : ControllerBase
 
     /// <summary>
     /// The hero experience this player has been paid since the realm's last full reset, and the most of it one hero can hold
-    /// under the caps it was paid under; null where there was no reset. A player with no purse yet has been paid nothing.
+    /// under the caps it was paid under; null in a realm that counts none (<see cref="RealmLevels.CountsAsync"/>). A player with no purse yet has been paid nothing.
     /// </summary>
     private async Task<(long Paid, long Held)?> EarnedAsync(GameInstance realm, string userId)
     {
@@ -316,7 +316,7 @@ public class PlayerGameDataController : ControllerBase
             .FirstOrDefaultAsync(g => g.GameInstanceId == realm.Id && g.UserId == userId);
         if (purse != null)
             return purse.ExperienceEarned is { } paid ? (paid, CharacterProgression.MostHeld(paid, purse.EarnedAtLifts(realm.LevelLifts))) : null;
-        return await _context.GameInstances.AnyAsync(g => g.Id == realm.Id && g.FullResetSeason > 0) ? (0, 0) : null;
+        return await RealmLevels.CountsAsync(_context, realm.Id) ? (0, 0) : null;
     }
 
     [HttpDelete("me")]

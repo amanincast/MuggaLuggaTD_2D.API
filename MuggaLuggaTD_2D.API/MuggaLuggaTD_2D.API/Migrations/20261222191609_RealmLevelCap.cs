@@ -30,7 +30,19 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<DateTime>(
-                name: "LevelLiftedAt",
+                name: "LevelLift1At",
+                table: "GameInstances",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "LevelLift2At",
+                table: "GameInstances",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "LevelLift3At",
                 table: "GameInstances",
                 type: "timestamp with time zone",
                 nullable: true);
@@ -59,7 +71,15 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 table: "PlayerGold");
 
             migrationBuilder.DropColumn(
-                name: "LevelLiftedAt",
+                name: "LevelLift1At",
+                table: "GameInstances");
+
+            migrationBuilder.DropColumn(
+                name: "LevelLift2At",
+                table: "GameInstances");
+
+            migrationBuilder.DropColumn(
+                name: "LevelLift3At",
                 table: "GameInstances");
 
             migrationBuilder.DropColumn(

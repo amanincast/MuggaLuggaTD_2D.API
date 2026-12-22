@@ -187,6 +187,7 @@ public class SovereignTests : IDisposable
     };
     private DateTime _now = DateTime.UtcNow;
     private SovereignSettings _settings = new();
+    private LevelCapSettings _levelCap = new();
     private Guid _realm;
     private readonly Dictionary<string, Guid> _companies = new();
 
@@ -199,7 +200,7 @@ public class SovereignTests : IDisposable
     private SeasonScoreService Scores => new(_db, Gold, new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance),
         _hub, _log, NullLogger<SeasonScoreService>.Instance);
     private SovereignService Sovereign => new(_db, _content, Items, Wallet, _log, _settings, letters: Letters,
-        warLog: new WarLogService(_db, _hub, NullLogger<WarLogService>.Instance, new FakeClock(_now), Letters), scores: Scores, hub: _hub)
+        warLog: new WarLogService(_db, _hub, NullLogger<WarLogService>.Instance, new FakeClock(_now), Letters), scores: Scores, hub: _hub, levelCap: _levelCap)
     {
         Clock = () => _now,
     };
@@ -305,6 +306,21 @@ public class SovereignTests : IDisposable
         Assert.All(letters, l => Assert.Equal(TestIds.Player, l.ActorName));
         Assert.Equal(nameof(WarLogKind.SovereignWoke), (await _db.WarLog.SingleAsync()).Kind);
         Assert.Contains(SovereignService.ChangedEvent, _hub.MethodsSentTo(_realm));
+    }
+
+    /// <summary>Its first fall lifts the realm's level cap, once the setting is on; until then every realm stays at 30 (worlds-story §5).</summary>
+    [Theory]
+    [InlineData(false, 30)]
+    [InlineData(true, 35)]
+    public async Task ItsFall_LiftsTheRealmsLevelCap_OnlyOnceThatIsSwitchedOn(bool lifts, long cap)
+    {
+        _levelCap = new LevelCapSettings(lifts);
+        await RealmAsync();
+        await FinishAsync(TestIds.Player);
+        await SeenAsync();
+        await LeftAsync(1);
+        Assert.NotNull((await FightAsync(5000)).FellAt);
+        Assert.Equal(cap, await RealmLevels.CapAsync(_db, _realm));
     }
 
     [Fact]

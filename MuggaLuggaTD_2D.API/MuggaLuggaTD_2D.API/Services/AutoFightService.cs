@@ -227,12 +227,8 @@ public partial class AutoFightService
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.CollectedAt == null)
             .OrderBy(r => r.At)
             .ToListAsync();
-        var realm = await _context.GameInstances.AsNoTracking().Where(g => g.Id == gameInstanceId)
-            .Select(g => new { g.LevelLifts, g.LevelLiftedAt }).FirstOrDefaultAsync();
-        int lifts = realm?.LevelLifts ?? 0;
-        return new AutoReportsResponse(
-            rows.Select(r => ToDto(r) with { LevelCap = RealmLevels.CapAt(lifts, realm?.LevelLiftedAt, r.At) }).ToList(),
-            Clock(), CharacterProgression.CapFor(lifts));
+        var lifts = await RealmLevels.LiftsAsync(_context, gameInstanceId);
+        return new AutoReportsResponse(rows.Select(r => ToDto(r) with { LevelCap = lifts.CapAt(r.At) }).ToList(), Clock(), lifts.Cap);
     }
 
     /// <summary>

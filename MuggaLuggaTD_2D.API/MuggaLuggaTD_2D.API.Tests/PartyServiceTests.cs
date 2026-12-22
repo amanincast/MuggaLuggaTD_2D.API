@@ -1680,6 +1680,7 @@ public class PartyServiceTests : IDisposable
     {
         var (instance, _, company) = await AmbushedAsync();
         await _db.CountExperienceAsync(instance);
+        await RealmLevels.LiftAsync(_db, new FakeSessionLog(), new LevelCapSettings(true), instance, RealmLevels.Sovereign, DateTime.UtcNow);
         var (fought, opened) = await Service.FightAmbushAsync(instance, TestIds.Player, company.Id, Order);
         Assert.True(fought.Succeeded, fought.Message);
         await BackdateAmbushRunAsync(opened!.RunId);
@@ -1689,6 +1690,7 @@ public class PartyServiceTests : IDisposable
 
         Assert.True(outcome.Succeeded, outcome.Message);
         Assert.True(claim!.Won);
+        Assert.Equal(35, claim.LevelCap);
         Assert.True(claim.Experience > 0);
         Assert.Equal(GoldRules.GoldForClear(claim.Experience), claim.Gold);
         Assert.Equal(claim.Experience, (await _db.PlayerGold.SingleAsync(g => g.UserId == TestIds.Player)).ExperienceEarned);

@@ -53,14 +53,14 @@ public class RealmLevelsTests : IDisposable
         var http = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Player) }, "test")) };
         http.Request.Headers[SeasonBellFilter.Header] = "1";
         controller.ControllerContext = new ControllerContext { HttpContext = http };
-        if (!await _db.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm))
+        if (!await _db.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == Player))
         {
             _db.PlayerGameData.Add(new PlayerGameData { GameInstanceId = realm, UserId = Player, Season = 1, GameData = "{}" });
             await _db.SaveChangesAsync();
         }
         var save = new JsonObject { ["Characters"] = new JsonArray(new JsonObject { ["Id"] = "a", ["LinkName"] = "TestHero", ["Level"] = level, ["CurrentExperience"] = experience }) };
         var answer = Assert.IsType<OkObjectResult>((await controller.SaveMyPlayerData(realm, new SavePlayerGameDataRequest(save))).Result);
-        var hero = JsonNode.Parse((await _db.PlayerGameData.AsNoTracking().SingleAsync(p => p.GameInstanceId == realm)).GameData)!["Characters"]![0]!;
+        var hero = JsonNode.Parse((await _db.PlayerGameData.AsNoTracking().SingleAsync(p => p.GameInstanceId == realm && p.UserId == Player)).GameData)!["Characters"]![0]!;
         return ((long)hero["Level"]!, (long)hero["CurrentExperience"]!, ((PlayerGameDataResponse)answer.Value!).LevelCap);
     }
 
@@ -115,12 +115,39 @@ public class RealmLevelsTests : IDisposable
     }
 
     [Fact]
-    public async Task ARealmThatCountsNothing_HasTheCapAndNoMore_AndSavesNoneUpAtIt()
+    public async Task ARealmThatNeverCounted_CountsFromTheLift_SoNobodyWritesTheirNewLevels()
     {
         var realm = await RealmAsync(null, reset: false);
         Assert.Equal((30, 0, 30), await SaveAsync(realm.Id, 30, 9_000_000));
+        _db.PlayerGameData.Add(new PlayerGameData { GameInstanceId = realm.Id, UserId = "no purse", Season = 1, GameData = "{}" });
+        await _db.SaveChangesAsync();
+
         await LiftAsync(realm.Id, RealmLevels.Sovereign);
-        Assert.Equal((35, 0, 35), await SaveAsync(realm.Id, 44, 0));
+
+        Assert.Equal((30, 0, 35), await SaveAsync(realm.Id, 30, 0));
+        Assert.Equal((30, 0, 35), await SaveAsync(realm.Id, 35, 0));
+        await Gold.AddExperienceAsync(realm.Id, Player, CharacterProgression.RequiredExperienceFor(30));
+        Assert.Equal((31, 0, 35), await SaveAsync(realm.Id, 31, 0));
+        Assert.Equal(To30, (await PurseAsync(realm.Id, "no purse")).ExperienceEarned);
+        await Gold.AddExperienceAsync(realm.Id, "newcomer", 40);
+        Assert.Equal(40, (await PurseAsync(realm.Id, "newcomer")).ExperienceEarned);
+    }
+
+    /// <summary>A fight counts, and is told, under the cap of its own time, however many lifts came before it was settled.</summary>
+    [Fact]
+    public async Task AFightSettledAfterTwoLifts_CountsBeforeThoseItWasFoughtBefore()
+    {
+        var realm = await RealmAsync(0);
+        DateTime first = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), second = first.AddDays(5);
+        await RealmLevels.LiftAsync(_db, _log, On, realm.Id, 1, first);
+        await RealmLevels.LiftAsync(_db, _log, On, realm.Id, 2, second);
+        var fights = new[] { (At: first.AddHours(-1), Pay: 100L), (At: first.AddHours(1), Pay: 20L), (At: second.AddHours(1), Pay: 3L) };
+
+        await Gold.AddExperienceAsync(realm.Id, Player, 123, lifted => fights.Where(f => f.At < lifted).Sum(f => f.Pay));
+
+        Assert.Equal(new long[] { 100, 120 }, (await PurseAsync(realm.Id)).EarnedAtLifts(2));
+        var lifts = await RealmLevels.LiftsAsync(_db, realm.Id);
+        Assert.Equal(new long[] { 30, 35, 40 }, fights.Select(f => lifts.CapAt(f.At)));
     }
 
     /// <summary>A lift that races a claim: each purse's note and count must both be right, whichever comes first.</summary>
