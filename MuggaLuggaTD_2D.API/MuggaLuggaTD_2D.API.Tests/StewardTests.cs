@@ -15,7 +15,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// <summary>
 /// Reclaiming phase 2a-ii (Mike 2026-11-12): a cleansed wild keep is claimed only from your border (row P2-9), and wild
 /// land claimed beyond your seat's ring needs a steward, a hero of the warlord's level less two at its keep (row P2-10).
-/// Without one it is unruly: it earns nothing, and no more wild land may be claimed.
+/// Without one it is unruly: it earns nothing, and no more wild land may be claimed (except in a bases realm, shared 2.72.0).
 /// </summary>
 public class StewardTests : IDisposable
 {
@@ -229,6 +229,30 @@ public class StewardTests : IDisposable
     }
 
     // -----------------------------------------------------------------
+    [Fact]
+    public async Task InABasesRealm_TheServerBeginsTheKeepFight_WhileOtherLandIsUnruly()
+    {
+        // Off the map's middle, which nobody holds in a bases realm.
+        var seat = TestWorld.Region("r0", 4, 0, LocationOwnership.Player, TestIds.Player, tier: 1);
+        seat.IsCapital = true;
+        var left = TestWorld.Region("r2", 6, 0, LocationOwnership.Player, TestIds.Player, tier: 2);
+        left.StewardNeeded = true;                 // its guard went off to claim
+        var next = Cleansed("r3", 6, -1, tier: 2);
+        var regions = new[] { seat, TestWorld.Region("r1", 5, 0, LocationOwnership.Player, TestIds.Player, tier: 1), left, next };
+        foreach (var region in regions) region.RuleSet = WorldRuleSets.Bases;
+        var instance = await SeedAsync(12, regions);
+        _db.PlayerParties.Add(new PlayerParty
+        {
+            GameInstanceId = instance, UserId = TestIds.Player, Name = "The Second",
+            CharacterIdsJson = MarchingArmy.WriteIds(new List<string> { Low, High }),
+        });
+        await _db.SaveChangesAsync();
+
+        Assert.True(StewardRules.IsUnruly(await StoredAsync(instance, "r2")));
+        var begun = await BeginKeepAsync(instance, next);
+        Assert.True(begun.Succeeded, begun.Message);
+    }
+
     // ClickUp 18: the cleanser claims first, and the claim ends on a boss
     // -----------------------------------------------------------------
 

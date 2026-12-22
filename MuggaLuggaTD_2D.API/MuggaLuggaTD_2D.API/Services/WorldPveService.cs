@@ -735,7 +735,7 @@ public partial class WorldPveService
     /// </summary>
     /// <summary>
     /// Why this player may not fight for a cleansed wild keep (Reclaiming phase 2a-ii), or null: the land must border
-    /// theirs, none of their land may be unruly, and land beyond their seat's ring needs a hero free and strong enough
+    /// theirs, none of their land may be unruly (outside a bases realm), and land beyond their seat's ring needs a hero free and strong enough
     /// to steward it (not stationed, held or in a siege army).
     /// </summary>
     private async Task<string?> WhyNotClaimWildAsync(Guid gameInstanceId, string userId, JsonNode? world, SiteResolution resolved)

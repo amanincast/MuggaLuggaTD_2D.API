@@ -16,7 +16,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// (Mike: "a 1-hex aura of overseeing"). Heroes only.</item>
     /// <item>In a <b>bases</b> realm unruly land doesn't block a claim (testers, Mike 2026-12-21): the company sent to claim is
     /// often the one that stopped guarding, so the block left a player with one spare company unable to expand. Unruly land
-    /// there still earns nothing, and its unrest rises toward an uprising.</item>
+    /// there still earns nothing.</item>
     /// </list>
     /// </summary>
     public static class StewardRules
