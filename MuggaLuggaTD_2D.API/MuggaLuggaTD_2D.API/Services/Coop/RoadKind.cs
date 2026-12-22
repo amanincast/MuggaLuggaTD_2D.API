@@ -57,7 +57,7 @@ public sealed class RoadKind : ICoopKind
     /// <summary>The place as the host meets it next: their road's land, their step, their easing there.</summary>
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId)
     {
-        var (fight, why) = await c.Pve.NextRoadFightAsync(c.Realm, hostUserId, terms.Target);
+        var (fight, why, _) = await c.Pve.NextRoadFightAsync(c.Realm, hostUserId, terms.Target);
         return new CoopEncounter(Rift: fight?.Encounter ?? throw new CoopRefused(why ?? "That land is not open now."));
     }
 

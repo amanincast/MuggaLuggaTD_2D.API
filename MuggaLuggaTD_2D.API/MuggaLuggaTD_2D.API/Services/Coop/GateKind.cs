@@ -40,6 +40,10 @@ public sealed class GateKind : ICoopKind
             var (refused, company, fighters) = await c.Pve.CheckHelperAsync(c.Realm, userId, companyId, heroIds);
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
+        // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
+        // unclaimed would pay a helper over and over while the fight stays.
+        if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
+            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckGateAsync(c.Realm, userId, terms.Target, companyId, heroIds);
         return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
     }

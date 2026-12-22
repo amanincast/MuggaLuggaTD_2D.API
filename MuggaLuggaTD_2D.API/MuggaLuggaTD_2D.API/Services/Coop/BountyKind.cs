@@ -29,8 +29,14 @@ public sealed class BountyKind : ICoopKind
     public async Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) =>
         (await c.Pve.LiveBountyAsync(c.Realm, terms.Target)).State?.Champion.Name ?? "A wanted champion";
 
-    /// <summary>The helper needs nothing of the hunt: their own hour is not used.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>
+    /// The helper's own hour is not used, but they are paid for a champion once (Gate B, #6): its consolation is a sum, not a fight's
+    /// pay, and alone it is paid at most once.
+    /// </summary>
+    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
+        (await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: false)).Count > 0
+            ? $"{name} has helped bring this champion down already."
+            : null;
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
@@ -40,6 +46,10 @@ public sealed class BountyKind : ICoopKind
             var (refused, company, fighters) = await c.Pve.CheckHelperAsync(c.Realm, userId, companyId, heroIds);
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
+        // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
+        // unclaimed would pay a helper over and over while the fight stays.
+        if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
+            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckBountyAsync(c.Realm, userId, terms.Target, companyId, heroIds);
         return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
     }

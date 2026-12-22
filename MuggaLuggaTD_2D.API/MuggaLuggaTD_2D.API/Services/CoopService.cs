@@ -596,7 +596,8 @@ public class CoopService
                 if (CoopKinds.ForSite(run.LocationId) is not { } kind) continue;
                 var c = Ctx(run.GameInstanceId);
                 if (end.Outcome == CoopOutcome.Won) await kind.OnWonAsync(c, run);
-                else if (run.CoopGuest == false && HostLosses.Contains(end.Outcome)) await kind.OnLostAsync(c, run, end.Outcome);
+                // Not a host who never reached the fight (a drop refunded): they have seen none of it (Gate B, #6).
+                else if (run.CoopGuest == false && HostLosses.Contains(end.Outcome) && !end.Refund) await kind.OnLostAsync(c, run, end.Outcome);
                 if (end.Refund && await kind.RefundAsync(c, run) is > 0 and int paid) returned[run.UserId] = paid;
             }
             return (returned, settled);

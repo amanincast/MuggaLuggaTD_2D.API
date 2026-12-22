@@ -314,6 +314,7 @@ public class CoopTests
         {
             await using var db = Db();
             var now = DateTime.UtcNow;
+            (await db.GameInstances.SingleAsync(g => g.Id == Realm)).SeasonStartedAt = now.AddDays(-3);
             db.Rifts.Add(new Rift
             {
                 GameInstanceId = Realm, SeasonNumber = 1, Kind = RiftKind.Great, EventNumber = 1, RegionId = HostLand.RegionId, Stage = RiftStage.Open,
@@ -1503,6 +1504,55 @@ public class CoopTests
             Assert.Equal(1, RiftbornWorldRules.LossesAt(row.Losses, 2));
             Assert.False(await db.RiftbornTravellers.AnyAsync(t => t.UserId == Guest));
         }
+    }
+
+    [Fact]
+    public async Task AGateWinLeftUnclaimed_IsNeverLedAgain_EvenAfterTheClaimsOwnWindow()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.GateForHostAsync();
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Gate, target);
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        await using (var db = rig.Db())
+        {
+            // Older than a claim may be: the claim-first guard no longer sees it.
+            foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromHours(1);
+            await db.SaveChangesAsync();
+        }
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+        // Refused as soon as the host's side is checked (the invite or the friend's accept), and so never readied.
+        var invited = await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Gate, Target = target }));
+        var refused = invited.Ok
+            ? await rig.Ask(c => c.AcceptAsync(rig.Realm, invited.Value!.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest))))
+            : invited;
+        Refused(refused, "won here with a friend already");
+    }
+
+    [Fact]
+    public async Task AHelper_IsPaidForAChampionOnce()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.BountyForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Bounty, target);
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Bounty, Target = target })),
+            "helped bring this champion down already");
+    }
+
+    [Fact]
+    public async Task AHostWhoNeverReachedARoadFight_IsNotChargedItsLoss()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.RoadForHostAsync();
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Road, target);
+        await rig.LongAgoAsync();
+        var held = rig.Rooms.All.Single();
+        await rig.Do(c => c.DroppedAsync(held, held.SeatOf(Host)!, host.FightId));
+        await using var db = rig.Db();
+        Assert.All(await db.RiftbornRegions.ToListAsync(), row => Assert.Equal(0, RiftbornWorldRules.LossesAt(row.Losses, 1)));
+        Assert.NotNull((await db.PveRuns.SingleAsync(r => r.Id == host.RunId)).ClaimedAt);
     }
 
     [PostgresFact]

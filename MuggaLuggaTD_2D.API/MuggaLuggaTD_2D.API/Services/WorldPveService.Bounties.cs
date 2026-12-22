@@ -229,7 +229,11 @@ public partial class WorldPveService
         if (_bounties != null && BountyRules.TryParseSiteId(run.LocationId, out long slot))
             state = await _bounties.StateAsync(gameInstanceId, slot, run.StartedAt);
         if (state == null)
+        {
+            run.ClaimedAt = null;   // given back: the caller took it
+            await _context.SaveChangesAsync();
             return (new PveOutcome(PveError.LocationNotFound, "That champion is gone."), null);
+        }
 
         var encounter = EncounterOf(state);
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,

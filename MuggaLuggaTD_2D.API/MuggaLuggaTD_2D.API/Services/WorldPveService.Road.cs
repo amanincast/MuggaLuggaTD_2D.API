@@ -304,8 +304,13 @@ public partial class WorldPveService
         var (company, fighters, unready) = await BeyondTheGateAsync(gameInstanceId, userId, partyId, heroes);
         if (company == null) return (unready!, null);
 
-        var (fight, why) = await NextRoadFightAsync(gameInstanceId, userId, siteId);
+        var (fight, why, refill) = await NextRoadFightAsync(gameInstanceId, userId, siteId);
         if (fight == null) return (new PveOutcome(PveError.NotPveTarget, why ?? "That land is not open to you yet."), null);
+        // A place won together in this refill is the host's to claim, or to win alone (Gate B, #6): never led again, so a win left
+        // unclaimed can't pay a helper over and over while the place stays held.
+        if ((await WonTogetherThisSeasonAsync(gameInstanceId, userId, siteId, asHost: true))
+            .Any(r => RoadRunData.Read(r.RiftbornJson)?.Refill == refill))
+            return (new PveOutcome(PveError.NotPveTarget, "You won this place with a friend already. Claim it, or free it alone."), null);
         return (new PveOutcome(PveError.None), new RoadLeg(company, fighters, fight));
     }
 
@@ -313,14 +318,14 @@ public partial class WorldPveService
     /// The fight a player would meet next at a place of their road, as a begin alone would find it (refills settled, their step and
     /// their easing there), or why it can't be fought. Reads only.
     /// </summary>
-    internal async Task<(RoadFightOf? Fight, string? Why)> NextRoadFightAsync(Guid gameInstanceId, string userId, string siteId)
+    internal async Task<(RoadFightOf? Fight, string? Why, int Refill)> NextRoadFightAsync(Guid gameInstanceId, string userId, string siteId)
     {
-        if (!RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place)) return (null, "There is no such place.");
+        if (!RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place)) return (null, "There is no such place.", 0);
         int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
         int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
         var traveller = await _context.RiftbornTravellers.AsNoTracking().FirstOrDefaultAsync(t =>
             t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == userId);
-        if (traveller == null || traveller.Road != road) return (null, "That road is not yours.");
+        if (traveller == null || traveller.Road != road) return (null, "That road is not yours.", 0);
         var rows = await RiftbornWorldService.RegionsOfAsync(_context, traveller.Id, tracked: false);
         var now = DateTime.UtcNow;
         foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, now);
@@ -330,8 +335,9 @@ public partial class WorldPveService
         // A region open but never fought has no row yet: as the one a begin would make.
         int freed = !regionOpen ? 0 : here?.Freed ?? RiftbornWorldRules.StartFreed(days);
         var why = RiftbornWorldRules.WhyNotRoadPlace(regionOpen, freed, place);
-        if (why != null) return (null, why);
-        return (RoadEncounter(gameInstanceId, season, road, region, place, here?.Step ?? 0, RiftbornWorldService.EasedAt(here, place)), null);
+        if (why != null) return (null, why, 0);
+        return (RoadEncounter(gameInstanceId, season, road, region, place, here?.Step ?? 0, RiftbornWorldService.EasedAt(here, place)), null,
+            here?.Refill ?? 0);
     }
 
     /// <summary>
@@ -406,7 +412,11 @@ public partial class WorldPveService
     {
         var data = RoadRunData.Read(run.RiftbornJson);
         if (data == null || run.LocationId != RiftbornWorldRules.PlaceId(data.Road, data.Region, data.Place))
+        {
+            run.ClaimedAt = null;   // given back: the caller took it
+            await _context.SaveChangesAsync();
             return (new PveOutcome(PveError.RunNotFound, "That fight can't be read, so it can't be counted."), null);
+        }
         int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
         var fight = RoadEncounter(gameInstanceId, season, data.Road, data.Region, data.Place, data.Step, data.Eased);
         if (run.FightLevel is int level) fight = fight with { Encounter = fight.Encounter with { Level = level } };
