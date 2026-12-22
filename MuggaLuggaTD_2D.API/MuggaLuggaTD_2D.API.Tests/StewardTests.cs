@@ -241,6 +241,29 @@ public class StewardTests : IDisposable
     }
 
     [Fact]
+    public void InABasesRealm_UnrulyLand_DoesNotBlockTheNextClaim_ButAFreeHeroIsStillNeeded()
+    {
+        // Testers, Mike 2026-12-21: the company sent to claim is the one that stopped guarding, so the block left them stuck.
+        var left = Held("r2", 2, 0);
+        left.Tier = 2;
+        left.StewardNeeded = true;                 // beyond the ring, and nobody guards it now
+        var next = Cleansed("r3", 2, -1, tier: 2); // borders r2, beyond the ring: it would need a steward too
+        var regions = new List<WorldRegionData> { Seat(), Held("r1", 1, 0), left, next };
+        Assert.True(StewardRules.IsUnruly(left));
+
+        // Old rules: still refused.
+        Assert.Contains("has no steward", StewardRules.WhyNotClaim(next, TestIds.Player, regions, 20));
+
+        foreach (var region in regions) region.RuleSet = WorldRuleSets.Bases;
+        Assert.Null(StewardRules.WhyNotClaim(next, TestIds.Player, regions, 20));
+        Assert.Null(StewardRules.WhyNotClaim(next, TestIds.Player, regions));
+        // The free-company check stands: nobody strong enough who guards nothing, no claim.
+        Assert.Contains("You have none", StewardRules.WhyNotClaim(next, TestIds.Player, regions, 3));
+        // And the land left behind still earns nothing.
+        Assert.Equal(0, SeasonScoreRules.RateFor(left));
+    }
+
+    [Fact]
     public void TheCleanser_HasTheKeepFirst_ForSixHours()
     {
         var fresh = CleansedBy("r1", 0, 1, "rival", TimeSpan.FromHours(1));

@@ -14,6 +14,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// oversee it, stationed at its keep. Without one it is <b>unruly</b>: it earns no gold or points, and you can't
     /// claim more wild land until every region you hold has its steward. The regions touching your seat need none
     /// (Mike: "a 1-hex aura of overseeing"). Heroes only.</item>
+    /// <item>In a <b>bases</b> realm unruly land doesn't block a claim (testers, Mike 2026-12-21): the company sent to claim is
+    /// often the one that stopped guarding, so the block left a player with one spare company unable to expand. Unruly land
+    /// there still earns nothing, and its unrest rises toward an uprising.</item>
     /// </list>
     /// </summary>
     public static class StewardRules
@@ -115,10 +118,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (nowUtc.HasValue && FirstClaimer(region, nowUtc.Value) is { } first && first != userId)
                 return FirstClaimTaken(region, nowUtc.Value);
             if (!Borders(region, userId, regions)) return NotBordering;
-            var unruly = FirstUnruly(userId, regions);
             bool bases = WorldRuleSets.IsBases(region);
-            if (unruly != null && bases)
-                return $"{Name(unruly)} has no steward. Set a company with a hero of level {LevelFor(unruly.Tier)} to guard it before you claim more wild land.";
+            // A bases realm doesn't brake on land left unguarded (Mike, 2026-12-21): see the class summary.
+            var unruly = bases ? null : FirstUnruly(userId, regions);
             if (unruly != null)
                 return $"{Name(unruly)} has no steward. Station a hero of level {LevelFor(unruly.Tier)} at its keep before you claim more wild land.";
             if (bestFreeHeroLevel.HasValue && WouldNeedSteward(region, userId, regions) && bestFreeHeroLevel.Value < LevelFor(region.Tier))
