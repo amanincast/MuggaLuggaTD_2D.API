@@ -319,12 +319,12 @@ public class FirstStepsService
     }
 
     /// <summary>Keeps that this player has seen a world's crossing (<see cref="RoadRecord.SeenKey"/>). It opens and pays nothing.</summary>
-    public Task SawAsync(Guid gameInstanceId, string userId, OtherWorld world) => Concurrency.RetryAsync(_context, async () =>
+    public Task SawAsync(Guid gameInstanceId, string userId, OtherWorld world) => RealmLock.QueueAsync(_context, gameInstanceId, async () =>
     {
-        await Concurrency.RefreshAsync<FirstStepsProgress>(_context, p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         await RoadRecord.NoteAsync(_context, gameInstanceId, userId, RoadRecord.SeenKey(world));
         await _context.SaveChangesAsync();
-    });
+        return true;
+    }, ofThisSeason: true);   // a season that closed meanwhile must not get last season's key
 
     /// <summary>Opens the chest: every step of the path before it done, not yet opened. Grants one Rare piece of gear.</summary>
     public async Task<(FirstStepsError Error, ItemSaveData? Item)> OpenChestAsync(Guid gameInstanceId, string userId)
