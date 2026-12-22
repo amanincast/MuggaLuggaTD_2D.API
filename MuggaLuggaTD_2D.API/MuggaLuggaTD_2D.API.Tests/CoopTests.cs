@@ -270,12 +270,13 @@ public class CoopTests
         }
 
         /// <summary>A fight of two of this kind that is on, both sides of it, long enough ago to be claimed.</summary>
-        public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAtAsync(string kind, string target)
+        public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAtAsync(string kind, string target, int empower = 0)
         {
-            var invited = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite() with { Kind = kind, Target = target })));
+            var invited = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite() with { Kind = kind, Target = target, Empower = empower })));
             var room = Good(await Ask(c => c.AcceptAsync(Realm, invited.Id, Guest, new CoopAcceptRequest(Companies[Guest], HeroesOf(Guest)))));
             foreach (var id in new[] { Host, Guest })
-                room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id) with { Kind = room.Kind, Target = room.Target })));
+                room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id,
+                    Ready(room, id) with { Kind = room.Kind, Target = room.Target, Empower = room.Empower, Crystals = room.Crystals })));
             Good(await Ask(c => c.BeginAsync(Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
             Clock.Advance(TimeSpan.FromMinutes(1));
             var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
@@ -283,6 +284,35 @@ public class CoopTests
             foreach (var run in await db.PveRuns.Where(r => r.CoopFightId != null && r.ClaimedAt == null).ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
             await db.SaveChangesAsync();
             return sides;
+        }
+
+        /// <summary>A rift open in the host's land, the host's company at rest there: the rift site's id.</summary>
+        public async Task<string> RiftForHostAsync(RiftKind kind = RiftKind.Great, int index = 0)
+        {
+            await SiteForHostAsync();
+            await using var db = Db();
+            var now = DateTime.UtcNow;
+            var rift = new Rift
+            {
+                GameInstanceId = Realm, SeasonNumber = 1, Kind = kind, EventNumber = 1, RegionId = HostLand.RegionId, Stage = RiftStage.Open,
+                TargetUserId = kind == RiftKind.Lesser ? Host : null,
+                OmenAt = now.AddMinutes(-30), OpensAt = now.AddMinutes(-10), ClosesAt = now.AddHours(1), BreachMax = 1, Breach = 1,
+            };
+            db.Rifts.Add(rift);
+            await db.SaveChangesAsync();
+            return RiftRules.SiteId(rift.Id.ToString(), index);
+        }
+
+        public async Task CrystalsAsync(string id, int minor)
+        {
+            await using var db = Db();
+            await Wallet(db).GrantAsync(Realm, id, new List<MaterialGrant> { new() { MaterialName = RiftEmpowerRules.MinorCrystal, Quantity = minor } }, "test");
+        }
+
+        public async Task<int> CrystalsOf(string id)
+        {
+            await using var db = Db();
+            return (await Wallet(db).ReadAsync(Realm, id)).Where(m => m.MaterialName == RiftEmpowerRules.MinorCrystal).Sum(m => m.Quantity);
         }
 
         /// <summary>A fight that is on, with both players' own sides of it, and long enough ago to be claimed.</summary>
@@ -1260,6 +1290,88 @@ public class CoopTests
         var next = Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, invited.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
         Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, next.Id, Host, rig.Ready(next, Host) with { Kind = next.Kind, Target = next.Target })),
             "a won fight to claim first");
+    }
+
+    // -----------------------------------------------------------------
+    // Rifts with a friend (coop-fights #4)
+    // -----------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task ARiftWonTogether_LocksBoth_AndPaysEachTheirShare_TheHelperNothingOfTheRift()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string site = await rig.RiftForHostAsync();
+        await rig.CrystalsAsync(Host, 10);
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Rift, site, empower: 2);
+        Assert.NotNull(guest.Rift);
+        Assert.Equal(host.Rift, guest.Rift);                         // the host's rift, at the host's empower level
+        Assert.Equal(2, guest.Rift!.Empower);
+        Assert.Equal(10 - RiftEmpowerRules.Cost(2), await rig.CrystalsOf(Host));   // the host paid
+        var runs = await rig.RunsAsync();
+        var guestRun = runs.Single(r => r.Id == guest.RunId);
+        Assert.Equal(2, guestRun.RiftEmpower);
+        Assert.Null(guestRun.RiftEmpowerPaidJson);                     // never a record of crystals the helper did not pay
+        Assert.NotNull(runs.Single(r => r.Id == host.RunId).RiftEmpowerPaidJson);
+
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        await using (var db = rig.Db())
+        {
+            var locked = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == site).Select(c => c.UserId).ToListAsync();
+            Assert.Equal(new[] { Guest, Host }.OrderBy(x => x), locked.OrderBy(x => x));   // both, when the win is stored
+        }
+
+        var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
+        Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
+        Assert.True(guestPaid.Response!.CoopHelper);
+        Assert.Null(guestPaid.Response.Rift);                          // no seal, chest or world block
+        Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (guestPaid.Response.Experience, guestPaid.Response.Gold));
+
+        var hostPaid = await rig.ClaimAsync(Host, host.RunId);
+        Assert.True(hostPaid.Outcome.Succeeded, hostPaid.Outcome.Message);
+        Assert.NotNull(hostPaid.Response!.Rift);
+        Assert.Equal((host.Pay!.Experience, host.Pay.Gold), (hostPaid.Response.Experience, hostPaid.Response.Gold));
+        Assert.Equal(10 - RiftEmpowerRules.Cost(2), await rig.CrystalsOf(Host));   // a win keeps what was spent
+    }
+
+    [PostgresFact]
+    public async Task ARiftFightThatNeverRan_GivesTheHostTheirCrystalsOnce_AndTheHelperNone()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string site = await rig.RiftForHostAsync();
+        await rig.CrystalsAsync(Host, 10);
+        await rig.FightAtAsync(CoopRules.Kinds.Rift, site, empower: 2);
+        await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
+        await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
+        Assert.Equal(10, await rig.CrystalsOf(Host));
+        Assert.Equal(0, await rig.CrystalsOf(Guest));
+    }
+
+    [Fact]
+    public async Task ARift_TheHelperNeedsOnlyTheirOwnLockoutPast_TheHostEverythingAlone()
+    {
+        var rig = await Rig.CreateAsync();
+        string site = await rig.RiftForHostAsync(RiftKind.Lesser);
+        await using (var db = rig.Db())
+        {
+            db.PlayerSiteClears.Add(new PlayerSiteClear { GameInstanceId = rig.Realm, UserId = Guest, SiteId = site, LastClearedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Rift, site));
+        Assert.Contains("too lately", people.Single(p => p.UserId == Guest).WhyNot);
+
+        // Empowering is a Great Rift's; a Lesser one's lord is the host here, so the helper's company may stand anywhere.
+        Assert.NotEqual(200, (await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site, Empower = 1 }))).Status);
+        await using (var db = rig.Db())
+        {
+            db.PlayerSiteClears.RemoveRange(db.PlayerSiteClears);
+            await db.SaveChangesAsync();
+        }
+        var room = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site })));
+        Assert.Equal((CoopRules.Kinds.Rift, 0), (room.Kind, room.Crystals));
+        Assert.Contains("Lesser", room.TargetName);
+        Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, room.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
     }
 
 }
