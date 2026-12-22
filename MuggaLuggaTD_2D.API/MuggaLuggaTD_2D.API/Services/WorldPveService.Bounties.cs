@@ -25,62 +25,112 @@ public partial class WorldPveService
         if (_bounties == null || !BountyRules.TryParseSiteId(request.SiteId, out long slot))
             return (new PveOutcome(PveError.LocationNotFound, "No such champion."), Guid.Empty, null);
 
-        var now = DateTime.UtcNow;
-        var state = await _bounties.StateAsync(gameInstanceId, slot, now);
-        if (state == null)
-            return (new PveOutcome(PveError.LocationNotFound, "No such champion."), Guid.Empty, null);
+        var (refused, leg) = await CheckBountyAsync(gameInstanceId, userId, request.SiteId, request.PartyId);
+        if (leg == null) return (refused, Guid.Empty, null);
+        var run = await OpenBountyAsync(gameInstanceId, userId, request.SiteId, leg.State, leg.Fighters, leg.Company);
+        return (new PveOutcome(PveError.None), run.Id, EncounterOf(leg.State));
+    }
+
+    /// <summary>The host's side of a champion's hunt, checked: the champion as it stands, the company and who fights.</summary>
+    internal sealed record BountyLeg(BountyState State, PlayerParty Company, List<string> Fighters);
+
+    /// <summary>
+    /// Whether this player may go after a champion now: roaming, unclaimed, their hour past, a company at rest where it stands, its
+    /// fighters free. A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, BountyLeg? Leg)> CheckBountyAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
+        IReadOnlyCollection<string>? heroes = null)
+    {
+        var (state, gone) = await LiveBountyAsync(gameInstanceId, siteId);
+        if (state == null) return (gone!, null);
         var champion = state.Champion;
-        if (state.Row?.ClaimedByUserId != null)
-            return (new PveOutcome(PveError.NotPveTarget, $"{champion.Name} has already been brought down."), Guid.Empty, null);
-        if (!BountyRules.IsLive(slot, now, state.SeasonStart))
-            return (new PveOutcome(PveError.NotPveTarget, now < BountyRules.SlotStart(slot)
-                ? "No such champion has been seen yet."
-                : $"{champion.Name} has escaped."), Guid.Empty, null);
+        var now = DateTime.UtcNow;
 
         // One attempt an hour: lose, and wait.
-        var last = await _bounties.LastAttemptAsync(gameInstanceId, userId, request.SiteId, now);
+        var last = await _bounties!.LastAttemptAsync(gameInstanceId, userId, siteId, now);
         if (last != null)
         {
             var minutes = Math.Max(1, (int)Math.Ceiling((last.Value + BountyRules.AttemptEvery - now).TotalMinutes));
             return (new PveOutcome(PveError.SiteLocked,
-                $"You went after {champion.Name} lately. You may try again in {minutes} min."), Guid.Empty, null);
+                $"You went after {champion.Name} lately. You may try again in {minutes} min."), null);
         }
 
-        if (request.PartyId == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), Guid.Empty, null);
-        var company = await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, request.PartyId.Value, state.RegionId);
+        if (partyId == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), null);
+        var company = await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, partyId.Value, state.RegionId);
         if (company == null)
             return (new PveOutcome(PveError.NoCompanyThere,
-                $"That company is not at rest where {champion.Name} stands. Send it there, and fight when it arrives."), Guid.Empty, null);
+                $"That company is not at rest where {champion.Name} stands. Send it there, and fight when it arrives."), null);
 
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstAsync(w => w.GameInstanceId == gameInstanceId);
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, JsonNode.Parse(worldRow.GameData), gameInstanceId, userId, fighters);
         if (why != null)
-            return (new PveOutcome(PveError.FightersUnavailable, why), Guid.Empty, null);
+            return (new PveOutcome(PveError.FightersUnavailable, why), null);
+        return (new PveOutcome(PveError.None), new BountyLeg(state, company, fighters));
+    }
 
+    /// <summary>A champion still roaming and unclaimed now, or why not. Anyone's: the hunt is the realm's.</summary>
+    internal async Task<(BountyState? State, PveOutcome? Gone)> LiveBountyAsync(Guid gameInstanceId, string siteId)
+    {
+        if (_bounties == null || !BountyRules.TryParseSiteId(siteId, out long slot))
+            return (null, new PveOutcome(PveError.LocationNotFound, "No such champion."));
+        var now = DateTime.UtcNow;
+        var state = await _bounties.StateAsync(gameInstanceId, slot, now);
+        if (state == null)
+            return (null, new PveOutcome(PveError.LocationNotFound, "No such champion."));
+        var champion = state.Champion;
+        if (state.Row?.ClaimedByUserId != null)
+            return (null, new PveOutcome(PveError.NotPveTarget, $"{champion.Name} has already been brought down."));
+        if (!BountyRules.IsLive(slot, now, state.SeasonStart))
+            return (null, new PveOutcome(PveError.NotPveTarget, now < BountyRules.SlotStart(slot)
+                ? "No such champion has been seen yet."
+                : $"{champion.Name} has escaped."));
+        return (state, null);
+    }
+
+    /// <summary>The fight with a champion as it stands now: the same for whoever goes after it.</summary>
+    internal BountyEncounterDto BountyEncounterOf(BountyState state) => EncounterOf(state);
+
+    /// <summary>
+    /// The champion's run, after <see cref="CheckBountyAsync"/>. In a fight of two (<paramref name="coopFight"/>) each player's own,
+    /// its plan a pair's share; the helper's (<paramref name="guest"/>) uses no hour of theirs (<c>BountyService.LastAttemptsAsync</c>).
+    /// </summary>
+    internal async Task<PveRun> OpenBountyAsync(Guid gameInstanceId, string userId, string siteId, BountyState state, List<string> fighters,
+        PlayerParty? company, Guid? coopFight = null, bool guest = false)
+    {
         // It has gone in: what it was sent for is done.
-        PartyService.ClearPurpose(company);
+        if (company != null) PartyService.ClearPurpose(company);
 
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = siteId,
             LocationType = (int)BountyRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = now
+            StartedAt = DateTime.UtcNow,
+            CoopFightId = coopFight,
+            CoopGuest = coopFight == null ? null : guest,
         };
         var encounter = EncounterOf(state);
         // What it drops, decided now (ClickUp 32, phase 2). The champion's chest is still the claim's.
-        PlanDrops(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
+        var plan = PlanDrops(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
+        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Bounty run {RunId} opened by {User} against {Champion} in {Region} (tier {Tier}, {Mutators}).",
-            run.Id, userId, champion.Name, state.RegionId, encounter.Tier, string.Join("+", encounter.Mutators));
-        return (new PveOutcome(PveError.None), run.Id, encounter);
+        _logger.LogInformation("Bounty run {RunId} opened by {User} against {Champion} in {Region} (tier {Tier}, {Mutators}, coop {Coop}).",
+            run.Id, userId, state.Champion.Name, state.RegionId, encounter.Tier, string.Join("+", encounter.Mutators),
+            coopFight == null ? "-" : guest ? "guest" : "host");
+        return run;
     }
 
     private BountyEncounterDto EncounterOf(BountyState state)
@@ -130,6 +180,8 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
             encounter.Level, encounter.Tier, BountyRules.SiteType);
         rewards.Items = dropped;
+        // A fight of two (coop-fights #6): the fight's experience at a pair's share. The bounty and its chest are the host's, whole.
+        HalveForTwo(run, rewards);
         long gold = first ? encounter.Gold : BountyRules.Consolation(encounter.Gold);
 
         Enums.ItemRarityTypes? chestRarity = null;
@@ -163,5 +215,49 @@ public partial class WorldPveService
         return (new PveOutcome(PveError.None), new PveClaimResponse(
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             gold, goldBalance, WorldRewards: first, LockedUntil: null, WorldRewardsBackAt: null, Bounty: win));
+    }
+
+    /// <summary>
+    /// The helper's side of a champion brought down together (coop-fights #6): the fight's experience at a pair's share, their drops,
+    /// the consolation sum (what a hunter who came second gets), and their kills. No claim, chest, season points or announcement:
+    /// those are the host's. The run is already taken.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimBountyGuestAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request)
+    {
+        BountyState? state = null;
+        if (_bounties != null && BountyRules.TryParseSiteId(run.LocationId, out long slot))
+            state = await _bounties.StateAsync(gameInstanceId, slot, run.StartedAt);
+        if (state == null)
+            return (new PveOutcome(PveError.LocationNotFound, "That champion is gone."), null);
+
+        var encounter = EncounterOf(state);
+        var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
+            null, Random.Shared, site: BountyRules.SiteType);
+        HalveForTwo(run, rewards);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
+            encounter.Level, encounter.Tier, BountyRules.SiteType);
+        long gold = BountyRules.Consolation(encounter.Gold);
+
+        string source = $"coop-helper-claim run={run.Id}";
+        await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
+        await _items.GrantAsync(gameInstanceId, userId, dropped, source);
+        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, gold, source);
+
+        if (_quests != null)
+        {
+            await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
+            {
+                RegionId = state.RegionId,
+                Kills = new Dictionary<string, int>(_quests.ClampKills(
+                    request.Kills, encounter.Biome, encounter.Tier, BountyRules.SiteType))
+            });
+        }
+
+        _logger.LogInformation("Co-op helper {User} paid for {Champion} (run {RunId}): {Gold} gold, {Xp} XP, {Items} item(s).",
+            userId, encounter.Name, run.Id, gold, rewards.Experience, dropped.Count);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
+            dropped, 0, materials, gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null));
     }
 }

@@ -30,70 +30,123 @@ public partial class WorldPveService
         if (await SameAttemptAsync(gameInstanceId, userId, request) is { } resent)
             return (new PveOutcome(PveError.None), resent.Id, MarchesEncounterOf(resent, season));
 
+        var (refused, leg) = await CheckMarchesAsync(gameInstanceId, userId, request.SiteId, request.PartyId);
+        if (leg == null) return (refused, Guid.Empty, null);
+        var run = await OpenMarchesAsync(gameInstanceId, userId, request.SiteId, leg, leg.Fighters, request.AttemptKey);
+        return (new PveOutcome(PveError.None), run.Id, MarchesEncounterOf(run, season));
+    }
+
+    /// <summary>The host's side of a Marches fight, checked: their path's row (tracked: the try is counted on it), the company and who fights.</summary>
+    internal sealed record MarchesLeg(FirstStepsProgress Progress, string RegionId, PlayerParty Company, List<string> Fighters);
+
+    /// <summary>
+    /// Whether this player may face their own warlord now: the chapter open, the camp's region still theirs, the company at rest there,
+    /// its fighters free. A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, MarchesLeg? Leg)> CheckMarchesAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
+        IReadOnlyCollection<string>? heroes = null)
+    {
         var progress = await _context.FirstStepsProgress.FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (progress?.MarchesRegionId == null || progress.RoadKeys.Contains(RoadRules.Marches))
-            return (new PveOutcome(PveError.NotPveTarget, "No warlord is camped on your land."), Guid.Empty, null);
+            return (new PveOutcome(PveError.NotPveTarget, "No warlord is camped on your land."), null);
         const string moved = "His camp is not there any more. Look for it again on your map.";
-        if (!string.Equals(request.SiteId, MarchesRules.SiteId(progress.MarchesRegionId), StringComparison.Ordinal))
-            return (new PveOutcome(PveError.NotPveTarget, moved), Guid.Empty, null);
+        if (!string.Equals(siteId, MarchesRules.SiteId(progress.MarchesRegionId), StringComparison.Ordinal))
+            return (new PveOutcome(PveError.NotPveTarget, moved), null);
 
         // As it stands now, not as the request first read it.
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         if (worldRow == null)
-            return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), Guid.Empty, null);
+            return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), null);
         var world = JsonNode.Parse(worldRow.GameData);
         if (WorldRegionBlob.FindRegion(world, progress.MarchesRegionId) is not { } regionNode
             || !WorldRegionBlob.ReadRegion(regionNode).IsOwnedByPlayer(userId))
-            return (new PveOutcome(PveError.NotPveTarget, moved), Guid.Empty, null);
+            return (new PveOutcome(PveError.NotPveTarget, moved), null);
 
-        if (request.PartyId == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), Guid.Empty, null);
-        var company = await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, request.PartyId.Value, progress.MarchesRegionId);
+        if (partyId == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), null);
+        var company = await PartyService.CompanyInRegionAsync(_context, gameInstanceId, userId, partyId.Value, progress.MarchesRegionId);
         if (company == null)
             return (new PveOutcome(PveError.NoCompanyThere,
-                "That company is not at rest in that region. Send it there, and fight when it arrives."), Guid.Empty, null);
+                "That company is not at rest in that region. Send it there, and fight when it arrives."), null);
 
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
         var unavailable = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
         if (unavailable != null)
-            return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
+            return (new PveOutcome(PveError.FightersUnavailable, unavailable), null);
+        return (new PveOutcome(PveError.None), new MarchesLeg(progress, progress.MarchesRegionId, company, fighters));
+    }
 
-        var settled = await ReplaceMarchesRunsAsync(gameInstanceId, userId);
-        // It has gone in: what it was sent for is done.
-        PartyService.ClearPurpose(company);
-        progress.MarchesTries++;
-        progress.UpdatedAt = DateTime.UtcNow;
+    /// <summary>
+    /// The Marches run, after <see cref="CheckMarchesAsync"/>. The host (<paramref name="leg"/>) counts a try, alone or with a friend;
+    /// the helper (<paramref name="guest"/>) counts none and brings no company. In a fight of two both runs are at the host's
+    /// <paramref name="level"/>, each plan kept at its share; the host's plan from their tries alone is read, not taken, so it waits
+    /// for their next try alone.
+    /// </summary>
+    internal async Task<PveRun> OpenMarchesAsync(Guid gameInstanceId, string userId, string siteId, MarchesLeg? leg, List<string> fighters,
+        string? attemptKey = null, int? level = null, Guid? coopFight = null, bool guest = false)
+    {
+        var settled = guest ? null : await ReplaceMarchesRunsAsync(gameInstanceId, userId, remove: coopFight == null);
+        if (leg != null)
+        {
+            // It has gone in: what it was sent for is done.
+            PartyService.ClearPurpose(leg.Company);
+            leg.Progress.MarchesTries++;
+            leg.Progress.UpdatedAt = DateTime.UtcNow;
+        }
 
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = siteId,
             LocationType = (int)MarchesRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow,
-            AttemptKey = request.AttemptKey,
-            FightLevel = MarchesRules.LevelAt(progress.MarchesTries),
+            AttemptKey = attemptKey,
+            FightLevel = level ?? MarchesRules.LevelAt(leg?.Progress.MarchesTries ?? 0),
+            CoopFightId = coopFight,
+            CoopGuest = coopFight == null ? null : guest,
         };
         // At his full strength, whatever he has eased to.
-        if (settled != null) StoreDrops(run, settled);
-        else PlanDrops(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
+        var plan = settled;
+        if (plan != null) StoreDrops(run, plan);
+        else plan = PlanDrops(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
+        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Marches run {RunId} opened by {User} at {Site} (level {Level}, try {Try}).",
-            run.Id, userId, request.SiteId, run.FightLevel, progress.MarchesTries);
-        return (new PveOutcome(PveError.None), run.Id, MarchesEncounterOf(run, season));
+        _logger.LogInformation("Marches run {RunId} opened by {User} at {Site} (level {Level}, try {Try}, coop {Coop}).",
+            run.Id, userId, siteId, run.FightLevel, leg?.Progress.MarchesTries, coopFight == null ? "-" : guest ? "guest" : "host");
+        return run;
     }
 
     /// <summary>The fight a run was opened for: at its own level, though more tries may have been counted since.</summary>
-    private static MarchesEncounterDto MarchesEncounterOf(PveRun run, int season)
+    private static MarchesEncounterDto MarchesEncounterOf(PveRun run, int season) =>
+        MarchesEncounterFor(run.GameInstanceId, season, run.UserId, SiteSpec.RegionIdOf(run.LocationId)!, run.FightLevel ?? MarchesRules.BaseLevel);
+
+    /// <summary>
+    /// A player's warlord as they would meet him at their next try (that try counted), or null with none camped: a fight of two's
+    /// encounter, read before the host's run counts it. Reads only.
+    /// </summary>
+    internal async Task<MarchesEncounterDto?> NextMarchesEncounterAsync(Guid gameInstanceId, string userId)
     {
-        int level = run.FightLevel ?? MarchesRules.BaseLevel;
-        return new MarchesEncounterDto(SiteSpec.RegionIdOf(run.LocationId)!, level, MarchesRules.Tier, MarchesRules.BaseLevel - level,
-            MarchesRules.SeedKey(run.GameInstanceId.ToString(), season, run.UserId));
+        var progress = await _context.FirstStepsProgress.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        if (progress?.MarchesRegionId == null || progress.RoadKeys.Contains(RoadRules.Marches)) return null;
+        int season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
+        return MarchesEncounterFor(gameInstanceId, season, userId, progress.MarchesRegionId, MarchesRules.LevelAt(progress.MarchesTries + 1));
     }
+
+    /// <summary>A player's warlord at a level: his camp, his ease and his seed are theirs (a fight of two: the host's, for both).</summary>
+    internal static MarchesEncounterDto MarchesEncounterFor(Guid gameInstanceId, int season, string userId, string regionId, int level) =>
+        new(regionId, level, MarchesRules.Tier, MarchesRules.BaseLevel - level, MarchesRules.SeedKey(gameInstanceId.ToString(), season, userId));
 
     /// <summary>
     /// Pays the Warlord of the Marches' fall, once: a tier II warlord's fight at the level it was fought at, and chapter V's
@@ -118,6 +171,8 @@ public partial class WorldPveService
 
         int level = run.FightLevel ?? MarchesRules.BaseLevel;
         var rewards = Price(level, MarchesRules.Tier, MarchesRules.SiteType);
+        // A fight of two (coop-fights #6): the fight's pay at a pair's share; the piece and the crystal stay whole.
+        HalveForTwo(run, rewards);
         var (items, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(MarchesRules.Tier, _content.RunTuning, MarchesRules.SiteType),
             level, MarchesRules.Tier, MarchesRules.SiteType);
@@ -157,5 +212,44 @@ public partial class WorldPveService
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null,
             Marches: new MarchesWinDto(regionId, piece?.Id, lure)));
+    }
+
+    /// <summary>
+    /// The helper's side of the Warlord of the Marches felled together (coop-fights #6): the fight's pay at the host's level, halved,
+    /// their drops and their kills. Nothing of the host's road: no key, no piece, no crystal, no chapter. The run is already taken.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimMarchesGuestAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request)
+    {
+        int level = run.FightLevel ?? MarchesRules.BaseLevel;
+        var rewards = Price(level, MarchesRules.Tier, MarchesRules.SiteType);
+        HalveForTwo(run, rewards);
+        var (items, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(MarchesRules.Tier, _content.RunTuning, MarchesRules.SiteType),
+            level, MarchesRules.Tier, MarchesRules.SiteType);
+
+        string source = $"coop-helper-claim run={run.Id}";
+        await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
+        await _items.GrantAsync(gameInstanceId, userId, items, source);
+        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);
+
+        string regionId = SiteSpec.RegionIdOf(run.LocationId)!;
+        if (_quests != null)
+        {
+            var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+            if (worldRow != null && WorldRegionBlob.FindRegion(JsonNode.Parse(worldRow.GameData), regionId) is { } node)
+                await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
+                {
+                    RegionId = regionId,
+                    Kills = new Dictionary<string, int>(_quests.ClampKills(
+                        request.Kills, WorldRegionBlob.ReadRegion(node).Biome, MarchesRules.Tier, MarchesRules.SiteType))
+                });
+        }
+        await _context.SaveChangesAsync();
+
+        _logger.LogInformation("Co-op helper {User} paid for the Warlord of the Marches at {Region} (run {RunId}, level {Level}): {Xp} XP, {Gold} gold, {Items} item(s).",
+            userId, regionId, run.Id, level, rewards.Experience, rewards.Gold, items.Count);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
+            items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null));
     }
 }
