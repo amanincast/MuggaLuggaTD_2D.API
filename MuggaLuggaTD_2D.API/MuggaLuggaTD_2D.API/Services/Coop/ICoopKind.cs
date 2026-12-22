@@ -100,7 +100,7 @@ public interface ICoopKind
 public static class CoopKinds
 {
     /// <summary>The site kind is last: it is any site of the world no other kind names.</summary>
-    public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[] { new DelveKind(), new CacheKind(), new HordeKind(), new SiteKind() };
+    public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[] { new DelveKind(), new RiftCoopKind(), new CacheKind(), new HordeKind(), new SiteKind() };
 
     /// <summary>The kind by name: none named is the delve, as before kinds (an older client).</summary>
     public static ICoopKind? Find(string? kind) => All.FirstOrDefault(k => k.Kind == (string.IsNullOrEmpty(kind) ? CoopRules.Kinds.Delve : kind));
