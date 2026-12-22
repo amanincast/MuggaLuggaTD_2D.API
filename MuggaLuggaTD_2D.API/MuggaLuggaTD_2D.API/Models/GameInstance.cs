@@ -81,6 +81,14 @@ public class GameInstance
     /// </summary>
     public int WorldRaritiesFromSeason { get; set; } = 1;
 
+    /// <summary>
+    /// How many times this season the realm's level cap was lifted (<see cref="Services.RealmLevels"/>), and when last. Both
+    /// begin again with a full reset; a season that only raises a new map keeps them, as its heroes keep their levels.
+    /// </summary>
+    public int LevelLifts { get; set; }
+
+    public DateTime? LevelLiftedAt { get; set; }
+
     /// <summary>When the current season closes. Nothing scores past this moment.</summary>
     public DateTime SeasonEndsAt => SeasonStartedAt.AddDays(SeasonLengthDays);
 

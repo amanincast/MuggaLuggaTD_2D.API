@@ -345,7 +345,9 @@ public record PveClaimResponse(
     /// <summary>The Warlord of the Marches' fall (long-road §5.2); null for any other run.</summary>
     MarchesWinDto? Marches = null,
     /// <summary>A friend's share of a fight of two they helped in (coop-fights): pay only, none of the host's world.</summary>
-    bool CoopHelper = false
+    bool CoopHelper = false,
+    /// <summary>The realm's level cap, for the experience above. Set on the way out (WorldPveService.ClaimAsync).</summary>
+    long LevelCap = MuggaLuggaTD.Shared.Gameplay.CharacterProgression.FirstCap
 );
 
 /// <summary>

@@ -271,7 +271,7 @@ public class ConcurrencyTests
             var service = new SovereignService(db, new FakeGameContent(), new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
                 Wallet(db), new FakeSessionLog(), letters: new LetterService(db, new FakeHubContext(), NullLogger<LetterService>.Instance, new FakeClock(DateTime.UtcNow)),
                 scores: new SeasonScoreService(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance),
-                    new FakeHubContext(), new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance), hub: new FakeHubContext());
+                    new FakeHubContext(), new FakeSessionLog(), NullLogger<SeasonScoreService>.Instance), hub: new FakeHubContext(), levelCap: new LevelCapSettings(true));
             var (error, response) = await service.ReportAsync(realmId, user, runs[user], total, final: false);
             Assert.Equal(SovereignError.None, error);
             return response!;
@@ -286,6 +286,7 @@ public class ConcurrencyTests
         var fallen = await after.RiftbornWakings.SingleAsync();
         Assert.Equal(0, fallen.Left);
         Assert.NotNull(fallen.FellAt);
+        Assert.Equal(1, (await after.GameInstances.SingleAsync()).LevelLifts);
         Assert.Equal(4000, await after.RiftbornShares.SumAsync(s => s.Amount));
         Assert.Equal(4000, await after.RiftbornAttempts.SumAsync(a => a.Total));
         Assert.Equal(players, await after.SeasonScores.CountAsync(s => s.ClearingPoints > 0));

@@ -116,6 +116,7 @@ builder.Services.AddScoped<EnvoyService>();
 builder.Services.AddScoped<DelveService>();
 builder.Services.AddScoped<RiftbornWorldService>();
 builder.Services.AddSingleton(SovereignSettings.From(builder.Configuration));
+builder.Services.AddSingleton(LevelCapSettings.From(builder.Configuration));
 builder.Services.AddScoped<SovereignService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<GuardService>();

@@ -1312,7 +1312,8 @@ public partial class PartyService
             $"user={userId} party={party.Id} run={run.Id} won={won} xp={experience} gold={gold} items={items.Count} materials={materials.Sum(m => m.Quantity)}" +
             (caravan ? $" caravan wagons={wagons} perfect={request.Perfect == true} next={(party.AmbushAt.HasValue ? "second ambush" : "on to deliver")}" : ""));
         return (new PartyOutcome(PartyError.None), new AmbushClaimResponse(
-            won, experience, items, materials, gold, balance, await ResponseAsync(gameInstanceId, userId, world)));
+            won, experience, items, materials, gold, balance, await ResponseAsync(gameInstanceId, userId, world),
+            await RealmLevels.CapAsync(_context, gameInstanceId)));
     }
 
     /// <summary>Whether the journey this company is on began in its player's own capital region.</summary>

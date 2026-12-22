@@ -112,7 +112,9 @@ public record AmbushClaimResponse(
     List<MaterialGrant> Materials,
     long Gold,
     long GoldBalance,
-    PartiesResponse Parties
+    PartiesResponse Parties,
+    /// <summary>The realm's level cap, for the experience above.</summary>
+    long LevelCap
 );
 
 public record AmbushOrderRequest(
@@ -281,9 +283,13 @@ public record AutoReportDto(
     List<MaterialGrant> Provisions,
     bool Ambush = false,
     /// <summary>The trouble a guard fought; null for any other fight.</summary>
-    MuggaLuggaTD.Shared.Gameplay.TroubleKind? Trouble = null
+    MuggaLuggaTD.Shared.Gameplay.TroubleKind? Trouble = null,
+    /// <summary>The realm's level cap when it was fought: its experience lifts nobody past that one.</summary>
+    long LevelCap = MuggaLuggaTD.Shared.Gameplay.CharacterProgression.FirstCap
 );
 
-public record AutoReportsResponse(List<AutoReportDto> Reports, DateTime ServerNow);
+public record AutoReportsResponse(List<AutoReportDto> Reports, DateTime ServerNow,
+    /// <summary>The realm's level cap now.</summary>
+    long LevelCap);
 
 public record AutoCollectRequest(List<Guid> ReportIds);

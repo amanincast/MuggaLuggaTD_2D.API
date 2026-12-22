@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -92,7 +93,8 @@ public class PlayerGameDataController : ControllerBase
         {
             // The season with it: a new player's first save names it too. Nobody else is told anything of the realm.
             bool belongs = playerData != null || gameInstance.OwnerId == userId;
-            return NotFound(new { message = "Player data not found", season = belongs ? gameInstance.SeasonNumber : (int?)null });
+            return NotFound(new { message = "Player data not found", season = belongs ? gameInstance.SeasonNumber : (int?)null,
+                levelCap = belongs ? CharacterProgression.CapFor(gameInstance.LevelLifts) : (long?)null });
         }
 
         var gameData = JsonSerializer.Deserialize<object>(playerData.GameData) ?? new { };
@@ -103,7 +105,8 @@ public class PlayerGameDataController : ControllerBase
             gameData,
             playerData.CreatedAt,
             playerData.UpdatedAt,
-            gameInstance.SeasonNumber));
+            gameInstance.SeasonNumber,
+            CharacterProgression.CapFor(gameInstance.LevelLifts)));
     }
 
     [HttpPost("me")]
@@ -193,13 +196,14 @@ public class PlayerGameDataController : ControllerBase
                 $"[{string.Join(", ", items.Details.Take(20))}]");
         }
 
-        // Level is worth power, and the experience curve now has a cap to hold it to.
-        var levels = _saveValidator.ClampLevels(saveNode);
+        // Level is worth power, and the realm has a cap to hold it to.
+        long cap = CharacterProgression.CapFor(gameInstance.LevelLifts);
+        var levels = _saveValidator.ClampLevels(saveNode, cap);
         if (levels.Changed)
         {
             _sessionLog.Log("SAVE-LEVEL",
                 $"user={userId} clamped={levels.Clamped} highest={levels.HighestSeen} " +
-                $"max={MuggaLuggaTD.Shared.Gameplay.CharacterProgression.MaxLevel}");
+                $"max={cap}");
         }
 
         // The identity roll drives the kit and PvP power is computed from it, so a roll the server
@@ -218,14 +222,14 @@ public class PlayerGameDataController : ControllerBase
         // After a full reset, no hero may hold more experience than the server has paid its player since. After the roster is
         // put right, as a hero's health is worked out from its sheet.
         var lowered = new List<LoweredHero>();
-        if (_seasonSettings.CheckLevels != LevelCheck.Off && await EarnedAsync(gameInstanceId, userId) is { } earned)
+        if (_seasonSettings.CheckLevels != LevelCheck.Off && await EarnedAsync(gameInstance, userId) is { } earned)
         {
             bool enforce = _seasonSettings.CheckLevels == LevelCheck.Enforce;
-            lowered = HeroLevels.HoldTo(saveNode, earned, _content?.HeroTemplates, enforce);
+            lowered = HeroLevels.HoldTo(saveNode, earned.Held, cap, _content?.HeroTemplates, enforce);
             if (lowered.Count > 0)
                 // Everything needed to put a hero back by hand, should the count ever be wrong.
                 _sessionLog.Log("SAVE-LEVEL-UNPAID",
-                    $"user={userId} instance={gameInstanceId} earned={earned} heroes={lowered.Count} {(enforce ? "lowered" : "left alone")} " +
+                    $"user={userId} instance={gameInstanceId} earned={earned.Paid} held={earned.Held} cap={cap} heroes={lowered.Count} {(enforce ? "lowered" : "left alone")} " +
                     $"[{string.Join(", ", lowered.Take(60).Select(h => $"{(h.Id.Length > 40 ? h.Id[..40] : h.Id)}: lv {h.Level} +{h.Experience} -> lv {h.ToLevel} +{h.ToExperience}"))}]");
             if (!enforce) lowered.Clear();
         }
@@ -271,7 +275,8 @@ public class PlayerGameDataController : ControllerBase
                 (object?)saveNode ?? request.GameData,
                 existingData.CreatedAt,
                 existingData.UpdatedAt,
-                gameInstance.SeasonNumber));
+                gameInstance.SeasonNumber,
+                cap));
         }
 
         var playerData = new PlayerGameData
@@ -297,20 +302,21 @@ public class PlayerGameDataController : ControllerBase
                 (object?)saveNode ?? request.GameData,
                 playerData.CreatedAt,
                 playerData.UpdatedAt,
-                gameInstance.SeasonNumber));
+                gameInstance.SeasonNumber,
+                cap));
     }
 
     /// <summary>
-    /// The hero experience this player has been paid since the realm's last full reset, or null where there was none. A
-    /// player with no purse yet has been paid nothing.
+    /// The hero experience this player has been paid since the realm's last full reset, and the most of it one hero can hold
+    /// under the caps it was paid under; null where there was no reset. A player with no purse yet has been paid nothing.
     /// </summary>
-    private async Task<long?> EarnedAsync(Guid gameInstanceId, string userId)
+    private async Task<(long Paid, long Held)?> EarnedAsync(GameInstance realm, string userId)
     {
         var purse = await _context.PlayerGold.AsNoTracking()
-            .Where(g => g.GameInstanceId == gameInstanceId && g.UserId == userId)
-            .Select(g => new { g.ExperienceEarned }).FirstOrDefaultAsync();
-        if (purse != null) return purse.ExperienceEarned;
-        return await _context.GameInstances.AnyAsync(g => g.Id == gameInstanceId && g.FullResetSeason > 0) ? 0 : null;
+            .FirstOrDefaultAsync(g => g.GameInstanceId == realm.Id && g.UserId == userId);
+        if (purse != null)
+            return purse.ExperienceEarned is { } paid ? (paid, CharacterProgression.MostHeld(paid, purse.EarnedAtLifts(realm.LevelLifts))) : null;
+        return await _context.GameInstances.AnyAsync(g => g.Id == realm.Id && g.FullResetSeason > 0) ? (0, 0) : null;
     }
 
     [HttpDelete("me")]

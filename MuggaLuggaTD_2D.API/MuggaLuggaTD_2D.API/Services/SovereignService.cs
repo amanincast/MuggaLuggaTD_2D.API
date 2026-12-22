@@ -43,6 +43,7 @@ public class SovereignService
     private readonly MaterialWalletService _wallet;
     private readonly ISessionLog _sessionLog;
     private readonly SovereignSettings _settings;
+    private readonly LevelCapSettings _levelCap;
     private readonly RealmPresence? _presence;
     private readonly LetterService? _letters;
     private readonly WarLogService? _warLog;
@@ -53,8 +54,10 @@ public class SovereignService
 
     public SovereignService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items, MaterialWalletService wallet,
         ISessionLog sessionLog, SovereignSettings? settings = null, RealmPresence? presence = null, LetterService? letters = null,
-        WarLogService? warLog = null, SeasonScoreService? scores = null, IHubContext<GameHub>? hub = null)
+        WarLogService? warLog = null, SeasonScoreService? scores = null, IHubContext<GameHub>? hub = null,
+        LevelCapSettings? levelCap = null)
     {
+        _levelCap = levelCap ?? new LevelCapSettings();
         _context = context;
         _content = content;
         _items = items;
@@ -271,11 +274,12 @@ public class SovereignService
     private Task TellAsync(RiftbornWaking waking) => TellAsync(_context, _hub, waking);
 
     /// <summary>Tells the realm how it stands, once what changed is saved.</summary>
-    private static Task TellAsync(ApplicationDbContext context, IHubContext<GameHub>? hub, RiftbornWaking waking)
+    private static async Task TellAsync(ApplicationDbContext context, IHubContext<GameHub>? hub, RiftbornWaking waking)
     {
-        if (hub == null) return Task.CompletedTask;
-        var told = new RiftbornSovereignChangedDto(waking.SeasonNumber, waking.Number, waking.Pool, waking.Left, Utc(waking.FellAt));
-        return context.TellAsync(() => hub.Clients.Group(waking.GameInstanceId.ToString()).SendAsync(ChangedEvent, told));
+        if (hub == null) return;
+        var told = new RiftbornSovereignChangedDto(waking.SeasonNumber, waking.Number, waking.Pool, waking.Left, Utc(waking.FellAt),
+            await RealmLevels.CapAsync(context, waking.GameInstanceId));
+        await context.TellAsync(() => hub.Clients.Group(waking.GameInstanceId.ToString()).SendAsync(ChangedEvent, told));
     }
 
     // -----------------------------------------------------------------
@@ -448,6 +452,7 @@ public class SovereignService
             share.HoldsInfluence = SovereignRules.HoldsInfluence(share.Amount, had.Contains(share.UserId), Random.Shared.NextDouble());
         }
         await _context.SaveChangesAsync();
+        await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, waking.GameInstanceId, RealmLevels.Sovereign, waking.FellAt ?? Clock());
 
         var members = (await MembersAsync(waking.GameInstanceId)).ToHashSet(StringComparer.Ordinal);
         var here = shares.Where(s => members.Contains(s.UserId)).ToList();

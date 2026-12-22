@@ -142,7 +142,9 @@ public class GoldService
     /// experience is paid, with all of it, before the answer goes out: what is left out here is taken off the heroes at
     /// their next save. Apart from <see cref="GrantAsync"/>, which does nothing for a fight too small to pay gold.
     /// </summary>
-    public async Task AddExperienceAsync(Guid gameInstanceId, string userId, long experience)
+    /// <param name="foughtBefore">How much of it was won before a moment, for fights paid later than they were fought: what
+    /// was won before the level cap was last lifted buys no level past the old one.</param>
+    public async Task AddExperienceAsync(Guid gameInstanceId, string userId, long experience, Func<DateTime, long>? foughtBefore = null)
     {
         if (experience <= 0 || string.IsNullOrEmpty(userId)) return;
 
@@ -150,7 +152,15 @@ public class GoldService
         {
             await Concurrency.RefreshAsync<PlayerGold>(_context, g => g.GameInstanceId == gameInstanceId && g.UserId == userId);
             var row = await FindOrCreateAsync(gameInstanceId, userId);
-            if (row.ExperienceEarned is { } earned) row.ExperienceEarned = earned + experience;
+            if (row.ExperienceEarned is { } earned)
+            {
+                row.ExperienceEarned = earned + experience;
+                // Read each try: a lift that came between raced for this same purse.
+                var realm = foughtBefore == null ? null : await _context.GameInstances.AsNoTracking().Where(g => g.Id == gameInstanceId)
+                    .Select(g => new { g.LevelLifts, g.LevelLiftedAt }).FirstOrDefaultAsync();
+                if (realm is { LevelLifts: > 0, LevelLiftedAt: { } lifted })
+                    row.NoteLift(realm.LevelLifts, row.EarnedAtLifts(realm.LevelLifts)[^1] + foughtBefore!(lifted));
+            }
             else if (_context.Entry(row).State == EntityState.Unchanged) return;   // nothing is counted in this realm
 
             row.UpdatedAt = DateTime.UtcNow;

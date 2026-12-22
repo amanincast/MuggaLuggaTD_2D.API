@@ -283,11 +283,33 @@ public class SeasonResetTests : IDisposable
         var instance = await _db.GameInstances.SingleAsync();
         instance.FullResetSeason = 1;
         (await _db.PlayerGold.SingleAsync()).ExperienceEarned = 1234;
+        (await _db.PlayerGold.SingleAsync()).EarnedAtLift1 = 1000;
+        instance.LevelLifts = 1;
         await _db.SaveChangesAsync();
 
         Assert.True(await Seasons(_db, new SeasonSettings()).EnsureSeasonCurrentAsync(realm));
         Assert.Equal(1, (await _db.GameInstances.AsNoTracking().SingleAsync()).FullResetSeason);
         Assert.Equal(1234, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.UserId == Player)).ExperienceEarned);
+        // Heroes keep their levels at such a close, so the cap they stand under stays too.
+        Assert.Equal(1, (await _db.GameInstances.AsNoTracking().SingleAsync()).LevelLifts);
+        Assert.Equal(1000, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.UserId == Player)).EarnedAtLift1);
+    }
+
+    [Fact]
+    public async Task AFullReset_PutsTheLevelCapBack()
+    {
+        var realm = await OverdueAsync(_db);
+        var instance = await _db.GameInstances.SingleAsync();
+        (instance.LevelLifts, instance.LevelLiftedAt) = (2, DateTime.UtcNow);
+        var purse = await _db.PlayerGold.SingleAsync();
+        (purse.ExperienceEarned, purse.EarnedAtLift1, purse.EarnedAtLift2) = (9000, 10, 20);
+        await _db.SaveChangesAsync();
+
+        Assert.True(await Seasons(_db).EnsureSeasonCurrentAsync(realm));
+
+        instance = await _db.GameInstances.AsNoTracking().SingleAsync();
+        Assert.Equal((0, null), (instance.LevelLifts, instance.LevelLiftedAt));
+        Assert.Equal(new long[] { 0, 0, 0 }, (await _db.PlayerGold.AsNoTracking().SingleAsync(g => g.UserId == Player)).EarnedAtLifts(3));
     }
 
     [Theory]

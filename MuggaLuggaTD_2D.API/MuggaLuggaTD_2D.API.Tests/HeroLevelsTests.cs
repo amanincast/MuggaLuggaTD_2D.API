@@ -49,15 +49,15 @@ public class HeroLevelsTests : IDisposable
         for (long level = 1; level <= CharacterProgression.MaxLevel; level++)
         {
             long cost = CharacterProgression.CumulativeExperienceFor(level);
-            Assert.Equal(level, CharacterProgression.LevelFor(cost, out long left));
+            Assert.Equal(level, CharacterProgression.LevelFor(cost, CharacterProgression.MaxLevel, out long left));
             Assert.Equal(0, left);
-            if (level > 1) Assert.Equal(level - 1, CharacterProgression.LevelFor(cost - 1, out _));
+            if (level > 1) Assert.Equal(level - 1, CharacterProgression.LevelFor(cost - 1, CharacterProgression.MaxLevel, out _));
         }
-        Assert.Equal(1, CharacterProgression.LevelFor(-5, out long none));
+        Assert.Equal(1, CharacterProgression.LevelFor(-5, CharacterProgression.MaxLevel, out long none));
         Assert.Equal(0, none);
     }
 
-    /// <summary>The heavy player: every party size, thousands of fights on end, paid and split as the game does it.</summary>
+    /// <summary>The heavy player: every party size, thousands of fights on end, the cap lifted three times on the way, paid and split as the game does it.</summary>
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
@@ -69,8 +69,11 @@ public class HeroLevelsTests : IDisposable
         var level = Enumerable.Repeat(1L, 6).ToArray();
         var have = new long[6];
         long earned = 0;
-        for (int fight = 0; fight < 4000; fight++)
+        var notes = new List<long>();
+        for (int fight = 0; fight < 6000; fight++)
         {
+            if (fight is 900 or 2500 or 4000) notes.Add(earned);
+            long cap = CharacterProgression.CapFor(notes.Count);
             long pay = dice.Next(6) == 0 ? dice.Next(1, 4) : dice.Next(50, 60_000);
             earned += pay;
             long share = Math.Max(1, pay / party);   // RunRewardApplier.ShareOf
@@ -78,17 +81,17 @@ public class HeroLevelsTests : IDisposable
             foreach (int who in Enumerable.Range(1, 5).OrderBy(_ => dice.Next()).Take(party - 1).Append(0))
             {
                 have[who] += share;                  // GameCharacter.AppylyExperience
-                while (CharacterProgression.RequiredExperienceFor(level[who]) is > 0 and var need && have[who] >= need)
+                while (!CharacterProgression.IsAtCap(level[who], cap) && CharacterProgression.RequiredExperienceFor(level[who]) is var need && have[who] >= need)
                 {
                     have[who] -= need;
                     level[who]++;
                 }
-                if (CharacterProgression.IsAtCap(level[who])) have[who] = 0;
+                if (CharacterProgression.IsAtCap(level[who], cap)) have[who] = 0;
             }
             var save = Save(Enumerable.Range(0, 6).Select(i => (JsonNode)Hero($"h{i}", level[i], have[i])).ToArray());
-            Assert.Empty(HeroLevels.HoldTo(save, earned, _content.HeroTemplates));
+            Assert.Empty(HeroLevels.HoldTo(save, CharacterProgression.MostHeld(earned, notes), cap, _content.HeroTemplates));
         }
-        Assert.Equal(CharacterProgression.MaxLevel, level[0]);
+        Assert.True(level[0] > CharacterProgression.FirstCap);
     }
 
     [Fact]
@@ -97,7 +100,7 @@ public class HeroLevelsTests : IDisposable
         long earned = CharacterProgression.CumulativeExperienceFor(3) + 10;
         var save = Save(Hero("old", 25L, 500L), Hero("new", 3L, 10L));
 
-        var lowered = Assert.Single(HeroLevels.HoldTo(save, earned, _content.HeroTemplates));
+        var lowered = Assert.Single(HeroLevels.HoldTo(save, earned, CharacterProgression.FirstCap, _content.HeroTemplates));
 
         Assert.Equal(new LoweredHero("old", 25, 500, 3, 10), lowered);
         var hero = save["Characters"]![0]!;
@@ -113,21 +116,21 @@ public class HeroLevelsTests : IDisposable
     [Fact]
     public void ALevelWrittenAnotherWay_OrPaidForWithADebt_IsSeenToo()
     {
-        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25.0, 0L)), 0, null));
-        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25, 0)), 0, null));
-        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25L, -9_000_000L)), 0, null));
-        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 1L, long.MaxValue)), 0, null));
-        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 1e300, 0L)), 0, null));
-        Assert.Empty(HeroLevels.HoldTo(Save(Hero("a", 1L, 0L)), 0, null));
+        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25.0, 0L)), 0, CharacterProgression.FirstCap, null));
+        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25, 0)), 0, CharacterProgression.FirstCap, null));
+        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 25L, -9_000_000L)), 0, CharacterProgression.FirstCap, null));
+        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 1L, long.MaxValue)), 0, CharacterProgression.FirstCap, null));
+        Assert.Single(HeroLevels.HoldTo(Save(Hero("a", 1e300, 0L)), 0, CharacterProgression.FirstCap, null));
+        Assert.Empty(HeroLevels.HoldTo(Save(Hero("a", 1L, 0L)), 0, CharacterProgression.FirstCap, null));
         foreach (var odd in new JsonNode?[] { null, new JsonArray(), new JsonObject(), new JsonObject { ["Characters"] = 4 }, Save(JsonValue.Create(3)) })
-            Assert.Empty(HeroLevels.HoldTo(odd, 0, null));
+            Assert.Empty(HeroLevels.HoldTo(odd, 0, CharacterProgression.FirstCap, null));
     }
 
     [Fact]
     public void LogOnly_ChangesNothing()
     {
         var save = Save(Hero("a", 25L, 0L));
-        Assert.Single(HeroLevels.HoldTo(save, 0, _content.HeroTemplates, enforce: false));
+        Assert.Single(HeroLevels.HoldTo(save, 0, CharacterProgression.FirstCap, _content.HeroTemplates, enforce: false));
         Assert.Equal(25, (long)save["Characters"]![0]!["Level"]!);
     }
 

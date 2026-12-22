@@ -567,6 +567,11 @@ namespace MuggaLuggaTD.Shared
         //   ItemRarityRules ranks them and holds every strength. RarityOdds, a realm's by season: under Worlds ordinary drops, rift drops
         //   and the delve's influences stop at Legendary, and Riftforged falls on the Riftborn's road by one roll a fight
         //   (TopRarityRules), from its lords and in the Sovereign's chest. GodLike drops nowhere. A season already running keeps BeforeWorlds.
-        public const string Version = "2.73.0";
+        // 2.74.0 - The level cap is the realm's, by season (underworld #7, worlds-story §5): CharacterProgression.MaxLevel, the highest there
+        //   will ever be, is 45, and CapFor(lifts) what a hero may reach now (30, and 5 more for each core world's last lord fallen).
+        //   A level past 30 costs 6 wins at its level, half a win more each (WinsFor); 1 to 30 cost what they did. MostHeld: experience
+        //   won at a cap buys nothing past it later. TalentRules.Spendable: points a full tree has no room for are saved, not to spend.
+        //   No realm's cap is lifted until the server's LevelCap:Lifts is on.
+        public const string Version = "2.74.0";
     }
 }

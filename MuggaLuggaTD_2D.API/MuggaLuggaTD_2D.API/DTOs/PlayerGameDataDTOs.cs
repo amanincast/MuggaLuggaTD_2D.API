@@ -14,7 +14,9 @@ public record PlayerGameDataResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     /// <summary>The realm's season, which the game names in every request it makes after this (SeasonBellFilter).</summary>
-    int Season
+    int Season,
+    /// <summary>The highest level a hero may reach in the realm now (RealmLevels).</summary>
+    long LevelCap
 );
 
 public record PlayerGameDataListResponse(

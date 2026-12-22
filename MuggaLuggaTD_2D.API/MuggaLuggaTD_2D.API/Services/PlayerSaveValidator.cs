@@ -126,7 +126,8 @@ public class PlayerSaveValidator
     }
 
     /// <summary>
-    /// Pulls every character level back inside 1..<see cref="CharacterProgression.MaxLevel"/>.
+    /// Pulls every character level back inside 1..<paramref name="cap"/>, the realm's (<see cref="RealmLevels"/>). A hero at the
+    /// cap holds no experience: none is saved up for when it is lifted.
     ///
     /// <para>Level is client-written and it is worth money: it scales health and ability damage, and
     /// PvP power is recomputed from this roster, so a hand-edited level 9999 is a hand-edited power
@@ -136,7 +137,7 @@ public class PlayerSaveValidator
     /// <para>This bounds the <i>ceiling</i>, not the climb. In a realm that has had a full reset the climb is held too
     /// (<see cref="HeroLevels.HoldTo"/>).</para>
     /// </summary>
-    public LevelClampResult ClampLevels(JsonNode? save)
+    public LevelClampResult ClampLevels(JsonNode? save, long cap)
     {
         int clamped = 0;
         long highest = 0;
@@ -153,7 +154,9 @@ public class PlayerSaveValidator
 
             if (level > highest) highest = level.Value;
 
-            var bounded = Math.Clamp(level.Value, 1, CharacterProgression.MaxLevel);
+            var bounded = Math.Clamp(level.Value, 1, cap);
+            if (bounded == cap && HeroLevels.Number(characterObject["CurrentExperience"]) is not (null or 0))
+                characterObject["CurrentExperience"] = 0;
             if (bounded == level.Value) continue;
 
             characterObject["Level"] = bounded;

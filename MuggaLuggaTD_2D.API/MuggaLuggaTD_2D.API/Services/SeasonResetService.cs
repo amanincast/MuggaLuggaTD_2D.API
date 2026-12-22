@@ -47,6 +47,9 @@ public class SeasonResetService
     {
         var realm = instance.Id;
         instance.FullResetSeason = instance.SeasonNumber;
+        // Everyone is level 1 again, so the cap is the first one again.
+        instance.LevelLifts = 0;
+        instance.LevelLiftedAt = null;
 
         await ClearAsync(realm);
         var players = new List<Starter>();
@@ -101,6 +104,7 @@ public class SeasonResetService
             purse.GoldPerHour = 0;
             purse.LastSettledAt = now;
             purse.ExperienceEarned = 0;
+            purse.EarnedAtLift1 = purse.EarnedAtLift2 = purse.EarnedAtLift3 = null;
             purse.UpdatedAt = now;
         }
 

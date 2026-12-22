@@ -61,6 +61,27 @@ public class PlayerGold : IRevisioned
     /// </summary>
     public long? ExperienceEarned { get; set; }
 
+    /// <summary>
+    /// What <see cref="ExperienceEarned"/> was as each lift of the realm's level cap came, or null: no such lift yet, nothing
+    /// counted, or a purse made since. Levels past the old cap are bought only with what was paid after.
+    /// </summary>
+    public long? EarnedAtLift1 { get; set; }
+
+    public long? EarnedAtLift2 { get; set; }
+
+    public long? EarnedAtLift3 { get; set; }
+
+    /// <summary>The notes of the realm's first <paramref name="lifts"/> lifts, oldest first.</summary>
+    public IReadOnlyList<long> EarnedAtLifts(int lifts) =>
+        new[] { EarnedAtLift1, EarnedAtLift2, EarnedAtLift3 }.Take(Math.Max(0, lifts)).Select(note => note ?? 0).ToList();
+
+    public void NoteLift(int lift, long? earned)
+    {
+        if (lift == 1) EarnedAtLift1 = earned;
+        else if (lift == 2) EarnedAtLift2 = earned;
+        else if (lift == 3) EarnedAtLift3 = earned;
+    }
+
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     /// <summary>Raised on every update; two racing writes cannot both land (Hardening 4).</summary>
