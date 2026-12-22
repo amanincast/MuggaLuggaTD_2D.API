@@ -165,10 +165,10 @@ public class SovereignRulesTests
 }
 
 /// <summary>
-/// The Sovereign in a realm (design riftborn-world §9, Unity repo; next-direction #22): when it wakes, what an attempt is, how far a
+/// The Sovereign's Echo in a realm (design riftborn-world §9, Unity repo; next-direction #22): when it wakes, what an attempt is, how far a
 /// report is believed, its fall, its weeks, and what the season's end and a leaver do to it.
 /// </summary>
-public class SovereignTests : IDisposable
+public partial class SovereignTests : IDisposable
 {
     private const long Good = SovereignRules.GoodAttempt;
 
@@ -229,9 +229,17 @@ public class SovereignTests : IDisposable
         await _db.SaveChangesAsync();
     }
 
-    /// <summary>The player frees the last region of their road, or only passes the trial.</summary>
-    private async Task FinishAsync(string user, DateTime? at = null, bool road = true)
+    /// <summary>
+    /// The player frees the last region of their road, or only passes the trial. The realm's first to finish has felled the Sovereign too,
+    /// long enough ago for its Echo to wake at <paramref name="at"/> (now, if not said), unless not <paramref name="felled"/>.
+    /// </summary>
+    private async Task FinishAsync(string user, DateTime? at = null, bool road = true, bool felled = true)
     {
+        if (road && felled && !await _db.LordFalls.AnyAsync())
+            _db.LordFalls.Add(new LordFall
+            {
+                GameInstanceId = _realm, SeasonNumber = 1, World = "riftborn", UserId = user, FellAt = (at ?? _now) - SovereignRules.LiesFor,
+            });
         var traveller = new RiftbornTraveller
         {
             GameInstanceId = _realm, SeasonNumber = 1, UserId = user, GateWon = (1 << RiftbornWorldRules.GatePlaces) - 1, Road = road ? 1 : 0,
@@ -285,17 +293,17 @@ public class SovereignTests : IDisposable
     // -----------------------------------------------------------------
 
     [Fact]
-    public async Task ItSleeps_UntilARoadIsFinished_ThenWakesForTheWholeRealm_StampedWithWhenThatWas()
+    public async Task ItSleeps_UntilTheSovereignIsFelled_ThenWakesForTheWholeRealm_StampedWithWhenThatWas()
     {
         await RealmAsync();
-        await FinishAsync(TestIds.Rival, road: false);
+        await FinishAsync(TestIds.Rival, felled: false);   // a finished road wakes nothing by itself
         Assert.Equal(0, (await SeenAsync()).Number);
         Assert.Empty(_db.RiftbornWakings);
 
         var at = _now.AddHours(-3);
         await FinishAsync(TestIds.Player, at);
         var seen = await SeenAsync(Third);
-        Assert.Equal((1, SovereignRules.Pool(3), SovereignRules.Pool(3)), (seen.Number, seen.Pool, seen.Left));   // the realm, not who finished
+        Assert.Equal((1, SovereignRules.Pool(3), SovereignRules.Pool(3)), (seen.Number, seen.Pool, seen.Left));   // the realm, not who may fight
         Assert.Equal(at, seen.WokeAt);
         Assert.Equal(at.AddDays(7), seen.NextAt);
         Assert.False(seen.Mine.MayFight);
@@ -308,19 +316,17 @@ public class SovereignTests : IDisposable
         Assert.Contains(SovereignService.ChangedEvent, _hub.MethodsSentTo(_realm));
     }
 
-    /// <summary>Its first fall lifts the realm's level cap, once the setting is on; until then every realm stays at 30 (worlds-story §5).</summary>
-    [Theory]
-    [InlineData(false, 30)]
-    [InlineData(true, 35)]
-    public async Task ItsFall_LiftsTheRealmsLevelCap_OnlyOnceThatIsSwitchedOn(bool lifts, long cap)
+    /// <summary>The Sovereign's own fall does that (worlds-story §4.4).</summary>
+    [Fact]
+    public async Task ItsFall_LiftsNoLevelCap()
     {
-        _levelCap = new LevelCapSettings(lifts);
+        _levelCap = new LevelCapSettings(true);
         await RealmAsync();
         await FinishAsync(TestIds.Player);
         await SeenAsync();
         await LeftAsync(1);
         Assert.NotNull((await FightAsync(5000)).FellAt);
-        Assert.Equal(cap, await RealmLevels.CapAsync(_db, _realm));
+        Assert.Equal(CharacterProgression.FirstCap, await RealmLevels.CapAsync(_db, _realm));
     }
 
     [Fact]

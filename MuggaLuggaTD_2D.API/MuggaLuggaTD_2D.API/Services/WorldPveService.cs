@@ -448,9 +448,15 @@ public partial class WorldPveService
             return (gateOutcome, gateResponse, null);
         }
 
-        // An attempt at the Sovereign is never won: what it did was reported, and paid as it ended (§9.2).
+        if (SovereignRules.IsFirstSite(run.LocationId))
+        {
+            var (sovereignOutcome, sovereignResponse) = await ClaimSovereignFirstAsync(gameInstanceId, userId, run, request);
+            return (sovereignOutcome, sovereignResponse, null);
+        }
+
+        // An attempt at its Echo is never won: what it did was reported, and paid as it ended (§9.2).
         if (SovereignRules.IsSite(run.LocationId))
-            return (new PveOutcome(PveError.NotPveTarget, "An attempt at the Sovereign is settled by its reports."), null, null);
+            return (new PveOutcome(PveError.NotPveTarget, "An attempt at the Echo is settled by its reports."), null, null);
 
         if (RiftbornWorldRules.IsRoadPlace(run.LocationId))
         {

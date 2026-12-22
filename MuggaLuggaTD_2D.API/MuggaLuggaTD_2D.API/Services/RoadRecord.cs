@@ -126,7 +126,7 @@ public static class RoadRecord
     }
 
     /// <summary>
-    /// Chapters IX and X, from the player's road and their attempts at this season's wakings. All of it stays until the season closes or
+    /// Chapters IX and X, from the player's road, their own win over the Sovereign and their attempts at its Echo this season. All of it stays until the season closes or
     /// they leave. Attempts, not shares: a share outlives leaving, and whoever joins again walks the road anew.
     /// </summary>
     private static async Task AddBeyondAsync(ApplicationDbContext context, RoadRules.Facts facts, IReadOnlyCollection<string> recorded, Guid realm,
@@ -148,13 +148,10 @@ public static class RoadRecord
                 facts.WentBeyond |= regions.Count > 0;
             }
         }
-        if (Missing(RoadRules.Beyond) && !facts.WentBeyond || !Missing(RoadRules.Stand, RoadRules.Share, RoadRules.Fall)) return;
-        var attempts = await context.RiftbornAttempts.AsNoTracking()
-            .Where(a => a.GameInstanceId == realm && a.UserId == userId && a.Waking.SeasonNumber == season)
-            .Select(a => new { a.WakingId, a.Total, Fell = a.Waking.FellAt != null }).ToListAsync();
-        facts.StoodAgainst = attempts.Count > 0;
-        facts.SovereignBest = attempts.GroupBy(a => a.WakingId).Select(w => w.Sum(a => a.Total)).DefaultIfEmpty().Max();
-        facts.SovereignFell = attempts.Any(a => a.Fell && a.Total > 0);
+        if (Missing(RoadRules.Beyond) && !facts.WentBeyond || !Missing(RoadRules.Fall, RoadRules.Echo)) return;
+        facts.FelledSovereign = Missing(RoadRules.Fall) && await SovereignService.FelledAtAsync(context, realm, season, userId) != null;
+        facts.StoodAgainstEcho = Missing(RoadRules.Echo) && await context.RiftbornAttempts.AnyAsync(a =>
+            a.GameInstanceId == realm && a.UserId == userId && a.Waking.SeasonNumber == season);
     }
 
     /// <summary>

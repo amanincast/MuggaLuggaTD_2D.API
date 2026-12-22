@@ -117,7 +117,9 @@ public class CoopTests
             return new(db, _content, Wallet(db), gold, tavern, NullLogger<WorldPveService>.Instance,
                 new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
                 maps: new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance),
-                bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance));
+                bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance),
+                sovereign: new SovereignService(db, _content, new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
+                    Wallet(db), new FakeSessionLog()));
         }
 
         public CoopService Service(ApplicationDbContext db)
@@ -343,6 +345,17 @@ public class CoopTests
             party.State = CompanyState.Abroad;
             await db.SaveChangesAsync();
             return RiftbornWorldRules.PlaceId(road, 1, place);
+        }
+
+        /// <summary>The host's road finished, their company abroad beyond the gate: the Sovereign itself.</summary>
+        public async Task<string> SovereignForHostAsync()
+        {
+            await RoadForHostAsync();
+            await using var db = Db();
+            var traveller = await db.RiftbornTravellers.SingleAsync(t => t.UserId == Host);
+            db.RiftbornRegions.Add(new RiftbornRegion { TravellerId = traveller.Id, Region = RiftbornWorldRules.RegionsPerRoad, FirstFreedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            return SovereignRules.FirstSiteId;
         }
 
         /// <summary>Every open run of a fight of two begun long enough ago for any claim's least time.</summary>
@@ -1469,6 +1482,38 @@ public class CoopTests
         await using var db = rig.Db();
         Assert.Equal(1, (await db.RiftbornTravellers.SingleAsync(t => t.UserId == Host)).GateWon);
         Assert.False(await db.RiftbornTravellers.AnyAsync(t => t.UserId == Guest));
+    }
+
+    [Fact]
+    public async Task TheSovereignFelledTogether_IsTheHostsWin_AndPaysTheHelperHalf()
+    {
+        var rig = await Rig.CreateAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Sovereign, await rig.SovereignForHostAsync());
+        Assert.Equal(host.Rift!.Key, guest.Rift!.Key);
+        await rig.LongAgoAsync();
+
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        var (hostPaid, mine) = await rig.ClaimAsync(Host, host.RunId);
+        Assert.True(hostPaid.Succeeded, hostPaid.Message);
+        Assert.True(mine!.Sovereign!.First);
+        Assert.NotEmpty(mine.Sovereign.ChestItemIds);
+        var (guestPaid, theirs) = await rig.ClaimAsync(Guest, guest.RunId);
+        Assert.True(guestPaid.Succeeded, guestPaid.Message);
+        Assert.Null(theirs!.Sovereign);
+        Assert.Empty(theirs.Items);
+        Assert.Equal((mine.Experience, mine.Gold), (theirs.Experience, theirs.Gold));
+        await using var db = rig.Db();
+        Assert.Equal(Host, (await db.LordFalls.SingleAsync()).UserId);
+        Assert.False(await db.FirstStepsProgress.AnyAsync(p => p.UserId == Guest && p.Road.Contains(RoadRules.Stand)));
+    }
+
+    [Fact]
+    public async Task TheEcho_IsNoFightForTwo()
+    {
+        var rig = await Rig.CreateAsync();
+        await rig.SovereignForHostAsync();
+        foreach (var kind in new[] { CoopRules.Kinds.Sovereign, CoopRules.Kinds.Site })
+            Assert.False((await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = kind, Target = SovereignRules.SiteId }))).Ok);
     }
 
     [Fact]

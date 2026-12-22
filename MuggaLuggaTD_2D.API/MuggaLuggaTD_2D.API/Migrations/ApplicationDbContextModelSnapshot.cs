@@ -1609,6 +1609,44 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("Letters");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.LordFall", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("FellAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("GivenUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("World")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "World", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("LordFalls");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.MarketOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4198,6 +4236,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Letter", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.LordFall", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
                         .WithMany()

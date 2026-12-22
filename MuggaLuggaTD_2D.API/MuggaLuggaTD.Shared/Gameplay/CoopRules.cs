@@ -43,14 +43,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The kinds of fight two can share (design coop-fights §2). A room is for one kind and one target (a site id), and each kind
-        /// keeps its own rules for who may go and what each is paid. Not road warbands, the Sovereign or sieges (Mike, 2026-12-21).
+        /// keeps its own rules for who may go and what each is paid. Not road warbands, the Sovereign's Echo or sieges (Mike, 2026-12-21);
+        /// the Sovereign itself may be fought with a friend (worlds-story §4.4, 2026-12-22).
         /// </summary>
         public static class Kinds
         {
             public const string Delve = "delve", Site = "site", Cache = "cache", Rift = "rift", Horde = "horde", Marches = "marches",
-                Bounty = "bounty", Gate = "gate", Road = "road";
+                Bounty = "bounty", Gate = "gate", Road = "road", Sovereign = "sovereign";
 
-            public static readonly IReadOnlyList<string> All = new[] { Delve, Site, Cache, Rift, Horde, Marches, Bounty, Gate, Road };
+            public static readonly IReadOnlyList<string> All = new[] { Delve, Site, Cache, Rift, Horde, Marches, Bounty, Gate, Road, Sovereign };
 
             public static bool IsKnown(string kind) => kind != null && All.Contains(kind);
         }

@@ -7,9 +7,13 @@ using MuggaLuggaTD.Shared.World;
 namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
-    /// The Sovereign Beyond (design riftborn-world §9, Unity repo; next-direction #22), the realm's own foe at the centre of the
-    /// Riftborn's world: when it wakes, how much the realm must take off it, how often a player may try, and how far the server
-    /// believes what a client says it did. The fight's own numbers (half damage, the pulses) are in <see cref="RiftbornWorldRules"/>.
+    /// The Sovereign Beyond, at the centre of the Riftborn's world, in its two shapes (design worlds-story §4.4, Unity repo).
+    /// <para><b>The first pass</b> (<see cref="FirstSiteId"/>): the Sovereign itself, one winnable fight for each player who has finished
+    /// their road, won once a season. The realm's first win opens the world after it.</para>
+    /// <para><b>Its Echo</b> (<see cref="SiteId"/>; riftborn-world §9, next-direction #22): the realm's own foe, with one pool. Here is
+    /// when it wakes, how much the realm must take off it, how often a player may try, and how far the server believes what a client
+    /// says it did. In code "waking", "pool" and "attempt" are always the Echo's. Its fight's own numbers (half damage, the pulses) are in
+    /// <see cref="RiftbornWorldRules"/>.</para>
     ///
     /// <para><b>Damage is counted in good attempts</b> (<see cref="GoodAttempt"/>), Mike's figure (2026-12-18), beside the bench's (§7.2):
     /// a level 30 party in Riftforged gear of tier 8 to 10, who hit for about 1,000, does 75,000. A player's <b>fair share</b> is three of them.</para>
@@ -19,12 +23,44 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         public const string Name = "The Sovereign Beyond";
 
-        /// <summary>Where it is fought. Not a place on a road, nor one of the gate's.</summary>
+        /// <summary>What wakes after the Sovereign has fallen: its hunger, not its reign (worlds-story §2).</summary>
+        public const string EchoName = "The Echo of the Sovereign";
+
+        /// <summary>Where the Echo is fought. Not a place on a road, nor one of the gate's.</summary>
         public static readonly string SiteId = OtherWorldRules.Id(OtherWorld.Riftborn) + ":sovereign";
 
+        /// <summary>Whether this is the Echo's site. The first pass has its own (<see cref="IsFirstSite"/>).</summary>
         public static bool IsSite(string siteId) => string.Equals(siteId, SiteId, StringComparison.Ordinal);
 
-        /// <summary>What one waking's fight is drawn from: the same for everyone in the realm.</summary>
+        // -----------------------------------------------------------------
+        // The first pass (worlds-story §4.4)
+        // -----------------------------------------------------------------
+
+        /// <summary>Where the Sovereign itself is fought: an ordinary run, begun and claimed.</summary>
+        public static readonly string FirstSiteId = SiteId + ":first";
+
+        public static bool IsFirstSite(string siteId) => string.Equals(siteId, FirstSiteId, StringComparison.Ordinal);
+
+        /// <summary>What the first pass's fight is drawn from: the same for everyone in the realm, all season.</summary>
+        public static string FirstKey(string realmId, int season) =>
+            $"riftborn-sovereign:{(realmId ?? "").ToLowerInvariant()}:{season}:first";
+
+        /// <summary>How strong it stands in the first pass: tier VIII's.</summary>
+        public static RiftbornWorldRules.Strength FirstStrength => RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
+
+        /// <summary>Its health there, beside a Rift Lord's of its strength. <i>(tune: about one win in three for a company that has beaten tier VII)</i></summary>
+        public const float FirstHealth = 1f;
+
+        /// <summary>Seconds into the first pass before its pulses begin: its enrage, for a company too slow to bring it down. <i>(tune)</i></summary>
+        public const float FirstPulsesFrom = 300f;
+
+        /// <summary>The fewest seconds a won first pass can have taken; a claim sooner is refused. <i>(tune)</i></summary>
+        public const double FirstLeastSeconds = 60;
+
+        /// <summary>When the Echo first wakes, from the realm's first fall: as long as it lies after each fall of its own.</summary>
+        public static DateTime EchoWakes(DateTime firstFell) => WakesAgain(firstFell);
+
+        /// <summary>What one waking of the Echo is drawn from: the same for everyone in the realm.</summary>
         public static string Key(string realmId, int season, int number) =>
             $"riftborn-sovereign:{(realmId ?? "").ToLowerInvariant()}:{season}:{number}";
 

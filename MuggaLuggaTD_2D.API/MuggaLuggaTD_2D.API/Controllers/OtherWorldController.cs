@@ -146,7 +146,8 @@ public class OtherWorldController : ControllerBase
     }
 
     // -----------------------------------------------------------------
-    // The Sovereign Beyond (next-direction #22). An attempt is begun through pve/begin at world:riftborn:sovereign; what it does is
+    // The Sovereign Beyond and its Echo (next-direction #22, worlds-story §4.4). The Sovereign itself is an ordinary run
+    // (world:riftborn:sovereign:first). An attempt at the Echo is begun through pve/begin at world:riftborn:sovereign; what it does is
     // reported here, and it is never claimed.
     // -----------------------------------------------------------------
 

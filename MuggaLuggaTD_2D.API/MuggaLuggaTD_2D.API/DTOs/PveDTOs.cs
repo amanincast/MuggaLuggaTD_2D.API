@@ -220,6 +220,12 @@ public record SovereignEncounterDto(int Number, long Pool, long Left);
 public record RiftbornRoadWinDto(int Region, int Place, int Freed, bool LordFell, bool NextOpened, DateTime? RefillsAt,
     string? InfluenceItemId = null, List<string>? ChestItemIds = null, double FirstFreedPoints = 0);
 
+/// <summary>
+/// The Sovereign Beyond felled (2.75.0): whether it was the realm's first this season, which of the claim's items are its chest's, and
+/// when its Echo first wakes (null: not this season).
+/// </summary>
+public record SovereignWinDto(bool First, List<string> ChestItemIds, DateTime? EchoAt);
+
 /// <summary>A fight of the Riftborn's trial won (2.34.0): which, every place this player has won by now (bits), and whether that is all of them.</summary>
 public record RiftbornGateWinDto(int Place, int Won, bool Passed);
 
@@ -344,6 +350,8 @@ public record PveClaimResponse(
     DelveWinDto? Delve = null,
     /// <summary>The Warlord of the Marches' fall (long-road §5.2); null for any other run.</summary>
     MarchesWinDto? Marches = null,
+    /// <summary>The Sovereign Beyond felled (worlds-story §4.4); null for any other run.</summary>
+    SovereignWinDto? Sovereign = null,
     /// <summary>A friend's share of a fight of two they helped in (coop-fights): pay only, none of the host's world.</summary>
     bool CoopHelper = false,
     /// <summary>The realm's level cap, for the experience above. Set on the way out (WorldPveService.ClaimAsync).</summary>

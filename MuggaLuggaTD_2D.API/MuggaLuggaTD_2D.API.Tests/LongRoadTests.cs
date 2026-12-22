@@ -100,7 +100,7 @@ public class LongRoadTests
         {
             Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Founded = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
             Deepest = RoadRules.ChampionAt, GreatWins = new HashSet<int> { 0, 1, 2 }, GemSet = true,
-            WentBeyond = true, RoadFreed = 0b111111, StoodAgainst = true, SovereignBest = RoadRules.ShareNeeded, SovereignFell = true,
+            WentBeyond = true, RoadFreed = 0b111111, FelledSovereign = true, StoodAgainstEcho = true,
         });
         Assert.Equal(new[] { RoadRules.Walls, RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
         Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
@@ -167,6 +167,11 @@ public class LongRoadTests
     // -----------------------------------------------------------------
 
     /// <summary>A road walked to the end of <paramref name="chapter"/>, but for chapter VIII.</summary>
+    private static LordFall Fall(Guid realm, int season, string user = Player, bool givenUp = false) => new()
+    {
+        GameInstanceId = realm, SeasonNumber = season, World = OtherWorldRules.Key(OtherWorld.Riftborn), UserId = user, FellAt = DateTime.UtcNow, GivenUp = givenUp,
+    };
+
     private static string Skipping(int chapter) =>
         string.Join(',', RoadRules.StepsIn(false).Where(s => s.Chapter <= chapter && s.Chapter != RoadRules.PassedOver).Select(s => s.Key));
 
@@ -276,27 +281,25 @@ public class LongRoadTests
     }
 
     [Fact]
-    public async Task TheSovereignsSteps_AreReadFromTheAttemptsOfThisSeason()
+    public async Task TheSovereignsSteps_AreTheirOwnWin_AndAnAttemptAtTheEcho_ThisSeason()
     {
         await using var db = TestDb.Create();
         var realm = await RealmAsync(db, road: RoadTo(9));
         var old = Waking(realm, 2, 1, fell: true);
-        var first = Waking(realm, 1, 1, fell: true);
-        var second = Waking(realm, 1, 2, fell: false);
-        long half = RoadRules.ShareNeeded / 2;
-        db.AddRange(old, first, second, Attempt(old, 10 * RoadRules.ShareNeeded), Attempt(first, 10 * RoadRules.ShareNeeded, TestIds.Rival), Attempt(first, 0));
+        var echo = Waking(realm, 1, 1, fell: false);
+        db.AddRange(old, echo, Attempt(old, 1000), Attempt(echo, 1000, TestIds.Rival), Fall(realm, 2), Fall(realm, 1, TestIds.Rival), Fall(realm, 1, givenUp: true));
         await db.SaveChangesAsync();
-        Assert.Equal(new[] { RoadRules.Stand }, Beyond(await Steps(db).PathAsync(realm, Player)).Skip(4)); // it fell, but not by them
+        Assert.Equal(RoadRules.Stand, (await Steps(db).PathAsync(realm, Player)).RoadCurrent); // another season's, another player's, one given up
 
-        db.Add(Attempt(second, half));
+        // The old "a part of one waking" is no step any more, and the realm's fight alone is not the player's own win.
+        await RoadRecord.NoteAsync(db, realm, Player, "r-share");
+        db.Add(Attempt(echo, 0));
         await db.SaveChangesAsync();
-        Assert.Equal(RoadRules.Share, (await Steps(db).PathAsync(realm, Player)).RoadCurrent);
+        var stood = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(new[] { RoadRules.Echo }, Beyond(stood).Skip(4));
+        Assert.Equal(RoadRules.Stand, stood.RoadCurrent);
 
-        db.Add(Attempt(first, half)); // half in each of two wakings is not all of it in one, but a hand in the first one's fall
-        await db.SaveChangesAsync();
-        Assert.Equal(new[] { RoadRules.Stand, RoadRules.Fall }, Beyond(await Steps(db).PathAsync(realm, Player)).Skip(4));
-
-        db.Add(Attempt(second, RoadRules.ShareNeeded - half));
+        (await db.LordFalls.SingleAsync(f => f.GivenUp)).GivenUp = false;
         await db.SaveChangesAsync();
         var path = await Steps(db).PathAsync(realm, Player);
         Assert.Null(path.RoadCurrent);
@@ -333,8 +336,8 @@ public class LongRoadTests
         (await db.GameInstances.SingleAsync()).AccessType = GameInstanceAccessType.Public;
         await TravellerAsync(db, realm, 1, 1, 2, 3, 4, 5, 6);
         var waking = Waking(realm, 1, 1, fell: true);
-        db.AddRange(waking, Attempt(waking, RoadRules.ShareNeeded),
-            new RiftbornShare { WakingId = waking.Id, UserId = Player, Amount = RoadRules.ShareNeeded, Attempts = 1 });
+        db.AddRange(waking, Attempt(waking, 1000), Fall(realm, 1),
+            new RiftbornShare { WakingId = waking.Id, UserId = Player, Amount = 1000, Attempts = 1 });
         await db.SaveChangesAsync();
         Assert.Equal(RoadRules.StepsIn(false).Where(s => s.Chapter > 8).Select(s => s.Key), Beyond(await Steps(db).PathAsync(realm, Player)));
 
@@ -370,7 +373,7 @@ public class LongRoadTests
         {
             realm = await RealmAsync(db, road: Skipping(9));
             var waking = Waking(realm, 1, 1, fell: true);
-            db.AddRange(waking, Attempt(waking, RoadRules.ShareNeeded));
+            db.AddRange(waking, Attempt(waking, 1000), Fall(realm, 1));
             await db.AddPlayerSaveAsync(realm, Player, """{"Characters":[{"Id":"a","Level":3}]}""");
             var instance = await db.GameInstances.SingleAsync();
             instance.SeasonLengthDays = 7;
@@ -386,6 +389,7 @@ public class LongRoadTests
         Assert.Equal(10, (await check.SeasonResults.SingleAsync(r => r.UserId == Player)).RoadChapter);
         Assert.Equal(7, await RoadRecord.WalkedAsync(check, Player));
         Assert.Empty(await check.RiftbornAttempts.ToListAsync());
+        Assert.Empty(await check.LordFalls.ToListAsync());
         var mine = Assert.Single((await Scores(check).StandingsAsync(realm)).Standings, e => e.UserId == Player);
         Assert.Equal((0, RoadRules.HeraldTitle), (mine.Chapter, mine.Title));
     }

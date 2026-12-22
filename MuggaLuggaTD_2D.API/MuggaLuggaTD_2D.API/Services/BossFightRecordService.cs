@@ -108,6 +108,7 @@ public class BossFightRecordService
         : DelveRules.IsSiteId(locationId) ? "delve"
         : RiftbornWorldRules.IsRoadPlace(locationId) ? "road"
         : SovereignRules.IsSite(locationId) ? "sovereign"
+        : SovereignRules.IsFirstSite(locationId) ? "sovereign-first"
         : OtherWorldRules.IsOtherWorld(locationId) ? null
         : HordeRules.IsPackSiteId(locationId) || TroubleRoad.IsSiteId(locationId) || UprisingRules.IsSiteId(locationId) || FactionSiegeRules.IsSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
         : "site";

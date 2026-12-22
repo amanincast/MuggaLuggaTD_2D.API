@@ -119,7 +119,7 @@ public partial class RiftbornWorldService
 
     /// <summary>
     /// What the Chronicles keep of a season beyond the gate, by player: the regions of their road ever freed (null: never stepped
-    /// through) and the Sovereign's falls they had a part in (null: it never woke). Read before <see cref="ResetRealm"/>.
+    /// through) and the falls of the Sovereign's Echo they had a part in (null: it never woke). Read before <see cref="ResetRealm"/>.
     /// </summary>
     internal static async Task<Func<string, (int? Road, int? Falls)>> ChronicleAsync(ApplicationDbContext context, Guid gameInstanceId, int season)
     {
@@ -143,7 +143,9 @@ public partial class RiftbornWorldService
     /// <summary>A season's close: every trial starts again. The caller saves.</summary>
     public static void ResetRealm(ApplicationDbContext context, Guid gameInstanceId)
     {
-        // The Sovereign's wakings, with their shares and attempts (next-direction #22)...
+        // Who felled the Sovereign, and whatever other world's lord (worlds-story §4.4)...
+        context.LordFalls.RemoveRange(context.LordFalls.Where(f => f.GameInstanceId == gameInstanceId));
+        // ...its Echo's wakings, with their shares and attempts (next-direction #22)...
         context.RiftbornAttempts.RemoveRange(context.RiftbornAttempts.Where(a => a.GameInstanceId == gameInstanceId));
         context.RiftbornShares.RemoveRange(context.RiftbornShares.Where(s => s.Waking.GameInstanceId == gameInstanceId));
         context.RiftbornWakings.RemoveRange(context.RiftbornWakings.Where(w => w.GameInstanceId == gameInstanceId));

@@ -7,7 +7,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// An attempt at the Sovereign Beyond (design riftborn-world §9.2, Unity repo; next-direction #22), begun as any fight is: a run,
+/// An attempt at the Sovereign's Echo (design riftborn-world §9.2, Unity repo; next-direction #22), begun as any fight is: a run,
 /// and a rift encounter to the client. It drops nothing and is never claimed; the pool, the attempts and what they pay are
 /// <see cref="SovereignService"/>'s. Under the realm's lock, in the season.
 /// </summary>
@@ -30,7 +30,7 @@ public partial class WorldPveService
         if (!ContractMatches(request.SharedContractVersion, out var mismatch))
             return (mismatch, Guid.Empty, null);
         if (request.Empower != 0)
-            return (new PveOutcome(PveError.NotPveTarget, "The Sovereign can't be empowered: it is as strong as it is."), Guid.Empty, null);
+            return (new PveOutcome(PveError.NotPveTarget, "The Echo can't be empowered: it is as strong as it is."), Guid.Empty, null);
         if (_sovereign == null)
             return (new PveOutcome(PveError.LocationNotFound, "There is no such place."), Guid.Empty, null);
 
@@ -71,7 +71,7 @@ public partial class WorldPveService
         await _sovereign.SpendAsync(waking, run);
         await _context.SaveChangesAsync();
 
-        _logger.LogInformation("Attempt at the Sovereign opened by {User} with {Company} (run {RunId}, waking {Number}, left {Left} of {Pool}).",
+        _logger.LogInformation("Attempt at the Echo opened by {User} with {Company} (run {RunId}, waking {Number}, left {Left} of {Pool}).",
             userId, company.Name, run.Id, waking.Number, waking.Left, waking.Pool);
         return (new PveOutcome(PveError.None), run.Id, encounter);
     }

@@ -70,11 +70,14 @@ public enum WarLogKind
     /// <summary>The realm's first Great Rift of the season was sealed, which opens the Riftborn's gate. The actor sealed it.</summary>
     RiftbornGateOpened,
 
-    /// <summary>The Sovereign Beyond woke. Actor: who finished their road, for the first waking of a season. Detail: its number.</summary>
+    /// <summary>The Sovereign's Echo woke. Actor: who felled the Sovereign itself, for the first waking of a season. Detail: its number.</summary>
     SovereignWoke,
 
-    /// <summary>The Sovereign Beyond fell. Actor: whose blow it was. Detail: its number.</summary>
-    SovereignFell
+    /// <summary>The Sovereign's Echo fell. Actor: whose blow it was. Detail: its number.</summary>
+    SovereignFell,
+
+    /// <summary>The actor felled the Sovereign Beyond itself (worlds-story §4.4). Detail: "first" for the realm's first this season, else empty.</summary>
+    SovereignFelled
 }
 
 /// <summary>

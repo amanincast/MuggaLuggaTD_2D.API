@@ -523,8 +523,6 @@ public partial class WorldPveService
         await _context.SaveChangesAsync();
         // The first freeing moves the player's banner on the star (#20), the last region's too; a refill freed again does not.
         if (firstFreed) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
-        // The first road finished wakes the Sovereign (§9.1). Its own look would too, but the realm should hear of it now.
-        if (firstFreed && data.Region == RiftbornWorldRules.RegionsPerRoad && _sovereign != null) await _sovereign.SettleAsync(gameInstanceId);
 
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
         var prizes = RoadPrizes(data.Region, tier, data.Step, lordFell, firstFreed, await RealmRarities.OddsAsync(_context, gameInstanceId));
