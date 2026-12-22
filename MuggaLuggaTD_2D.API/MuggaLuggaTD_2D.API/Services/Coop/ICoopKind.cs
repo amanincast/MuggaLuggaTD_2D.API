@@ -1,0 +1,106 @@
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+
+namespace MuggaLuggaTD_2D.API.Services.Coop;
+
+/// <summary>What a kind needs to answer: the database, the PvE service whose solo rules it reuses, and the realm.</summary>
+public sealed record CoopCtx(ApplicationDbContext Db, WorldPveService Pve, MaterialWalletService Wallet, Guid Realm, bool Pays);
+
+/// <summary>Which fight a room is for (design coop-fights §3). <c>Depth</c> is the delve's leg; <c>Empower</c> a rift's (the host pays).</summary>
+public sealed record CoopTerms(string Kind, string Target, int Depth, int Empower);
+
+/// <summary>One player sat down for these terms: why not, or the company and the two heroes that go in.</summary>
+public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List<string>? Fighters = null, int Deepest = 0, object? State = null)
+{
+    public static CoopSeatCheck No(string why) => new(why);
+}
+
+/// <summary>The host's encounter, which both players are sent: the fields <c>pve/begin</c> would have sent alone.</summary>
+public sealed record CoopEncounter(DelveEncounterDto? Delve = null, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null);
+
+/// <summary>Which realm lock a kind's begin takes, as its solo begin does (<c>PveController.Begin</c>), outside the players' own.</summary>
+public enum CoopRealmLock { None, Run, Queue }
+
+/// <summary>Why a fight of two cannot open. Thrown, not returned: only a throw undoes the transaction it happens in.</summary>
+public sealed class CoopRefused(string message) : Exception(message);
+
+/// <summary>
+/// One kind of fight two can share (design coop-fights §3). Each keeps its solo rules for who may go, what is charged, how a run
+/// opens, what a loss costs and what a guest keeps; <see cref="CoopService"/> holds the room, the READYs and the endings. A kind
+/// calls its solo begin's own checks, never a copy of them. One kind per file.
+/// </summary>
+public interface ICoopKind
+{
+    /// <summary>The kind's name (<see cref="CoopRules.Kinds"/>).</summary>
+    string Kind { get; }
+
+    /// <summary>Whether a run at this site id is one of this kind's.</summary>
+    bool IsSite(string siteId);
+
+    /// <summary>The realm lock its begin takes, outside both players' begin locks.</summary>
+    CoopRealmLock RealmLock { get; }
+
+    /// <summary>
+    /// True when the guest's claim is the solo claim itself, because everything it does is the guest's own (the delve: their
+    /// checkpoint). Otherwise the guest is paid by <see cref="ClaimGuestAsync"/> and the claim returns before any world change.
+    /// </summary>
+    bool GuestClaimsAsAlone { get; }
+
+    /// <summary>The terms as they arrive, read into this kind's (the delve's target is its leg's site id); why not, or null.</summary>
+    string? WhyNotTerms(CoopTerms terms);
+
+    /// <summary>The name a player sees for the fight.</summary>
+    Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms);
+
+    /// <summary>Whether a friend could come along at all, before any heroes are chosen (the list, the invite); why not, or null.</summary>
+    Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name);
+
+    /// <summary>One player with this company and these two heroes, checked as the solo begin checks them, the cost aside.</summary>
+    Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId, IReadOnlyCollection<string> heroIds);
+
+    /// <summary>What a player pays to go in, which READY agrees to: (Glimmer each, crystals the host's).</summary>
+    (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host);
+
+    /// <summary>Whether the player holds what they would pay; why not, or null.</summary>
+    Task<string?> WhyShortAsync(CoopCtx c, CoopTerms terms, string userId, bool host);
+
+    /// <summary>The fight both are sent: the host's, built from the host's state where the kind has any.</summary>
+    Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId);
+
+    /// <summary>Charges the player and opens their run, inside the begin's one transaction. Throws <see cref="CoopRefused"/>.</summary>
+    Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight);
+
+    /// <summary>What a win would pay this player alone (the room halves it: <see cref="CoopRules.Share"/>).</summary>
+    Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId);
+
+    /// <summary>A run stored as won, before its claim (a rift's lockout, for both).</summary>
+    Task OnWonAsync(CoopCtx c, PveRun run);
+
+    /// <summary>The host's run ended lost, quit or dropped: what a loss costs alone (a road's step).</summary>
+    Task OnLostAsync(CoopCtx c, PveRun hostRun, CoopOutcome how);
+
+    /// <summary>Gives back what this kind charged the run, once; the Glimmer returned, for the player to be told.</summary>
+    Task<int> RefundAsync(CoopCtx c, PveRun run);
+
+    /// <summary>
+    /// A guest's won run: their own share of the pay and nothing of the host's world (see <see cref="GuestClaimsAsAlone"/>). The run
+    /// is already taken (claimed) when this is called, and the claim returns straight after it, before the controller's quest,
+    /// season and world branches: everything the guest is owed is granted here.
+    /// </summary>
+    Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGuestAsync(CoopCtx c, PveRun run, PveClaimRequest request);
+}
+
+/// <summary>Every kind two can share. A kind not listed yet is refused at the invite.</summary>
+public static class CoopKinds
+{
+    public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[] { new DelveKind() };
+
+    /// <summary>The kind by name: none named is the delve, as before kinds (an older client).</summary>
+    public static ICoopKind? Find(string? kind) => All.FirstOrDefault(k => k.Kind == (string.IsNullOrEmpty(kind) ? CoopRules.Kinds.Delve : kind));
+
+    /// <summary>The kind whose run is at this site.</summary>
+    public static ICoopKind? ForSite(string? siteId) => siteId == null ? null : All.FirstOrDefault(k => k.IsSite(siteId));
+}

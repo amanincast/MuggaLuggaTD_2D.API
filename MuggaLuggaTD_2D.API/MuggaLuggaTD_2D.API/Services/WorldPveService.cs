@@ -256,9 +256,10 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The player gave the run up. It is closed, so it can never be claimed, and everyone who went in
-    /// is Bloodied (BloodiedRules; Mike, 2026-10-04). Giving up an ambush or a siege assault is reported
-    /// as a lost claim of its own, which Bloodies them there.
+    /// The player gave the run up. It is closed, so it can never be claimed, and costs only what the run would have paid:
+    /// nobody is Bloodied (Mike, 2026-12-21; it Bloodied everyone from 2026-10-04, which made a fall, never reported, the
+    /// cheaper way out once a lost run stopped taking prisoners). Giving up an ambush or a siege assault is reported as a
+    /// lost claim of its own, which keeps its own cost there.
     /// </summary>
     public async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> AbandonAsync(
         Guid gameInstanceId, string userId, PveAbandonRequest request)
@@ -294,19 +295,8 @@ public partial class WorldPveService
 
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
+        run.GivenUpAt = now;   // its plan still passes to the next try (ReplaceOpenRunsCarryingAsync)
 
-        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game.
-        // Nor does the Warlord of the Marches, the one gate nobody can go round (long-road §5.2), nor a fight at the
-        // Riftborn's gate: losing costs only the try (riftborn-world §4.3).
-        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId) || MarchesRules.IsSiteId(run.LocationId)
-            || RiftbornWorldRules.IsGateSite(run.LocationId))
-        {
-            await _context.SaveChangesAsync();
-            return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
-        }
-
-        var fighters = MarchingArmy.ReadIds(run.FighterIdsJson);
-        await AutoFightService.BloodyAsync(_context, gameInstanceId, userId, fighters, now);
         await _context.SaveChangesAsync();
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
         if (UprisingRules.RegionIdOf(run.LocationId) is { } besieged && _hordes != null && _tending != null)
@@ -314,10 +304,7 @@ public partial class WorldPveService
         if (FactionSiegeRules.IsSiteId(run.LocationId) && _factions != null && _tending != null)
             await _factions.LostAtTheWallsAsync(gameInstanceId, run.Id, _tending.Clock(), request.RanOut);
 
-        var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
-        return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied
-            .Where(b => fighters.Contains(b.Key))
-            .Select(b => new BloodiedDto(b.Key, b.Value)).ToList()));
+        return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
     }
 
     /// <summary>
@@ -381,6 +368,24 @@ public partial class WorldPveService
 
         if (elapsed > RunExpiry)
             return (new PveOutcome(PveError.RunNotFound, "That run has expired."), null, null);
+
+        // A fight of two is paid only once its end is stored as won (design co-op §4): the host reports it, not the claimer. A guest
+        // whose kind keeps the world the host's is paid their share there and nothing else (design coop-fights §3); the response is
+        // marked, so the controller returns it before any world change.
+        if (run.CoopFightId != null)
+        {
+            if (run.CoopOutcome != CoopOutcome.Won)
+                return (new PveOutcome(PveError.CoopFight, "That fight was not won."), null, null);
+            // A fight of two of no kind this server knows is never claimed as a solo one: it could take the host's world.
+            if (Coop.CoopKinds.ForSite(run.LocationId) is not { } kind)
+                return (new PveOutcome(PveError.CoopFight, "That fight can't be claimed here."), null, null);
+            if (run.CoopGuest != false && !kind.GuestClaimsAsAlone)
+            {
+                await TakeRunAsync(run, DateTime.UtcNow);   // taken before the kind pays, so a claim asked again finds it claimed
+                var (guestOutcome, guestResponse) = await kind.ClaimGuestAsync(new Coop.CoopCtx(_context, this, _wallet, gameInstanceId, true), run, request);
+                return (guestOutcome, guestResponse == null ? null : guestResponse with { CoopHelper = true }, null);
+            }
+        }
 
         if (RiftRules.IsSiteId(run.LocationId))
         {

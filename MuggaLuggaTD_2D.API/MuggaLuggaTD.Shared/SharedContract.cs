@@ -554,8 +554,12 @@ namespace MuggaLuggaTD.Shared
         //   BUILD to the step's pieces and holds raises and the Keep. WorksRules.Cap is Keep + 4. New players' gifts go by trade
         //   (FirstStepsRules.FreeWorkKey/FreeWorkerKey: the first work of each trade free, with a Skilled worker); a player with an old
         //   gift mark keeps the old two (IsLegacy). Beds: HiringRules.StartingBeds 5 plus BedsPerRegion 5 a region (was 2 a region).
+        // 2.69.0 - A won siege's prisoners walk home after 30 minutes, not 2 hours (CaptivityRules.PrisonerReturnHours). (A lost run
+        //   takes nobody any more; that is the client's.) Claimed as 2.66.0, renumbered on top of main.
+        // 2.70.0 - Co-op beyond the delve (coop-fights #2): CoopRules.Protocol 5, CoopRules.Kinds; a fight of two pays each player
+        //   half (CoopRules.Share, GoldFor: gold and loot too now, not only experience), the delve included (Mike, 2026-12-21).
         // 2.71.0 - A piece takes ForgeRules.MostReforges (2) reforges in its life: IItemData.Reforges counts those used, CantReforge refuses past it.
-        //   Pieces from before start at 0. Nothing gives one back. (2.69.0 and 2.70.0 are claimed by other branches.)
+        //   Pieces from before start at 0. Nothing gives one back.
         public const string Version = "2.71.0";
     }
 }

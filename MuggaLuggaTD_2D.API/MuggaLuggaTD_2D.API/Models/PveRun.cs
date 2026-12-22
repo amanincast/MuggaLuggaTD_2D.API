@@ -119,6 +119,20 @@ public class PveRun
 
     public DateTime? CoopEndedAt { get; set; }
 
+    /// <summary>
+    /// Whose run of a fight of two this is (coop-fights #2): true the guest's, false the host's. The room is in memory and a won run
+    /// waits hours for its claim, so it is stored. Null on a solo run, and on a co-op run opened before the column, which is read
+    /// as a guest's: those are all delve legs, whose claim is the same either way.
+    /// </summary>
+    public bool? CoopGuest { get; set; }
+
+    /// <summary>
+    /// When the player gave this run up (abandon, or a fight lost). Giving up costs nothing since no-capture (Mike, 2026-12-21), so
+    /// a run given up still hands its drop plan to the next try at the site (<see cref="Services.WorldPveService"/>'s
+    /// ReplaceOpenRunsCarryingAsync): starting over must not reroll it. Null for a run won, or still open.
+    /// </summary>
+    public DateTime? GivenUpAt { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }

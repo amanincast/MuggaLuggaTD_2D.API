@@ -458,7 +458,7 @@ public class UprisingTests : IDisposable
         _now = _now.AddMinutes(5);
         var (gave, lost) = await GiveUpAsync(run);
         Assert.True(gave.Succeeded, gave.Message);
-        Assert.NotEmpty(lost!.Bloodied);
+        Assert.Empty(lost!.Bloodied);   // giving up Bloodies nobody (Mike, 2026-12-21)
         Assert.True(HordeRules.IsOverrun(await RegionAsync()));
         Assert.Equal(3, (await PiecesAsync()).Count(p => p.IsBroken));
         Assert.Single(await LettersAsync(LetterKind.RegionFell));
@@ -548,7 +548,7 @@ public class UprisingTests : IDisposable
         Assert.Contains(await PiecesAsync(), p => p.IsBroken);
         Assert.Single(await LettersAsync(LetterKind.RegionFell));
         Assert.NotNull((await _db.PveRuns.AsNoTracking().SingleAsync()).ClaimedAt);
-        Assert.NotEmpty(await AutoFightService.BloodiedAsync(_db, _realm, Player, _now));
+        Assert.Empty(await AutoFightService.BloodiedAsync(_db, _realm, Player, _now));   // leaving Bloodies nobody (Mike, 2026-12-21)
         // Nothing said after that changes it.
         Assert.False((await GiveUpAsync(run)).Outcome.Succeeded);
     }

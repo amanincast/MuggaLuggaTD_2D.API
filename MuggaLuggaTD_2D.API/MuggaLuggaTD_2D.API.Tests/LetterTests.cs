@@ -239,7 +239,7 @@ public class LetterTests : IDisposable
     {
         await RealmAsync();
         await WarLog.RecordAsync(_realm, WarLogKind.SiegeWon, TestIds.Rival, TestIds.Player, "r1", "1 champion taken prisoner");
-        _clock.Advance(TimeSpan.FromHours(1));
+        _clock.Advance(TimeSpan.FromHours(CaptivityRules.PrisonerReturnHours / 2));   // while they are still held
         await WarLog.RecordAsync(_realm, WarLogKind.RansomPaid, TestIds.Player, TestIds.Rival, "r1", "1:500");
 
         _clock.Advance(TimeSpan.FromHours(CaptivityRules.PrisonerReturnHours));

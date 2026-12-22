@@ -338,7 +338,7 @@ public class FactionSiegeWallsTests : IDisposable
         _db.ChangeTracker.Clear();
         Assert.Equal(SiegeState.Won, (await SiegeAsync()).State);
         Assert.NotNull((await _db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == run)).ClaimedAt);
-        Assert.NotEmpty(await _db.BloodiedCharacters.AsNoTracking().ToListAsync());
+        Assert.Empty(await _db.BloodiedCharacters.AsNoTracking().ToListAsync());   // leaving Bloodies nobody (Mike, 2026-12-21)
     }
 
     [Theory]
