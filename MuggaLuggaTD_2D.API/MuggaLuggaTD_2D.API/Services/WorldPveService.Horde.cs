@@ -34,48 +34,89 @@ public partial class WorldPveService
         if (world == null)
             return (new PveOutcome(PveError.WorldNotFound, "World view data not found."), Guid.Empty, null);
 
-        string? target = HordeRules.TargetOf(request.SiteId);
-        var resolved = WorldRegionBlob.ResolveSite(world, target);
-        if (resolved == null)
-            return (new PveOutcome(PveError.LocationNotFound, "Site not found in this world."), Guid.Empty, null);
-
-        var layout = RegionGenerator.Generate(resolved.Region);
-        string? why = HordeRules.WhyNotFree(resolved.Region, layout, target!, userId);
-        if (why != null)
-            return (new PveOutcome(PveError.NotPveTarget, why), Guid.Empty, null);
-
-        if (request.PartyId == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), Guid.Empty, null);
-        var company = await PartyService.CompanyAtAsync(_context, gameInstanceId, userId, request.PartyId.Value, target!);
-        if (company == null)
-            return (new PveOutcome(PveError.NoCompanyThere, "That company is not standing there. Send it, and fight when it arrives."), Guid.Empty, null);
-
-        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
-            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
-        var unavailable = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
-        if (unavailable != null)
-            return (new PveOutcome(PveError.FightersUnavailable, unavailable), Guid.Empty, null);
+        var (outcome, leg) = await CheckHordeAsync(world, gameInstanceId, userId, request.SiteId, request.PartyId);
+        if (leg == null) return (outcome, Guid.Empty, null);
 
         // The open attempt is replaced; its plan is not carried: giving a horde fight up is free, so it would stop nothing.
         await ReplaceOpenRunsAsync(gameInstanceId, userId, request.SiteId, DateTime.UtcNow);
 
+        var (run, encounter) = await OpenHordeAsync(realm, world, gameInstanceId, userId, request.SiteId, leg.Fighters, leg.Company);
+        return (new PveOutcome(PveError.None), run.Id, encounter);
+    }
+
+    /// <summary>What a horde fight is fought with: the site, its region's layout, the company there and who goes in.</summary>
+    internal sealed record HordeLeg(SiteResolution Resolved, RegionLayout Layout, PlayerParty Company, List<string> Fighters);
+
+    /// <summary>
+    /// Whether the player may free <paramref name="siteId"/> (<c>horde:{site}</c>) with this company, or with <paramref name="heroes"/> of it
+    /// (co-op: only those two go in): the site held, the company standing at it, its heroes free to fight.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, HordeLeg? Leg)> CheckHordeAsync(JsonNode world, Guid gameInstanceId, string userId, string siteId,
+        Guid? partyId, IReadOnlyCollection<string>? heroes = null)
+    {
+        string? target = HordeRules.TargetOf(siteId);
+        var resolved = WorldRegionBlob.ResolveSite(world, target);
+        if (resolved == null)
+            return (new PveOutcome(PveError.LocationNotFound, "Site not found in this world."), null);
+
+        var layout = RegionGenerator.Generate(resolved.Region);
+        string? why = HordeRules.WhyNotFree(resolved.Region, layout, target!, userId);
+        if (why != null)
+            return (new PveOutcome(PveError.NotPveTarget, why), null);
+
+        if (partyId == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "Send a company there first."), null);
+        var company = await PartyService.CompanyAtAsync(_context, gameInstanceId, userId, partyId.Value, target!);
+        if (company == null)
+            return (new PveOutcome(PveError.NoCompanyThere, "That company is not standing there. Send it, and fight when it arrives."), null);
+
+        var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
+            .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (heroes != null)
+        {
+            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            fighters = heroes.ToList();
+        }
+        var unavailable = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
+        if (unavailable != null)
+            return (new PveOutcome(PveError.FightersUnavailable, unavailable), null);
+        return (new PveOutcome(PveError.None), new HordeLeg(resolved, layout, company, fighters));
+    }
+
+    /// <summary>
+    /// The horde fight's run, after <see cref="CheckHordeAsync"/>. A lair counts the try on the map (the holder's, or their stake on wild
+    /// land), so the caller holds the realm. A fight of two (<paramref name="coopFight"/>): both runs at the host's <paramref name="level"/>
+    /// (their ease), only the host's try counted, and each run's plan kept at its share.
+    /// </summary>
+    internal async Task<(PveRun Run, HordeEncounterDto Encounter)> OpenHordeAsync(RealmLock realm, JsonNode world, Guid gameInstanceId,
+        string userId, string siteId, List<string> fighters, PlayerParty? company, int? level = null, Guid? coopFight = null, bool guest = false)
+    {
+        string? target = HordeRules.TargetOf(siteId);
+        var resolved = WorldRegionBlob.ResolveSite(world, target)!;
+        var layout = RegionGenerator.Generate(resolved.Region);
+
         // It has gone in: what it was sent for is done.
-        PartyService.ClearPurpose(company);
+        if (company != null) PartyService.ClearPurpose(company);
 
         var run = new PveRun
         {
             GameInstanceId = gameInstanceId,
             UserId = userId,
-            LocationId = request.SiteId,
+            LocationId = siteId,
             LocationType = (int)HordeRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
-            StartedAt = DateTime.UtcNow
+            StartedAt = DateTime.UtcNow,
+            FightLevel = coopFight == null ? null : level,
+            CoopFightId = coopFight,
+            CoopGuest = coopFight == null ? null : guest,
         };
         _context.PveRuns.Add(run);
 
         // The lair counts its tries: every one before the win was lost or given up, and from the third loss the
-        // warlord eases (HordeRules.LairEase). Counted here, as a loss is never reported, only a win claimed.
-        if (HordeRules.IsLair(resolved.Region, layout, target))
+        // warlord eases (HordeRules.LairEase). Counted here, as a loss is never reported, only a win claimed. A helper's is not:
+        // the try is the host's.
+        if (!guest && HordeRules.IsLair(resolved.Region, layout, target))
         {
             WorldRegionBlob.TryLair(resolved.RegionNode, userId);
             await realm.SaveMapAsync(hub: null);
@@ -84,16 +125,28 @@ public partial class WorldPveService
         await _context.SaveChangesAsync();
 
         var encounter = HordeEncounterOf(resolved, layout, userId);
+        if (level is int fought) encounter = encounter with { Level = fought };
         // What it drops, decided now (ClickUp 32), at the level it is fought at.
         PlanDrops(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
+        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         await _context.SaveChangesAsync();
         int tries = HordeRules.IsWild(resolved.Region)
             ? HordeRules.StakeOf(resolved.Region, userId)?.LairTries ?? 0
             : resolved.Region.Horde?.LairTries ?? 0;
-        _logger.LogInformation("Horde run {RunId} opened by {User} at {Site} (level {Level}, lair {Lair}, wild {Wild}, try {Try}, eased {Eased}).",
+        _logger.LogInformation("Horde run {RunId} opened by {User} at {Site} (level {Level}, lair {Lair}, wild {Wild}, try {Try}, eased {Eased}, coop {Coop}).",
             run.Id, userId, target, encounter.Level, encounter.IsLair, HordeRules.IsWild(resolved.Region), tries,
-            HordeRules.LairEase(resolved.Region, userId: userId));
-        return (new PveOutcome(PveError.None), run.Id, encounter);
+            HordeRules.LairEase(resolved.Region, userId: userId), coopFight == null ? "-" : guest ? "guest" : "host");
+        return (run, encounter);
+    }
+
+    /// <summary>The fight at a horde site as <paramref name="userId"/> would meet it next (their ease): a fight of two's, read before the try.</summary>
+    internal static HordeEncounterDto NextHordeEncounterOf(SiteResolution resolved, string userId)
+    {
+        var layout = RegionGenerator.Generate(resolved.Region);
+        return HordeEncounterOf(resolved, layout, userId) with
+        {
+            Level = HordeRules.LevelAt(resolved.Region, layout, resolved.Site.SiteId, nextFight: true, userId: userId),
+        };
     }
 
     private static HordeEncounterDto HordeEncounterOf(SiteResolution resolved, RegionLayout layout, string userId) => new(
@@ -152,6 +205,7 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
             encounter.Level, encounter.Tier, HordeRules.SiteType);
         rewards.Items = dropped;
+        HalveForTwo(run, rewards);
 
         // Land a horde took back (phase 3, row P3-7, Mike: "the fights pay and any drops by the mobs"): no chest, no
         // reclaim gold, no worker. Defence is upkeep, not a windfall.
@@ -222,6 +276,7 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
             encounter.Level, encounter.Tier, HordeRules.SiteType);
         rewards.Items = dropped;
+        HalveForTwo(run, rewards);
 
         // The chest is the warlord's full strength (row P2-7), whatever it eased to for whoever killed it.
         int chestLevel = Math.Max(1, resolved.Region.Horde!.BaseLevel) + HordeRules.LairLevelsAbove;
