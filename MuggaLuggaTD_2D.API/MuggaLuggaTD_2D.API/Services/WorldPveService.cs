@@ -655,12 +655,7 @@ public partial class WorldPveService
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
         // The same factors the fight was shown at its start (PayOfAsync).
         ApplySiteFactors(rewards, rats, realmBoon);
-        // The host of a fight of two: as alone, at a pair's share (the plan was halved as the run opened).
-        if (run.CoopFightId != null)
-        {
-            rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-            rewards.Gold = CoopRules.GoldFor(rewards.Gold);
-        }
+        HalveForTwo(run, rewards);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pve-claim run={run.Id}");
 
