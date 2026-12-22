@@ -47,9 +47,10 @@ public partial class WorldPveService
     ///
     /// <para>Starting a fight again keeps what it was going to drop (epic review, 2026-12-10). The begin response shows
     /// the plan, so a plan rolled anew on every begin let a player start over and over, free, until it showed the drop
-    /// they wanted, a rift's boosted piece above all. Winning (the claim) or giving up (abandon, which Bloodies) ends a
-    /// plan; the next attempt rolls its own. Horde fights and warbands replace their open run here too but roll afresh,
-    /// since giving them up is free and carrying would stop nothing.</para>
+    /// they wanted, a rift's boosted piece above all. Only winning (the claim) ends a plan; the next attempt rolls its own.
+    /// Giving up does not (Gate B, 2026-12-21): since no-capture it costs nothing, so a plan ended by abandon would be a free
+    /// reroll. A run given up (<see cref="PveRun.GivenUpAt"/>) after the last win there hands its plan on, while it lasts.
+    /// Horde fights and warbands replace their open run here too but ignore what is carried.</para>
     /// </summary>
     private async Task<List<RunDrop>?> ReplaceOpenRunsAsync(Guid gameInstanceId, string userId, string siteId, DateTime now) =>
         (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, now)).Plan;
@@ -61,17 +62,22 @@ public partial class WorldPveService
     private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
         string siteId, DateTime now, DateTime? startedFrom = null)
     {
-        var open = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null)
-            .ToListAsync();
-        if (open.Count == 0) return (null, null);
-        _context.PveRuns.RemoveRange(open);
-        var carried = open
-            .Where(r => now - r.StartedAt <= RunExpiry && (startedFrom == null || r.StartedAt >= startedFrom))
+        var since = now - RunExpiry;
+        var recent = await _context.PveRuns
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId
+                        && (r.ClaimedAt == null || r.StartedAt >= since))
             .OrderByDescending(r => r.StartedAt)
-            .Select(r => (Plan: DropsOf(r), r.FightLevel))
-            .FirstOrDefault(c => c.Plan != null);
-        return (carried.Plan, carried.FightLevel);
+            .ToListAsync();
+        var open = recent.Where(r => r.ClaimedAt == null).ToList();
+        _context.PveRuns.RemoveRange(open);
+        // The latest plan since the last win here: an open try's, or one given up. Given-up rows stay (counts of tries read them).
+        foreach (var r in recent)
+        {
+            if (r.ClaimedAt != null && r.GivenUpAt == null) break;   // won: that plan is spent
+            if (now - r.StartedAt > RunExpiry || (startedFrom != null && r.StartedAt < startedFrom)) continue;
+            if (DropsOf(r) is { } plan) return (plan, r.FightLevel);
+        }
+        return (null, null);
     }
 
     /// <summary>

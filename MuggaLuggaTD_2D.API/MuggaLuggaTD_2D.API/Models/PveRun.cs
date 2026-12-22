@@ -119,6 +119,13 @@ public class PveRun
 
     public DateTime? CoopEndedAt { get; set; }
 
+    /// <summary>
+    /// When the player gave this run up (abandon, or a fight lost). Giving up costs nothing since no-capture (Mike, 2026-12-21), so
+    /// a run given up still hands its drop plan to the next try at the site (<see cref="Services.WorldPveService"/>'s
+    /// ReplaceOpenRunsCarryingAsync): starting over must not reroll it. Null for a run won, or still open.
+    /// </summary>
+    public DateTime? GivenUpAt { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }
