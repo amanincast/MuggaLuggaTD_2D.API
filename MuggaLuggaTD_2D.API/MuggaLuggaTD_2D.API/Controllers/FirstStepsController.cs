@@ -53,6 +53,19 @@ public class FirstStepsController : ControllerBase
         return Ok(await ProgressOf(gameInstanceId, userId));
     }
 
+    /// <summary>The player has seen a world's crossing (worlds-story §7.1), so it isn't played for them again this season.</summary>
+    [HttpPost("seen")]
+    public async Task<ActionResult<FirstStepsResponse>> Seen(Guid gameInstanceId, [FromBody] FirstStepsSeenRequest request)
+    {
+        var userId = UserId();
+        if (userId == null) return Unauthorized();
+        if (!await HasAccess(gameInstanceId, userId)) return Forbid();
+        if (!OtherWorldRules.TryParseKey(request.World, out var world)) return BadRequest(new { error = "There is no such world." });
+
+        await _steps.SawAsync(gameInstanceId, userId, world);
+        return Ok(await ProgressOf(gameInstanceId, userId));
+    }
+
     [HttpPost("open-chest")]
     public async Task<ActionResult<FirstStepsChestResponse>> OpenChest(Guid gameInstanceId)
     {
@@ -125,7 +138,7 @@ public class FirstStepsController : ControllerBase
     {
         var path = await _steps.PathAsync(gameInstanceId, userId);
         return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran, path.GiftTaken,
-            path.Road, path.RoadCurrent, path.RoadLand, path.ChaptersBefore, path.KeepsAll, path.Marches, path.Bases, path.Marks);
+            path.Road, path.RoadCurrent, path.RoadLand, path.ChaptersBefore, path.KeepsAll, path.Marches, path.Bases, path.Marks, path.Seen);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);
