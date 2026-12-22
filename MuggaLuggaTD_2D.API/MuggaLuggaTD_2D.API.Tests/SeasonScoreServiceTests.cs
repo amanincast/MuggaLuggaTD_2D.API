@@ -217,10 +217,15 @@ public class SeasonScoreServiceTests : IDisposable
         var instance = await SeedAsync(TestWorld.OwnedBy(TestIds.Player, "r1"));
         await Service.SettleAllAsync(instance.Id, at: SeasonStart);
         await ExpireSeasonAsync(instance.Id);
+        // Its season was running when the worlds' rarities came (worlds-story §6.2): it changes over with the next, not before.
+        (await _db.GameInstances.FirstAsync(g => g.Id == instance.Id)).WorldRaritiesFromSeason = 0;
+        await _db.SaveChangesAsync();
+        Assert.Equal(RarityOdds.BeforeWorlds, await RealmRarities.OddsAsync(_db, instance.Id));
 
         bool closed = await Service.EnsureSeasonCurrentAsync(instance.Id);
 
         Assert.True(closed);
+        Assert.Equal(RarityOdds.Worlds, await RealmRarities.OddsAsync(_db, instance.Id));
 
         var results = await _db.SeasonResults.Where(r => r.GameInstanceId == instance.Id).ToListAsync();
         Assert.NotEmpty(results);

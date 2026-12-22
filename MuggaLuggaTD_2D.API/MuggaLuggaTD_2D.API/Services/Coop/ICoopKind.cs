@@ -19,10 +19,11 @@ public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List
 
 /// <summary>
 /// The host's encounter, which both players are sent: the fields <c>pve/begin</c> would have sent alone. <c>SiteLevel</c> is the level a
-/// site of the world is fought at for the host (its own, or a hunt's), which both runs take; it stays on the server.
+/// site of the world is fought at for the host (its own, or a hunt's), which both runs take; it stays on the server,
+/// as does <c>HostUserId</c>, whose road a road fight is at (six roads are shared by more players than six).
 /// </summary>
 public sealed record CoopEncounter(DelveEncounterDto? Delve = null, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
-    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null);
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null, string? HostUserId = null);
 
 /// <summary>Which realm lock a kind's begin takes, as its solo begin does (<c>PveController.Begin</c>), outside the players' own.</summary>
 public enum CoopRealmLock { None, Run, Queue }

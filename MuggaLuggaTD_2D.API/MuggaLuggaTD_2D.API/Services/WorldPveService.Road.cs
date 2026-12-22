@@ -159,11 +159,11 @@ public partial class WorldPveService
         var plans = RoadPlansOf(here);
         if (!plans.TryGetValue(place, out var plan) || plan == null)
         {
-            plan = PlanRoadDrops(run, fight, place);
+            plan = await PlanRoadDropsAsync(run, fight, place);
             plans[place] = plan;
             here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
         }
-        StoreDrops(run, plan);
+        StoreDrops(run, TopRarityRules.With(plan, await RoadTopAsync(here, run, fight, place, plan)));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
         if (given) await RiftbornWorldService.TellStarAsync(_context, _hub, gameInstanceId, season);
@@ -234,16 +234,43 @@ public partial class WorldPveService
     }
 
     /// <summary>A road place's drops: as a fight of its kind and level, with the Rift Shards of a Great Rift's Breach, or its Heart at the seat.</summary>
-    private List<RunDrop> PlanRoadDrops(PveRun run, RoadFightOf fight, int place)
+    private async Task<List<RunDrop>> PlanRoadDropsAsync(PveRun run, RoadFightOf fight, int place)
     {
         var encounter = fight.Encounter;
         // Every piece is of the region's lowest gear tier or better (§8).
         int lowest = RiftbornWorldRules.LowestGearTier(fight.Land.Tier, encounter.Step);
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, fight.Type, lowestTier: _ => lowest);
+        var plan = await PlanDropsAsync(run, encounter.Level, encounter.Tier, fight.Type, lowestTier: _ => lowest);
         plan.AddRange(RiftLoot.Roll(RiftKind.Great, encounter.SiteIndex, encounter.Level,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, fight.Type),
-            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared, lowest));
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared, lowest,
+            await RealmRarities.OddsAsync(_context, run.GameInstanceId)));
         return plan;
+    }
+
+    /// <summary>
+    /// The Riftforged piece this fight holds, or null (worlds-story §6.1): one roll a fight, made at the first begin here in this
+    /// refill and written on the region, so a loss, a step down or a new start never rolls it again. A friend who helps
+    /// (<paramref name="guest"/>) has a roll of their own there. The caller saves. None in a season from before the worlds' rarities.
+    /// </summary>
+    private async Task<RunDrop?> RoadTopAsync(RiftbornRegion here, PveRun run, RoadFightOf fight, int place, List<RunDrop> plan, bool guest = false)
+    {
+        if (await RealmRarities.OddsAsync(_context, run.GameInstanceId) != RarityOdds.Worlds) return null;
+        Dictionary<string, RunDrop?> rolled;
+        try { rolled = JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>(here.TopDropsJson ?? "{}", DropJson) ?? new(); }
+        catch (JsonException) { rolled = new(); }
+
+        // The refill is in the key too: a roll of an earlier one never answers for this, whoever settled the region.
+        string key = guest ? $"{here.Refill}:{place}:{run.UserId}" : $"{here.Refill}:{place}";
+        if (rolled.TryGetValue(key, out var settled)) return settled;
+
+        int tier = fight.Land.Tier, step = fight.Encounter.Step;
+        bool hit = Random.Shared.NextDouble() < TopRarityRules.RiftbornChance(tier, step);
+        var top = !hit ? null : TopRarityRules.Roll(plan, Enums.ItemRarityTypes.Riftforged, fight.Encounter.Level,
+            RunRewardCalculator.PlannedEnemies(fight.Encounter.Tier, _content.RunTuning, fight.Type), _content.DroppableItems, Random.Shared,
+            RiftbornWorldRules.LowestGearTier(tier, step));
+        rolled[key] = top;
+        here.TopDropsJson = JsonSerializer.Serialize(rolled, DropJson);
+        return top;
     }
 
     /// <summary>
@@ -344,11 +371,12 @@ public partial class WorldPveService
     /// A road run of a fight of two, after <see cref="CheckRoadAsync"/>, both at the host's fight (<paramref name="hostFight"/>). The
     /// host's is begun on their region's row as alone (made if new, a refill settled), its plan settled there whole at the first begin
     /// in the refill and taken at a pair's share. The helper's keeps the host's road, step and level for its claim's price, and
-    /// nothing of theirs: no row, no road given, no plan kept.
+    /// nothing of theirs: no row, no road given, no plan kept. <paramref name="guestOf"/> is the host they help; null for the host.
     /// </summary>
     internal async Task<PveRun> OpenRoadForTwoAsync(Guid gameInstanceId, string userId, string siteId, RoadFightOf hostFight,
-        List<string> fighters, PlayerParty? company, Guid coopFight, bool guest)
+        List<string> fighters, PlayerParty? company, Guid coopFight, string? guestOf)
     {
+        bool guest = guestOf != null;
         RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place);
         var now = DateTime.UtcNow;
         if (company != null) PartyService.ClearPurpose(company);
@@ -367,17 +395,26 @@ public partial class WorldPveService
             CoopGuest = guest,
         };
 
+        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
+        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
         List<RunDrop> plan;
+        RunDrop? top = null;
         if (guest)
         {
             // Eased 0: the helper's claim prices at the run's own level (FightLevel), which is the host's, easing and all.
             run.RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, 0, encounter.Step, 0).Write();
-            plan = PlanRoadDrops(run, hostFight, place);
+            plan = await PlanRoadDropsAsync(run, hostFight, place);
+            // Their own roll for the world's rarity is kept with the place, on the host's row (another player can be on the same road).
+            var owner = await _context.RiftbornTravellers.FirstOrDefaultAsync(t => t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == guestOf);
+            if (owner != null)
+            {
+                var theirs = await RiftbornWorldService.RegionRowAsync(_context, owner, region, days);
+                RiftbornWorldService.Settle(theirs, days, now);
+                top = await RoadTopAsync(theirs, run, hostFight, place, plan, guest: true);
+            }
         }
         else
         {
-            int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
-            int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
             var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
             var here = await RiftbornWorldService.RegionRowAsync(_context, traveller, region, days);
             RiftbornWorldService.Settle(here, days, now);
@@ -387,13 +424,15 @@ public partial class WorldPveService
             var plans = RoadPlansOf(here);
             if (!plans.TryGetValue(place, out var kept) || kept == null)
             {
-                kept = PlanRoadDrops(run, hostFight, place);
+                kept = await PlanRoadDropsAsync(run, hostFight, place);
                 plans[place] = kept;
                 here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
             }
             plan = kept;
+            top = await RoadTopAsync(here, run, hostFight, place, plan);
         }
-        StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
+        // The world's own piece goes in after the split: a hit is never thinned away.
+        StoreDrops(run, TopRarityRules.With(RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared), top));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -488,7 +527,7 @@ public partial class WorldPveService
         if (firstFreed && data.Region == RiftbornWorldRules.RegionsPerRoad && _sovereign != null) await _sovereign.SettleAsync(gameInstanceId);
 
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
-        var prizes = RoadPrizes(data.Region, tier, data.Step, lordFell, firstFreed);
+        var prizes = RoadPrizes(data.Region, tier, data.Step, lordFell, firstFreed, await RealmRarities.OddsAsync(_context, gameInstanceId));
         if (prizes.Items.Count > 0)
         {
             // In the claim's items, so the client adds them with the rest; the DTO only says which they are.
@@ -515,7 +554,7 @@ public partial class WorldPveService
     /// win over a lord of that tier this season (<see cref="RiftbornWorldRules.FirstLordOfTier"/>), else a quarter of the time.
     /// Rolled at the claim, as the delve's: a claim pays once a refill, so nothing here can be rolled again for free.
     /// </summary>
-    internal RoadPrize RoadPrizes(int region, int tier, int step, bool lordFell, bool firstFreed)
+    internal RoadPrize RoadPrizes(int region, int tier, int step, bool lordFell, bool firstFreed, RarityOdds odds = RarityOdds.Worlds)
     {
         var items = new List<ItemSaveData>();
         if (!lordFell) return new RoadPrize(items, null, null, 0);
@@ -535,7 +574,7 @@ public partial class WorldPveService
         string? influenceId = null;
         if (RiftbornWorldRules.LordLeavesInfluence(region, firstFreed, Random.Shared.NextDouble()))
         {
-            var piece = RiftbornWorldRules.LordPiece(tier, step, templates, Random.Shared);
+            var piece = RiftbornWorldRules.LordPiece(tier, step, templates, Random.Shared, odds);
             if (piece != null)
             {
                 items.Add(piece);

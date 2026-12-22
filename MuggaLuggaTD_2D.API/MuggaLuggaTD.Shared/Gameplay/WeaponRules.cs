@@ -18,21 +18,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         public const float DamagePerTier = 0.15f;
 
-        /// <summary>Common 0.25, green 0.5, blue 0.75, purple 1, legendary 1.3, celestial 1.6, godlike 2.</summary>
-        public static float RarityFactor(ItemRarityTypes rarity)
-        {
-            switch (rarity)
-            {
-                case ItemRarityTypes.Common: return 0.25f;
-                case ItemRarityTypes.Uncommon: return 0.5f;
-                case ItemRarityTypes.Magic: return 0.75f;
-                case ItemRarityTypes.Rare: return 1f;
-                case ItemRarityTypes.Legendary: return 1.3f;
-                case ItemRarityTypes.Celestial: return 1.6f;
-                case ItemRarityTypes.GodLike: return 2f;
-                default: return 1f;
-            }
-        }
+        /// <summary>Common 0.25, green 0.5, blue 0.75, purple 1, legendary 1.3, riftforged 1.6, godlike 2 (<see cref="ItemRarityRules.WeaponFactor"/>).</summary>
+        public static float RarityFactor(ItemRarityTypes rarity) => ItemRarityRules.WeaponFactor(rarity);
 
         public static long Damage(int baseDamage, ItemPowerTier tier, ItemRarityTypes rarity)
         {

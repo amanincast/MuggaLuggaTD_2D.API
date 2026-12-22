@@ -289,6 +289,65 @@ public class RiftbornRoadServiceTests : IDisposable
         Assert.DoesNotContain("\"2\"", row.DropsJson ?? "");   // rolled at step 3: gone
     }
 
+    /// <summary>The one roll a fight (worlds-story §6.1): what it gave is kept through a loss and a step down, and is paid by the win.</summary>
+    [Fact]
+    public async Task TheRiftforgedRoll_OutlivesALossAndAStepDown_AndIsPaidByTheWin()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
+        await BeginAsync(Place(road, 1, 1));
+        Assert.Contains("\"0:1\"", (await RowAsync(1)).TopDropsJson);   // rolled at the first begin, hit or miss
+
+        var top = new RunDrop { Kill = 5, Quantity = 1, Item = new StateManagement.Models.ItemSaveData
+            { Id = "the-hit", ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon, ItemCount = 1, Rarity = ItemRarityTypes.Riftforged, PowerTier = ItemPowerTier.Tier5 } };
+        await SetTopAsync(new() { ["0:1"] = top, ["0:2"] = null });
+        await AgeOpenAsync();
+        await BeginAsync(Place(road, 1, 2));   // place 1 lost: a step down
+        var row = await RowAsync(1);
+        Assert.Equal(2, row.Step);
+        Assert.Contains("the-hit", row.TopDropsJson);
+        Assert.DoesNotContain(await PlannedAsync(), d => d.Item?.Rarity == ItemRarityTypes.Riftforged);   // place 2's was a miss, and stays one
+
+        var won = await WinAsync(Place(road, 1, 1));
+        Assert.Equal("the-hit", Assert.Single(won.Items, i => i.Rarity == ItemRarityTypes.Riftforged).Id);
+    }
+
+    [Fact]
+    public async Task ARefill_RollsForRiftforgedAnew()
+    {
+        await RealmAsync();
+        int road = await RoadAsync();
+        await BeginAsync(Place(road, 1, 1));
+        await SetTopAsync(new() { ["0:1"] = null, ["0:2"] = null });
+        var row = await _db.RiftbornRegions.SingleAsync();
+        row.LordFellAt = DateTime.UtcNow - RiftbornWorldRules.RefillAfter - TimeSpan.FromMinutes(1);
+        Assert.True(RiftbornWorldService.Settle(row, 30, DateTime.UtcNow));
+        Assert.Null(row.TopDropsJson);
+    }
+
+    /// <summary>A realm whose season was running when the worlds' rarities came keeps its odds, and rolls nothing new, until its next.</summary>
+    [Fact]
+    public async Task ASeasonFromBefore_HasNoRiftforgedRoll()
+    {
+        await RealmAsync();
+        (await _db.GameInstances.SingleAsync()).WorldRaritiesFromSeason = 0;
+        await _db.SaveChangesAsync();
+        int road = await RoadAsync();
+        await BeginAsync(Place(road, 1, 1));
+        Assert.Null((await RowAsync(1)).TopDropsJson);
+    }
+
+    private async Task SetTopAsync(Dictionary<string, RunDrop?> rolled)
+    {
+        _db.ChangeTracker.Clear();
+        (await _db.RiftbornRegions.SingleAsync(r => r.Region == 1)).TopDropsJson =
+            System.Text.Json.JsonSerializer.Serialize(rolled, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task<List<RunDrop>> PlannedAsync() => WorldPveService.DropsOf(await _db.PveRuns.AsNoTracking().SingleAsync(r => r.ClaimedAt == null))!;
+
     [Fact]
     public async Task AFightOfAnEarlierRefill_CountsNoLoss()
     {

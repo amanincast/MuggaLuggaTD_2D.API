@@ -127,7 +127,7 @@ public partial class WorldPveService
         var encounter = HordeEncounterOf(resolved, layout, userId);
         if (level is int fought) encounter = encounter with { Level = fought };
         // What it drops, decided now (ClickUp 32), at the level it is fought at.
-        PlanDrops(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
+        await PlanDropsAsync(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
         if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         await _context.SaveChangesAsync();
         int tries = HordeRules.IsWild(resolved.Region)
@@ -385,7 +385,7 @@ public partial class WorldPveService
         var pack = HordeRules.FindPack(region, packId)!;
         // What it drops (ClickUp 32): a camp's plan at its level, cut to its size, with at most one piece of gear, as
         // a warband has always paid.
-        PlanDrops(run, pack.Level, Math.Max(1, region.Tier), HordeRules.SiteType, kills: pack.Size, items: 1);
+        await PlanDropsAsync(run, pack.Level, Math.Max(1, region.Tier), HordeRules.SiteType, kills: pack.Size, items: 1);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 

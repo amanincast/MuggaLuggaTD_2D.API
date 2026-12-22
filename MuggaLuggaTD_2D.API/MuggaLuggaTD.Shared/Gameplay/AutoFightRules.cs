@@ -258,6 +258,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A rarity, <see cref="RarityStepsDown"/> lower. Common stays Common.</summary>
         public static ItemRarityTypes StepDown(ItemRarityTypes rarity) =>
-            (ItemRarityTypes)Math.Max((int)ItemRarityTypes.Common, (int)rarity - RarityStepsDown);
+            ItemRarityRules.Step(rarity, -RarityStepsDown);
     }
 }

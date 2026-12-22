@@ -122,7 +122,7 @@ public partial class WorldPveService
         };
         var encounter = EncounterOf(state);
         // What it drops, decided now (ClickUp 32, phase 2). The champion's chest is still the claim's.
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
+        var plan = await PlanDropsAsync(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
         if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();

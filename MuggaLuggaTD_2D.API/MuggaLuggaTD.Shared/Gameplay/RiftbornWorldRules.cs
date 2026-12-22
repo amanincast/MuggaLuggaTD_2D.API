@@ -405,9 +405,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// The piece a lord of road tier <paramref name="tier"/> leaves at <paramref name="step"/> (§8): his tier's influence, at level 30,
         /// the tier's rarity floor (with the delve's step-up chances) and the region's lowest gear tier. Null when no template fits.
         /// </summary>
-        public static StateManagement.Models.ItemSaveData LordPiece(int tier, int step, IList<ItemTemplate> templates, Random random) =>
+        public static StateManagement.Models.ItemSaveData LordPiece(int tier, int step, IList<ItemTemplate> templates, Random random,
+            RarityOdds odds = RarityOdds.Worlds) =>
             BossInfluenceRules.MakeWith(BossInfluenceRules.OfRiftbornTier(tier), PrizeLevel, templates,
-                BossInfluenceRules.RollFrom(LordInfluenceRarity(tier), random), random, LowestGearTier(tier, step));
+                BossInfluenceRules.RollFrom(LordInfluenceRarity(tier), random, Enums.ItemRarityTypes.Riftforged, odds), random, LowestGearTier(tier, step));
 
         /// <summary>
         /// The fewest seconds a won road fight can have taken (§6.4): a level 30 party in Legendary gear took 8 to 9 minutes over

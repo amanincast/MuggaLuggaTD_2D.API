@@ -69,7 +69,7 @@ public partial class WorldPveService
                 FighterIdsJson = MarchingArmy.WriteIds(fighters), StartedAt = now, FightLevel = road.Trouble.Level
             };
             if (carried != null) StoreDrops(run, carried);
-            else PlanSiteDrops(run, road.Trouble.Level, road.Place);
+            else await PlanSiteDropsAsync(run, road.Trouble.Level, road.Place);
             _context.PveRuns.Add(run);
 
             if (meets) await realm.SaveMapAsync(_hub);
@@ -173,9 +173,9 @@ public partial class WorldPveService
     }
 
     /// <summary>What a fight at a place drops, decided as it begins (ClickUp 32): the fight shows these and the claim grants them.</summary>
-    private void PlanSiteDrops(PveRun run, int level, SiteSpec site)
+    private async Task PlanSiteDropsAsync(PveRun run, int level, SiteSpec site)
     {
-        var plan = PlanDrops(run, level, site.Tier, site.Type);
+        var plan = await PlanDropsAsync(run, level, site.Tier, site.Type);
         // A cave turns up Glimmer, the delve's fuel (earth-kingdom #4, Mike's Q4).
         if (site.Type != LocationType.Dungeon) return;
         plan.AddRange(GlimmerRules.ForCave(site.Tier, RunRewardCalculator.PlannedEnemies(site.Tier, _content.RunTuning, site.Type), Random.Shared));

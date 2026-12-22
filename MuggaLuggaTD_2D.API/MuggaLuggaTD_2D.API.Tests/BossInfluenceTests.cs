@@ -67,9 +67,8 @@ public class BossInfluenceTests : IDisposable
     [InlineData(50, ItemRarityTypes.Rare)]
     [InlineData(80, ItemRarityTypes.Rare)]
     [InlineData(90, ItemRarityTypes.Legendary)]
-    [InlineData(130, ItemRarityTypes.Celestial)]
-    [InlineData(170, ItemRarityTypes.GodLike)]
-    [InlineData(1000, ItemRarityTypes.GodLike)]
+    [InlineData(130, ItemRarityTypes.Legendary)]   // the delve's climb stops there (2.73.0)
+    [InlineData(1000, ItemRarityTypes.Legendary)]
     public void TheFloor_IsMagic_ThenATierAPassDeeper(int depth, ItemRarityTypes floor)
     {
         Assert.Equal(floor, BossInfluenceRules.MinimumRarity(depth));
@@ -77,7 +76,7 @@ public class BossInfluenceTests : IDisposable
         for (int i = 0; i < 200; i++)
         {
             var rolled = BossInfluenceRules.RollRarity(depth, random);
-            Assert.InRange((int)rolled, (int)floor, Math.Min((int)floor + 2, (int)ItemRarityTypes.GodLike));
+            Assert.InRange((int)rolled, (int)floor, Math.Min((int)floor + 2, (int)ItemRarityTypes.Legendary));
         }
     }
 

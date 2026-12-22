@@ -25,11 +25,11 @@ public partial class WorldPveService
 
     /// <summary>Rolls a run's drops and stores them on it (before it is saved).</summary>
     /// <param name="lowestTier">Each piece's lowest gear tier, asked per piece (riftborn-world §8: the road and the deep delve); none is 1.</param>
-    private List<RunDrop> PlanDrops(PveRun run, int level, int tier, LocationType site, int? kills = null, int? items = null,
+    private async Task<List<RunDrop>> PlanDropsAsync(PveRun run, int level, int tier, LocationType site, int? kills = null, int? items = null,
         Func<Random, int>? lowestTier = null)
     {
         var plan = RunDropPlan.Roll(level, tier, _content.RunTuning, _content.DroppableItems, _content.Materials, Random.Shared, site,
-            lowestTier: lowestTier);
+            lowestTier: lowestTier, odds: await RealmRarities.OddsAsync(_context, run.GameInstanceId));
         // A warband is a camp's fight cut to its size: the drops of its first kills, and at most one piece of gear.
         if (kills.HasValue) plan = RunDropPlan.Reached(plan, kills.Value);
         if (items.HasValue)

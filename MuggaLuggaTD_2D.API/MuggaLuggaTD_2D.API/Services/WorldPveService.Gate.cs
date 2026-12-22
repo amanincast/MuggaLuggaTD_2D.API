@@ -120,12 +120,12 @@ public partial class WorldPveService
             var plans = GatePlansOf(traveller);
             if (!plans.TryGetValue(place, out plan) || plan == null)
             {
-                plan = PlanRiftDrops(run, RiftKind.Great, place, encounter);
+                plan = await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
                 plans[place] = plan;
                 traveller.GateDropsJson = JsonSerializer.Serialize(plans, DropJson);
             }
         }
-        plan ??= PlanRiftDrops(run, RiftKind.Great, place, encounter);
+        plan ??= await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
         StoreDrops(run, coopFight != null ? RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared) : plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();

@@ -31,7 +31,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// What a fight's enemies have on top of that, against heroes in gear (Mike, 2026-12-12): nothing to level 5, then a
         /// tenth of their health more each level to 20 (x2.5), then a fortieth to 30 (x2.75), where it stops (the Shaft goes past
-        /// 100). It was a tenth all the way (x3.5): no level-30 party short of full Celestial got past a Heart's waves. A
+        /// 100). It was a tenth all the way (x3.5): no level-30 party short of full Celestial (now Riftforged) got past a Heart's waves. A
         /// geared level-20 party killed 96% of a Great Rift Heart's enemies before they landed a blow. The reward is not
         /// priced from this (<see cref="ScaledHealth"/> is), so tougher enemies pay the same.
         /// </summary>

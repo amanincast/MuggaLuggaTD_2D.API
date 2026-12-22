@@ -286,7 +286,7 @@ public partial class WorldPveService
         }
         else
         {
-            PlanSiteDrops(run, fightLevel, resolved.Site);
+            await PlanSiteDropsAsync(run, fightLevel, resolved.Site);
             // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
             if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         }
@@ -890,12 +890,13 @@ public partial class WorldPveService
     /// What a rift fight drops, decided as it opens (ClickUp 32, phase 2): the fight shows these and the claim grants them. A
     /// rift adds its own (rift-fights §7): a drop one rarity up and Rift Shards.
     /// </summary>
-    private List<RunDrop> PlanRiftDrops(PveRun run, RiftKind kind, int index, RiftEncounterDto encounter)
+    private async Task<List<RunDrop>> PlanRiftDropsAsync(PveRun run, RiftKind kind, int index, RiftEncounterDto encounter)
     {
-        var plan = PlanDrops(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
+        var plan = await PlanDropsAsync(run, encounter.Level, encounter.Tier, RiftRules.SiteType);
         plan.AddRange(RiftLoot.Roll(kind, index, encounter.Level,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, RiftRules.SiteType),
-            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared));
+            WavePlan.Waves(_content.RunTuning, encounter.Tier), _content.DroppableItems, Random.Shared,
+            odds: await RealmRarities.OddsAsync(_context, run.GameInstanceId)));
         return plan;
     }
 

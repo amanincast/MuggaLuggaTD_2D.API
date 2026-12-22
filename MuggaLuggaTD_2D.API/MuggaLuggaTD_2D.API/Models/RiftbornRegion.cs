@@ -39,6 +39,13 @@ public class RiftbornRegion : IRevisioned
     /// <summary>What each place still held will drop, rolled at its first begin in this refill and kept until it is won: place to plan.</summary>
     public string? DropsJson { get; set; }
 
+    /// <summary>
+    /// The one roll a fight for the world's own rarity (worlds-story §6.1, Unity repo): "refill:place" to the piece it gives, or to null when
+    /// it missed; a friend who helped has their own, at "refill:place:user". Made at the first begin in a refill and kept through losses and a
+    /// step down, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
+    /// </summary>
+    public string? TopDropsJson { get; set; }
+
     /// <summary>When its lord first fell: the next region of the road opens then, and the easing stops.</summary>
     public DateTime? FirstFreedAt { get; set; }
 

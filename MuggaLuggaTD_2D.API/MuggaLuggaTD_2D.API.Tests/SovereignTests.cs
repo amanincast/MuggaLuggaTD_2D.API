@@ -131,7 +131,7 @@ public class SovereignRulesTests
         Assert.Equal(150, SovereignRules.Points(SovereignRules.FairShare / 2));
         Assert.Null(SovereignRules.ChestRarity(0));
         Assert.Equal(ItemRarityTypes.Magic, SovereignRules.ChestRarity(1));
-        Assert.Equal(ItemRarityTypes.Celestial, SovereignRules.ChestRarity(SovereignRules.FairShare));
+        Assert.Equal(ItemRarityTypes.Riftforged, SovereignRules.ChestRarity(SovereignRules.FairShare));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class SovereignRulesTests
             var piece = SovereignRules.Piece(legs, new Random(i));
             Assert.Equal(BossInfluenceRules.LongVigil, piece.BossInfluence);
             Assert.Equal(ItemTypes.LegArmor, piece.ItemType);
-            Assert.True(piece.Rarity >= ItemRarityTypes.Celestial);
+            Assert.True(piece.Rarity >= ItemRarityTypes.Riftforged);
             Assert.True((int)piece.PowerTier >= SovereignRules.LowestGearTier);
         }
     }

@@ -22,10 +22,17 @@ public class RiftLootTests
     [InlineData(ItemRarityTypes.Common, ItemRarityTypes.Magic)]
     [InlineData(ItemRarityTypes.Uncommon, ItemRarityTypes.Magic)]
     [InlineData(ItemRarityTypes.Magic, ItemRarityTypes.Rare)]
-    [InlineData(ItemRarityTypes.Legendary, ItemRarityTypes.Celestial)]
-    [InlineData(ItemRarityTypes.GodLike, ItemRarityTypes.GodLike)]
+    [InlineData(ItemRarityTypes.Rare, ItemRarityTypes.Legendary)]
+    [InlineData(ItemRarityTypes.Legendary, ItemRarityTypes.Legendary)]   // no higher at home (2.73.0)
     public void ARiftDrop_IsOneRarityUp_AtLeastMagic(ItemRarityTypes rolled, ItemRarityTypes expected) =>
         Assert.Equal(expected, RiftLoot.RiftRarity(rolled));
+
+    [Fact]
+    public void ARiftDrop_InASeasonFromBefore_StillClimbsToGodLike()
+    {
+        Assert.Equal(ItemRarityTypes.Riftforged, RiftLoot.RiftRarity(ItemRarityTypes.Legendary, RarityOdds.BeforeWorlds));
+        Assert.Equal(ItemRarityTypes.GodLike, RiftLoot.RiftRarity(ItemRarityTypes.Riftforged, RarityOdds.BeforeWorlds));
+    }
 
     [Fact]
     public void Shards_GrowWithTheSite()

@@ -710,6 +710,8 @@ public class SeasonScoreService
         // The realm begins again rather than stopping: same players, same rosters, new map. Runs, raid
         // cooldowns and sieges referred to the world that just ended, so they go with it.
         instance.SeasonNumber = closing + 1;
+        // A realm from before the worlds' rarities changes over with its new season (worlds-story §6.2).
+        if (instance.WorldRaritiesFromSeason == 0) instance.WorldRaritiesFromSeason = instance.SeasonNumber;
         instance.SeasonStartedAt = DateTime.UtcNow;
         instance.UpdatedAt = DateTime.UtcNow;
 

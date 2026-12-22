@@ -74,6 +74,13 @@ public class GameInstance
     /// </summary>
     public int FullResetSeason { get; set; }
 
+    /// <summary>
+    /// The season from which this realm's drops follow the worlds' rarities (worlds-story §6.2, Unity repo): its first for a new
+    /// realm, the next one for a realm whose season was running when they came (set at its close; 0 until then), so nobody's odds
+    /// change halfway through a season. Read by <see cref="Services.RealmRarities"/>.
+    /// </summary>
+    public int WorldRaritiesFromSeason { get; set; } = 1;
+
     /// <summary>When the current season closes. Nothing scores past this moment.</summary>
     public DateTime SeasonEndsAt => SeasonStartedAt.AddDays(SeasonLengthDays);
 

@@ -562,6 +562,11 @@ namespace MuggaLuggaTD.Shared
         //   Pieces from before start at 0. Nothing gives one back.
         // 2.72.0 - In a bases realm, unruly land no longer blocks claiming wild land (StewardRules.WhyNotClaim; testers, Mike 2026-12-21).
         //   A claim beyond the seat's ring still needs a company that guards nothing with a hero of the steward's level.
-        public const string Version = "2.72.0";
+        // 2.73.0 - One top rarity a core world (underworld #6, worlds-story §6). ItemRarityTypes 5 is renamed Riftforged (it was Celestial:
+        //   same number, same strength), and Deathless 7, Celestial 8 and Infernal 9 are new. The numbers are no longer the order:
+        //   ItemRarityRules ranks them and holds every strength. RarityOdds, a realm's by season: under Worlds ordinary drops, rift drops
+        //   and the delve's influences stop at Legendary, and Riftforged falls on the Riftborn's road by one roll a fight
+        //   (TopRarityRules), from its lords and in the Sovereign's chest. GodLike drops nowhere. A season already running keeps BeforeWorlds.
+        public const string Version = "2.73.0";
     }
 }

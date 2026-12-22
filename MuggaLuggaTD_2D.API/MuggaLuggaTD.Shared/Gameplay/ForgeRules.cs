@@ -34,7 +34,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const double LeastQuality = 0.5;
         public const double MostQuality = 1.0;
 
-        /// <summary>Ascend goes no higher; Celestial and GodLike stay drop-only.</summary>
+        /// <summary>Ascend goes no higher; the worlds' rarities above it are only found.</summary>
         public const ItemRarityTypes AscendCap = ItemRarityTypes.Legendary;
 
         public const string LesserEssence = "Lesser Essence";
@@ -121,7 +121,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>What ascending <paramref name="item"/> one rarity costs: the table, plus the Bazaar worth it adds.</summary>
         public static ForgeCost AscendCost(IItemData item)
         {
-            var to = (ItemRarityTypes)Math.Min((int)AscendCap, (int)item.Rarity + 1);
+            var to = ItemRarityRules.Step(item.Rarity, 1, AscendCap);
             var cost = AscendTable(to);
             cost.Gold += WorthAdded(item, item.PowerTier, to);
             return cost;
@@ -150,14 +150,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string CantAscend(IItemData item, IItemData second)
         {
             if (!IsForgeable(item)) return "Only gear can be forged.";
-            if (item.Rarity >= AscendCap) return item.Rarity == AscendCap
-                ? "Legendary is as far as the Forge goes; Celestial and GodLike are found, not made."
+            if (ItemRarityRules.AtLeast(item.Rarity, AscendCap)) return item.Rarity == AscendCap
+                ? "Legendary is as far as the Forge goes; what is above it is found, not made."
                 : "It is already beyond what the Forge can make.";
             if (second == null) return null;
             if (second.Id == item.Id) return "Choose a second piece.";
             if (second.ItemType != item.ItemType) return $"The second piece must also be {SlotName(item.ItemType)}.";
             var floor = FeedFloor(item);
-            if (second.Rarity < floor.Rarity) return $"The second piece must be at least {floor.Rarity}.";
+            if (!ItemRarityRules.AtLeast(second.Rarity, floor.Rarity)) return $"The second piece must be at least {floor.Rarity}.";
             if ((int)second.PowerTier < floor.Tier) return $"The second piece must be at least tier {floor.Tier}.";
             return null;
         }
@@ -168,7 +168,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Raises the piece one rarity.</summary>
         public static void Ascend(IItemData item, Random random, List<ItemExplicitTypes> explicitPool = null) =>
-            Raise(item, item.PowerTier, (ItemRarityTypes)Math.Min((int)AscendCap, (int)item.Rarity + 1), random, explicitPool);
+            Raise(item, item.PowerTier, ItemRarityRules.Step(item.Rarity, 1, AscendCap), random, explicitPool);
 
         // -----------------------------------------------------------------
         // Imbue (phase 2)

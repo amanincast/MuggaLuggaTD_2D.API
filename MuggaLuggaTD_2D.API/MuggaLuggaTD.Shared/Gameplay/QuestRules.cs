@@ -728,8 +728,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             pieces.Add(best);
             for (int i = 1; i < ChestPieces; i++)
             {
-                int below = (int)tier - (1 + random.Next(Math.Max(1, (int)tier)));
-                var rarity = (ItemRarityTypes)Math.Max((int)ItemRarityTypes.Common, below);
+                var rarity = ItemRarityRules.Step(tier, -(1 + random.Next(Math.Max(1, ItemRarityRules.Rank(tier)))));
                 var piece = FirstStepsRules.RollPiece(templates, random, level, rarity, lowestTier);
                 if (piece != null) pieces.Add(piece);
             }

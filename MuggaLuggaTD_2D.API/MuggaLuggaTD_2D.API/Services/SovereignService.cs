@@ -487,7 +487,7 @@ public class SovereignService
 
             var templates = _content.DroppableItems.ToList();
             var pieces = QuestRules.RollChest(templates, Random.Shared, RiftbornWorldRules.PrizeLevel, rarity, SovereignRules.LowestGearTier);
-            if (share.HoldsInfluence && SovereignRules.Piece(templates, Random.Shared) is { } legs) pieces.Add(legs);
+            if (share.HoldsInfluence && SovereignRules.Piece(templates, Random.Shared, await RealmRarities.OddsAsync(_context, realm)) is { } legs) pieces.Add(legs);
             if (pieces.Count == 0) return (SovereignError.NothingToRoll, null);
             share.ChestOpenedAt = Clock();
             await _context.SaveChangesAsync();
