@@ -61,8 +61,10 @@ public partial class WorldPveService
     private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
         string siteId, DateTime now, DateTime? startedFrom = null)
     {
+        // Not a fight of two's run: it is settled with the other player (CoopService), and a won one waits for its claim.
         var open = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null)
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId && r.ClaimedAt == null
+                        && r.CoopFightId == null)
             .ToListAsync();
         if (open.Count == 0) return (null, null);
         _context.PveRuns.RemoveRange(open);
@@ -86,7 +88,8 @@ public partial class WorldPveService
     private async Task<List<RunDrop>?> ReplaceMarchesRunsAsync(Guid gameInstanceId, string userId)
     {
         var tries = await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId.EndsWith(MarchesRules.Suffix))
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId.EndsWith(MarchesRules.Suffix)
+                        && r.CoopFightId == null)   // a fight of two's are settled with its other player
             .OrderByDescending(r => r.StartedAt)
             .ToListAsync();
         var plan = tries.Select(DropsOf).FirstOrDefault(p => p != null);

@@ -7,6 +7,7 @@ using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Hubs;
 using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services.Coop;
 using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
@@ -31,15 +32,16 @@ public sealed record CoopSettings(bool Enabled, bool Pays, bool SettleOnStart = 
 }
 
 /// <summary>
-/// Two friends on one leg of the delve (design co-op §4, Unity repo). Each has an ordinary run of their own: opened
-/// together, both or neither, and claimed apart. The host's PC runs the fight and says how it ended; that is stored on both
-/// runs before the guest hears it, and only a run stored as won is ever paid. A run whose player did not end the fight gets
-/// its Glimmer back.
+/// Two friends in one fight (design co-op §4, and coop-fights §3 for fights beyond the delve; Unity repo). Each has an ordinary run of
+/// their own: opened together, both or neither, and claimed apart. The host's PC runs the fight and says how it ended; that is stored
+/// on both runs before the guest hears it, and only a run stored as won is ever paid. A run whose player did not end the fight gets
+/// back what it was charged. What a fight asks, charges, opens and pays is its kind's (<see cref="ICoopKind"/>); the room is here.
 /// </summary>
 public class CoopService
 {
     public const string ClosedNow = "Playing together is closed for now.";
     public const string InAFight = "You are in a fight with a friend.";
+    public const string NotShared = "That fight can't be shared yet.";
 
     /// <summary>How long both players have to reach the relay once a fight begins, and the longest a fight can be.</summary>
     public static readonly TimeSpan ArriveWithin = TimeSpan.FromSeconds(90), LongestFight = TimeSpan.FromHours(2);
@@ -78,32 +80,63 @@ public class CoopService
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
 
+    private CoopCtx Ctx(Guid realm) => new(_context, _pve, _wallet, realm, _settings.Pays);
+
+    /// <summary>
+    /// The kind and terms a request names, or why not. No kind is the delve, at its depth, as an older client asks; the delve's target
+    /// is always its leg's site id.
+    /// </summary>
+    private static (ICoopKind? Kind, CoopTerms? Terms, string? Why) TermsOf(string? kindName, string? target, int depth, int empower)
+    {
+        var kind = CoopKinds.Find(kindName);
+        if (kind == null) return (null, null, NotShared);
+        if (kind.Kind == CoopRules.Kinds.Delve)
+        {
+            if (!string.IsNullOrEmpty(target) && DelveRules.TryParseSiteId(target, out int leg)) depth = leg;
+            target = DelveRules.SiteId(depth);
+            empower = 0;
+        }
+        else depth = 0;
+        if (string.IsNullOrEmpty(target)) return (null, null, "Which fight?");
+        var terms = new CoopTerms(kind.Kind, target, depth, Math.Max(0, empower));
+        return kind.WhyNotTerms(terms) is { } why ? (null, null, why) : (kind, terms, null);
+    }
+
     // -----------------------------------------------------------------
     // Gathering
     // -----------------------------------------------------------------
 
-    /// <summary>The caller's accepted friends who play in this realm, those online first.</summary>
-    public async Task<List<CoopFriendDto>> FriendsAsync(Guid realm, string userId)
+    /// <summary>
+    /// The caller's accepted friends who play in this realm, those online first. Asked about a fight (<paramref name="kind"/> and
+    /// <paramref name="target"/>), each says why they could not come, or null.
+    /// </summary>
+    public async Task<List<CoopFriendDto>> FriendsAsync(Guid realm, string userId, string? kind = null, string? target = null)
     {
         if (!_settings.Enabled || !await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId)) return new();
+        var asked = kind == null && target == null ? default : TermsOf(kind, target, 0, 0);
         var friends = await FriendsOf(userId).ToListAsync();
         var here = await _context.PlayerGameData.AsNoTracking()
             .Where(p => p.GameInstanceId == realm && friends.Contains(p.UserId)).Select(p => p.UserId).ToListAsync();
         var list = new List<CoopFriendDto>();
         foreach (var id in here)
-            list.Add(new CoopFriendDto(id, await NameOfAsync(id), IsOnline(realm, id),
-                await DelveService.IsUnlockedAsync(_context, realm, id), await DelveService.DeepestOfAsync(_context, realm, id)));
+        {
+            string name = await NameOfAsync(id);
+            list.Add(new CoopFriendDto(id, name, IsOnline(realm, id),
+                await DelveService.IsUnlockedAsync(_context, realm, id), await DelveService.DeepestOfAsync(_context, realm, id),
+                await WhyNotFriendAsync(realm, asked, id, name)));
+        }
         return list.OrderByDescending(f => f.Online).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>
     /// Everyone else who plays in this realm, less anyone blocked either way: friends (online first), then those who ask the
     /// caller, those the caller asked, the rest; by name. Friendship is how co-op begins, so this is where it is asked for.
-    /// A few queries for the whole realm; only friends are looked up further.
+    /// A few queries for the whole realm; only friends are looked up further, and asked about a fight when one is named.
     /// </summary>
-    public async Task<List<CoopPersonDto>> PeopleAsync(Guid realm, string userId)
+    public async Task<List<CoopPersonDto>> PeopleAsync(Guid realm, string userId, string? kind = null, string? target = null)
     {
         if (!_settings.Enabled || !await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId)) return new();
+        var asked = kind == null && target == null ? default : TermsOf(kind, target, 0, 0);
         var others = await _context.PlayerGameData.AsNoTracking()
             .Where(p => p.GameInstanceId == realm && p.UserId != userId)
             .Join(_context.Users, p => p.UserId, u => u.Id, (p, u) => new { u.Id, Name = u.DisplayName ?? u.UserName })
@@ -122,7 +155,8 @@ public class CoopService
             string name = other.Name ?? "A player";
             people.Add(relation == CoopRelation.Friend
                 ? new CoopPersonDto(other.Id, name, relation, null, IsOnline(realm, other.Id),
-                    await DelveService.IsUnlockedAsync(_context, realm, other.Id), await DelveService.DeepestOfAsync(_context, realm, other.Id))
+                    await DelveService.IsUnlockedAsync(_context, realm, other.Id), await DelveService.DeepestOfAsync(_context, realm, other.Id),
+                    await WhyNotFriendAsync(realm, asked, other.Id, name))
                 : new CoopPersonDto(other.Id, name, relation, requestId, null, null, null));
         }
         return people
@@ -130,6 +164,10 @@ public class CoopService
             .ThenByDescending(p => p.Online == true)
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>Why this friend could not come to the fight asked about; null when none was asked, or they may.</summary>
+    private async Task<string?> WhyNotFriendAsync(Guid realm, (ICoopKind? Kind, CoopTerms? Terms, string? Why) asked, string friendId, string name) =>
+        asked.Why ?? (asked.Kind == null ? null : await asked.Kind.WhyNotFriendAsync(Ctx(realm), asked.Terms!, friendId, name));
 
     private static readonly string[] RelationOrder = { CoopRelation.Friend, CoopRelation.AsksYou, CoopRelation.Asked, CoopRelation.None };
 
@@ -147,11 +185,11 @@ public class CoopService
         _ => (CoopRelation.None, null),
     };
 
-    /// <summary>The caller's room. While it gathers, how far each has reached is read again: a leg won together moves it at the claim.</summary>
+    /// <summary>The caller's room. While a leg gathers, how far each has reached is read again: a leg won together moves it at the claim.</summary>
     public async Task<CoopRoomDto?> MineAsync(Guid realm, string userId)
     {
         if (_rooms.Of(userId) is not { } room || room.Realm != realm) return null;
-        if (room.State == CoopRoomState.Gathering)
+        if (room.State == CoopRoomState.Gathering && room.Kind == CoopRules.Kinds.Delve)
             foreach (var seat in room.Seats) seat.Deepest = await DelveService.DeepestOfAsync(_context, realm, seat.UserId);
         return ToDto(room);
     }
@@ -159,18 +197,17 @@ public class CoopService
     public async Task<CoopAnswer<CoopRoomDto>> InviteAsync(Guid realm, string userId, CoopInviteRequest request)
     {
         if (!_settings.Enabled) return CoopAnswer<CoopRoomDto>.No(ClosedNow);
-        if (CoopRules.WhyNotDepth(request.Depth) is { } tooDeep) return CoopAnswer<CoopRoomDto>.No(tooDeep);
+        var (kind, terms, badTerms) = TermsOf(request.Kind, request.Target, request.Depth, request.Empower);
+        if (kind == null) return CoopAnswer<CoopRoomDto>.No(badTerms!);
         string friendId = request.FriendUserId ?? "";
-        if (!await FriendsOf(userId).ContainsAsync(friendId)) return CoopAnswer<CoopRoomDto>.No("Only friends can go down together.");
+        if (!await FriendsOf(userId).ContainsAsync(friendId)) return CoopAnswer<CoopRoomDto>.No("Only friends can fight together.");
         if (!IsOnline(realm, friendId)) return CoopAnswer<CoopRoomDto>.No("They are not in this realm right now.");
 
         var friend = new CoopSeat(friendId, await NameOfAsync(friendId)) { Deepest = await DelveService.DeepestOfAsync(_context, realm, friendId) };
-        if (!await DelveService.IsUnlockedAsync(_context, realm, friendId))
-            return CoopAnswer<CoopRoomDto>.No($"{friend.Name} has not opened the Earth Kingdom yet.");
-        if (WhyTooDeepFor(friend, request.Depth) is { } unreached) return CoopAnswer<CoopRoomDto>.No(unreached);
+        if (await kind.WhyNotFriendAsync(Ctx(realm), terms!, friendId, friend.Name) is { } cannot) return CoopAnswer<CoopRoomDto>.No(cannot);
 
         var me = new CoopSeat(userId, await NameOfAsync(userId));
-        if (await FillAsync(realm, me, request.Depth, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
+        if (await FillAsync(realm, kind, terms!, me, host: true, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
 
         // Whoever invites leaves the group they were in, unless it is fighting. Not before the new one can be made.
         var old = _rooms.Of(userId);
@@ -182,12 +219,10 @@ public class CoopService
             await LeaveAsync(old.Realm, old.Id, userId);
         }
 
-        var room = new CoopRoom(realm, me, friend)
-        {
-            Depth = request.Depth, Glimmer = GlimmerOf(request.Depth), ExpiresAt = Now.AddSeconds(CoopRules.InviteSeconds),
-        };
+        var room = new CoopRoom(realm, me, friend) { ExpiresAt = Now.AddSeconds(CoopRules.InviteSeconds) };
+        await SetTermsAsync(room, kind, terms!);
         if (!_rooms.TryAdd(room)) return CoopAnswer<CoopRoomDto>.No($"{friend.Name} is in another group. Try again in a moment.");
-        Log("COOP-INVITE", room, $"depth={room.Depth}");
+        Log("COOP-INVITE", room, "");
         await PushAsync(friend.UserId, "CoopInvited", ToDto(room));
         return new(ToDto(room));
     }
@@ -197,29 +232,35 @@ public class CoopService
         {
             if (seat != room.Guest || room.State != CoopRoomState.Invited || Now > room.ExpiresAt)
                 return CoopAnswer<CoopRoomDto>.No("There is no invite to answer.");
-            if (await FillAsync(realm, seat, room.Depth, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
+            if (CoopKinds.Find(room.Kind) is not { } kind) return CoopAnswer<CoopRoomDto>.No(NotShared);
+            if (await FillAsync(realm, kind, room.Terms, seat, host: false, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
             room.State = CoopRoomState.Gathering;
             return await ChangedAsync(room);
         });
 
-    /// <summary>New terms: the depth (the host's to choose) and the caller's own heroes. Both READYs fall.</summary>
+    /// <summary>
+    /// New terms: the depth and empowerment (the host's to choose; the kind and target stay the room's) and the caller's own heroes.
+    /// Both READYs fall.
+    /// </summary>
     public Task<CoopAnswer<CoopRoomDto>> TermsAsync(Guid realm, Guid roomId, string userId, CoopTermsRequest request) =>
         InRoomAsync(realm, roomId, userId, async (room, seat) =>
         {
             if (room.State != CoopRoomState.Gathering) return CoopAnswer<CoopRoomDto>.No("The group is not getting ready now.");
-            int depth = seat == room.Host ? request.Depth : room.Depth;
-            if (CoopRules.WhyNotDepth(depth) is { } tooDeep) return CoopAnswer<CoopRoomDto>.No(tooDeep);
+            bool host = seat == room.Host;
+            var (kind, terms, badTerms) = host
+                ? TermsOf(room.Kind, room.Kind == CoopRules.Kinds.Delve ? null : room.Target, request.Depth, request.Empower)
+                : (CoopKinds.Find(room.Kind), room.Terms, null);
+            if (kind == null) return CoopAnswer<CoopRoomDto>.No(badTerms ?? NotShared);
             // Asked again: a leg won together moved it since.
             var other = room.Other(seat);
-            other.Deepest = await DelveService.DeepestOfAsync(_context, realm, other.UserId);
-            if (WhyTooDeepFor(other, depth) is { } unreached) return CoopAnswer<CoopRoomDto>.No(unreached);
-            if (await FillAsync(realm, seat, depth, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
-            room.Depth = depth;
-            room.Glimmer = GlimmerOf(depth);
+            if (room.Kind == CoopRules.Kinds.Delve) other.Deepest = await DelveService.DeepestOfAsync(_context, realm, other.UserId);
+            if (await kind.WhyNotFriendAsync(Ctx(realm), terms!, other.UserId, other.Name) is { } cannot) return CoopAnswer<CoopRoomDto>.No(cannot);
+            if (await FillAsync(realm, kind, terms!, seat, host, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
+            await SetTermsAsync(room, kind, terms!);
             return await ChangedAsync(room);
         });
 
-    /// <summary>READY for exactly the terms the caller sees. It can spend their Glimmer, so a mismatch is refused, never guessed at.</summary>
+    /// <summary>READY for exactly the terms the caller sees. It can spend what they hold, so a mismatch is refused, never guessed at.</summary>
     public Task<CoopAnswer<CoopRoomDto>> ReadyAsync(Guid realm, Guid roomId, string userId, CoopReadyRequest request) =>
         InRoomAsync(realm, roomId, userId, async (room, seat) =>
         {
@@ -228,15 +269,21 @@ public class CoopService
             if (request.SharedContractVersion != SharedContract.Version || request.Protocol != CoopRules.Protocol
                 || request.ContentVersion != _content.Version)
                 return CoopAnswer<CoopRoomDto>.No("Your game is not the same version as the realm's. Restart it from the launcher.");
-            if (request.Revision != room.Revision || request.Depth != room.Depth || request.Glimmer != room.Glimmer
+            if (CoopKinds.Find(room.Kind) is not { } kind) return CoopAnswer<CoopRoomDto>.No(NotShared);
+            // No kind or target is the delve's way of asking, as before kinds: its depth says which leg.
+            bool sameFight = (request.Kind ?? CoopRules.Kinds.Delve) == room.Kind
+                             && (request.Target == null ? room.Kind == CoopRules.Kinds.Delve : request.Target == room.Target);
+            if (!sameFight || request.Revision != room.Revision || request.Depth != room.Depth || request.Glimmer != room.Glimmer
+                || request.Empower != room.Empower || request.Crystals != room.Crystals
                 || request.CompanyId != seat.CompanyId || request.HeroIds == null
                 || !request.HeroIds.SequenceEqual(seat.Heroes.Select(h => h.Id)))
                 return CoopAnswer<CoopRoomDto>.No(PlanChanged);
 
-            try { await CheckAsync(room, seat); }
-            catch (Refused refused) { return CoopAnswer<CoopRoomDto>.No(refused.Message); }
-            // The same two, as the save they just sent has them: a leg won together has raised their levels.
-            if (await FillAsync(realm, seat, room.Depth, request.CompanyId, request.HeroIds) is { } why) return CoopAnswer<CoopRoomDto>.No(why);
+            try { await CheckAsync(room, kind, seat); }
+            catch (CoopRefused refused) { return CoopAnswer<CoopRoomDto>.No(refused.Message); }
+            // The same two, as the save they just sent has them: a fight won together has raised their levels.
+            if (await FillAsync(realm, kind, room.Terms, seat, seat == room.Host, request.CompanyId, request.HeroIds) is { } why)
+                return CoopAnswer<CoopRoomDto>.No(why);
 
             seat.ReadyAt = Now;
             room.ExpiresAt = Now + GatheringIdle;
@@ -250,9 +297,6 @@ public class CoopService
     // Begin: both or neither
     // -----------------------------------------------------------------
 
-    /// <summary>Why a fight cannot begin. Thrown, not returned: only a throw undoes the transaction it happens in.</summary>
-    private sealed class Refused(string message) : Exception(message);
-
     public Task<CoopAnswer<CoopRoomDto>> BeginAsync(Guid realm, Guid roomId, string userId, CoopBeginRequest request) =>
         InRoomAsync(realm, roomId, userId, async (room, seat) =>
         {
@@ -262,20 +306,27 @@ public class CoopService
             if (!_settings.Enabled) return CoopAnswer<CoopRoomDto>.No(ClosedNow);
             if (room.State != CoopRoomState.Gathering || request.Revision != room.Revision) return CoopAnswer<CoopRoomDto>.No(PlanChanged);
             if (!room.Seats.All(s => CoopRoom.IsReady(s, Now))) return CoopAnswer<CoopRoomDto>.No("Both players must be ready.");
+            if (CoopKinds.Find(room.Kind) is not { } kind) return CoopAnswer<CoopRoomDto>.No(NotShared);
 
-            // As for a leg begun alone: a run opened after the bell would be claimed into a season that no longer exists.
+            // As for a fight begun alone: a run opened after the bell would be claimed into a season that no longer exists.
             // Closing it closes the realm's rooms, this one too.
             // Or someone else's request closed it while this one waited, so the room is looked at again.
             if (await _seasons.EnsureSeasonCurrentAsync(realm) || room.State == CoopRoomState.Closed)
                 return CoopAnswer<CoopRoomDto>.No(SeasonBellFilter.Message);
 
             var fight = Guid.NewGuid();
-            Dictionary<CoopSeat, Guid> runs;
+            (Dictionary<CoopSeat, Guid> Runs, CoopEncounter Encounter) opened;
             try
             {
-                runs = await OpenBothAsync(room, fight);
+                // The realm's lock where the kind's solo begin takes one, outside both players' own (PveController.Begin).
+                opened = kind.RealmLock switch
+                {
+                    CoopRealmLock.Run => await RealmLock.RunAsync(_context, realm, _ => OpenBothAsync(room, kind, fight)),
+                    CoopRealmLock.Queue => await RealmLock.QueueAsync(_context, realm, () => OpenBothAsync(room, kind, fight), ofThisSeason: true),
+                    _ => await OpenBothAsync(room, kind, fight),
+                };
             }
-            catch (Refused refused)
+            catch (CoopRefused refused)
             {
                 _context.ChangeTracker.Clear();
                 room.ClearReady();
@@ -286,60 +337,64 @@ public class CoopService
             foreach (var s in room.Seats)
                 lock (s)
                 {
-                    s.RunId = runs.TryGetValue(s, out var run) ? run : null;
+                    s.RunId = opened.Runs.TryGetValue(s, out var run) ? run : null;
                     s.Line?.Finish();   // the last fight's, if the client never closed it
                     s.Line = null;
                     s.Ticket = null;
                     s.Out = s.EverConnected = false;
                 }
             room.FightId = fight;
+            room.Encounter = opened.Encounter;
             room.BegunRevision = room.Revision;
             room.BegunAt = Now;
             room.State = CoopRoomState.Fighting;
             room.ClearReady();
-            Log("COOP-BEGIN", room, $"fight={fight} depth={room.Depth} hostRun={room.Host.RunId} guestRun={room.Guest.RunId} pays={_settings.Pays}");
+            Log("COOP-BEGIN", room, $"fight={fight} hostRun={room.Host.RunId} guestRun={room.Guest.RunId} pays={_settings.Pays}");
             foreach (var s in room.Seats) await PushAsync(s.UserId, "CoopBegun", new CoopBegunNotification(room.Id, fight));
             return new(ToDto(room));
         });
 
     /// <summary>
     /// Opens both runs in one transaction, under both players' begin locks (taken in user-id order, so two pairs never wait on
-    /// each other). Both players are checked whole, Glimmer too, before either is charged; whatever refuses after that throws,
-    /// which undoes it all: a plain return would commit (<see cref="Concurrency.TransactionAsync{T}"/>). No runs while co-op
-    /// pays nothing.
+    /// each other). Both players are checked whole, what they pay too, before either is charged; whatever refuses after that throws,
+    /// which undoes it all: a plain return would commit (<see cref="Concurrency.TransactionAsync{T}"/>). The encounter is the host's,
+    /// read once, so both runs are priced from the same fight. No runs while co-op pays nothing.
     /// </summary>
-    private Task<Dictionary<CoopSeat, Guid>> OpenBothAsync(CoopRoom room, Guid fight)
+    private Task<(Dictionary<CoopSeat, Guid> Runs, CoopEncounter Encounter)> OpenBothAsync(CoopRoom room, ICoopKind kind, Guid fight)
     {
         var order = room.Seats.OrderBy(s => s.UserId, StringComparer.Ordinal).ToArray();
         return _pve.OneBeginAtATimeAsync(room.Realm, order[0].UserId, () =>
             _pve.OneBeginAtATimeAsync(room.Realm, order[1].UserId, async () =>
             {
-                if (!await FriendsOf(room.Host.UserId).ContainsAsync(room.Guest.UserId)) throw new Refused("Only friends can go down together.");
-                var legs = new Dictionary<CoopSeat, WorldPveService.DelveLeg>();
-                foreach (var seat in order) legs[seat] = await CheckAsync(room, seat, named: true);
+                if (!await FriendsOf(room.Host.UserId).ContainsAsync(room.Guest.UserId)) throw new CoopRefused("Only friends can fight together.");
+                var checks = new Dictionary<CoopSeat, CoopSeatCheck>();
+                foreach (var seat in order) checks[seat] = await CheckAsync(room, kind, seat, named: true);
 
+                var c = Ctx(room.Realm);
+                var encounter = await kind.EncounterAsync(c, room.Terms, room.Host.UserId);
                 var runs = new Dictionary<CoopSeat, Guid>();
-                if (!_settings.Pays) return runs;
+                if (!_settings.Pays) return (runs, encounter);
                 foreach (var seat in order)
                 {
-                    if (await _pve.BurnGlimmerAsync(room.Realm, seat.UserId, room.Depth) is { } tooLittle)
-                        throw new Refused($"{seat.Name}: {tooLittle.Message}");
-                    runs[seat] = (await _pve.OpenDelveAsync(room.Realm, seat.UserId, legs[seat], fight)).Run.Id;
+                    try { runs[seat] = await kind.OpenAsync(c, room.Terms, seat.UserId, seat == room.Host, checks[seat], encounter, fight); }
+                    catch (CoopRefused refused) { throw new CoopRefused($"{seat.Name}: {refused.Message}"); }
                 }
-                return runs;
+                return (runs, encounter);
             }));
     }
 
-    /// <summary>Everything one player must still meet for the room's terms, as the solo delve asks it, their Glimmer last. Throws why not.</summary>
-    private async Task<WorldPveService.DelveLeg> CheckAsync(CoopRoom room, CoopSeat seat, bool named = false)
+    /// <summary>Everything one player must still meet for the room's terms, as the solo fight asks it, what they pay last. Throws why not.</summary>
+    private async Task<CoopSeatCheck> CheckAsync(CoopRoom room, ICoopKind kind, CoopSeat seat, bool named = false)
     {
         string who = named ? $"{seat.Name}: " : "";
-        if (!IsOnline(room.Realm, seat.UserId)) throw new Refused($"{seat.Name} is not in the realm right now.");
-        var (refused, leg) = await _pve.CheckDelveAsync(room.Realm, seat.UserId, room.Depth, seat.CompanyId, seat.Heroes.Select(h => h.Id).ToList());
-        if (leg == null) throw new Refused(who + refused.Message);
-        if (_settings.Pays && GlimmerRules.WhyShort(room.Depth, await _pve.GlimmerOfAsync(room.Realm, seat.UserId)) is { } tooLittle)
-            throw new Refused(who + tooLittle);
-        return leg;
+        if (!IsOnline(room.Realm, seat.UserId)) throw new CoopRefused($"{seat.Name} is not in the realm right now.");
+        bool host = seat == room.Host;
+        var c = Ctx(room.Realm);
+        var check = await kind.CheckSeatAsync(c, room.Terms, seat.UserId, host, seat.CompanyId ?? Guid.Empty, seat.Heroes.Select(h => h.Id).ToList());
+        if (check.Why != null) throw new CoopRefused(who + check.Why);
+        if (!host && await kind.WhyNotFriendAsync(c, room.Terms, seat.UserId, seat.Name) is { } cannot) throw new CoopRefused(cannot);
+        if (_settings.Pays && await kind.WhyShortAsync(c, room.Terms, seat.UserId, host) is { } tooLittle) throw new CoopRefused(who + tooLittle);
+        return check;
     }
 
     /// <summary>The caller's own side of the fight. Asking again is safe, and gives a new ticket for the old one.</summary>
@@ -347,14 +402,18 @@ public class CoopService
         InRoomAsync(realm, roomId, userId, async (room, seat) =>
         {
             if (room.State != CoopRoomState.Fighting || room.FightId is not { } fight) return CoopAnswer<CoopRunDto>.No("That fight is over.");
-            var delve = await _pve.DelveEncounterAsync(realm, room.Depth);
+            if (CoopKinds.Find(room.Kind) is not { } kind) return CoopAnswer<CoopRunDto>.No(NotShared);
+            var c = Ctx(realm);
+            var encounter = room.Encounter as CoopEncounter ?? await kind.EncounterAsync(c, room.Terms, room.Host.UserId);
             PvePayDto? pay = null;
-            if (seat.RunId != null && await _pve.PayOfAsync(realm, DelveRules.SiteId(room.Depth), null, null, null, null, delve) is { } whole)
-                pay = whole with { Experience = CoopRules.ExperienceFor(whole.Experience) };
+            // The player's share: two earn what one run would (CoopRules.Share).
+            if (seat.RunId != null && await kind.PayAsync(c, room.Terms, encounter, seat.UserId) is { } whole)
+                pay = whole with { Experience = CoopRules.ExperienceFor(whole.Experience), Gold = CoopRules.GoldFor(whole.Gold) };
             var other = room.Other(seat);
-            return new CoopAnswer<CoopRunDto>(new CoopRunDto(fight, seat == room.Host ? "host" : "guest", seat.RunId, delve,
+            return new CoopAnswer<CoopRunDto>(new CoopRunDto(fight, seat == room.Host ? "host" : "guest", seat.RunId, encounter.Delve,
                 seat.RunId is { } run ? await _pve.DropsOfAsync(run) : null, pay,
-                await FightersAsync(realm, other), other.Name, CoopRelay.Path, CoopRooms.IssueTicket(seat, Now)));
+                await FightersAsync(realm, other), other.Name, CoopRelay.Path, CoopRooms.IssueTicket(seat, Now),
+                room.Kind, room.Target, encounter.Rift, encounter.Bounty, encounter.Cache, encounter.Horde, encounter.Marches));
         });
 
     /// <summary>A player's two heroes from their save: what the fight needs of them, and nothing else that player has.</summary>
@@ -381,7 +440,7 @@ public class CoopService
 
             var outcome = request.Won ? CoopOutcome.Won : CoopOutcome.Lost;
             var (_, settled) = await SettleAsync(request.FightId, _ => new Ending(outcome));
-            Log("COOP-END", room, $"fight={request.FightId} outcome={outcome} depth={room.Depth} kills={request.KillCount} " +
+            Log("COOP-END", room, $"fight={request.FightId} outcome={outcome} kills={request.KillCount} " +
                                   $"seconds={(Now - room.BegunAt).TotalSeconds:F0} guestOut={room.Guest.Out}");
             foreach (var s in room.Seats.Where(s => !s.Out))
             {
@@ -398,7 +457,7 @@ public class CoopService
                 _rooms.Close(room);
                 return new(ToDto(room));
             }
-            // Back to getting ready for the next leg. How far each has reached moves with their claim, so READY asks again.
+            // Back to getting ready for the next fight. How far each has reached moves with their claim, so READY asks again.
             room.State = CoopRoomState.Gathering;
             return await ChangedAsync(room);
         });
@@ -429,7 +488,7 @@ public class CoopService
 
     /// <summary>
     /// One player is out of a fight that is on (the table in design co-op §4). The fight runs on the host's PC: without the host
-    /// it is over; without the guest the host fights on. Called holding the room.
+    /// it is over; without the guest the host fights on. Nobody is Bloodied for it (Mike, 2026-12-21). Called holding the room.
     /// </summary>
     private async Task OutAsync(CoopRoom room, CoopSeat seat, bool quit)
     {
@@ -458,7 +517,7 @@ public class CoopService
     /// <summary>The player is in a fight with a friend now, in any realm: no run opens under it.</summary>
     public bool IsFighting(string userId) => _rooms.Of(userId) is { State: CoopRoomState.Fighting };
 
-    /// <summary>Fights that were on when the server stopped: nobody can say how they ended, so everyone's Glimmer goes back.</summary>
+    /// <summary>Fights that were on when the server stopped: nobody can say how they ended, so everyone gets back what they paid.</summary>
     /// <param name="before">When this server started: a fight begun since is its own, however late this runs.</param>
     public async Task<int> SettleAfterRestartAsync(DateTime before)
     {
@@ -475,11 +534,15 @@ public class CoopService
 
     private sealed record Ending(CoopOutcome Outcome, bool Refund = false);
 
+    /// <summary>The host's own losses: what a fight lost alone costs (a road's step). Not a restart, nor the guest's going.</summary>
+    private static readonly CoopOutcome[] HostLosses = { CoopOutcome.Lost, CoopOutcome.YouLeft, CoopOutcome.YouDropped };
+
     /// <summary>
     /// Ends the undecided runs of a fight, each as <paramref name="ending"/> says (null leaves it on). Returns the Glimmer handed
     /// back by player, and whose runs it ended. In one transaction under the fight's own lock, so a result and a dropped line arriving together
     /// are taken one after the other and the second finds nothing undecided. Each run is taken in a save of its own before its
-    /// refund: the grant's save retries when it loses a race, and would otherwise pay on top of a claim.
+    /// refund: the grant's save retries when it loses a race, and would otherwise pay on top of a claim. What a won run or the host's
+    /// lost one means beyond the room (a rift's lockout, a road's step) is its kind's.
     /// </summary>
     private Task<(Dictionary<string, int> Returned, HashSet<string> Settled)> SettleAsync(Guid fight, Func<PveRun, Ending?> ending) =>
         Concurrency.TransactionAsync(_context, async () =>
@@ -503,12 +566,11 @@ public class CoopService
                 await _context.SaveChangesAsync();
                 settled.Add(run.UserId);
 
-                if (end.Refund && run.GlimmerPaid is > 0 and int paid)
-                {
-                    await _wallet.GrantAsync(run.GameInstanceId, run.UserId,
-                        new List<MaterialGrant> { new() { MaterialName = GlimmerRules.Name, Quantity = paid } }, $"coop-refund run={run.Id}");
-                    returned[run.UserId] = paid;
-                }
+                if (CoopKinds.ForSite(run.LocationId) is not { } kind) continue;
+                var c = Ctx(run.GameInstanceId);
+                if (end.Outcome == CoopOutcome.Won) await kind.OnWonAsync(c, run);
+                else if (run.CoopGuest == false && HostLosses.Contains(end.Outcome)) await kind.OnLostAsync(c, run, end.Outcome);
+                if (end.Refund && await kind.RefundAsync(c, run) is > 0 and int paid) returned[run.UserId] = paid;
             }
             return (returned, settled);
         });
@@ -570,19 +632,32 @@ public class CoopService
         finally { room.Gate.Release(); }
     }
 
-    /// <summary>Sits a player down with this company and these two heroes, checked as the delve checks them; why not, or null.</summary>
-    private async Task<string?> FillAsync(Guid realm, CoopSeat seat, int depth, Guid companyId, List<string>? heroIds)
+    /// <summary>Sits a player down with this company and these two heroes, checked as the kind checks them alone; why not, or null.</summary>
+    private async Task<string?> FillAsync(Guid realm, ICoopKind kind, CoopTerms terms, CoopSeat seat, bool host, Guid companyId, List<string>? heroIds)
     {
-        var (refused, leg) = await _pve.CheckDelveAsync(realm, seat.UserId, depth, companyId, heroIds ?? new List<string>());
-        if (leg == null) return refused.Message ?? "You cannot go down now.";
+        var check = await kind.CheckSeatAsync(Ctx(realm), terms, seat.UserId, host, companyId, heroIds ?? new List<string>());
+        if (check.Why != null) return check.Why;
         var save = await MarchingArmy.LoadPlayerSaveAsync(_context, _logger, realm, seat.UserId);
-        var heroes = leg.Fighters.Select(id => save?.Characters?.FirstOrDefault(c => c?.Id == id)).ToList();
-        if (heroes.Any(h => h == null)) return "Those heroes are not in your hall.";
+        var heroes = (check.Fighters ?? new List<string>()).Select(id => save?.Characters?.FirstOrDefault(c => c?.Id == id)).ToList();
+        if (heroes.Count == 0 || heroes.Any(h => h == null)) return "Those heroes are not in your hall.";
         seat.Heroes = heroes.Select(c => new CoopHeroDto(c!.Id, FighterCards.Short(c.CharacterName), FighterCards.Short(c.LinkName), c.Level)).ToList();
         seat.CompanyId = companyId;
-        seat.CompanyName = leg.Company.Name;
-        seat.Deepest = leg.Deepest;
+        seat.CompanyName = check.CompanyName;
+        seat.Deepest = check.Deepest;
         return null;
+    }
+
+    /// <summary>The room's fight and what it costs: each player's Glimmer, the host's crystals.</summary>
+    private async Task SetTermsAsync(CoopRoom room, ICoopKind kind, CoopTerms terms)
+    {
+        var c = Ctx(room.Realm);
+        room.Kind = terms.Kind;
+        room.Target = terms.Target;
+        room.Depth = terms.Depth;
+        room.Empower = terms.Empower;
+        room.TargetName = await kind.TargetNameAsync(c, terms);
+        room.Glimmer = kind.CostOf(c, terms, host: true).Glimmer;
+        room.Crystals = kind.CostOf(c, terms, host: true).Crystals;
     }
 
     /// <summary>Accepted friends, less anyone either of the two has blocked.</summary>
@@ -595,13 +670,8 @@ public class CoopService
 
     private bool IsOnline(Guid realm, string userId) => _presence.ConnectionsOf(realm, userId) > 0;
 
-    private static string? WhyTooDeepFor(CoopSeat seat, int depth) =>
-        depth - 1 > seat.Deepest ? $"{seat.Name} has not reached the checkpoint above depth {depth}." : null;
-
     private async Task<string> NameOfAsync(string userId) =>
         await _context.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.DisplayName ?? u.UserName).FirstOrDefaultAsync() ?? "A friend";
-
-    private int GlimmerOf(int depth) => _settings.Pays ? GlimmerRules.Cost(depth) : 0;
 
     /// <summary>The terms moved: a new revision, no READY stands, and both players see it.</summary>
     private async Task<CoopAnswer<CoopRoomDto>> ChangedAsync(CoopRoom room)
@@ -631,13 +701,14 @@ public class CoopService
     private static string Describe(Dictionary<string, int> returned) => string.Join(",", returned.Select(r => $"{r.Key}:{r.Value}"));
 
     private void Log(string what, CoopRoom room, string more) =>
-        _sessionLog.Log(what, $"room={room.Id} realm={room.Realm} host={room.Host.UserId} guest={room.Guest.UserId} {more}");
+        _sessionLog.Log(what, $"room={room.Id} realm={room.Realm} host={room.Host.UserId} guest={room.Guest.UserId} " +
+                              $"kind={room.Kind} target={room.Target} depth={room.Depth} {more}");
 
     private CoopRoomDto ToDto(CoopRoom room)
     {
         CoopPlayerDto Player(CoopSeat s) => new(s.UserId, s.Name, s.CompanyId, s.CompanyName, s.Heroes, CoopRoom.IsReady(s, Now), s.Deepest);
         return new CoopRoomDto(room.Id, room.Revision, room.Depth, room.Glimmer, room.State.ToString().ToLowerInvariant(), room.ExpiresAt,
-            Player(room.Host), Player(room.Guest));
+            Player(room.Host), Player(room.Guest), room.Kind, room.Target, room.TargetName, room.Empower, room.Crystals);
     }
 }
 

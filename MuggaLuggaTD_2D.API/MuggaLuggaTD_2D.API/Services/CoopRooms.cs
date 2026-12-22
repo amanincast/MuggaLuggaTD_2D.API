@@ -88,14 +88,32 @@ public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
     public SemaphoreSlim Gate { get; } = new(1, 1);
 
     public CoopRoomState State { get; set; } = CoopRoomState.Invited;
+
+    /// <summary>Which fight (design coop-fights §3): a kind (CoopRules.Kinds) and its site id, fixed when the invite is made.</summary>
+    public string Kind { get; set; } = CoopRules.Kinds.Delve;
+    public string Target { get; set; } = "";
+    public string TargetName { get; set; } = "";
+
+    /// <summary>The delve's leg; 0 for any other kind.</summary>
     public int Depth { get; set; }
+
+    /// <summary>A rift's empowerment, the host's to choose and to pay for.</summary>
+    public int Empower { get; set; }
+
+    /// <summary>What each player burns to go in, and the crystals the host pays.</summary>
     public int Glimmer { get; set; }
+    public int Crystals { get; set; }
+
+    public Services.Coop.CoopTerms Terms => new(Kind, Target, Depth, Empower);
 
     /// <summary>Raised with every change of terms: a READY is for one revision.</summary>
     public int Revision { get; set; } = 1;
     public DateTime ExpiresAt { get; set; }
 
     public Guid? FightId { get; set; }
+
+    /// <summary>The fight's encounter, the host's, read once as it began (Services.Coop.CoopEncounter): both runs were priced from it.</summary>
+    public object? Encounter { get; set; }
     public int BegunRevision { get; set; }
     public DateTime BegunAt { get; set; }
 

@@ -556,6 +556,8 @@ namespace MuggaLuggaTD.Shared
         //   gift mark keeps the old two (IsLegacy). Beds: HiringRules.StartingBeds 5 plus BedsPerRegion 5 a region (was 2 a region).
         // 2.69.0 - A won siege's prisoners walk home after 30 minutes, not 2 hours (CaptivityRules.PrisonerReturnHours). (A lost run
         //   takes nobody any more; that is the client's.) Claimed as 2.66.0, renumbered on top of main.
-        public const string Version = "2.69.0";
+        // 2.70.0 - Co-op beyond the delve (coop-fights #2): CoopRules.Protocol 5, CoopRules.Kinds; a fight of two pays each player
+        //   half (CoopRules.Share, GoldFor: gold and loot too now, not only experience), the delve included (Mike, 2026-12-21).
+        public const string Version = "2.70.0";
     }
 }

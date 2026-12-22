@@ -119,6 +119,13 @@ public class PveRun
 
     public DateTime? CoopEndedAt { get; set; }
 
+    /// <summary>
+    /// Whose run of a fight of two this is (coop-fights #2): true the guest's, false the host's. The room is in memory and a won run
+    /// waits hours for its claim, so it is stored. Null on a solo run, and on a co-op run opened before the column, which is read
+    /// as a guest's: those are all delve legs, whose claim is the same either way.
+    /// </summary>
+    public bool? CoopGuest { get; set; }
+
     /// <summary>Null while the run is open. Set once a conquest has been claimed against it.</summary>
     public DateTime? ClaimedAt { get; set; }
 }

@@ -368,6 +368,20 @@ public partial class WorldPveService
         if (elapsed > RunExpiry)
             return (new PveOutcome(PveError.RunNotFound, "That run has expired."), null, null);
 
+        // A fight of two is paid only once its end is stored as won (design co-op §4): the host reports it, not the claimer. A guest
+        // whose kind keeps the world the host's is paid their share there and nothing else (design coop-fights §3); the response is
+        // marked, so the controller returns it before any world change.
+        if (run.CoopFightId != null)
+        {
+            if (run.CoopOutcome != CoopOutcome.Won)
+                return (new PveOutcome(PveError.CoopFight, "That fight was not won."), null, null);
+            if (run.CoopGuest != false && Coop.CoopKinds.ForSite(run.LocationId) is { GuestClaimsAsAlone: false } kind)
+            {
+                var (guestOutcome, guestResponse) = await kind.ClaimGuestAsync(new Coop.CoopCtx(_context, this, _wallet, gameInstanceId, true), run, request);
+                return (guestOutcome, guestResponse == null ? null : guestResponse with { CoopHelper = true }, null);
+            }
+        }
+
         if (RiftRules.IsSiteId(run.LocationId))
         {
             var (riftOutcome, riftResponse) = await ClaimRiftAsync(gameInstanceId, userId, run, request);

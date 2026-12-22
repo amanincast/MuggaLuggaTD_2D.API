@@ -1,0 +1,74 @@
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+
+namespace MuggaLuggaTD_2D.API.Services.Coop;
+
+/// <summary>
+/// A leg of the Earth Kingdom's delve (design co-op): the first kind, and the one co-op was built for. Both players must be able
+/// to take the leg alone (the Earth Kingdom open, the checkpoint above it reached) with a company there, and each burns their own
+/// Glimmer. Everything a leg's claim does is the claimer's own (their checkpoint), so the guest claims as alone.
+/// </summary>
+public sealed class DelveKind : ICoopKind
+{
+    public string Kind => CoopRules.Kinds.Delve;
+    public bool IsSite(string siteId) => DelveRules.IsSiteId(siteId);
+    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public bool GuestClaimsAsAlone => true;
+
+    public string? WhyNotTerms(CoopTerms terms) => CoopRules.WhyNotDepth(terms.Depth);
+
+    public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult($"The Earth Kingdom, leg {terms.Depth}");
+
+    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name)
+    {
+        if (!await DelveService.IsUnlockedAsync(c.Db, c.Realm, userId)) return $"{name} has not opened the Earth Kingdom yet.";
+        int deepest = await DelveService.DeepestOfAsync(c.Db, c.Realm, userId);
+        return WhyTooDeep(name, deepest, terms.Depth);
+    }
+
+    /// <summary>A leg is open to a player from the checkpoint above it: their deepest, or one past it.</summary>
+    public static string? WhyTooDeep(string name, int deepest, int depth) =>
+        depth - 1 > deepest ? $"{name} has not reached the checkpoint above depth {depth}." : null;
+
+    public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
+        IReadOnlyCollection<string> heroIds)
+    {
+        var (refused, leg) = await c.Pve.CheckDelveAsync(c.Realm, userId, terms.Depth, companyId, heroIds);
+        return leg == null
+            ? CoopSeatCheck.No(refused.Message ?? "You cannot go down now.")
+            : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg.Deepest, leg);
+    }
+
+    public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (c.Pays ? GlimmerRules.Cost(terms.Depth) : 0, 0);
+
+    public async Task<string?> WhyShortAsync(CoopCtx c, CoopTerms terms, string userId, bool host) =>
+        c.Pays ? GlimmerRules.WhyShort(terms.Depth, await c.Pve.GlimmerOfAsync(c.Realm, userId)) : null;
+
+    public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
+        new(Delve: await c.Pve.DelveEncounterAsync(c.Realm, terms.Depth));
+
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    {
+        if (await c.Pve.BurnGlimmerAsync(c.Realm, userId, terms.Depth) is { } tooLittle) throw new CoopRefused(tooLittle.Message ?? "Not enough Glimmer.");
+        return (await c.Pve.OpenDelveAsync(c.Realm, userId, (WorldPveService.DelveLeg)seat.State!, fight, guest: !host)).Run.Id;
+    }
+
+    public Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId) =>
+        c.Pve.PayOfAsync(c.Realm, DelveRules.SiteId(terms.Depth), null, null, null, null, encounter.Delve);
+
+    public Task OnWonAsync(CoopCtx c, PveRun run) => Task.CompletedTask;
+
+    public Task OnLostAsync(CoopCtx c, PveRun hostRun, CoopOutcome how) => Task.CompletedTask;
+
+    public async Task<int> RefundAsync(CoopCtx c, PveRun run)
+    {
+        if (run.GlimmerPaid is not (> 0 and int paid)) return 0;
+        await c.Wallet.GrantAsync(run.GameInstanceId, run.UserId,
+            new List<MaterialGrant> { new() { MaterialName = GlimmerRules.Name, Quantity = paid } }, $"coop-refund run={run.Id}");
+        return paid;
+    }
+
+    public Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGuestAsync(CoopCtx c, PveRun run, PveClaimRequest request) =>
+        throw new InvalidOperationException("A leg's guest claims as alone.");
+}

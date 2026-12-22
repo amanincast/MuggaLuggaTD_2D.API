@@ -343,7 +343,9 @@ public record PveClaimResponse(
     HordeWinDto? Horde = null,
     DelveWinDto? Delve = null,
     /// <summary>The Warlord of the Marches' fall (long-road §5.2); null for any other run.</summary>
-    MarchesWinDto? Marches = null
+    MarchesWinDto? Marches = null,
+    /// <summary>A friend's share of a fight of two they helped in (coop-fights): pay only, none of the host's world.</summary>
+    bool CoopHelper = false
 );
 
 /// <summary>
