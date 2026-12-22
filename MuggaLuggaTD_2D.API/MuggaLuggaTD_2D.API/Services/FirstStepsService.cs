@@ -58,7 +58,7 @@ public class FirstStepsService
     /// </summary>
     public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
         bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
-        MarchesCampDto? Marches, bool Bases);
+        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null);
 
     /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
@@ -82,7 +82,7 @@ public class FirstStepsService
         public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Marches;
         public bool CampMoves => MarchesDue && Row?.MarchesRegionId != Camp;
 
-        /// <summary>The wall and tower are the player's current step, and the goods for them (<see cref="WallsGoods"/>) not yet given.</summary>
+        /// <summary>The tower is the player's current step, and the goods for it (<see cref="WallsGoods"/>) not yet given.</summary>
         public bool WallsGoodsDue => Bases && GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Walls
                                      && Row?.RoadKeys.Contains(WallsGoodsKey) != true;
     }
@@ -131,7 +131,9 @@ public class FirstStepsService
             found.MarchesDue && found.Row?.MarchesRegionId is { } camp && camp == found.Camp
                 ? new MarchesCampDto(camp, found.Row.MarchesTries, MarchesRules.SeedKey(gameInstanceId.ToString(), found.Season, userId))
                 : null,
-            found.Bases);
+            found.Bases,
+            // The once-only gifts had (FirstStepsRules.IsMark), so BUILD shows which works still come free.
+            (found.Row?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToList());
     }
 
     /// <summary>
@@ -218,9 +220,9 @@ public class FirstStepsService
     public const string WallsGoodsKey = "r-reward-walls";
 
     /// <summary>
-    /// The goods for chapter V's wall and tower, given once as the step comes up (Mike, 2026-12-19). The step before it asks for a
-    /// farm and a timber stand (a mine until 2.63.0), which bring in no stone and only a little timber by then. Enough for a gate, some palisade and
-    /// an archer tower, with a farm raised once on the way.
+    /// The goods for chapter V's tower, given once as the step comes up (Mike, 2026-12-19). The works founded just before have brought
+    /// in little yet. An archer tower costs 40 Timber and 20 Stone; BUILD allows nothing else meanwhile (RoadRules.BuildLock, 2.68.0),
+    /// so the rest is there when the step is done.
     /// </summary>
     public static List<MaterialGrant> WallsGoods => new()
     {

@@ -17,7 +17,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     {
         // Chapter 5: Hold your ground.
         public const string Land = "r-land", Fortify = "r-fortify", Patrol = "r-patrol";
-        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: a farm and a timber stand founded (a mine still counts), and a wall and a tower built in one region (<see cref="BuildingSteps"/>).</summary>
+        /// <summary>In a bases realm, in place of <see cref="Fortify"/>: one of each work founded (<see cref="FoundKinds"/>), then a tower built (<see cref="BuildingSteps"/>).</summary>
         public const string Found = "r-found", Walls = "r-walls";
         /// <summary>The Warlord of the Marches: recorded with the win, never read from the realm.</summary>
         public const string Marches = "r-marches";
@@ -93,39 +93,45 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static IEnumerable<string> StepsOf(int chapter, bool bases) => StepsIn(bases).Where(s => s.Chapter == chapter).Select(s => s.Key);
 
         /// <summary>
-        /// The steps what is built in one region shows done: <see cref="Found"/> and <see cref="Walls"/>. Broken pieces count, as they
-        /// were built. The server keeps them with the order (<c>RegionBuildService</c>): walls are on no map. A farm in one region and a
-        /// timber stand in another count too, read from the map (<see cref="HasFounded"/>).
-        /// <para>The step asked for a mine until 2.63.0 (goods flow: a mine makes no timber, which nearly everything is built of). A mine
-        /// still counts beside the farm, so nobody who founded one goes back a step.</para>
+        /// The steps what is built in one region shows done: <see cref="Found"/> (one of each work there) and <see cref="Walls"/> (a tower).
+        /// Broken pieces count, as they were built. The server keeps them with the order (<c>RegionBuildService</c>), and reads both from
+        /// the realm too (<see cref="Facts.Founded"/>, <see cref="Facts.Walled"/>), so works spread over several regions count.
+        /// <para>Until 2.68.0 the steps were a farm and a mine (a timber stand in 2.63.0), and a wall with a tower (Mike, 2026-12-21: a
+        /// single wall made no sense, and testers spent the tower's goods on other pieces). The keys stayed, so a step done stays done.</para>
         /// </summary>
         public static List<string> BuildingSteps(IEnumerable<BuiltPiece> pieces)
         {
-            bool farm = false, second = false, wall = false, tower = false;
+            var kinds = new HashSet<BuildKind>();
+            bool tower = false;
             foreach (var piece in pieces ?? Enumerable.Empty<BuiltPiece>())
             {
-                farm |= piece.Kind == BuildKind.Farm;
-                second |= IsSecondWork(piece.Kind);
-                var group = BuildingRules.Of(piece.Kind)?.Group;
-                wall |= group == BuildGroup.Wall;
-                tower |= group == BuildGroup.Tower;
+                kinds.Add(piece.Kind);
+                tower |= IsTower(piece.Kind);
             }
             var steps = new List<string>();
-            if (farm && second) steps.Add(Found);
-            if (wall && tower) steps.Add(Walls);
+            if (FoundKinds.All(kinds.Contains)) steps.Add(Found);
+            if (tower) steps.Add(Walls);
             return steps;
         }
 
-        /// <summary>The work the step asks for beside the farm.</summary>
-        public const BuildKind SecondWork = BuildKind.TimberStand;
+        /// <summary>A piece <see cref="Walls"/> asks for.</summary>
+        public static bool IsTower(BuildKind kind) => BuildingRules.Of(kind)?.Group == BuildGroup.Tower;
 
-        /// <summary>Whether a kind counts as the step's second work: <see cref="SecondWork"/>, or a mine founded while the step asked for one.</summary>
-        public static bool IsSecondWork(BuildKind kind) => kind == SecondWork || kind == BuildKind.Mine;
+        /// <summary>The works <see cref="Found"/> asks for: one of each trade's.</summary>
+        public static readonly IReadOnlyList<BuildKind> FoundKinds = new[]
+        {
+            BuildKind.Farm, BuildKind.Mine, BuildKind.Quarry, BuildKind.TimberStand, BuildKind.TrappingGround
+        };
 
-        /// <summary>Whether the player has both a farm and a timber stand (or a mine), on any land they hold, as the map shows it.</summary>
-        public static bool HasFounded(string userId, IReadOnlyCollection<WorldRegionData> regions) =>
-            HasFounded(userId, regions, BuildKind.Farm)
-            && (HasFounded(userId, regions, SecondWork) || HasFounded(userId, regions, BuildKind.Mine));
+        /// <summary>Whether the player has one of each work on land they hold, as the map shows it.</summary>
+        public static bool HasFounded(string userId, IReadOnlyCollection<WorldRegionData> regions) => MissingWorks(userId, regions).Count == 0;
+
+        /// <summary>The works <see cref="Found"/> still asks of the player, as the map shows it, in <see cref="FoundKinds"/>' order.</summary>
+        public static List<BuildKind> MissingWorks(string userId, IEnumerable<WorldRegionData> regions)
+        {
+            var list = regions?.ToList();
+            return FoundKinds.Where(k => !HasFounded(userId, list, k)).ToList();
+        }
 
         /// <summary>Whether the player has a work of this kind on land they hold.</summary>
         public static bool HasFounded(string userId, IEnumerable<WorldRegionData> regions, BuildKind kind) =>
@@ -141,8 +147,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             /// </summary>
             public HashSet<string> Land = new HashSet<string>(StringComparer.Ordinal);
             public bool Fortified;
-            /// <summary>A farm and a timber stand (or a mine) on land held (<see cref="HasFounded"/>).</summary>
+            /// <summary>One of each work on land held (<see cref="HasFounded"/>).</summary>
             public bool Founded;
+            /// <summary>A tower standing on land held (bases): the step is noted with the order, but one built before 2.68.0 counts too.</summary>
+            public bool Walled;
             public bool Patrolled;
             public bool EarthOpen;
             public bool CompanyInEarth;
@@ -172,6 +180,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (f.Land != null && f.Land.Count >= LandNeeded) done.Add(Land);
             if (f.Fortified) done.Add(Fortify);
             if (f.Founded) done.Add(Found);
+            if (f.Walled) done.Add(Walls);
             if (f.Patrolled) done.Add(Patrol);
 
             if (f.EarthOpen) done.Add(Envoy);
@@ -265,8 +274,62 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>A step's count for the bar ("Win three regions · 2 / 3"), or (0, 0) when it has none.</summary>
-        public static (int Count, int Of) Progress(string key, int land) =>
-            key == Land ? (Math.Min(LandNeeded, Math.Max(0, land)), LandNeeded) : (0, 0);
+        /// <param name="founded">For <see cref="Found"/>: how many of <see cref="FoundKinds"/> stand.</param>
+        public static (int Count, int Of) Progress(string key, int land, int founded = 0) =>
+            key == Land ? (Math.Min(LandNeeded, Math.Max(0, land)), LandNeeded)
+            : key == Found ? (Math.Min(FoundKinds.Count, Math.Max(0, founded)), FoundKinds.Count) : (0, 0);
+
+        // -----------------------------------------------------------------
+        // BUILD while chapter V's building steps are the player's (Mike, 2026-12-21)
+        // -----------------------------------------------------------------
+
+        /// <summary>
+        /// What BUILD allows while <see cref="Found"/> or <see cref="Walls"/> is the current step: the works still missing, or a tower.
+        /// Nothing is raised meanwhile, the Keep included, and no study teaches; moving, mending and taking down go on. Null when nothing
+        /// is locked, and so whenever there is any doubt: a loose lock costs nothing, a wrong one strands a player.
+        /// </summary>
+        public sealed class BuildLock
+        {
+            public string Step { get; private set; }
+
+            /// <summary>For <see cref="Found"/>: the kinds still to found. An order takes each off as it founds one.</summary>
+            public HashSet<BuildKind> Missing { get; private set; }
+
+            /// <summary>The lock for a step, or null when it locks nothing.</summary>
+            /// <param name="missing">For <see cref="Found"/>: <see cref="MissingWorks"/>.</param>
+            /// <param name="missing">The works not yet founded (<see cref="MissingWorks"/>). On <see cref="Walls"/> they may still go up: a work is
+            /// founded with gold, never the tower's goods, and someone who came to the tower under the old steps needs them to make any.</param>
+            public static BuildLock For(string current, IEnumerable<BuildKind> missing)
+            {
+                var left = new HashSet<BuildKind>(missing ?? Enumerable.Empty<BuildKind>());
+                if (current == Walls) return new BuildLock { Step = Walls, Missing = left };
+                if (current != Found) return null;
+                return left.Count == 0 ? null : new BuildLock { Step = Found, Missing = left };
+            }
+
+            public bool Allows(BuildKind kind) => Missing.Contains(kind) || Step == Walls && IsTower(kind);
+
+            /// <summary>A piece the order founds: the next must be another kind.</summary>
+            public void Took(BuildKind kind) => Missing.Remove(kind);
+
+            /// <summary>Why a piece can't be put up now.</summary>
+            public string Refusal(BuildKind kind) => Step == Walls ? "Build a tower first: the rest of BUILD opens once one stands."
+                : Missing.Count == 0 ? "Found the five works first: the rest of BUILD opens once they stand."
+                : WorksRules.IsWork(kind) ? $"You have a {BuildingRules.Of(kind)?.Name.ToLowerInvariant()} already. Found {MissingWords()} first."
+                : $"Found one of each work first: {MissingWords()}. The rest of BUILD opens after.";
+
+            /// <summary>Why nothing is raised now: pieces, the Keep, a study's subject.</summary>
+            public string Waits => Step == Walls ? "Build a tower first: raising waits until one stands."
+                : Missing.Count == 0 ? "Found the five works first: raising waits until they stand."
+                : $"Found one of each work first: {MissingWords()}. Raising waits until then.";
+
+            /// <summary>"a quarry and a trapping ground".</summary>
+            public string MissingWords()
+            {
+                var names = FoundKinds.Where(Missing.Contains).Select(k => "a " + BuildingRules.Of(k).Name.ToLowerInvariant()).ToList();
+                return names.Count <= 1 ? names.FirstOrDefault() ?? "" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names.Last();
+            }
+        }
 
         // -----------------------------------------------------------------
         // The record: the steps, and what else is kept with them

@@ -97,14 +97,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int GoldFor(int tier) => GoldPerTier * Math.Max(1, tier);
 
         /// <summary>
-        /// An army's supplies for each tier of the land (Mike, 2026-12-21, goods flow): grain to eat, timber for engines, ore for arms. No
-        /// hides: nothing in a bases realm makes many. Billed by strength they came to thousands, which no realm's workers make.
+        /// An army's supplies for each tier of the land: timber for engines, ore for arms, stone for shot. A first siege of a simple tier-1
+        /// base is to be met around a player's sixth hour, on one free worker of each trade at 12 an hour (Mike, 2026-12-21). No grain: a
+        /// guard that has any eats about 13 an hour hunting (live, Detriot Wallabies), so grain never builds up and a siege that wanted it
+        /// would stop the hunts. No hides: nothing in a bases realm makes many.
         /// </summary>
         public static readonly IReadOnlyList<(string Good, int PerTier)> Supplies = new[]
         {
-            (ResourceNodeRules.Grain, 150),
-            (ResourceNodeRules.Timber, 75),
-            (ResourceNodeRules.Ore, 50)
+            (ResourceNodeRules.Timber, 40),
+            (ResourceNodeRules.Ore, 30),
+            (ResourceNodeRules.Stone, 20)
         };
 
         /// <summary>What each level of the land's Keep above I adds to its supplies.</summary>
@@ -112,7 +114,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The goods a siege costs: an army's supplies by the land's tier and its Keep (<see cref="Supplies"/>), each rounded up to a ten, and
-        /// of each good never less than twice what its holder is given back for losing it, so two friends can't trade a region to and fro for goods.
+        /// of each good never less than what its holder is given back for losing it (<see cref="BuildingRules.OwedForLoss"/>): with the gold on
+        /// top, two friends who trade a region to and fro lose by it.
         /// </summary>
         public static Dictionary<string, int> GoodsFor(WorldRegionData land, IEnumerable<BuiltPiece> pieces)
         {
@@ -120,7 +123,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             double factor = tier * (1 + SuppliesPerKeepLevel * (FactionBaseRules.KeepLevelOf(land) - 1));
             var bill = Supplies.ToDictionary(s => s.Good, s => (int)(Math.Ceiling(s.PerTier * factor / 10.0) * 10));
             foreach (var owed in BuildingRules.OwedForLoss(pieces))
-                bill[owed.Key] = Math.Max(bill.TryGetValue(owed.Key, out int had) ? had : 0, owed.Value * 2);
+                bill[owed.Key] = Math.Max(bill.TryGetValue(owed.Key, out int had) ? had : 0, owed.Value);
             return bill;
         }
 

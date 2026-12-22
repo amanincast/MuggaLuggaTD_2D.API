@@ -269,18 +269,22 @@ public class HiringService
     }
 
     /// <summary>
-    /// The first farm's free worker (bases B6, §5.1), in place of reclaiming's: a Skilled farmer already at work at
-    /// <paramref name="siteId"/>. Null when every bed is taken. The map must already carry the farm.
+    /// A founded work's free worker (bases B6, §5.1; one a trade from 2.68.0), in place of reclaiming's: a Skilled worker of the
+    /// work's trade already at work at <paramref name="siteId"/>. It arrives whatever the beds (Mike, 2026-12-21). The map must
+    /// already carry the work.
     /// </summary>
     public async Task<(HiredWorker Worker, string SiteId)?> GrantFreeWorkerAsync(Guid gameInstanceId, string userId, WorldRegionData region, string siteId) =>
-        await GrantSkilledAtAsync(gameInstanceId, userId, region, await RegionsAsync(gameInstanceId), siteId, "HIRING-FIRST-FARM");
+        await GrantSkilledAtAsync(gameInstanceId, userId, region, await RegionsAsync(gameInstanceId), siteId, "HIRING-FIRST-WORK", anyBeds: true);
 
     private async Task<(HiredWorker Worker, string SiteId)?> GrantSkilledAtAsync(Guid gameInstanceId, string userId,
-        WorldRegionData region, IReadOnlyList<WorldRegionData> regions, string siteId, string logAs)
+        WorldRegionData region, IReadOnlyList<WorldRegionData> regions, string siteId, string logAs, bool anyBeds = false)
     {
-        int held = RosterCapRules.RegionsHeldBy(userId, regions);
-        int used = await _context.HiredWorkers.CountAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId);
-        if (used >= HiringRules.BedsFor(held)) return null;
+        if (!anyBeds)
+        {
+            int held = RosterCapRules.RegionsHeldBy(userId, regions);
+            int used = await _context.HiredWorkers.CountAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId);
+            if (used >= HiringRules.BedsFor(held)) return null;
+        }
 
         var trade = ResourceNodeRules.TradeOf(siteId, region.Biome);
         var roll = HiringRules.Roll(Dice, region.Biome);
@@ -316,7 +320,7 @@ public class HiringService
         => await _context.HiredWorkers.Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId)
             .OrderBy(w => w.HiredAt).ToListAsync();
 
-    /// <summary>Beds (two a region held) and how many are taken.</summary>
+    /// <summary>Beds (HiringRules.BedsFor: five, and five a region held) and how many are taken.</summary>
     public async Task<(int Beds, int Used)> BedsAsync(Guid gameInstanceId, string userId)
     {
         int held = RosterCapRules.RegionsHeldBy(userId, await RegionsAsync(gameInstanceId));

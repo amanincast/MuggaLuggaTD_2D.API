@@ -67,8 +67,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const long RefreshBaseCost = 100;
         public const int RefreshMaxDoublings = 6;
 
-        /// <summary>Beds: how many workers a player may employ for each region they hold (tune).</summary>
-        public const int BedsPerRegion = 2;
+        /// <summary>Beds: how many workers a player may employ for each region they hold (tune; 2 until Mike raised it, 2026-12-21).</summary>
+        public const int BedsPerRegion = 5;
+
+        /// <summary>Beds every player has before any land counts (Mike, 2026-12-21): room for chapter V's five free workers.</summary>
+        public const int StartingBeds = 5;
 
         public const double SteadyFactor = 1.15;
         public const double HometownFactor = 1.40;
@@ -84,7 +87,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Goods an hour before traits (tune): 12 / 18 / 26.</summary>
         public static double BaseRate(WorkerTier tier) => tier == WorkerTier.Master ? 26 : tier == WorkerTier.Skilled ? 18 : 12;
 
-        public static int BedsFor(int regionsHeld) => Math.Max(1, regionsHeld) * BedsPerRegion;
+        public static int BedsFor(int regionsHeld) => StartingBeds + Math.Max(1, regionsHeld) * BedsPerRegion;
 
         public static long RefreshCostFor(int refreshesSinceClear)
             => RefreshBaseCost << Math.Max(0, Math.Min(RefreshMaxDoublings, refreshesSinceClear));
