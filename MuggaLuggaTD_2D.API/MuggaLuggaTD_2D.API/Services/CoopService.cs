@@ -423,7 +423,8 @@ public class CoopService
             return new CoopAnswer<CoopRunDto>(new CoopRunDto(fight, seat == room.Host ? "host" : "guest", seat.RunId, encounter.Delve,
                 seat.RunId is { } run ? await _pve.DropsOfAsync(run) : null, pay,
                 await FightersAsync(realm, other), other.Name, CoopRelay.Path, CoopRooms.IssueTicket(seat, Now),
-                room.Kind, room.Target, encounter.Rift, encounter.Bounty, encounter.Cache, encounter.Horde, encounter.Marches));
+                room.Kind, room.Target, encounter.Rift, encounter.Bounty, encounter.Cache, encounter.Horde, encounter.Marches,
+                encounter.SiteLevel));
         });
 
     /// <summary>A player's two heroes from their save: what the fight needs of them, and nothing else that player has.</summary>

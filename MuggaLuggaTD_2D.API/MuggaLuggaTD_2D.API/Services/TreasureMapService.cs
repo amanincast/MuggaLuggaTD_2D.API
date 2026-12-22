@@ -136,6 +136,23 @@ public class TreasureMapService
         return new TreasureMapState(map, region, landmark, tier, level);
     }
 
+    /// <summary>
+    /// What a map's cache is, whoever holds it and whether it is open (this season's only): for the helper of a dig of two, who holds
+    /// no map, and whose claim may come after the host has opened it (coop-fights #8).
+    /// </summary>
+    public async Task<TreasureMapState?> TermsAsync(Guid gameInstanceId, Guid mapId)
+    {
+        var instance = await _context.GameInstances.AsNoTracking().FirstOrDefaultAsync(g => g.Id == gameInstanceId);
+        var map = await _context.TreasureMaps.AsNoTracking().FirstOrDefaultAsync(m => m.Id == mapId && m.GameInstanceId == gameInstanceId);
+        if (instance == null || map == null || map.SeasonNumber != instance.SeasonNumber) return null;
+        var world = await ReadWorldAsync(gameInstanceId);
+        var region = world == null ? null : WorldRegionBlob.ReadAllRegions(world).FirstOrDefault(r => r.RegionId == map.RegionId);
+        if (region == null) return null;
+        var landmark = RegionGenerator.Generate(region).Sites?.FirstOrDefault(s => s.SiteId == map.LandmarkSiteId);
+        var (tier, level) = TreasureMapRules.Terms(landmark);
+        return new TreasureMapState(map, region, landmark, tier, level);
+    }
+
     /// <summary>Opens the map's cache: true for the one request that does, false if it was already open.</summary>
     public async Task<bool> TryOpenAsync(Guid mapId)
     {

@@ -17,9 +17,12 @@ public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List
     public static CoopSeatCheck No(string why) => new(why);
 }
 
-/// <summary>The host's encounter, which both players are sent: the fields <c>pve/begin</c> would have sent alone.</summary>
+/// <summary>
+/// The host's encounter, which both players are sent: the fields <c>pve/begin</c> would have sent alone. <c>SiteLevel</c> is the level a
+/// site of the world is fought at for the host (its own, or a hunt's), which both runs take; it stays on the server.
+/// </summary>
 public sealed record CoopEncounter(DelveEncounterDto? Delve = null, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
-    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null);
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null);
 
 /// <summary>Which realm lock a kind's begin takes, as its solo begin does (<c>PveController.Begin</c>), outside the players' own.</summary>
 public enum CoopRealmLock { None, Run, Queue }
@@ -96,7 +99,8 @@ public interface ICoopKind
 /// <summary>Every kind two can share. A kind not listed yet is refused at the invite.</summary>
 public static class CoopKinds
 {
-    public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[] { new DelveKind() };
+    /// <summary>The site kind is last: it is any site of the world no other kind names.</summary>
+    public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[] { new DelveKind(), new CacheKind(), new SiteKind() };
 
     /// <summary>The kind by name: none named is the delve, as before kinds (an older client).</summary>
     public static ICoopKind? Find(string? kind) => All.FirstOrDefault(k => k.Kind == (string.IsNullOrEmpty(kind) ? CoopRules.Kinds.Delve : kind));

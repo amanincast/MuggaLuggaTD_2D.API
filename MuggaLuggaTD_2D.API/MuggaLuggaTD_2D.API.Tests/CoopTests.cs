@@ -45,6 +45,7 @@ public class CoopTests
         public CoopRooms Rooms = new();
         public CoopSettings Settings = new(Enabled: true, Pays: true);
         public Guid Realm;
+        public WorldRegionData HostLand = null!;
         public readonly Dictionary<string, Guid> Companies = new();
         private readonly FakeGameContent _content = new()
         {
@@ -66,6 +67,7 @@ public class CoopTests
                     capital.IsCapital = true;
                     return capital;
                 }).ToArray();
+                rig.HostLand = capitals[0];
                 await seed.AddWorldAsync(rig.Realm, TestWorld.Blob(capitals));
                 foreach (var id in new[] { Host, Guest, Stranger }) seed.Users.Add(new ApplicationUser { Id = id, UserName = id, DisplayName = NameOf(id) });
                 seed.Friendships.Add(new Friendship { RequesterId = Guest, AddresseeId = Host, Status = FriendshipStatus.Accepted });
@@ -112,7 +114,8 @@ public class CoopTests
             var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
             var tavern = new TavernService(db, _content, Wallet(db), gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
             return new(db, _content, Wallet(db), gold, tavern, NullLogger<WorldPveService>.Instance,
-                new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance));
+                new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
+                maps: new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance));
         }
 
         public CoopService Service(ApplicationDbContext db)
@@ -197,6 +200,46 @@ public class CoopTests
         {
             foreach (var id in new[] { Host, Guest }) room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id))));
             return room;
+        }
+
+        /// <summary>The host's company at rest at a cave of their own land: the site, for a fight of two there.</summary>
+        public async Task<string> SiteForHostAsync()
+        {
+            string site = TestWorld.DungeonIn(HostLand);
+            await using var db = Db();
+            var party = await db.PlayerParties.SingleAsync(p => p.Id == Companies[Host]);
+            party.WorldId = null;
+            party.State = CompanyState.Idle;
+            party.RegionId = HostLand.RegionId;
+            party.SiteId = site;
+            await db.SaveChangesAsync();
+            return site;
+        }
+
+        /// <summary>A map to a cache in the host's land, the host's company at rest there: the cache's site id.</summary>
+        public async Task<string> CacheForHostAsync()
+        {
+            await SiteForHostAsync();
+            await using var db = Db();
+            var map = (await new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance)
+                .GrantAsync(Realm, Host, "debug", null, regionId: HostLand.RegionId))!;
+            return TreasureMapRules.SiteId(map.Id);
+        }
+
+        /// <summary>A fight of two of this kind that is on, both sides of it, long enough ago to be claimed.</summary>
+        public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAtAsync(string kind, string target)
+        {
+            var invited = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite() with { Kind = kind, Target = target })));
+            var room = Good(await Ask(c => c.AcceptAsync(Realm, invited.Id, Guest, new CoopAcceptRequest(Companies[Guest], HeroesOf(Guest)))));
+            foreach (var id in new[] { Host, Guest })
+                room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id) with { Kind = room.Kind, Target = room.Target })));
+            Good(await Ask(c => c.BeginAsync(Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+            Clock.Advance(TimeSpan.FromMinutes(1));
+            var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
+            await using var db = Db();
+            foreach (var run in await db.PveRuns.Where(r => r.CoopFightId != null && r.ClaimedAt == null).ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+            return sides;
         }
 
         /// <summary>A fight that is on, with both players' own sides of it, and long enough ago to be claimed.</summary>
@@ -931,6 +974,110 @@ public class CoopTests
         Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Single(p => p.UserId == Guest).WhyNot);   // nothing asked
         Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, null))).Single(p => p.UserId == Guest).WhyNot);   // no target: nothing asked
         Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, new string('x', 500)))).Single(p => p.UserId == Guest).WhyNot);
+    }
+
+
+    // -----------------------------------------------------------------
+    // Ordinary sites and caches with a friend (coop-fights #8)
+    // -----------------------------------------------------------------
+
+    [PostgresFact]
+    public async Task ACaveWonTogether_IsClearedForTheHost_AndPaysTheHelperTheirShareOnly()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        Assert.Equal((CoopRules.Kinds.Site, cave), (guest.Kind, guest.Target));
+        Assert.NotNull(guest.FightLevel);
+
+        var runs = await rig.RunsAsync();
+        var hostRun = runs.Single(r => r.Id == host.RunId);
+        var guestRun = runs.Single(r => r.Id == guest.RunId);
+        Assert.Equal((false, true), (hostRun.CoopGuest, guestRun.CoopGuest));
+        Assert.Equal(hostRun.FightLevel, guestRun.FightLevel);       // both fight at the host's level
+        Assert.Equal(guest.FightLevel, guestRun.FightLevel);
+        Assert.Equal(Rig.HeroesOf(Guest), MarchingArmy.ReadIds(guestRun.FighterIdsJson));
+
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
+        Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
+        Assert.True(guestPaid.Response!.CoopHelper);
+        Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (guestPaid.Response.Experience, guestPaid.Response.Gold));
+        Assert.Equal(PveError.RunAlreadyClaimed, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
+
+        var hostPaid = await rig.ClaimAsync(Host, host.RunId);
+        Assert.True(hostPaid.Outcome.Succeeded, hostPaid.Outcome.Message);
+        Assert.False(hostPaid.Response!.CoopHelper);
+        Assert.Equal((host.Pay!.Experience, host.Pay.Gold), (hostPaid.Response.Experience, hostPaid.Response.Gold));
+
+        await using var db = rig.Db();
+        var clears = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == cave).Select(c => c.UserId).ToListAsync();
+        Assert.Equal(new[] { Host }, clears);                         // the clear is the host's alone
+    }
+
+    [Fact]
+    public async Task AKeep_OrATargetOfAnotherKind_IsNotSharedAsASite()
+    {
+        var rig = await Rig.CreateAsync();
+        await rig.SiteForHostAsync();
+        Assert.NotEqual(200, (await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = TestWorld.KeepIn(rig.HostLand) }))).Status);
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = DelveRules.SiteId(1) })), CoopService.NotShared);
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Cache, Target = TestWorld.DungeonIn(rig.HostLand) })), CoopService.NotShared);
+    }
+
+    [Fact]
+    public async Task OnlyTheHostNeedsToStandAtTheSite()
+    {
+        var rig = await Rig.CreateAsync();
+        string cave = TestWorld.DungeonIn(rig.HostLand);
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = cave })), "not standing there");
+        await rig.SiteForHostAsync();
+        var room = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = cave })));
+        // The helper's company is beyond the map: their two heroes are enough.
+        Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, room.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+    }
+
+    [PostgresFact]
+    public async Task ASiteLeftAndTriedAgain_KeepsWhatItWasGoingToDrop_AndASoloBeginLeavesTheFightOfTwo()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        string? hostPlan = (await rig.RunsAsync()).Single(r => r.Id == host.RunId).DropsJson;
+        string? guestPlan = (await rig.RunsAsync()).Single(r => r.Id == guest.RunId).DropsJson;
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));   // the helper leaves: no free reroll for either
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+        rig.Rooms = new CoopRooms();
+
+        var (_, host2, guest2) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        var runs = await rig.RunsAsync();
+        Assert.Equal(hostPlan, runs.Single(r => r.Id == host2.RunId).DropsJson);
+        Assert.Equal(guestPlan, runs.Single(r => r.Id == guest2.RunId).DropsJson);
+    }
+
+    [PostgresFact]
+    public async Task ACacheDugTogether_OpensForTheHost_AndPaysTheHelperWithoutAMap()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cache = await rig.CacheForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Cache, cache);
+        Assert.NotNull(guest.Cache);
+        Assert.Equal(host.Cache, guest.Cache);
+
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        var hostPaid = await rig.ClaimAsync(Host, host.RunId);
+        Assert.True(hostPaid.Outcome.Succeeded, hostPaid.Outcome.Message);
+        Assert.NotNull(hostPaid.Response!.Cache);                     // the chest and any next map are the host's
+        Assert.Equal(host.Pay!.Gold, hostPaid.Response.Gold);
+
+        var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);     // after the host opened it
+        Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
+        Assert.True(guestPaid.Response!.CoopHelper);
+        Assert.Null(guestPaid.Response.Cache);
+        Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (guestPaid.Response.Experience, guestPaid.Response.Gold));
     }
 
 }
