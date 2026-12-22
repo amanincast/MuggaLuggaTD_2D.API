@@ -265,10 +265,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static ForgeCost ReforgeCost(IItemData item) =>
             Cost(EssenceFor(item.PowerTier), 1, 100L * Math.Max(1, (int)item.PowerTier));
 
+        /// <summary>
+        /// The times one piece may be reforged in its life (Mike 2026-12-21; tune). Testers re-rolled a Legendary drop until
+        /// it was perfect, when the only limit was the price. No other Forge action and no sale gives any back.
+        /// </summary>
+        public const int MostReforges = 2;
+
+        /// <summary>How many reforges the piece has left; never below 0, should <see cref="MostReforges"/> be lowered.</summary>
+        public static int ReforgesLeft(IItemData item) => Math.Max(0, MostReforges - (item?.Reforges ?? 0));
+
         /// <summary>Why a piece can't be reforged, or null if it can.</summary>
         public static string CantReforge(IItemData item)
         {
             if (!IsForgeable(item)) return "Only gear can be forged.";
+            if (ReforgesLeft(item) == 0) return $"No reforges left: a piece takes {MostReforges} in its life.";
             if ((item.ExplicitAttributes?.Count(IsOrdinary) ?? 0) == 0) return "It has no attributes to re-roll.";
             return null;
         }
@@ -276,7 +286,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Re-rolls every ordinary explicit attribute, as a drop of this tier and rarity would roll them: the same
         /// number of them, fresh types and values. The implicit, the influences and their bonuses, and a rift-touch are
-        /// kept. It can come out worse; that is the gamble the player asked for.
+        /// kept. It can come out worse; that is the gamble the player asked for. Uses up one of the piece's
+        /// <see cref="MostReforges"/>.
         /// </summary>
         public static void Reforge(IItemData item, List<ItemExplicitTypes> explicitPool = null)
         {
@@ -290,6 +301,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 fresh.Add(attribute);
             }
             item.ExplicitAttributes = fresh.Concat(kept).ToList();
+            item.Reforges++;
         }
 
         // -----------------------------------------------------------------
@@ -563,6 +575,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 ExplicitAttributes = item.ExplicitAttributes?.Select(a => a?.Clone()).ToList()
                     ?? new List<ItemExplicitAttribute>(),
                 BossInfluence = item.BossInfluence,
+                Reforges = item.Reforges,
             };
         }
 

@@ -558,6 +558,8 @@ namespace MuggaLuggaTD.Shared
         //   takes nobody any more; that is the client's.) Claimed as 2.66.0, renumbered on top of main.
         // 2.70.0 - Co-op beyond the delve (coop-fights #2): CoopRules.Protocol 5, CoopRules.Kinds; a fight of two pays each player
         //   half (CoopRules.Share, GoldFor: gold and loot too now, not only experience), the delve included (Mike, 2026-12-21).
-        public const string Version = "2.70.0";
+        // 2.71.0 - A piece takes ForgeRules.MostReforges (2) reforges in its life: IItemData.Reforges counts those used, CantReforge refuses past it.
+        //   Pieces from before start at 0. Nothing gives one back.
+        public const string Version = "2.71.0";
     }
 }

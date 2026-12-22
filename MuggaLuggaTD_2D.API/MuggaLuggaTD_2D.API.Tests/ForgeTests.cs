@@ -518,6 +518,66 @@ public class ForgeTests : IDisposable
     }
 
     [Fact]
+    public async Task APieceTakesTwoReforges_AndAThirdIsRefusedAndCostsNothing()
+    {
+        await RealmAsync(12, Blade("blade", tier: 2));
+        await Give("Lesser Essence", 5);
+        await Gold.GrantAsync(_realm, Me, 5000, "test");
+
+        for (int used = 1; used <= ForgeRules.MostReforges; used++)
+        {
+            var outcome = await Forge.ReforgeAsync(_realm, Me, "blade");
+            Assert.True(outcome.Succeeded, outcome.Message);
+            Assert.Equal(used, outcome.Response!.Item!.Reforges);
+        }
+
+        int essence = await Held("Lesser Essence");
+        long gold = await Gold.BalanceAsync(_realm, Me);
+        var refused = await Forge.ReforgeAsync(_realm, Me, "blade");
+        Assert.Equal(ForgeError.Refused, refused.Error);
+        Assert.Contains("No reforges left", refused.Message);
+        Assert.Equal(essence, await Held("Lesser Essence"));
+        Assert.Equal(gold, await Gold.BalanceAsync(_realm, Me));
+    }
+
+    [Fact]
+    public async Task TheReforgesUsed_StayWithThePiece_ThroughTheOtherActions()
+    {
+        var blade = Blade("blade", tier: 2);
+        blade.Reforges = ForgeRules.MostReforges;
+        await RealmAsync(12, blade, Blade("feed", tier: 3));
+        await Give("Lesser Essence", 10);
+        await Give("Common Shard", 10);
+        await Give("Minor Fire Crystal", 1);
+        await Give("Jade", 1);
+        await Gold.GrantAsync(_realm, Me, 50000, "test");
+
+        foreach (var act in new Func<Task<ForgeOutcome>>[]
+        {
+            () => Forge.TemperAsync(_realm, Me, "blade"),
+            () => Forge.AscendAsync(_realm, Me, "blade", "feed"),
+            () => Forge.ImbueAsync(_realm, Me, "blade", AffinityTypes.Fire),
+            () => Forge.SetGemAsync(_realm, Me, "blade", "Jade"),
+        })
+        {
+            var outcome = await act();
+            Assert.True(outcome.Succeeded, outcome.Message);
+            Assert.Equal(ForgeRules.MostReforges, outcome.Response!.Item!.Reforges);
+        }
+        Assert.Equal(ForgeError.Refused, (await Forge.ReforgeAsync(_realm, Me, "blade")).Error);
+    }
+
+    [Fact]
+    public void ReforgesLeft_CountsDown_AndNeverGoesBelowNone()
+    {
+        var item = Blade("blade");
+        Assert.Equal(ForgeRules.MostReforges, ForgeRules.ReforgesLeft(item));
+        item.Reforges = ForgeRules.MostReforges + 3;
+        Assert.Equal(0, ForgeRules.ReforgesLeft(item));
+        Assert.Equal(item.Reforges, ForgeRules.Copy(item).Reforges);
+    }
+
+    [Fact]
     public async Task RiftTouching_SpendsShards_AddsTheLine_AndASecondIsRefused()
     {
         await RealmAsync(12, Blade("blade", ItemRarityTypes.Magic, tier: 3));
