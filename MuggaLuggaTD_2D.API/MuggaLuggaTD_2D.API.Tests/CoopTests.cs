@@ -1441,7 +1441,7 @@ public class CoopTests
         var (hostPaid, mine) = await rig.ClaimAsync(Host, host.RunId);
         Assert.True(hostPaid.Succeeded, hostPaid.Message);
         Assert.True(mine!.Bounty!.First);
-        Assert.Equal(bounty, mine.Gold);
+        Assert.Equal(CoopRules.GoldFor(bounty), mine.Gold);   // split (Mike, 2026-12-22)
         var (guestPaid, theirs) = await rig.ClaimAsync(Guest, _guest.RunId);
         Assert.True(guestPaid.Succeeded, guestPaid.Message);
         Assert.Null(theirs!.Bounty);

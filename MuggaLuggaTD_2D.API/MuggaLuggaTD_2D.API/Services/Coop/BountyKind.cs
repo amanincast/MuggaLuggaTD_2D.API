@@ -7,8 +7,9 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 /// <summary>
 /// A wanted champion with a friend (coop-fights #6, <c>bounty:{slot}</c>). The host needs what they need alone: the champion roaming
 /// and unclaimed, their hour past, a company at rest where it stands; their hour is used. The helper's is not (no limit on helping).
-/// A win is the host's claim, as alone: the bounty, its chest, the points, the announcement. The helper gets the consolation sum
-/// (what a hunter who came second gets) and their own run's pay.
+/// A win is the host's claim, as alone (its chest, the points, the announcement), but the bounty is split (Mike, 2026-12-22): the
+/// host half, the helper the consolation sum, which is the other half
+/// (what a hunter who came second gets), and their own run's pay.
 /// </summary>
 public sealed class BountyKind : ICoopKind
 {
@@ -75,8 +76,7 @@ public sealed class BountyKind : ICoopKind
     }
 
     /// <summary>
-    /// What the hunt pays alone: the room halves it. The helper's half of the bounty is the consolation sum they are paid; the host is
-    /// shown half of a bounty they are paid whole (the claim's to say).
+    /// What the hunt pays alone: the room halves it, as the claims split the bounty (the helper's half is the consolation sum).
     /// </summary>
     public Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId) =>
         c.Pve.PayOfAsync(c.Realm, terms.Target, null, encounter.Bounty, null, null, null);

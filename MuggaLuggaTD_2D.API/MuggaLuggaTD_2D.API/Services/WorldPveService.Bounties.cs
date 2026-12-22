@@ -180,9 +180,11 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
             encounter.Level, encounter.Tier, BountyRules.SiteType);
         rewards.Items = dropped;
-        // A fight of two (coop-fights #6): the fight's experience at a pair's share. The bounty and its chest are the host's, whole.
+        // A fight of two (coop-fights #6): the fight's experience and the bounty split (Mike, 2026-12-22): the helper is paid the other
+        // half (BountyRules.Consolation). The chest, the points and the claim stay the host's.
         HalveForTwo(run, rewards);
         long gold = first ? encounter.Gold : BountyRules.Consolation(encounter.Gold);
+        if (run.CoopFightId != null) gold = CoopRules.GoldFor(gold);
 
         Enums.ItemRarityTypes? chestRarity = null;
         var chest = new List<StateManagement.Models.ItemSaveData>();
