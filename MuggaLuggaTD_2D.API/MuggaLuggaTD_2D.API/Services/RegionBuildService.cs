@@ -177,7 +177,10 @@ public class RegionBuildService
             {
                 if (place == null) return "Nothing was named to build.";
                 if (BuildingRules.Locked(place.Kind, site.Region) is { } locked) return locked;
-                if (WorksRules.IsWork(place.Kind) && WorksRules.Refuses(site.Region, pieces) is { } capped) return capped;
+                // Chapter V keeps BUILD to its step's pieces (Mike, 2026-12-21); each work founded takes its kind off the list.
+                if (site.Lock != null && !site.Lock.Allows(place.Kind)) return site.Lock.Refusal(place.Kind);
+                site.Lock?.Took(place.Kind);
+                if (WorksRules.IsWork(place.Kind) && WorksRules.Refuses(site.Region, pieces, keepWaits: site.Lock != null) is { } capped) return capped;
                 bool hall = BuildingRules.Of(place.Kind)?.IsHall == true;
                 // A study is put up to teach something (§5.2); nothing else has a subject.
                 if (place.Kind == BuildKind.Study && !HallRules.IsTaught(place.Subject, place.Focus)) return "Choose what the study teaches.";
@@ -192,13 +195,15 @@ public class RegionBuildService
                     if (!BuildingRules.HoldsWhatStands(site.Region, site.ArmyGathers)) BuildingRules.Add(order.Returned, BuildingRules.Returned(old));
                 }
                 var price = BuildingRules.PriceOf(place.Kind, site.Discount);
-                // A work is founded with gold; the first in the capital comes free, once (§5.1).
+                // A work is founded with gold; the first of each trade comes free, once (the capital's first, for a player under the
+                // old gifts: WorksRules.FreeWorkDue). The mark goes on the order's own list, so a second farm in it pays.
                 int gold = BuildingRules.Of(place.Kind)!.Gold;
-                if (gold > 0 && site.FreeWorkDue)
+                if (gold > 0 && WorksRules.FreeWorkDue(site.Region, place.Kind, site.Marks))
                 {
                     gold = 0;
-                    site.FreeWorkDue = false;
-                    order.FreeWorkUsed = true;
+                    var mark = WorksRules.FreeWorkMark(place.Kind, site.Marks);
+                    site.Marks.Add(mark);
+                    order.FreeMarks.Add(mark);
                 }
                 var piece = new BuiltPiece
                 {
@@ -210,7 +215,8 @@ public class RegionBuildService
                     Focus = place.Kind == BuildKind.Study ? HallRules.FocusOf(place.Subject, place.Focus) : 0,
                 };
                 order.Gold += gold;
-                if (place.Kind == BuildKind.Farm) order.Farms.Add(piece);
+                // The first of a trade's works in the order may bring its worker.
+                if (WorksRules.TradeOf(place.Kind) is { } trade && !order.Founded.ContainsKey(trade)) order.Founded[trade] = piece;
                 pieces.Add(piece);
                 foreach (var square in BuildingRules.SquaresOf(piece)) standing[square] = piece;
                 BuildingRules.Add(order.Spent, price);
@@ -237,6 +243,7 @@ public class RegionBuildService
         OrderAsync(gameInstanceId, userId, regionId, "RAISE", (site, order) =>
         {
             if (site.Find(pieceId) is not { } piece) return Gone;
+            if (site.Lock != null) return site.Lock.Waits;
             if (BuildingRules.RaiseRefuses(piece, site.Now, site.Region) is { } refusal) return refusal;
             piece.Level = BuildingRules.LevelAt(piece, site.Now) + 1;
             piece.LevelFromUtcTicks = (site.Now + BuildingRules.TimeToRaise(piece.Kind, piece.Level)).Ticks;
@@ -270,6 +277,7 @@ public class RegionBuildService
         OrderAsync(gameInstanceId, userId, regionId, "TEACH", (site, order) =>
         {
             if (site.Find(pieceId) is not { } piece) return Gone;
+            if (site.Lock != null) return site.Lock.Waits;
             if (BuildingRules.TeachRefuses(piece, subject, site.Now, focus) is { } refusal) return refusal;
             BuildingRules.Add(order.Spent, BuildingRules.CostToTeach(piece, site.Now, site.Discount));
             piece.Subject = subject;
@@ -313,11 +321,11 @@ public class RegionBuildService
         public long Gold { get; set; }
         public long GoldReturned { get; set; }
 
-        /// <summary>The capital's free first work was given in this order.</summary>
-        public bool FreeWorkUsed { get; set; }
+        /// <summary>The free-work marks this order used (<see cref="WorksRules.FreeWorkMark"/>), saved with it.</summary>
+        public List<string> FreeMarks { get; } = new();
 
-        /// <summary>Farms founded in this order: the first ever brings its worker.</summary>
-        public List<BuiltPiece> Farms { get; } = new();
+        /// <summary>The first work of each trade founded in this order: the first ever of a trade brings its worker.</summary>
+        public Dictionary<ResourceTrade, BuiltPiece> Founded { get; } = new();
 
         /// <summary>A barracks comes down in this order: its room must not be needed.</summary>
         public bool BarracksDown { get; set; }
@@ -344,8 +352,11 @@ public class RegionBuildService
 
         public BuiltPiece? Find(int id) => Document.Pieces.FirstOrDefault(p => p.Id == id);
 
-        /// <summary>Whether the next work founded here comes free: the capital's first, never given before.</summary>
-        public bool FreeWorkDue { get; set; }
+        /// <summary>The once-only gifts the player has had (<see cref="FirstStepsRules.IsMark"/>), with those this order gives.</summary>
+        public HashSet<string> Marks { get; set; } = new();
+
+        /// <summary>Chapter V's hold on BUILD (<see cref="RoadRules.BuildLock"/>), or null.</summary>
+        public RoadRules.BuildLock? Lock { get; set; }
 
         /// <summary>Whether a faction's army musters against the land: the rest of the building goes on (bases B11b).</summary>
         public bool ArmyGathers { get; set; }
@@ -377,10 +388,13 @@ public class RegionBuildService
             var now = Clock();
             var row = await _context.RegionBuilds.FirstOrDefaultAsync(b => b.GameInstanceId == gameInstanceId && b.RegionId == regionId);
             var site = new BuildSite(region, world, row == null ? new RegionBuildDocument() : PiecesOn(region, row), now);
-            var marks = await MarksAsync(gameInstanceId, userId);
+            var steps = _steps == null ? null : await _steps.ReadAsync(gameInstanceId, userId);
+            var marks = MarksOf(steps);
+            site.Marks = new HashSet<string>(marks, StringComparer.Ordinal);
             site.ArmyGathers = await FactionService.IsBesiegedAsync(_context, gameInstanceId, regionId);
-            site.FreeWorkDue = WorksRules.FreeWorkDue(region, marks);
             var everyRegion = WorldRegionBlob.ReadAllRegions(world);
+            // From the map in hand (the trouble settled above may have changed it), with nothing written.
+            site.Lock = _steps == null ? null : await RoadRecord.BuildLockAsync(_context, gameInstanceId, userId, steps, everyRegion);
             site.Discount = HallRules.CostDiscount(userId, everyRegion, now);
             site.MendDiscount = HallRules.MendDiscount(userId, everyRegion, region, now);
             string worksBefore = WorksWords(region.RegionId, site.Document.Pieces);
@@ -447,12 +461,19 @@ public class RegionBuildService
             if (changed) row.ShowAt = now;
             else if (row.ShowAt == null || row.ShowAt > now) row.ShowAt = BuildingRules.NextDone(site.Document.Pieces, now);
 
-            // The free work's mark is saved with the order, never after it: a lost write would hand it out again.
-            if (bill.FreeWorkUsed) await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWork);
+            // The free works' marks are saved with the order, never after it: a lost write would hand them out again.
+            foreach (var mark in bill.FreeMarks) await MarkAsync(gameInstanceId, userId, mark);
             // So is the long road's word for what stands here: taken down or lost, it was built. After the spends, whose retry would
-            // read the row again and lose it; with what stood before, for a base older than these steps.
-            var road = roadBefore.Union(RoadRules.BuildingSteps(site.Document.Pieces)).ToArray();
-            if (road.Length > 0) await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
+            // read the row again and lose it; with what stood before, for a base older than these steps. One of each work spread over
+            // several regions counts too, from the map as this order leaves it.
+            var road = roadBefore.Union(RoadRules.BuildingSteps(site.Document.Pieces)).ToList();
+            if (worksChanged && !road.Contains(RoadRules.Found))
+            {
+                // everyRegion is this order's own read of the map, never written back.
+                if (everyRegion.FirstOrDefault(r => r.RegionId == region.RegionId) is { } here) here.Works = works.Count == 0 ? null : works;
+                if (RoadRules.HasFounded(userId, everyRegion)) road.Add(RoadRules.Found);
+            }
+            if (road.Count > 0) await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road.ToArray());
 
             if (changed)
             {
@@ -472,14 +493,21 @@ public class RegionBuildService
                 // Workers at a work taken down go home; the rest are rated for where their work stands now.
                 await _hiring.SettlePlayerAsync(gameInstanceId, userId);
                 await _hiring.RerateAsync(gameInstanceId, works.Select(w => w.Id));
-                // The first farm ever founded brings its worker, in place of the one reclaiming gave (§5.1).
-                if (bill.Farms.Count > 0 && !marks.Contains(FirstStepsRules.FreeWorker)
-                    && await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, bill.Farms[0])) != null)
+                // The first work of each trade ever founded brings its worker (only the first farm, under the old gifts), in place of
+                // the one reclaiming gave (§5.1). A gift arrives whatever the beds; its mark is saved with it, under the realm's lock.
+                bool gifted = false;
+                foreach (var (trade, piece) in bill.Founded)
                 {
-                    await MarkAsync(gameInstanceId, userId, FirstStepsRules.FreeWorker);
-                    await _context.SaveChangesAsync();
+                    if (!FirstStepsRules.FreeWorkerDue(trade, marks)) continue;
+                    // The mark first, so the grant's own save writes it with the worker: never a worker without its mark.
+                    var mark = FirstStepsRules.FreeWorkerMark(trade, marks);
+                    await MarkAsync(gameInstanceId, userId, mark);
+                    marks.Add(mark);
+                    await _hiring.GrantFreeWorkerAsync(gameInstanceId, userId, region, WorksRules.SiteIdOf(region.RegionId, piece));
+                    gifted = true;
                 }
-                // Idle workers walk to a new work of their trade (goods flow). After the free farmer, who takes no account of places.
+                if (gifted) await _context.SaveChangesAsync();
+                // Idle workers walk to a new work of their trade (goods flow). After the free workers, who take no account of places.
                 await _hiring.SendIdleAsync(gameInstanceId, userId);
             }
 
@@ -488,13 +516,15 @@ public class RegionBuildService
             return Done(region, site.Document.Pieces, now, holder: true, bill);
         });
 
-    /// <summary>The once-only gifts a player has had (<see cref="FirstStepsRules.Marks"/>).</summary>
-    private async Task<HashSet<string>> MarksAsync(Guid gameInstanceId, string userId) =>
-        _steps == null ? new HashSet<string> { FirstStepsRules.FreeWork, FirstStepsRules.FreeWorker }
-        : ((await _steps.ReadAsync(gameInstanceId, userId))?.Done ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-
     /// <summary>
-    /// Adds a once-only gift's mark to the player's steps (<see cref="FirstStepsRules.Marks"/>), saved with whatever the caller
+    /// The once-only gifts a player has had (<see cref="FirstStepsRules.IsMark"/>). Without the steps service every one reads as given,
+    /// so nothing is handed out by a server that can't keep the marks.
+    /// </summary>
+    private HashSet<string> MarksOf(FirstStepsProgress? steps) =>
+        _steps == null ? FirstStepsRules.AllGiftMarks.ToHashSet(StringComparer.Ordinal)
+        : (steps?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToHashSet(StringComparer.Ordinal);
+    /// <summary>
+    /// Adds a once-only gift's mark to the player's steps (<see cref="FirstStepsRules.IsMark"/>), saved with whatever the caller
     /// saves next. Unlike <see cref="FirstStepsService.RecordAsync"/> it never lets one go: a lost mark would give the gift again.
     /// </summary>
     private async Task MarkAsync(Guid gameInstanceId, string userId, string mark)

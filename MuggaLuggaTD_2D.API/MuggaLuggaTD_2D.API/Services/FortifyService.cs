@@ -84,6 +84,15 @@ public class FortifyService
         if (refusal != FortifyRefusal.None)
             return new FortifyOutcome(FortifyError.Refused, Message: FortifyRules.Explain(refusal));
 
+        // In a bases realm the Keep waits while chapter V's building steps are the player's (Mike, 2026-12-21), like every raise.
+        if (WorldRuleSets.IsBases(region))
+        {
+            var steps = await _context.FirstStepsProgress.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            if (await RoadRecord.BuildLockAsync(_context, gameInstanceId, userId, steps, WorldRegionBlob.ReadAllRegions(world)) is { } locked)
+                return new FortifyOutcome(FortifyError.Refused, Message: locked.Waits);
+        }
+
         // Goods the workers have gathered so far are paid first, so the bill meets the real stock.
         if (_hiring != null) await _hiring.SettlePlayerAsync(gameInstanceId, userId);
 
