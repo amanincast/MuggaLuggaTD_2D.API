@@ -206,10 +206,10 @@ public record RiftEncounterDto(
     MuggaLuggaTD.Shared.World.BiomeType? Land = null,
     /// <summary>A road place of the Riftborn's world (2.35.0): the steps its region stands at, for its strength (<c>RiftbornWorldRules.StrengthOf</c>).</summary>
     int Step = 0,
-    /// <summary>An attempt at the Sovereign Beyond (2.43.0): the waking, whose number is its strength, and the realm's pool as it began.</summary>
+    /// <summary>An attempt at the Sovereign's Echo (2.43.0): the waking, whose number is its strength, and the realm's pool as it began.</summary>
     SovereignEncounterDto? Sovereign = null);
 
-/// <summary>The Sovereign as an attempt began (riftborn-world §9.2): which waking, its pool, and what was left of it.</summary>
+/// <summary>The Echo as an attempt began (riftborn-world §9.2): which waking, its pool, and what was left of it.</summary>
 public record SovereignEncounterDto(int Number, long Pool, long Left);
 
 /// <summary>

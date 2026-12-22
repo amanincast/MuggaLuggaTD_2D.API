@@ -316,17 +316,19 @@ public partial class SovereignTests : IDisposable
         Assert.Contains(SovereignService.ChangedEvent, _hub.MethodsSentTo(_realm));
     }
 
-    /// <summary>The Sovereign's own fall does that (worlds-story §4.4).</summary>
-    [Fact]
-    public async Task ItsFall_LiftsNoLevelCap()
+    /// <summary>The Sovereign's own fall does that (worlds-story §4.4), but one felled before the setting was on has only this left to lift it.</summary>
+    [Theory]
+    [InlineData(false, 30)]
+    [InlineData(true, 35)]
+    public async Task ItsFall_LiftsACapTheSovereignsOwnLeft(bool lifts, long cap)
     {
-        _levelCap = new LevelCapSettings(true);
+        _levelCap = new LevelCapSettings(lifts);
         await RealmAsync();
         await FinishAsync(TestIds.Player);
         await SeenAsync();
         await LeftAsync(1);
         Assert.NotNull((await FightAsync(5000)).FellAt);
-        Assert.Equal(CharacterProgression.FirstCap, await RealmLevels.CapAsync(_db, _realm));
+        Assert.Equal(cap, await RealmLevels.CapAsync(_db, _realm));
     }
 
     [Fact]

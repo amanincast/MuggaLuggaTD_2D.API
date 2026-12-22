@@ -97,13 +97,17 @@ public partial class WorldPveService
             RiftbornWorldRules.Paid(r.Gold, RiftbornWorldRules.SovereignTier, 0), 1);
     }
 
+    private PveOutcome? WhySovereignTooFast(PveRun run, string userId) =>
+        WhyTooFast(run, userId, SovereignRules.FirstLeastSeconds, DateTime.UtcNow, "first pass of the Sovereign", "The Sovereign stands",
+            "The Sovereign fell sooner than any company can bring it down");
+
     /// <summary>A win: written down for the player and the realm, then paid, with a chest of a road's last tier.</summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstAsync(
         Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
     {
         if (_sovereign == null) return (new PveOutcome(PveError.LocationNotFound, "There is no such place."), null);
         var now = DateTime.UtcNow;
-        if (WhyTooFast(run, userId, SovereignRules.FirstLeastSeconds, now, "first pass of the Sovereign", "The Sovereign stands") is { } tooFast)
+        if (WhySovereignTooFast(run, userId) is { } tooFast)
             return (tooFast, null);
 
         await TakeRunAsync(run, now);
@@ -129,7 +133,7 @@ public partial class WorldPveService
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
     {
-        if (WhyTooFast(run, userId, SovereignRules.FirstLeastSeconds, DateTime.UtcNow, "first pass of the Sovereign", "The Sovereign stands") is { } tooFast)
+        if (WhySovereignTooFast(run, userId) is { } tooFast)
         {
             run.ClaimedAt = null;
             await _context.SaveChangesAsync();
@@ -157,7 +161,7 @@ public partial class WorldPveService
             await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
             {
                 RegionId = null,
-                Kills = new Dictionary<string, int>(_quests.ClampKills(request.Kills, donor, RiftbornWorldRules.WaveTier, RiftRules.SiteType))
+                Kills = new Dictionary<string, int>(_quests.ClampKillsOfOne(request.Kills, donor))
             });
         }
         return (rewards, goldBalance);

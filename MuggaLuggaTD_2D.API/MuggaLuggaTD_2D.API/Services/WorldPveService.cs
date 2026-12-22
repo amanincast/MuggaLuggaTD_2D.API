@@ -1105,15 +1105,16 @@ public partial class WorldPveService
         WhyTooFast(run, userId, RiftRules.MinimumFightSeconds(_content.RunTuning, tier), now, $"tier {tier} rift", asItWas);
 
     /// <summary>A rift fight, or one fought as one, claimed sooner than its waves can arrive (<paramref name="least"/> seconds).</summary>
-    private PveOutcome? WhyTooFast(PveRun run, string userId, double least, DateTime now, string what, string asItWas)
+    private PveOutcome? WhyTooFast(PveRun run, string userId, double least, DateTime now, string what, string asItWas,
+        string tooSoon = "That rift fight was over sooner than its waves can arrive")
     {
         double fought = (now - run.StartedAt).TotalSeconds;
         if (fought >= least) return null;
         _logger.LogWarning(
-            "Rift win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a {What} takes: {Verdict}.",
+            "Win at {Site} by {User} (run {RunId}) claimed after {Fought:F1}s, under the {Least:F1}s a {What} takes: {Verdict}.",
             run.LocationId, userId, run.Id, fought, least, what, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
         return !_riftSettings.EnforceMinimumFight ? null : new PveOutcome(PveError.RunTooFast,
-            $"That rift fight was over sooner than its waves can arrive, so the win could not be counted. {asItWas}, and you may fight it again.");
+            $"{tooSoon}, so the win could not be counted. {asItWas}, and you may fight it again.");
     }
 
     /// <summary>

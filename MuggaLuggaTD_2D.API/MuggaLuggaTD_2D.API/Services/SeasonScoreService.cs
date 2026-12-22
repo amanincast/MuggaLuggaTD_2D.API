@@ -627,7 +627,7 @@ public class SeasonScoreService
             var depths = await _context.PlayerDelves.AsNoTracking()
                 .Where(d => d.GameInstanceId == instance.Id)
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
-            // So are the roads beyond the gate and the Sovereign's falls (riftborn-world §10).
+            // So are the roads beyond the gate and the Echo's falls (riftborn-world §10).
             var beyond = await RiftbornWorldService.ChronicleAsync(_context, instance.Id, closing);
             var chapters = await RoadRecord.FinishedAsync(_context, instance.Id, closing, regions.ToList());
             // Read first: nearly everyone's number was raised when they finished the chapter.
@@ -715,7 +715,7 @@ public class SeasonScoreService
         instance.SeasonStartedAt = DateTime.UtcNow;
         instance.UpdatedAt = DateTime.UtcNow;
 
-        // Attempts at the Sovereign still open are owed their shards (their rows go with ResetRealm below).
+        // Attempts at the Echo still open are owed their shards (their rows go with ResetRealm below).
         await SovereignService.PayOpenAsync(_context, _sessionLog, instance.Id);
         _context.PveRuns.RemoveRange(_context.PveRuns.Where(r => r.GameInstanceId == instance.Id));
         _context.RegionRaids.RemoveRange(_context.RegionRaids.Where(r => r.GameInstanceId == instance.Id));

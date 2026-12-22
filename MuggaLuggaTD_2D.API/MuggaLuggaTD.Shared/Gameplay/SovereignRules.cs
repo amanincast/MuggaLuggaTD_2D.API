@@ -55,7 +55,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const float FirstPulsesFrom = 300f;
 
         /// <summary>The fewest seconds a won first pass can have taken; a claim sooner is refused. <i>(tune)</i></summary>
-        public const double FirstLeastSeconds = 60;
+        public const double FirstLeastSeconds = 120;
 
         /// <summary>When the Echo first wakes, from the realm's first fall: as long as it lies after each fall of its own.</summary>
         public static DateTime EchoWakes(DateTime firstFell) => WakesAgain(firstFell);

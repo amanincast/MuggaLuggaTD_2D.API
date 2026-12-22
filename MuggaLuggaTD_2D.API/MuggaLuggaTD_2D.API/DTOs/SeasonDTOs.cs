@@ -98,7 +98,7 @@ public record SeasonResultEntry(
     /// <summary>Regions of their road beyond the gate freed that season, 0 to 6; null when they never stepped through, or not known.</summary>
     public int? RiftbornRoad { get; init; }
 
-    /// <summary>The Sovereign's falls they had a part in that season; null when it never woke there, or not known.</summary>
+    /// <summary>The Echo's falls they had a part in that season; null when it never woke there, or not known.</summary>
     public int? SovereignFalls { get; init; }
 
     /// <summary>The keepsake: the player's strongest hero at the close, in words. Only ever sent to that player.</summary>

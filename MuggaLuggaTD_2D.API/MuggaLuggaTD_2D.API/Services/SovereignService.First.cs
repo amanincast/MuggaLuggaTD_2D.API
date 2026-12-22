@@ -20,7 +20,7 @@ public partial class SovereignService
 
     /// <summary>The realm's first win over the Sovereign this season, or null. It stands whatever became of whoever won it.</summary>
     public static Task<LordFall?> FirstFallAsync(ApplicationDbContext context, Guid realm, int season) =>
-        Falls(context, realm, season).AsNoTracking().OrderBy(f => f.FellAt).FirstOrDefaultAsync();
+        Falls(context, realm, season).AsNoTracking().OrderBy(f => f.FellAt).ThenBy(f => f.UserId).FirstOrDefaultAsync();
 
     /// <summary>When this player felled the Sovereign itself this season, or null.</summary>
     public static Task<DateTime?> FelledAtAsync(ApplicationDbContext context, Guid realm, int season, string userId) =>
@@ -67,7 +67,10 @@ public partial class SovereignService
         else _context.LordFalls.Add(mine = new LordFall { GameInstanceId = realm, SeasonNumber = season, World = World, UserId = userId, FellAt = now });
         await _context.SaveChangesAsync();
         var opened = first ? mine : (await FirstFallAsync(_context, realm, season))!;
-        var echoAt = Utc(EchoWakesAt(opened, instance.SeasonEndsAt));
+        // An Echo can be there already: a realm whose first waking came before 2.75.0.
+        var waking = await LastAsync(realm, season, tracked: false);
+        var echoAt = Utc(waking == null ? EchoWakesAt(opened, instance.SeasonEndsAt)
+            : waking.FellAt == null ? waking.WokeAt : NextOf(waking, instance.SeasonEndsAt));
 
         // Asked at each win, as it lifts once: a realm whose first win came before the setting was on gets its lift with the next.
         bool lifted = await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, realm, RealmLevels.Sovereign, now);

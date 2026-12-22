@@ -169,6 +169,28 @@ public partial class SovereignTests
         Assert.All(await _db.Letters.ToListAsync(), l => Assert.Equal("", l.Detail));
     }
 
+    /// <summary>A realm whose first waking came before the Sovereign had a fight of its own: that waking opens nothing, and its hour is the one told.</summary>
+    [Fact]
+    public async Task AnEchoAlreadyAwake_LiftsNothing_AndIsWhatTheFirstWinIsTold()
+    {
+        _levelCap = new LevelCapSettings(true);
+        await RealmAsync();
+        await FinishAsync(TestIds.Player);
+        var woke = (await SeenAsync()).WokeAt;
+        _db.LordFalls.RemoveRange(_db.LordFalls);
+        await _db.SaveChangesAsync();
+
+        Assert.Equal(woke, (await FellFirstAsync()).Sovereign!.EchoAt);
+        Assert.Equal(35, await RealmLevels.CapAsync(_db, _realm));
+
+        _db.LordFalls.RemoveRange(_db.LordFalls);
+        (await _db.GameInstances.SingleAsync(g => g.Id == _realm)).LevelLifts = 0;
+        await _db.SaveChangesAsync();
+        await LeftAsync(1);
+        Assert.NotNull((await FightAsync(5000)).FellAt);
+        Assert.Equal(CharacterProgression.FirstCap, await RealmLevels.CapAsync(_db, _realm));
+    }
+
     /// <summary>Leaving gives up a player's own win; what the realm won stays won (worlds-story §4.1).</summary>
     [Fact]
     public async Task ALeaver_GivesUpTheirWin_ButTheRealmKeepsIt()
@@ -204,6 +226,8 @@ public partial class SovereignTests
             new() { GameInstanceId = realm.Id, SeasonNumber = season, Number = number, Pool = 100, WokeAt = fell.AddDays(-1), FellAt = fellAt };
         var (past, one, two, standing) = (Woke(1, 1, fell.AddDays(-30)), Woke(2, 1, fell), Woke(2, 2, fell.AddDays(1)), Woke(2, 3, null));
         RiftbornShare Part(RiftbornWaking waking, string user, long amount) => new() { WakingId = waking.Id, UserId = user, Amount = amount };
+        RiftbornAttempt Tried(RiftbornWaking waking, string user) => new() { WakingId = waking.Id, GameInstanceId = realm.Id, UserId = user, RunId = Guid.NewGuid(), BeganAt = fell };
+        db.AddRange(Tried(one, TestIds.Player), Tried(two, TestIds.Player), Tried(past, Third), Tried(standing, Third));   // the rival left: none of theirs
         db.AddRange(past, one, two, standing, Part(one, TestIds.Player, 10), Part(two, TestIds.Player, 10), Part(two, TestIds.Rival, 10),
             Part(past, Third, 10), Part(one, Third, 0), Part(standing, Third, 10));
         await db.SaveChangesAsync();

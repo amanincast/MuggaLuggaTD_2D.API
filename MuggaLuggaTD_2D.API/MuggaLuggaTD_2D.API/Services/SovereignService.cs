@@ -11,7 +11,7 @@ using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
-/// <summary>What the server believes of one attempt at the Sovereign, in good attempts, and of one player's week, in fair shares (riftborn-world §9.4).</summary>
+/// <summary>What the server believes of one attempt at the Echo, in good attempts, and of one player's week, in fair shares (riftborn-world §9.4).</summary>
 public sealed record SovereignSettings(double MostGoodAttempts = SovereignRules.MostGoodAttempts, double MostShares = SovereignRules.MostShares)
 {
     public static SovereignSettings From(IConfiguration configuration) =>
@@ -453,6 +453,9 @@ public partial class SovereignService
         var here = shares.Where(s => members.Contains(s.UserId)).ToList();
         if (_scores != null)
             await _scores.AwardManyAsync(waking.GameInstanceId, here.Select(s => (s.UserId, SovereignRules.Points(s.Amount))).ToList(), SeasonDeed.SovereignHurt, waking.FellAt);
+        // The Sovereign's own first fall lifts the cap (FellAsync). This is for a realm felled while the setting was off, whose winners can't win again.
+        if (await FirstFallAsync(_context, waking.GameInstanceId, waking.SeasonNumber) != null)
+            await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, waking.GameInstanceId, RealmLevels.Sovereign, waking.FellAt ?? Clock());
         if (_warLog != null)
             await _warLog.RecordAsync(waking.GameInstanceId, WarLogKind.SovereignFell, by, null, null, waking.Number.ToString(), waking.FellAt);
         if (_letters != null)

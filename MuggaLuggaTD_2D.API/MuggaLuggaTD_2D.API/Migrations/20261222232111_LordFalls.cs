@@ -43,11 +43,12 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 columns: new[] { "GameInstanceId", "SeasonNumber", "World", "UserId" },
                 unique: true);
 
-            // One row each, at the first fall they had a part in; given up by whoever has left the realm since, as leaving now does.
+            // One row each, at the first fall they had a part in; given up by whoever has left the realm since, as leaving now does:
+            // that has always deleted their attempts and kept their shares.
             migrationBuilder.Sql("""
                 INSERT INTO "LordFalls" ("Id", "GameInstanceId", "SeasonNumber", "World", "UserId", "FellAt", "GivenUp")
                 SELECT gen_random_uuid(), w."GameInstanceId", w."SeasonNumber", 'riftborn', s."UserId", min(w."FellAt"),
-                       NOT EXISTS (SELECT 1 FROM "PlayerGameData" p WHERE p."GameInstanceId" = w."GameInstanceId" AND p."UserId" = s."UserId")
+                       bool_and(NOT EXISTS (SELECT 1 FROM "RiftbornAttempts" a WHERE a."WakingId" = w."Id" AND a."UserId" = s."UserId"))
                 FROM "RiftbornShares" s
                 JOIN "RiftbornWakings" w ON w."Id" = s."WakingId"
                 JOIN "GameInstances" g ON g."Id" = w."GameInstanceId" AND g."SeasonNumber" = w."SeasonNumber"
