@@ -192,6 +192,8 @@ public partial class WorldPveService
         }
 
         var encounter = HordeEncounterOf(resolved, layout, userId);
+        // A fight of two is paid at the level both fought, fixed as it opened (the helper's claim reads the same).
+        if (run.CoopFightId != null && run.FightLevel is int fought) encounter = encounter with { Level = fought };
         WorldRegionBlob.FreeHordeSite(resolved.RegionNode, target!);
         if (encounter.IsLair) WorldRegionBlob.Reclaim(resolved.RegionNode, now, userId);
 

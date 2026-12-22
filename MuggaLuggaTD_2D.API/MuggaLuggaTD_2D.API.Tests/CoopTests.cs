@@ -231,9 +231,9 @@ public class CoopTests
         /// A wild region whose warbands the host broke (their stake), its warlord's lair open, the host's company at it: the lair's
         /// <c>horde:</c> site id. <paramref name="hostTries"/> tries at it before, which ease the warlord for the host.
         /// </summary>
-        public async Task<(string Target, string RegionId)> LairForHostAsync(int hostTries = 0)
+        public async Task<(string Target, string RegionId)> LairForHostAsync(int hostTries = 0, string regionId = "r9", int q = 6)
         {
-            var wild = TestWorld.Region("r9", q: 6, r: -3, tier: 2);
+            var wild = TestWorld.Region(regionId, q: q, r: -3, tier: 2);
             wild.Horde = HordeRules.NewWildHorde(2);
             var node = WorldRegionBlob.FindRegion(TestWorld.Blob(wild), wild.RegionId)!.DeepClone();
             foreach (var pack in HordeRules.Packs(wild)) WorldRegionBlob.BreakHordePack(node, pack.Id, Host);
@@ -1134,7 +1134,7 @@ public class CoopTests
         Good(await rig.ResultAsync(room, host.FightId, true));
         var again = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(0, rig.Companies[Host], Rig.HeroesOf(Host)))));
         Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room, Host, rig.Ready(again, Host) with { Kind = again.Kind, Target = again.Target })),
-            "a win here to claim first");
+            "a won fight to claim first");
     }
 
     [PostgresFact]
@@ -1241,6 +1241,25 @@ public class CoopTests
         Assert.Equal(6, HordeRules.StakeOf(land, Host)!.LairTries);
         Assert.Null(HordeRules.StakeOf(land, Guest));
         Assert.False((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);   // a lost fight pays nobody
+    }
+
+
+    [PostgresFact]
+    public async Task AHordeWinNotClaimed_IsClaimedBeforeTheHostLeadsAnotherHordeFight_Anywhere()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (lair, _) = await rig.LairForHostAsync();
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Horde, lair);
+        Good(await rig.ResultAsync(room, host.FightId, true));
+
+        // The host stands at another warlord's lair, in another land, and asks again: the one they beat is still on the map.
+        var (target, _) = await rig.LairForHostAsync(regionId: "r10", q: 8);
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+        var invited = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Horde, Target = target })));
+        var next = Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, invited.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, next.Id, Host, rig.Ready(next, Host) with { Kind = next.Kind, Target = next.Target })),
+            "a won fight to claim first");
     }
 
 }
