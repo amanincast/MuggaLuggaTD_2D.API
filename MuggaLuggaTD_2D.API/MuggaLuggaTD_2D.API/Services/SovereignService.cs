@@ -278,7 +278,7 @@ public class SovereignService
     {
         if (hub == null) return;
         var told = new RiftbornSovereignChangedDto(waking.SeasonNumber, waking.Number, waking.Pool, waking.Left, Utc(waking.FellAt),
-            await RealmLevels.CapAsync(context, waking.GameInstanceId));
+            await RealmLevels.CapAsync(context, waking.GameInstanceId), waking.GameInstanceId);
         await context.TellAsync(() => hub.Clients.Group(waking.GameInstanceId.ToString()).SendAsync(ChangedEvent, told));
     }
 

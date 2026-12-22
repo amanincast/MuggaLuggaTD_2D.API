@@ -312,11 +312,14 @@ public class PlayerGameDataController : ControllerBase
     /// </summary>
     private async Task<(long Paid, long Held)?> EarnedAsync(GameInstance realm, string userId)
     {
+        // Before the purse: a realm's first lift makes the purses and the count together, and a save doesn't wait for it. Asked after,
+        // a purse missed a moment ago would read as nothing paid, and every hero would go to level 1.
+        bool counts = await RealmLevels.CountsAsync(_context, realm.Id);
         var purse = await _context.PlayerGold.AsNoTracking()
             .FirstOrDefaultAsync(g => g.GameInstanceId == realm.Id && g.UserId == userId);
         if (purse != null)
             return purse.ExperienceEarned is { } paid ? (paid, CharacterProgression.MostHeld(paid, purse.EarnedAtLifts(realm.LevelLifts))) : null;
-        return await RealmLevels.CountsAsync(_context, realm.Id) ? (0, 0) : null;
+        return counts ? (0, 0) : null;
     }
 
     [HttpDelete("me")]

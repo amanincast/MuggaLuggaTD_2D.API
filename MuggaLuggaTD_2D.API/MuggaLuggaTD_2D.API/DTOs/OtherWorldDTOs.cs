@@ -81,7 +81,7 @@ public record SovereignReportResponse(long Accepted, bool Closed, int Shards, in
 public record SovereignChestResponse(Enums.ItemRarityTypes Rarity, List<StateManagement.Models.ItemSaveData> Items, string? InfluenceItemId);
 
 /// <summary>The hub's "RiftbornSovereignChanged": it woke, was hurt, went on or fell; and the realm's level cap, which its first fall lifts.</summary>
-public record RiftbornSovereignChangedDto(int Season, int Number, long Pool, long Left, DateTime? FellAt, long LevelCap);
+public record RiftbornSovereignChangedDto(int Season, int Number, long Pool, long Left, DateTime? FellAt, long LevelCap, Guid Realm);
 
 /// <summary>Debug: <paramref name="Action"/> is wake, left (to <paramref name="Left"/>), attempts (all again) or week (seven days pass).</summary>
 public record SovereignDebugRequest(string Action, long Left = 0);
