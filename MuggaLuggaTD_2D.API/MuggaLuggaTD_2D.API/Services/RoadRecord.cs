@@ -41,6 +41,18 @@ public static class RoadRecord
         row.UpdatedAt = DateTime.UtcNow;
     }
 
+    /// <summary>
+    /// The key that a player has seen a world's crossing (worlds-story §7.1): once a season, on any PC. Kept through leaving the realm
+    /// (<see cref="StripAsync"/>); the season's close clears it with the row.
+    /// </summary>
+    public static string SeenKey(OtherWorld world) => SeenPrefix + OtherWorldRules.Key(world);
+
+    private const string SeenPrefix = "saw:";
+
+    /// <summary>The worlds whose crossing this row says was seen, by <see cref="OtherWorldRules.Key"/>.</summary>
+    public static List<string> SeenIn(FirstStepsProgress? row) =>
+        (row?.RoadKeys ?? Array.Empty<string>()).Where(k => k.StartsWith(SeenPrefix, StringComparison.Ordinal)).Select(k => k[SeenPrefix.Length..]).ToList();
+
     /// <summary>The furthest chapter this account has ever finished, in any realm and season.</summary>
     public static Task<int> WalkedAsync(ApplicationDbContext context, string userId) =>
         context.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => u.RoadWalked).FirstOrDefaultAsync();
@@ -228,7 +240,7 @@ public static class RoadRecord
     }
 
     /// <summary>
-    /// Leaving the realm: the row stays until the season ends, stripped to what has been paid, so that joining again walks the
+    /// Leaving the realm: the row stays until the season ends, stripped to what has been paid and seen, so that joining again walks the
     /// road anew and is not paid twice. After the map is saved, which notes the land being left.
     /// </summary>
     public static async Task StripAsync(ApplicationDbContext context, Guid realm, string userId)
@@ -237,7 +249,7 @@ public static class RoadRecord
         if (row == null) return;
         var paid = GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey).Append(GuidedPathRules.GiftKey).ToHashSet();
         row.Done = string.Join(',', row.DoneSteps.Where(paid.Contains));
-        row.Road = string.Join(',', row.RoadKeys.Where(RoadRules.IsRewardKey));
+        row.Road = string.Join(',', row.RoadKeys.Where(k => RoadRules.IsRewardKey(k) || k.StartsWith(SeenPrefix, StringComparison.Ordinal)));
         row.TargetRegionId = null;
         row.MarchesRegionId = null;
         row.MarchesTries = 0;

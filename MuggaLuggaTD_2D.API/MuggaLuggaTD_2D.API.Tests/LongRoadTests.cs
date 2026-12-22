@@ -817,6 +817,24 @@ public class LongRoadTests
     }
 
     [Fact]
+    public async Task ACrossingSeen_IsKeptOnce_AndTheNextSeasonPlaysItAgain()
+    {
+        await using var db = TestDb.Create();
+        var realm = await RealmAsync(db, road: RoadTo(6), land: new[] { Seat() });
+        Assert.Empty((await Steps(db).PathAsync(realm, Player)).Seen!);
+
+        await Steps(db).SawAsync(realm, Player, OtherWorld.Riftborn);
+        await Steps(db).SawAsync(realm, Player, OtherWorld.Riftborn);
+        var path = await Steps(db).PathAsync(realm, Player);
+        Assert.Equal(new[] { OtherWorldRules.Key(OtherWorld.Riftborn) }, path.Seen);
+        Assert.Contains(RoadRules.Land, path.Road);   // nothing else of the record is touched
+
+        await FirstStepsService.ResetRealmAsync(db, realm);
+        await db.SaveChangesAsync();
+        Assert.Empty((await Steps(db).PathAsync(realm, Player)).Seen!);
+    }
+
+    [Fact]
     public void WhatAChapterFinishedBeforeOpens_IsOpen()
     {
         Assert.True(GuidedPathRules.IsLocked(GuidedPathRules.Tavern, Array.Empty<string>()));
@@ -836,11 +854,13 @@ public class LongRoadTests
         await db.SaveChangesAsync();
         await Steps(db).PathAsync(realm, Player);
         Assert.Equal(RoadRules.ChapterSixGlimmer, await HeldAsync(db, GlimmerRules.Name));
+        await Steps(db).SawAsync(realm, Player, OtherWorld.Riftborn);
 
         Assert.Equal(RealmLeaveOutcome.Left, await new RealmDepartureService(db, _log, Gold(db), new FakeHubContext()).LeaveAsync(realm, Player));
 
         var left = await RowAsync(db);
-        Assert.Equal(new[] { RoadRules.RewardKey(6) }, left.RoadKeys); // nor the land they left behind
+        // A crossing seen stays seen: joining again does not play it over.
+        Assert.Equal(new[] { RoadRules.RewardKey(6), RoadRecord.SeenKey(OtherWorld.Riftborn) }, left.RoadKeys); // nor the land they left behind
         Assert.Equal(GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey), left.DoneSteps);
         Assert.NotNull(left.ChestOpenedAt);
 

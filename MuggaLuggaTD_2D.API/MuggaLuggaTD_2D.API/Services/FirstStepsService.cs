@@ -58,7 +58,7 @@ public class FirstStepsService
     /// </summary>
     public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
         bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
-        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null);
+        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null, List<string>? Seen = null);
 
     /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
@@ -133,7 +133,8 @@ public class FirstStepsService
                 : null,
             found.Bases,
             // The once-only gifts had (FirstStepsRules.IsMark), so BUILD shows which works still come free.
-            (found.Row?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToList());
+            (found.Row?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToList(),
+            RoadRecord.SeenIn(found.Row));
     }
 
     /// <summary>
@@ -316,6 +317,14 @@ public class FirstStepsService
             _sessionLog.Log("FIRST-STEP", $"user={userId} realm={gameInstanceId} step={step} not recorded: {ex.Message}");
         }
     }
+
+    /// <summary>Keeps that this player has seen a world's crossing (<see cref="RoadRecord.SeenKey"/>). It opens and pays nothing.</summary>
+    public Task SawAsync(Guid gameInstanceId, string userId, OtherWorld world) => Concurrency.RetryAsync(_context, async () =>
+    {
+        await Concurrency.RefreshAsync<FirstStepsProgress>(_context, p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+        await RoadRecord.NoteAsync(_context, gameInstanceId, userId, RoadRecord.SeenKey(world));
+        await _context.SaveChangesAsync();
+    });
 
     /// <summary>Opens the chest: every step of the path before it done, not yet opened. Grants one Rare piece of gear.</summary>
     public async Task<(FirstStepsError Error, ItemSaveData? Item)> OpenChestAsync(Guid gameInstanceId, string userId)
