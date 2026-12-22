@@ -85,7 +85,11 @@ public interface ICoopKind
     /// <summary>Gives back what this kind charged the run, once; the Glimmer returned, for the player to be told.</summary>
     Task<int> RefundAsync(CoopCtx c, PveRun run);
 
-    /// <summary>A guest's won run: their own share of the pay and nothing of the host's world (see <see cref="GuestClaimsAsAlone"/>).</summary>
+    /// <summary>
+    /// A guest's won run: their own share of the pay and nothing of the host's world (see <see cref="GuestClaimsAsAlone"/>). The run
+    /// is already taken (claimed) when this is called, and the claim returns straight after it, before the controller's quest,
+    /// season and world branches: everything the guest is owed is granted here.
+    /// </summary>
     Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGuestAsync(CoopCtx c, PveRun run, PveClaimRequest request);
 }
 

@@ -376,8 +376,12 @@ public partial class WorldPveService
         {
             if (run.CoopOutcome != CoopOutcome.Won)
                 return (new PveOutcome(PveError.CoopFight, "That fight was not won."), null, null);
-            if (run.CoopGuest != false && Coop.CoopKinds.ForSite(run.LocationId) is { GuestClaimsAsAlone: false } kind)
+            // A fight of two of no kind this server knows is never claimed as a solo one: it could take the host's world.
+            if (Coop.CoopKinds.ForSite(run.LocationId) is not { } kind)
+                return (new PveOutcome(PveError.CoopFight, "That fight can't be claimed here."), null, null);
+            if (run.CoopGuest != false && !kind.GuestClaimsAsAlone)
             {
+                await TakeRunAsync(run, DateTime.UtcNow);   // taken before the kind pays, so a claim asked again finds it claimed
                 var (guestOutcome, guestResponse) = await kind.ClaimGuestAsync(new Coop.CoopCtx(_context, this, _wallet, gameInstanceId, true), run, request);
                 return (guestOutcome, guestResponse == null ? null : guestResponse with { CoopHelper = true }, null);
             }

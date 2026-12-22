@@ -28,7 +28,7 @@ public sealed class DelveKind : ICoopKind
     }
 
     /// <summary>A leg is open to a player from the checkpoint above it: their deepest, or one past it.</summary>
-    public static string? WhyTooDeep(string name, int deepest, int depth) =>
+    private static string? WhyTooDeep(string name, int deepest, int depth) =>
         depth - 1 > deepest ? $"{name} has not reached the checkpoint above depth {depth}." : null;
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,

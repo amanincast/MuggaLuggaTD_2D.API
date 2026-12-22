@@ -89,7 +89,7 @@ public class CoopService
     private static (ICoopKind? Kind, CoopTerms? Terms, string? Why) TermsOf(string? kindName, string? target, int depth, int empower)
     {
         var kind = CoopKinds.Find(kindName);
-        if (kind == null) return (null, null, NotShared);
+        if (kind == null || target?.Length > MaxTarget) return (null, null, NotShared);
         if (kind.Kind == CoopRules.Kinds.Delve)
         {
             if (!string.IsNullOrEmpty(target) && DelveRules.TryParseSiteId(target, out int leg)) depth = leg;
@@ -113,7 +113,7 @@ public class CoopService
     public async Task<List<CoopFriendDto>> FriendsAsync(Guid realm, string userId, string? kind = null, string? target = null)
     {
         if (!_settings.Enabled || !await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId)) return new();
-        var asked = kind == null && target == null ? default : TermsOf(kind, target, 0, 0);
+        var asked = Asked(kind, target);
         var friends = await FriendsOf(userId).ToListAsync();
         var here = await _context.PlayerGameData.AsNoTracking()
             .Where(p => p.GameInstanceId == realm && friends.Contains(p.UserId)).Select(p => p.UserId).ToListAsync();
@@ -136,7 +136,7 @@ public class CoopService
     public async Task<List<CoopPersonDto>> PeopleAsync(Guid realm, string userId, string? kind = null, string? target = null)
     {
         if (!_settings.Enabled || !await _context.PlayerGameData.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId)) return new();
-        var asked = kind == null && target == null ? default : TermsOf(kind, target, 0, 0);
+        var asked = Asked(kind, target);
         var others = await _context.PlayerGameData.AsNoTracking()
             .Where(p => p.GameInstanceId == realm && p.UserId != userId)
             .Join(_context.Users, p => p.UserId, u => u.Id, (p, u) => new { u.Id, Name = u.DisplayName ?? u.UserName })
@@ -164,6 +164,15 @@ public class CoopService
             .ThenByDescending(p => p.Online == true)
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    /// <summary>The fight a list is asked about, if one is named whole (a kind and its target); otherwise nothing is asked.</summary>
+    private static (ICoopKind? Kind, CoopTerms? Terms, string? Why) Asked(string? kind, string? target) =>
+        string.IsNullOrEmpty(target) ? default
+        : target.Length > MaxTarget ? (null, null, NotShared)
+        : TermsOf(kind, target, 0, 0);
+
+    /// <summary>The longest target any kind names (a site id); anything longer is no fight.</summary>
+    private const int MaxTarget = 128;
 
     /// <summary>Why this friend could not come to the fight asked about; null when none was asked, or they may.</summary>
     private async Task<string?> WhyNotFriendAsync(Guid realm, (ICoopKind? Kind, CoopTerms? Terms, string? Why) asked, string friendId, string name) =>
@@ -203,7 +212,8 @@ public class CoopService
         if (!await FriendsOf(userId).ContainsAsync(friendId)) return CoopAnswer<CoopRoomDto>.No("Only friends can fight together.");
         if (!IsOnline(realm, friendId)) return CoopAnswer<CoopRoomDto>.No("They are not in this realm right now.");
 
-        var friend = new CoopSeat(friendId, await NameOfAsync(friendId)) { Deepest = await DelveService.DeepestOfAsync(_context, realm, friendId) };
+        var friend = new CoopSeat(friendId, await NameOfAsync(friendId));
+        if (kind.Kind == CoopRules.Kinds.Delve) friend.Deepest = await DelveService.DeepestOfAsync(_context, realm, friendId);
         if (await kind.WhyNotFriendAsync(Ctx(realm), terms!, friendId, friend.Name) is { } cannot) return CoopAnswer<CoopRoomDto>.No(cannot);
 
         var me = new CoopSeat(userId, await NameOfAsync(userId));
@@ -392,7 +402,7 @@ public class CoopService
         var c = Ctx(room.Realm);
         var check = await kind.CheckSeatAsync(c, room.Terms, seat.UserId, host, seat.CompanyId ?? Guid.Empty, seat.Heroes.Select(h => h.Id).ToList());
         if (check.Why != null) throw new CoopRefused(who + check.Why);
-        if (!host && await kind.WhyNotFriendAsync(c, room.Terms, seat.UserId, seat.Name) is { } cannot) throw new CoopRefused(cannot);
+        if (!host && await kind.WhyNotFriendAsync(c, room.Terms, seat.UserId, seat.Name) is { } cannot) throw new CoopRefused(cannot);   // it names them already
         if (_settings.Pays && await kind.WhyShortAsync(c, room.Terms, seat.UserId, host) is { } tooLittle) throw new CoopRefused(who + tooLittle);
         return check;
     }
@@ -656,8 +666,7 @@ public class CoopService
         room.Depth = terms.Depth;
         room.Empower = terms.Empower;
         room.TargetName = await kind.TargetNameAsync(c, terms);
-        room.Glimmer = kind.CostOf(c, terms, host: true).Glimmer;
-        room.Crystals = kind.CostOf(c, terms, host: true).Crystals;
+        (room.Glimmer, room.Crystals) = kind.CostOf(c, terms, host: true);
     }
 
     /// <summary>Accepted friends, less anyone either of the two has blocked.</summary>

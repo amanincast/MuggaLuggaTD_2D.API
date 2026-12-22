@@ -195,6 +195,8 @@ public partial class WorldPveService
         // drops one and pays season points, which the controller awards; a replay drops one 25% of the time.
         var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared,
             DelveRules.LowestGearTier(depth, Random.Shared));
+        // A pair's replay is half as likely to leave one each (the split). Its first defeat is each player's own, as its Glimmer is.
+        if (influenced != null && run.CoopFightId != null && !isNew && Random.Shared.NextDouble() >= CoopRules.Share) influenced = null;
         if (influenced != null) rewards.Items.Add(influenced);
         double firstDefeatPoints = isNew ? BossInfluenceRules.FirstDefeatPoints(depth) : 0;
 

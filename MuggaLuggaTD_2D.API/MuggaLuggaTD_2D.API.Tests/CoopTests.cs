@@ -929,6 +929,8 @@ public class CoopTests
         Assert.Contains("checkpoint", deep.Single(p => p.UserId == Guest).WhyNot);
         Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, "siege", "x"))).Single(p => p.UserId == Guest).WhyNot);
         Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Single(p => p.UserId == Guest).WhyNot);   // nothing asked
+        Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, null))).Single(p => p.UserId == Guest).WhyNot);   // no target: nothing asked
+        Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, new string('x', 500)))).Single(p => p.UserId == Guest).WhyNot);
     }
 
 }
