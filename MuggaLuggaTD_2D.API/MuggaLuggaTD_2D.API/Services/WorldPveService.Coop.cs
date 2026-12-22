@@ -101,4 +101,65 @@ public partial class WorldPveService
         return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, ConquestOutcome.None.ToString(), rewards.Experience,
             rewards.Items, 0, materials, rewards.Gold, goldBalance, false, null, null, RealmBoon: realmBoon));
     }
+
+    /// <summary>
+    /// The host of a fight of two is paid the fight's own experience and gold at a pair's share (the plan was halved as the run opened).
+    /// What the world gives for the win (a chest, reclaim gold, a worker) stays whole: it is the host's credit.
+    /// </summary>
+    internal static void HalveForTwo(PveRun run, RunRewards rewards)
+    {
+        if (run.CoopFightId == null) return;
+        rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
+        rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+    }
+
+    /// <summary>
+    /// The helper's side of a horde fight won together (coop-fights #5): the fight's pay at the host's level, halved, and their kills.
+    /// Nothing of the land: no site freed, no lair try, no stake, no chest, no reclaim, no worker, no road note.
+    /// </summary>
+    internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimHordeGuestAsync(Guid gameInstanceId, string userId,
+        PveRun run, PveClaimRequest request)
+    {
+        var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
+        var resolved = WorldRegionBlob.ResolveSite(world, HordeRules.TargetOf(run.LocationId));
+        if (resolved == null) return (new PveOutcome(PveError.LocationNotFound, "That site no longer exists."), null);
+
+        int level = Math.Max(1, run.FightLevel ?? 1);
+        int tier = Math.Max(1, resolved.Region.Tier);
+        var rewards = RunRewardCalculator.Calculate(level, tier, _content.RunTuning, null, Random.Shared, site: HordeRules.SiteType);
+        var (dropped, materials) = DropsForClaim(run, request.KillCount,
+            RunRewardCalculator.PlannedEnemies(tier, _content.RunTuning, HordeRules.SiteType), level, tier, HordeRules.SiteType);
+        rewards.Items = dropped;
+        rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
+        rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+
+        string reason = $"coop-helper-claim run={run.Id}";
+        await _wallet.GrantAsync(gameInstanceId, userId, materials, reason);
+        await _items.GrantAsync(gameInstanceId, userId, rewards.Items, reason);
+        long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, reason);
+
+        // Kills count for both (Mike, 2026-12-21). Freeing the site is the host's.
+        if (_quests != null)
+        {
+            await _quests.RecordAsync(gameInstanceId, userId, new QuestDeed
+            {
+                RegionId = resolved.Region.RegionId,
+                Kills = new Dictionary<string, int>(_quests.ClampKills(request.Kills, resolved.Region.Biome, tier, HordeRules.SiteType))
+            });
+        }
+
+        _logger.LogInformation("Co-op helper {User} paid at {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
+            userId, run.LocationId, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);
+        return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, ConquestOutcome.None.ToString(), rewards.Experience,
+            rewards.Items, 0, materials, rewards.Gold, goldBalance, false, null, null));
+    }
+
+    /// <summary>The realm's map as it stands, read without tracking: for a check, never to change it.</summary>
+    internal async Task<JsonNode?> ReadMapAsync(Guid gameInstanceId)
+    {
+        var row = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        return row == null ? null : JsonNode.Parse(row.GameData);
+    }
+
 }
