@@ -590,6 +590,33 @@ public class RiftFightTests : IDisposable
     }
 
     [Fact]
+    public async Task GivingARiftUp_StillKeepsWhatItWasGoingToDrop_UntilItIsWon()
+    {
+        await RealmAsync();
+        TestDrops.Droppable(_content);
+        var rift = await GreatRiftAsync();
+        string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
+
+        // Giving up costs nothing since no-capture, so it must not be a free reroll (Gate B, 2026-12-21).
+        var (_, first, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        await TestDrops.PlanAsync(_db, first, TestDrops.Gear(1, "kept"));
+        for (int again = 0; again < 2; again++)
+        {
+            var open = (await _db.PveRuns.AsNoTracking().SingleAsync(r => r.LocationId == hollow && r.ClaimedAt == null)).Id;
+            Assert.True((await Pve.AbandonAsync(_realm, TestIds.Player, new PveAbandonRequest(open, SharedContract.Version))).Outcome.Succeeded);
+            var (_, next, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+            Assert.Contains((await Pve.DropsOfAsync(next))!, d => d.Item?.Id == "kept");
+        }
+
+        // Won: that plan is spent, though the tries given up before it are still there.
+        var won = (await _db.PveRuns.SingleAsync(r => r.LocationId == hollow && r.ClaimedAt == null));
+        won.ClaimedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        var (_, afterWin, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
+        Assert.DoesNotContain((await Pve.DropsOfAsync(afterWin))!, d => d.Item?.Id == "kept");
+    }
+
+    [Fact]
     public async Task ARiftRunSettled_OrExpired_LetsTheNextOneRollItsOwn()
     {
         await RealmAsync();
@@ -597,7 +624,7 @@ public class RiftFightTests : IDisposable
         var rift = await GreatRiftAsync();
         string hollow = RiftRules.SiteId(rift.Id.ToString(), 1);
 
-        // Settled (won or given up): the next attempt is a new fight with its own drops.
+        // Won: the next attempt is a new fight with its own drops.
         var (_, settled, _) = await Pve.BeginRiftAsync(_realm, TestIds.Player, await CompanyAtAsync("r2:1", hollow));
         await TestDrops.PlanAsync(_db, settled, TestDrops.Gear(1, "settled"));
         (await _db.PveRuns.SingleAsync(r => r.Id == settled)).ClaimedAt = DateTime.UtcNow;

@@ -331,7 +331,7 @@ public class HordeReturnService
     {
         var open = await context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == holder && r.LocationId == site && r.ClaimedAt == null).ToListAsync();
-        foreach (var run in open) run.ClaimedAt = now;
+        foreach (var run in open) run.ClaimedAt = run.GivenUpAt = now;   // given up: its plan passes to the next try
     }
 
     /// <summary>

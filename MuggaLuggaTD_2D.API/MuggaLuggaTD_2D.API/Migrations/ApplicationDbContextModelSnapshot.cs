@@ -2262,6 +2262,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid>("GameInstanceId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("GivenUpAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("GlimmerPaid")
                         .HasColumnType("integer");
 

@@ -295,6 +295,7 @@ public partial class WorldPveService
 
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
+        run.GivenUpAt = now;   // its plan still passes to the next try (ReplaceOpenRunsCarryingAsync)
 
         await _context.SaveChangesAsync();
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
