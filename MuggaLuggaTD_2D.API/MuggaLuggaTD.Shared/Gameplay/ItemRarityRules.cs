@@ -37,6 +37,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The best rarity ordinary drops, rifts, the delve and the Forge reach at home.</summary>
         public const ItemRarityTypes BestAtHome = ItemRarityTypes.Legendary;
 
+        /// <summary>The top of a climb that stops at <paramref name="best"/>; a season from before the worlds climbs to GodLike, as it did.</summary>
+        public static ItemRarityTypes Best(RarityOdds odds, ItemRarityTypes best = BestAtHome) =>
+            odds == RarityOdds.BeforeWorlds ? ItemRarityTypes.GodLike : best;
+
         /// <summary>Where a rarity stands, 0 the lowest. A number this build doesn't know stands lowest.</summary>
         public static int Rank(ItemRarityTypes rarity)
         {

@@ -297,11 +297,11 @@ public class RiftbornRoadServiceTests : IDisposable
         int road = await RoadAsync();
         await Riftborn.DebugSetRegionAsync(_realm, TestIds.Player, new RiftbornRoadDebugRequest(1, 0, 3, false));
         await BeginAsync(Place(road, 1, 1));
-        Assert.Contains("\"1\"", (await RowAsync(1)).TopDropsJson);   // rolled at the first begin, hit or miss
+        Assert.Contains("\"0:1\"", (await RowAsync(1)).TopDropsJson);   // rolled at the first begin, hit or miss
 
         var top = new RunDrop { Kill = 5, Quantity = 1, Item = new StateManagement.Models.ItemSaveData
             { Id = "the-hit", ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon, ItemCount = 1, Rarity = ItemRarityTypes.Riftforged, PowerTier = ItemPowerTier.Tier5 } };
-        await SetTopAsync(new() { ["1"] = top, ["2"] = null });
+        await SetTopAsync(new() { ["0:1"] = top, ["0:2"] = null });
         await AgeOpenAsync();
         await BeginAsync(Place(road, 1, 2));   // place 1 lost: a step down
         var row = await RowAsync(1);
@@ -319,7 +319,7 @@ public class RiftbornRoadServiceTests : IDisposable
         await RealmAsync();
         int road = await RoadAsync();
         await BeginAsync(Place(road, 1, 1));
-        await SetTopAsync(new() { ["1"] = null, ["2"] = null });
+        await SetTopAsync(new() { ["0:1"] = null, ["0:2"] = null });
         var row = await _db.RiftbornRegions.SingleAsync();
         row.LordFellAt = DateTime.UtcNow - RiftbornWorldRules.RefillAfter - TimeSpan.FromMinutes(1);
         Assert.True(RiftbornWorldService.Settle(row, 30, DateTime.UtcNow));

@@ -185,10 +185,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The floor: Magic on the first pass (depth 1-40), a tier higher each pass below that, at most Legendary (GodLike in a season from before).</summary>
         public static ItemRarityTypes MinimumRarity(int depth, RarityOdds odds = RarityOdds.Worlds) =>
-            ItemRarityRules.Step(ItemRarityTypes.Magic, DelveRules.Pass(DelveRules.Stratum(depth)), BestOf(odds, ItemRarityRules.BestAtHome), odds);
-
-        private static ItemRarityTypes BestOf(RarityOdds odds, ItemRarityTypes best) =>
-            odds == RarityOdds.BeforeWorlds ? ItemRarityTypes.GodLike : best;
+            ItemRarityRules.Step(ItemRarityTypes.Magic, DelveRules.Pass(DelveRules.Stratum(depth)), ItemRarityRules.Best(odds), odds);
 
         /// <summary>The piece's rarity: the floor, sometimes a tier or two above it.</summary>
         public static ItemRarityTypes RollRarity(int depth, Random random, RarityOdds odds = RarityOdds.Worlds) =>
@@ -207,7 +204,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 steps++;
                 if (random.NextDouble() < SecondStepChance) steps++;
             }
-            return ItemRarityRules.Step(floor, steps, BestOf(odds, best), odds);
+            return ItemRarityRules.Step(floor, steps, ItemRarityRules.Best(odds, best), odds);
         }
 
         /// <summary>

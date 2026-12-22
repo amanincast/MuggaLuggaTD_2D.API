@@ -40,8 +40,8 @@ public class RiftbornRegion : IRevisioned
     public string? DropsJson { get; set; }
 
     /// <summary>
-    /// The one roll a fight for the world's own rarity (worlds-story §6.1, Unity repo): place to the piece it gives, or to null when it
-    /// missed; a friend who helped has their own, at "place:user". Made at the first begin in a refill and kept through losses and a
+    /// The one roll a fight for the world's own rarity (worlds-story §6.1, Unity repo): "refill:place" to the piece it gives, or to null when
+    /// it missed; a friend who helped has their own, at "refill:place:user". Made at the first begin in a refill and kept through losses and a
     /// step down, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
     /// </summary>
     public string? TopDropsJson { get; set; }

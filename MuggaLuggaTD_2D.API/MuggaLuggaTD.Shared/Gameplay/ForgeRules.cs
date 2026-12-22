@@ -121,7 +121,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>What ascending <paramref name="item"/> one rarity costs: the table, plus the Bazaar worth it adds.</summary>
         public static ForgeCost AscendCost(IItemData item)
         {
-            var to = (ItemRarityTypes)Math.Min((int)AscendCap, (int)item.Rarity + 1);
+            var to = ItemRarityRules.Step(item.Rarity, 1, AscendCap);
             var cost = AscendTable(to);
             cost.Gold += WorthAdded(item, item.PowerTier, to);
             return cost;
@@ -168,7 +168,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Raises the piece one rarity.</summary>
         public static void Ascend(IItemData item, Random random, List<ItemExplicitTypes> explicitPool = null) =>
-            Raise(item, item.PowerTier, (ItemRarityTypes)Math.Min((int)AscendCap, (int)item.Rarity + 1), random, explicitPool);
+            Raise(item, item.PowerTier, ItemRarityRules.Step(item.Rarity, 1, AscendCap), random, explicitPool);
 
         // -----------------------------------------------------------------
         // Imbue (phase 2)

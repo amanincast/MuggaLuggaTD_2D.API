@@ -58,7 +58,7 @@ public sealed class RoadKind : ICoopKind
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId)
     {
         var (fight, why, _) = await c.Pve.NextRoadFightAsync(c.Realm, hostUserId, terms.Target);
-        return new CoopEncounter(Rift: fight?.Encounter ?? throw new CoopRefused(why ?? "That land is not open now."));
+        return new CoopEncounter(Rift: fight?.Encounter ?? throw new CoopRefused(why ?? "That land is not open now."), HostUserId: hostUserId);
     }
 
     public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
@@ -67,7 +67,7 @@ public sealed class RoadKind : ICoopKind
         // The helper fights the host's place: its land and kind are the road's, its level and step the host's (the encounter).
         var hostFight = leg?.Fight ?? await HostFightOfAsync(c, terms, encounter);
         var run = await c.Pve.OpenRoadForTwoAsync(c.Realm, userId, terms.Target, hostFight,
-            leg?.Fighters ?? seat.Fighters ?? new List<string>(), leg?.Company, fight, guest: !host);
+            leg?.Fighters ?? seat.Fighters ?? new List<string>(), leg?.Company, fight, guestOf: host ? null : encounter.HostUserId ?? throw new CoopRefused("That land is not open now."));
         return run.Id;
     }
 

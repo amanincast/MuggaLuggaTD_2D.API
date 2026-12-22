@@ -39,7 +39,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>One rarity above <paramref name="rolled"/>, at least <see cref="LeastRarity"/>, at most Legendary (worlds-story §6.1; GodLike in a season from before).</summary>
         public static ItemRarityTypes RiftRarity(ItemRarityTypes rolled, RarityOdds odds = RarityOdds.Worlds)
         {
-            var up = ItemRarityRules.Step(rolled, 1, odds == RarityOdds.BeforeWorlds ? ItemRarityTypes.GodLike : ItemRarityRules.BestAtHome, odds);
+            var up = ItemRarityRules.Step(rolled, 1, ItemRarityRules.Best(odds), odds);
             return ItemRarityRules.AtLeast(up, LeastRarity) ? up : LeastRarity;
         }
 

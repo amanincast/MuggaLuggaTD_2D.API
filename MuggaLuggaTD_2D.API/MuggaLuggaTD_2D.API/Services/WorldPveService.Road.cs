@@ -259,7 +259,8 @@ public partial class WorldPveService
         try { rolled = JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>(here.TopDropsJson ?? "{}", DropJson) ?? new(); }
         catch (JsonException) { rolled = new(); }
 
-        string key = guest ? $"{place}:{run.UserId}" : place.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // The refill is in the key too: a roll of an earlier one never answers for this, whoever settled the region.
+        string key = guest ? $"{here.Refill}:{place}:{run.UserId}" : $"{here.Refill}:{place}";
         if (rolled.TryGetValue(key, out var settled)) return settled;
 
         int tier = fight.Land.Tier, step = fight.Encounter.Step;
@@ -370,11 +371,12 @@ public partial class WorldPveService
     /// A road run of a fight of two, after <see cref="CheckRoadAsync"/>, both at the host's fight (<paramref name="hostFight"/>). The
     /// host's is begun on their region's row as alone (made if new, a refill settled), its plan settled there whole at the first begin
     /// in the refill and taken at a pair's share. The helper's keeps the host's road, step and level for its claim's price, and
-    /// nothing of theirs: no row, no road given, no plan kept.
+    /// nothing of theirs: no row, no road given, no plan kept. <paramref name="guestOf"/> is the host they help; null for the host.
     /// </summary>
     internal async Task<PveRun> OpenRoadForTwoAsync(Guid gameInstanceId, string userId, string siteId, RoadFightOf hostFight,
-        List<string> fighters, PlayerParty? company, Guid coopFight, bool guest)
+        List<string> fighters, PlayerParty? company, Guid coopFight, string? guestOf)
     {
+        bool guest = guestOf != null;
         RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place);
         var now = DateTime.UtcNow;
         if (company != null) PartyService.ClearPurpose(company);
@@ -402,8 +404,8 @@ public partial class WorldPveService
             // Eased 0: the helper's claim prices at the run's own level (FightLevel), which is the host's, easing and all.
             run.RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, 0, encounter.Step, 0).Write();
             plan = await PlanRoadDropsAsync(run, hostFight, place);
-            // Their own roll for the world's rarity is kept with the place, on the row of the player whose road it is.
-            var owner = await _context.RiftbornTravellers.FirstOrDefaultAsync(t => t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.Road == road);
+            // Their own roll for the world's rarity is kept with the place, on the host's row (another player can be on the same road).
+            var owner = await _context.RiftbornTravellers.FirstOrDefaultAsync(t => t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == guestOf);
             if (owner != null)
             {
                 var theirs = await RiftbornWorldService.RegionRowAsync(_context, owner, region, days);

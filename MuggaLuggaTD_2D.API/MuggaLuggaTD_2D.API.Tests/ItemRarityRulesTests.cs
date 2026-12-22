@@ -92,6 +92,18 @@ public class ItemRarityRulesTests
         }
     }
 
+    /// <summary>A season that was running when the worlds' rarities came goes on as it was: its best pieces still climb to GodLike.</summary>
+    [Fact]
+    public void InASeasonFromBefore_TheBossesPiecesStillClimbToGodLike()
+    {
+        var any = Enum.GetValues<ItemTypes>().Select(t => new ItemTemplate { ItemName = t.ToString(), ItemType = t }).ToList();
+        var random = new Random(5);
+        bool Reaches(Func<ItemRarityTypes> roll) => Enumerable.Range(0, 2000).Any(_ => roll() == ItemRarityTypes.GodLike);
+        Assert.True(Reaches(() => RiftbornWorldRules.LordPiece(7, 5, any, random, RarityOdds.BeforeWorlds).Rarity), "a lord's");
+        Assert.True(Reaches(() => SovereignRules.Piece(any, random, RarityOdds.BeforeWorlds).Rarity), "the Sovereign's");
+        Assert.True(Reaches(() => BossInfluenceRules.RollRarity(400, random, RarityOdds.BeforeWorlds)), "the delve's");
+    }
+
     /// <summary>The rest of a chest is below its best by the order: a step under Deathless is not GodLike.</summary>
     [Fact]
     public void AChest_HoldsNothingAboveItsBest()

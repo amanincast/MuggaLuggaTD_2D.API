@@ -1484,8 +1484,8 @@ public class CoopTests
         await using (var db = rig.Db())
         {
             var place = await db.RiftbornRegions.AsNoTracking().SingleAsync();
-            Assert.Contains("\"1\":", place.TopDropsJson);
-            Assert.Contains($"\"1:{Guest}\":", place.TopDropsJson);
+            Assert.Contains("\"0:1\":", place.TopDropsJson);
+            Assert.Contains($"\"0:1:{Guest}\":", place.TopDropsJson);
         }
 
         Good(await rig.ResultAsync(room, host.FightId, won: true));
@@ -1510,6 +1510,43 @@ public class CoopTests
             var row = await db.RiftbornRegions.SingleAsync();
             Assert.Equal(1, RiftbornWorldRules.LossesAt(row.Losses, 2));
             Assert.False(await db.RiftbornTravellers.AnyAsync(t => t.UserId == Guest));
+        }
+    }
+
+    /// <summary>
+    /// The world's piece each rolled at the host's place is what each run holds, whole, whatever a pair's share leaves of the rest; and it
+    /// is the host's own row that keeps it, though another player is on the same road.
+    /// </summary>
+    [Fact]
+    public async Task ARoadPlaceWonTogether_KeepsEachOnesRiftforgedPiece_OnTheHostsOwnRoad()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.RoadForHostAsync();
+        RiftbornWorldRules.TryParseRoadPlace(target, out int road, out int region, out _);
+        RunDrop Hit(string id) => new() { Kill = 1, Quantity = 1, Item = new ItemSaveData
+            { Id = id, ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon, ItemCount = 1, Rarity = ItemRarityTypes.Riftforged, PowerTier = ItemPowerTier.Tier5 } };
+        await using (var db = rig.Db())
+        {
+            var host = await db.RiftbornTravellers.SingleAsync(t => t.UserId == Host);
+            // First by any order there is, on the same road.
+            var other = new RiftbornTraveller { Id = new Guid(1, 0, 0, new byte[8]), GameInstanceId = host.GameInstanceId, SeasonNumber = host.SeasonNumber,
+                UserId = "another-traveller", Road = road };
+            db.RiftbornTravellers.Add(other);
+            var row = await RiftbornWorldService.RegionRowAsync(db, host, region, 30);
+            row.TopDropsJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, RunDrop?> { ["0:1"] = Hit("hosts-hit"), [$"0:1:{Guest}"] = Hit("guests-hit") },
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+            await db.SaveChangesAsync();
+        }
+
+        var (_, hostRun, guestRun) = await rig.FightAtAsync(CoopRules.Kinds.Road, target);
+
+        var runs = await rig.RunsAsync();
+        Assert.Contains("hosts-hit", runs.Single(r => r.Id == hostRun.RunId).DropsJson);
+        Assert.Contains("guests-hit", runs.Single(r => r.Id == guestRun.RunId).DropsJson);
+        await using (var db = rig.Db())
+        {
+            var host = await db.RiftbornTravellers.SingleAsync(t => t.UserId == Host);
+            Assert.Equal(host.Id, (await db.RiftbornRegions.SingleAsync()).TravellerId);   // none made for the other traveller
         }
     }
 
