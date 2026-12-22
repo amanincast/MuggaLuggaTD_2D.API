@@ -515,7 +515,7 @@ public class CoopTests
         var endings = new (string Name, Func<Rig, Guid, Guid, Task> End, int HostHas, int GuestHas, bool HostHurt, bool GuestHurt, string? HostTold, string? GuestTold)[]
         {
             ("lost", (r, room, fight) => r.ResultAsync(room, fight, false), 4, 4, false, false, "lost", "lost"),
-            ("host quits", (r, room, _) => r.Ask(c => c.LeaveAsync(r.Realm, room, Host)), 4, 5, true, false, "youLeft", "hostGone"),
+            ("host quits", (r, room, _) => r.Ask(c => c.LeaveAsync(r.Realm, room, Host)), 4, 5, false, false, "youLeft", "hostGone"),   // leaving Bloodies nobody (Mike, 2026-12-21)
             ("host drops", (r, _, _) => r.DropAsync(Host), 4, 5, false, false, "dropped", "hostGone"),
             ("server restarts", (r, _, _) => { r.Rooms = new CoopRooms(); return r.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)); }, 5, 5, false, false, null, null),
             ("nobody arrives", (r, _, _) => { r.Clock.Advance(CoopService.ArriveWithin + TimeSpan.FromSeconds(1)); return r.Do(c => c.SweepAsync()); }, 5, 5, false, false, "dropped", "hostGone"),
@@ -548,7 +548,7 @@ public class CoopTests
             if (quits) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
             else await rig.DropAsync(Guest);
             Assert.Equal(4, await rig.GlimmerOf(Guest));
-            Assert.Equal(quits, await rig.BloodiedOf(Guest) > 0);
+            Assert.Equal(0, await rig.BloodiedOf(Guest));   // leaving Bloodies nobody (Mike, 2026-12-21)
             Assert.Equal((quits ? "youLeft" : "dropped", "partnerLeft"), (rig.LastOutcomeFor(Guest), rig.LastOutcomeFor(Host)));
             Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest))).Status);
 

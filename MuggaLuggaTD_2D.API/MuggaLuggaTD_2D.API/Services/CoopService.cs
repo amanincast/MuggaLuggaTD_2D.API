@@ -439,7 +439,7 @@ public class CoopService
         // No refund for whoever's own connection went, or pulling the plug would be the free way out of a losing fight (Mike,
         // 2026-12-14). One who never reached the fight has seen none of it, and gets theirs back.
         var (returned, _) = await SettleAsync(fight, run =>
-            run.UserId == seat.UserId ? (quit ? new Ending(CoopOutcome.YouLeft, Bloody: true) : new Ending(CoopOutcome.YouDropped, Refund: !seat.EverConnected))
+            run.UserId == seat.UserId ? (quit ? new Ending(CoopOutcome.YouLeft) : new Ending(CoopOutcome.YouDropped, Refund: !seat.EverConnected))
             : host ? new Ending(CoopOutcome.HostGone, Refund: true)
             : null);
         seat.Out = true;
@@ -473,7 +473,7 @@ public class CoopService
         return fights.Count;
     }
 
-    private sealed record Ending(CoopOutcome Outcome, bool Refund = false, bool Bloody = false);
+    private sealed record Ending(CoopOutcome Outcome, bool Refund = false);
 
     /// <summary>
     /// Ends the undecided runs of a fight, each as <paramref name="ending"/> says (null leaves it on). Returns the Glimmer handed
@@ -508,11 +508,6 @@ public class CoopService
                     await _wallet.GrantAsync(run.GameInstanceId, run.UserId,
                         new List<MaterialGrant> { new() { MaterialName = GlimmerRules.Name, Quantity = paid } }, $"coop-refund run={run.Id}");
                     returned[run.UserId] = paid;
-                }
-                if (end.Bloody)
-                {
-                    await AutoFightService.BloodyAsync(_context, run.GameInstanceId, run.UserId, MarchingArmy.ReadIds(run.FighterIdsJson), Now);
-                    await _context.SaveChangesAsync();
                 }
             }
             return (returned, settled);

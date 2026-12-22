@@ -360,7 +360,7 @@ public class BaseSiegeService
     {
         var since = DateTime.UtcNow - WorldPveService.RunExpiry;
         var open = await _context.PveRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId && r.ClaimedAt == null && r.CoopFightId == null && r.StartedAt >= since).ToListAsync();
-        foreach (var run in open.Where(r => MarchingArmy.ReadIds(r.FighterIdsJson).Intersect(heroes).Any())) run.ClaimedAt = now;
+        foreach (var run in open.Where(r => MarchingArmy.ReadIds(r.FighterIdsJson).Intersect(heroes).Any())) run.ClaimedAt = run.GivenUpAt = now;
     }
 
     private async Task RestAsync(BaseSiege siege, List<string> heroes, DateTime until)

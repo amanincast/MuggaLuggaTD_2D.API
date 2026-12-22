@@ -256,9 +256,10 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The player gave the run up. It is closed, so it can never be claimed, and everyone who went in
-    /// is Bloodied (BloodiedRules; Mike, 2026-10-04). Giving up an ambush or a siege assault is reported
-    /// as a lost claim of its own, which Bloodies them there.
+    /// The player gave the run up. It is closed, so it can never be claimed, and costs only what the run would have paid:
+    /// nobody is Bloodied (Mike, 2026-12-21; it Bloodied everyone from 2026-10-04, which made a fall, never reported, the
+    /// cheaper way out once a lost run stopped taking prisoners). Giving up an ambush or a siege assault is reported as a
+    /// lost claim of its own, which keeps its own cost there.
     /// </summary>
     public async Task<(PveOutcome Outcome, PveAbandonResponse? Response)> AbandonAsync(
         Guid gameInstanceId, string userId, PveAbandonRequest request)
@@ -294,19 +295,8 @@ public partial class WorldPveService
 
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
+        run.GivenUpAt = now;   // its plan still passes to the next try (ReplaceOpenRunsCarryingAsync)
 
-        // Giving up a horde fight costs nothing (Reclaiming row 6): we must be forgiving while people learn the game.
-        // Nor does the Warlord of the Marches, the one gate nobody can go round (long-road §5.2), nor a fight at the
-        // Riftborn's gate: losing costs only the try (riftborn-world §4.3).
-        if (HordeRules.IsSiteId(run.LocationId) || HordeRules.IsPackSiteId(run.LocationId) || MarchesRules.IsSiteId(run.LocationId)
-            || RiftbornWorldRules.IsGateSite(run.LocationId))
-        {
-            await _context.SaveChangesAsync();
-            return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
-        }
-
-        var fighters = MarchingArmy.ReadIds(run.FighterIdsJson);
-        await AutoFightService.BloodyAsync(_context, gameInstanceId, userId, fighters, now);
         await _context.SaveChangesAsync();
         if (TroubleRoad.IsSiteId(run.LocationId)) await LetTroubleGoAsync(gameInstanceId, userId, run);
         if (UprisingRules.RegionIdOf(run.LocationId) is { } besieged && _hordes != null && _tending != null)
@@ -314,10 +304,7 @@ public partial class WorldPveService
         if (FactionSiegeRules.IsSiteId(run.LocationId) && _factions != null && _tending != null)
             await _factions.LostAtTheWallsAsync(gameInstanceId, run.Id, _tending.Clock(), request.RanOut);
 
-        var bloodied = await AutoFightService.BloodiedAsync(_context, gameInstanceId, userId, now);
-        return (new PveOutcome(PveError.None), new PveAbandonResponse(bloodied
-            .Where(b => fighters.Contains(b.Key))
-            .Select(b => new BloodiedDto(b.Key, b.Value)).ToList()));
+        return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
     }
 
     /// <summary>

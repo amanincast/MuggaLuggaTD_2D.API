@@ -648,7 +648,7 @@ public class TroubleStrikeTests : IDisposable
     }
 
     [Fact]
-    public async Task GivenUp_ItGoesOnToWhatItCameFor_BloodiesTheParty_AndIsNotMetTwice()
+    public async Task GivenUp_ItGoesOnToWhatItCameFor_BloodiesNobody_AndIsNotMetTwice()
     {
         await RealmAsync(Piece(1, BuildKind.Farm));
         var trouble = await ComesForAsync(1);
@@ -659,7 +659,7 @@ public class TroubleStrikeTests : IDisposable
         var (gave, lost) = await Pve.AbandonAsync(_realm, Player, new PveAbandonRequest(run, SharedContract.Version));
         _db.ChangeTracker.Clear();
         Assert.True(gave.Succeeded, gave.Message);
-        Assert.NotEmpty(lost!.Bloodied);
+        Assert.Empty(lost!.Bloodied);
         Assert.True((await PiecesAsync()).Single().IsBroken);
         Assert.Equal(_now.Ticks, (await PiecesAsync()).Single().BrokenAtUtcTicks);
         Assert.False((await MeetAsync(trouble, company)).Outcome.Succeeded);

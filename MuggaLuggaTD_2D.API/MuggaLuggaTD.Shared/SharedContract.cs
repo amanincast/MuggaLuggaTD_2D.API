@@ -554,6 +554,8 @@ namespace MuggaLuggaTD.Shared
         //   BUILD to the step's pieces and holds raises and the Keep. WorksRules.Cap is Keep + 4. New players' gifts go by trade
         //   (FirstStepsRules.FreeWorkKey/FreeWorkerKey: the first work of each trade free, with a Skilled worker); a player with an old
         //   gift mark keeps the old two (IsLegacy). Beds: HiringRules.StartingBeds 5 plus BedsPerRegion 5 a region (was 2 a region).
-        public const string Version = "2.68.0";
+        // 2.69.0 - A won siege's prisoners walk home after 30 minutes, not 2 hours (CaptivityRules.PrisonerReturnHours). (A lost run
+        //   takes nobody any more; that is the client's.) Claimed as 2.66.0, renumbered on top of main.
+        public const string Version = "2.69.0";
     }
 }
