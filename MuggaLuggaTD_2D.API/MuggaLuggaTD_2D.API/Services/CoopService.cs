@@ -410,10 +410,14 @@ public class CoopService
         // A win here waiting for its claim is claimed first (Gate B, coop-fights #8): wins piled up unclaimed would each pay, and
         // a host who never claims would keep a cache unopened for their helper to be paid again and again. Not the delve, whose
         // every leg is paid for in Glimmer, and which may be won twice before a claim (as before kinds).
+        // For the horde, a win anywhere (Gate B, #5): its site is freed only by the host's claim, so a host who never claims could take
+        // helpers from held site to held site, each paid, the land never changing. Alone a held site pays once.
         var since = Now - WorldPveService.RunExpiry;
-        if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId && r.LocationId == room.Target
+        bool anyHorde = kind.Kind == CoopRules.Kinds.Horde;
+        if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId
+                && (r.LocationId == room.Target || (anyHorde && r.LocationId.StartsWith(HordeRules.SitePrefix)))
                 && r.CoopOutcome == CoopOutcome.Won && r.ClaimedAt == null && r.StartedAt >= since))
-            throw new CoopRefused($"{seat.Name} has a win here to claim first.");
+            throw new CoopRefused($"{seat.Name} has a won fight to claim first.");
         return check;
     }
 
