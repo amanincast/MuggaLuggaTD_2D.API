@@ -9,10 +9,14 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 /// (<see cref="MuggaLuggaTD.Shared.Gameplay.RoadRules"/>): its steps done, the current one once the path is complete, the regions
 /// that count for its first, the chapters finished before this realm, and whether nothing is hidden from this player.
 /// <paramref name="Bases"/>: the realm is one of bases, whose road differs (<c>RoadRules.StepsIn</c>); the Hall has no world to ask.
+/// <paramref name="Seen"/>: the other worlds whose crossing they have seen this season.
 /// </summary>
 public record FirstStepsResponse(List<string> Done, bool ChestOpened, string? Current = null, string? TargetRegionId = null,
     bool Veteran = false, bool GiftTaken = false, List<string>? Road = null, string? RoadCurrent = null, int RoadLand = 0,
-    int ChaptersBefore = 0, bool KeepsAll = false, MarchesCampDto? Marches = null, bool Bases = false, List<string>? Marks = null);
+    int ChaptersBefore = 0, bool KeepsAll = false, MarchesCampDto? Marches = null, bool Bases = false, List<string>? Marks = null, List<string>? Seen = null);
+
+/// <summary>A world whose crossing the player has just seen, by <c>OtherWorldRules.Key</c>.</summary>
+public record FirstStepsSeenRequest(string World);
 
 /// <summary>
 /// The Warlord of the Marches' camp, while he stands on this player's land (<see cref="MuggaLuggaTD.Shared.Gameplay.MarchesRules"/>):
