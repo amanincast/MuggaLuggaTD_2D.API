@@ -560,6 +560,8 @@ namespace MuggaLuggaTD.Shared
         //   half (CoopRules.Share, GoldFor: gold and loot too now, not only experience), the delve included (Mike, 2026-12-21).
         // 2.71.0 - A piece takes ForgeRules.MostReforges (2) reforges in its life: IItemData.Reforges counts those used, CantReforge refuses past it.
         //   Pieces from before start at 0. Nothing gives one back.
-        public const string Version = "2.71.0";
+        // 2.72.0 - In a bases realm, unruly land no longer blocks claiming wild land (StewardRules.WhyNotClaim; testers, Mike 2026-12-21).
+        //   A claim beyond the seat's ring still needs a company that guards nothing with a hero of the steward's level.
+        public const string Version = "2.72.0";
     }
 }
