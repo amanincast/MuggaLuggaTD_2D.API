@@ -2244,6 +2244,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<Guid?>("CoopFightId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool?>("CoopGuest")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("CoopOutcome")
                         .HasColumnType("integer");
 

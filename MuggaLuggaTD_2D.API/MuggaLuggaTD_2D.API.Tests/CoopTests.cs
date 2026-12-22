@@ -107,7 +107,7 @@ public class CoopTests
 
         private static MaterialWalletService Wallet(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
 
-        private WorldPveService Pve(ApplicationDbContext db)
+        public WorldPveService Pve(ApplicationDbContext db)
         {
             var gold = new GoldService(db, new FakeSessionLog(), NullLogger<GoldService>.Instance);
             var tavern = new TavernService(db, _content, Wallet(db), gold, new FakeSessionLog(), NullLogger<TavernService>.Instance);
@@ -852,4 +852,85 @@ public class CoopTests
         await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
         Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
+
+    // -----------------------------------------------------------------
+    // Fights beyond the delve (design coop-fights #2): kinds, the split, whose run is whose
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public void APair_EarnsWhatOneRunWould()
+    {
+        Assert.Equal(0.5, CoopRules.Share);
+        Assert.Equal((50L, 50L), (CoopRules.ExperienceFor(100), CoopRules.GoldFor(100)));
+        Assert.Equal((0L, 1L, 1L, 0L), (CoopRules.GoldFor(0), CoopRules.GoldFor(1), CoopRules.GoldFor(3), CoopRules.GoldFor(-5)));
+        Assert.True(CoopRules.Kinds.IsKnown(CoopRules.Kinds.Delve));
+        Assert.False(CoopRules.Kinds.IsKnown("siege"));
+    }
+
+    [PostgresFact]
+    public async Task Won_PaysEachHalfTheGold_TheFigureAndTheClaimAgreeing()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (room, host, guest) = await rig.FightAsync();
+        PvePayDto alone;
+        await using (var db = rig.Db()) alone = (await rig.Pve(db).PayOfAsync(rig.Realm, DelveRules.SiteId(1), null, null, null, null, host.Delve))!;
+        Assert.Equal((CoopRules.ExperienceFor(alone.Experience), CoopRules.GoldFor(alone.Gold)), (host.Pay!.Experience, host.Pay.Gold));
+        Assert.Equal(host.Pay, guest.Pay);
+
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        foreach (var (id, run, pay) in new[] { (Host, host.RunId, host.Pay), (Guest, guest.RunId, guest.Pay) })
+        {
+            var paid = await rig.ClaimAsync(id, run);
+            Assert.True(paid.Outcome.Succeeded, paid.Outcome.Message);
+            Assert.Equal((pay.Experience, pay.Gold), (paid.Response!.Experience, paid.Response.Gold));
+            Assert.False(paid.Response.CoopHelper);   // a leg's guest claims as alone: their checkpoint is their own
+        }
+    }
+
+    [PostgresFact]
+    public async Task EachRun_KnowsWhoseItIs()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var (_, host, guest) = await rig.FightAsync();
+        var runs = await rig.RunsAsync();
+        Assert.Equal(false, runs.Single(r => r.Id == host.RunId).CoopGuest);
+        Assert.Equal(true, runs.Single(r => r.Id == guest.RunId).CoopGuest);
+        Assert.Equal((CoopRules.Kinds.Delve, DelveRules.SiteId(1)), (host.Kind, host.Target));
+        Assert.NotNull(guest.Delve);
+        Assert.Null(guest.Rift);
+    }
+
+    [Fact]
+    public async Task ARoom_SaysWhichFight_AndOnlyKindsThatCanBeSharedAreInvited()
+    {
+        var rig = await Rig.CreateAsync();
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = "siege", Target = "anything" })), CoopService.NotShared);
+        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = "rift:x:0" })), CoopService.NotShared);
+
+        var room = await rig.GatherAsync();
+        Assert.Equal((CoopRules.Kinds.Delve, DelveRules.SiteId(1), 0, 0), (room.Kind, room.Target, room.Empower, room.Crystals));
+        Assert.Contains("leg 1", room.TargetName);
+
+        // READY is for exactly this fight: another kind, or another target, is a changed plan.
+        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Kind = CoopRules.Kinds.Rift })), "The plan has changed");
+        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Target = DelveRules.SiteId(2) })), "The plan has changed");
+        Good(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Kind = CoopRules.Kinds.Delve, Target = room.Target })));
+    }
+
+    [Fact]
+    public async Task People_AskedAboutAFight_SayWhoCannotCome()
+    {
+        var rig = await Rig.CreateAsync();
+        var near = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, DelveRules.SiteId(1)));
+        Assert.Null(near.Single(p => p.UserId == Guest).WhyNot);
+        var deep = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, DelveRules.SiteId(40)));
+        Assert.Contains("checkpoint", deep.Single(p => p.UserId == Guest).WhyNot);
+        Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, "siege", "x"))).Single(p => p.UserId == Guest).WhyNot);
+        Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Single(p => p.UserId == Guest).WhyNot);   // nothing asked
+        Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, null))).Single(p => p.UserId == Guest).WhyNot);   // no target: nothing asked
+        Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, new string('x', 500)))).Single(p => p.UserId == Guest).WhyNot);
+    }
+
 }

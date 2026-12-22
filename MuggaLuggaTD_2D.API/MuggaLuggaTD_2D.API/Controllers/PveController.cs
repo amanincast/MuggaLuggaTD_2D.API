@@ -221,6 +221,14 @@ public class PveController : ControllerBase
             return ToError(outcome);
         }
 
+        // A friend who helped in a fight of two: paid their share, and nothing of the host's world is theirs to change or score
+        // (design coop-fights §3). Before every branch below.
+        if (response?.CoopHelper == true)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} coopHelper xp={response.Experience} items={response.Items.Count} gold={response.Gold}");
+            return Ok(response);
+        }
+
         // A rift win changes no land: it was paid, and the claim told the realm once it was committed.
         if (response?.Rift != null)
         {

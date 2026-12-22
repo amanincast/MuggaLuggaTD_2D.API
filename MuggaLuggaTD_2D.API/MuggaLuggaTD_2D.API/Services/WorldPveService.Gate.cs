@@ -52,7 +52,8 @@ public partial class WorldPveService
         // One fight open at the gate at a time. Only the gate's: another world's leg or attempt is settled by its own rules.
         var gateSites = RiftbornWorldRules.GateSiteIds.ToList();
         _context.PveRuns.RemoveRange(await _context.PveRuns
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && gateSites.Contains(r.LocationId))
+            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && gateSites.Contains(r.LocationId)
+                        && r.CoopFightId == null)   // a fight of two's are settled with its other player
             .ToListAsync());
         PartyService.ClearPurpose(company);
 

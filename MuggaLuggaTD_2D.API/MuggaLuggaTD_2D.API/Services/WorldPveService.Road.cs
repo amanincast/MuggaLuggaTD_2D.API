@@ -116,8 +116,9 @@ public partial class WorldPveService
         foreach (var row in rows.Values) RiftbornWorldService.Settle(row, days, now);
 
         // One fight open on the road at a time: any left open was lost. Only the road's: the gate's and the delve's are their own.
+        // Not a fight of two's: that is settled with the other player (CoopService), and a won one waits for its claim.
         var open = await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null
-                                                     && r.LocationId.StartsWith(RoadPlacePrefix)).ToListAsync();
+                                                     && r.CoopFightId == null && r.LocationId.StartsWith(RoadPlacePrefix)).ToListAsync();
         foreach (var lost in open)
         {
             if (RoadRunData.Read(lost.RiftbornJson) is { } data && data.Road == road)

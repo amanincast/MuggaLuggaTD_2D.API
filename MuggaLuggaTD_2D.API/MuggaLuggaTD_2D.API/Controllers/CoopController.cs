@@ -20,11 +20,13 @@ public class CoopController : ControllerBase
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
     [HttpGet("friends")]
-    public async Task<IActionResult> Friends(Guid gameInstanceId) => Ok(await _coop.FriendsAsync(gameInstanceId, UserId));
+    public async Task<IActionResult> Friends(Guid gameInstanceId, [FromQuery] string? kind = null, [FromQuery] string? target = null) =>
+        Ok(await _coop.FriendsAsync(gameInstanceId, UserId, kind, target));
 
     /// <summary>Everyone else in this realm and what they are to the caller: friend, asks you, asked, none.</summary>
     [HttpGet("people")]
-    public async Task<IActionResult> People(Guid gameInstanceId) => Ok(await _coop.PeopleAsync(gameInstanceId, UserId));
+    public async Task<IActionResult> People(Guid gameInstanceId, [FromQuery] string? kind = null, [FromQuery] string? target = null) =>
+        Ok(await _coop.PeopleAsync(gameInstanceId, UserId, kind, target));
 
     /// <summary>The room the caller is in or invited to, or 204: for a push that was missed.</summary>
     [HttpGet("rooms/mine")]
