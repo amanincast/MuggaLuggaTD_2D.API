@@ -48,8 +48,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How strong it stands in the first pass: tier VIII's.</summary>
         public static RiftbornWorldRules.Strength FirstStrength => RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
 
-        /// <summary>Its health there, beside a Rift Lord's of its strength. <i>(tune: about one win in three for a company that has beaten tier VII)</i></summary>
-        public const float FirstHealth = 1f;
+        /// <summary>Its health there, beside a Rift Lord's of its strength. <i>(measured 2026-12-22, Unity repo
+        /// docs/design/riftborn-world.md §7.3: a party that wins half its tier VII fights wins 2 of 6)</i></summary>
+        public const float FirstHealth = 1.2f;
 
         /// <summary>Seconds into the first pass before its pulses begin: its enrage, for a company too slow to bring it down. <i>(tune)</i></summary>
         public const float FirstPulsesFrom = 300f;
