@@ -118,6 +118,8 @@ builder.Services.AddScoped<RiftbornWorldService>();
 builder.Services.AddSingleton(SovereignSettings.From(builder.Configuration));
 builder.Services.AddSingleton(LevelCapSettings.From(builder.Configuration));
 builder.Services.AddScoped<SovereignService>();
+builder.Services.AddSingleton(UnderworldSettings.From(builder.Configuration));
+builder.Services.AddScoped<UnderworldService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<GuardService>();
 builder.Services.AddScoped<WorldSiegeService>();
@@ -293,6 +295,10 @@ app.MapGet("/healthz", () => Results.Text("healthy")).AllowAnonymous();
 
 // A fresh server holds nobody: blank the presence file the last process left (RealmPresence).
 app.Lifetime.ApplicationStarted.Register(() => app.Services.GetRequiredService<RealmPresence>().ServerStarted());
+
+// The Underworld's level 25 is only as good as the levels saved, which are held to what was earned once a realm's cap can lift.
+if (app.Services.GetRequiredService<UnderworldSettings>().Open && !app.Services.GetRequiredService<LevelCapSettings>().Lifts)
+    app.Logger.LogWarning("Underworld:Open is on without LevelCap:Lifts: turn both on together.");
 
 app.Run();
 return 0;

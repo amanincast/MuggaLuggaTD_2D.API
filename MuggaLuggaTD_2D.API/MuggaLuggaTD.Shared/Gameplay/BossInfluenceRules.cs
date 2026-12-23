@@ -42,6 +42,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             Id = id; Look = -1; Slot = slot; Name = name; Effect = effect; World = OtherWorld.Riftborn; RiftbornTier = riftbornTier;
         }
+
+        /// <summary>An influence of a world whose lords are neither the delve's nor the Riftborn's.</summary>
+        public BossInfluence(string id, ItemTypes slot, OtherWorld world, string name, string effect)
+        {
+            Id = id; Look = -1; Slot = slot; Name = name; Effect = effect; World = world;
+        }
     }
 
     /// <summary>
@@ -122,6 +128,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static float VigilBonus(float seconds) =>
             Math.Min(VigilMost, VigilStep * (float)Math.Floor(Math.Max(0f, seconds) / VigilEvery));
 
+        // The Underworld's (underworld §7), in the last two slots. Their effects come with its Wardens and its lord.
+        public const string RisenServant = "risen-servant";
+        public const string SoulRing = "soul-ring";
+
+        /// <summary>Risen Servant: a foe the wearer fells has this chance to rise... <i>(tune)</i></summary>
+        public const float RiseChance = 0.05f;
+        /// <summary>...and fight for them for this long (seconds).</summary>
+        public const float RisenSeconds = 6f;
+
+        /// <summary>Soul Ring: each foe that falls near the wearer leaves a soul, and at this many they burst. <i>(tune)</i></summary>
+        public const int SoulsToBurst = 30;
+
         /// <summary>Tremor Step: a dodge leaves a ring this wide (world units)...</summary>
         public const float TremorRadius = 2.5f;
         /// <summary>...slowing foes in it by this share...</summary>
@@ -147,6 +165,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 $"Your dodge leaves an echo that strikes where you stood for {Percent(EchoShare)} of your last hit."),
             new BossInfluence(LongVigil, ItemTypes.LegArmor, 8, "Influence of the Sovereign Beyond",
                 $"You deal a boss {Percent(VigilStep)} more for every {VigilEvery:0} s it has stood, up to {Percent(VigilMost)}."),
+            new BossInfluence(RisenServant, ItemTypes.Bracelet, OtherWorld.Underworld, "Influence of the Wardens",
+                $"Foes you fell have a {Percent(RiseChance)} chance to rise and fight for you for {RisenSeconds:0} s."),
+            new BossInfluence(SoulRing, ItemTypes.Offhand, OtherWorld.Underworld, "Influence of the Lord of Death",
+                $"Foes that fall near you leave a soul. At {SoulsToBurst} they burst from you in a ring of green fire."),
         };
 
         /// <summary>The influence the Riftborn's lords of this road tier leave (5 to 7), or the Sovereign (8); or null.</summary>

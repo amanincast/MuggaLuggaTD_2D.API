@@ -124,11 +124,12 @@ public class CharacterProgressionTests
             .Average(kind => RunRewardCalculator.Calculate((int)level, 4, tuning, null, new Random(1), site: kind).Experience / 4.0);
 
         Assert.InRange(WinsAt(29), 9.5, 11);
+        Assert.InRange(WinsAt(30) / WinsAt(29), 0.95, 1.1);   // no dip at the first cap
         for (long level = CharacterProgression.FirstCap; level < CharacterProgression.MaxLevel; level++)
             Assert.InRange(WinsAt(level) / CharacterProgression.WinsFor(level), 0.95, 1.05);
-        Assert.Equal(35, Enumerable.Range(30, 5).Sum(l => CharacterProgression.WinsFor(l)));
-        Assert.Equal(47.5, Enumerable.Range(35, 5).Sum(l => CharacterProgression.WinsFor(l)));
-        Assert.Equal(60, Enumerable.Range(40, 5).Sum(l => CharacterProgression.WinsFor(l)));
+        Assert.Equal(55, Enumerable.Range(30, 5).Sum(l => CharacterProgression.WinsFor(l)));
+        Assert.Equal(67.5, Enumerable.Range(35, 5).Sum(l => CharacterProgression.WinsFor(l)));
+        Assert.Equal(80, Enumerable.Range(40, 5).Sum(l => CharacterProgression.WinsFor(l)));
     }
 
     [Fact]

@@ -44,6 +44,9 @@ public enum PartyError
     Sealed,
     /// <summary>The portal opens in the capital region only (Mike, 2026-12-06).</summary>
     NotInCapital,
+
+    /// <summary>A hero below the level the world asks (<c>OtherWorldInfo.LeastLevel</c>).</summary>
+    TooLow,
     /// <summary>Recalled, but it is not beyond the map.</summary>
     NotAbroad,
     /// <summary>HALT asked of a company that is not on the road.</summary>
@@ -98,12 +101,15 @@ public partial class PartyService
 
     /// <summary>As <see cref="_auto"/>, for companies that guard: their days are settled with their land (bases B3d).</summary>
     private readonly RegionTendingService? _tending;
+    private readonly UnderworldSettings? _underworld;
 
     public PartyService(ApplicationDbContext context, TavernService tavern, IGameContentProvider content,
         MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog, ILogger<PartyService> logger,
         ItemLedgerService items, FirstStepsService? firstSteps = null, AutoFightService? auto = null,
-        QuestService? quests = null, LetterService? letters = null, RegionTendingService? tending = null)
+        QuestService? quests = null, LetterService? letters = null, RegionTendingService? tending = null,
+        UnderworldSettings? underworld = null)
     {
+        _underworld = underworld;
         _tending = tending;
         _letters = letters;
         _quests = quests;
@@ -414,21 +420,22 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
 
-        bool unlocked = await OtherWorldService.IsOpenAsync(_context, gameInstanceId, userId, target, WorldRegionBlob.ReadAllRegions(world));
+        bool unlocked = await OtherWorldService.IsOpenAsync(_context, gameInstanceId, userId, target, WorldRegionBlob.ReadAllRegions(world), _underworld);
         var capital = CapitalOf(world, userId);
         var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
         bool inCapital = capital != null && party.WorldId == null
                          && string.Equals(party.RegionId, capital.RegionId, StringComparison.Ordinal);
 
+        string? tooLow = await WhyTooLowAsync(_context, _logger, gameInstanceId, userId, info, members);
         var why = OtherWorldRules.WhyNotSend(party.Name, unlocked, party.State, party.AutoMode, party.CaravanQuestId != null,
-            members.Count, inCapital, info.Name);
+            members.Count, inCapital, info.Name, tooLow);
         if (why != null)
         {
             var error = !unlocked ? PartyError.Sealed
                 : party.State == CompanyState.Abroad ? PartyError.AlreadyThere
                 : members.Count == 0 && !party.AutoMode && party.State == CompanyState.Idle && party.CaravanQuestId == null ? PartyError.Empty
                 : party.AutoMode || party.State != CompanyState.Idle || party.CaravanQuestId != null ? PartyError.Busy
-                : PartyError.NotInCapital;
+                : inCapital ? PartyError.TooLow : PartyError.NotInCapital;
             return (new PartyOutcome(error, why), null);
         }
 
@@ -1565,6 +1572,16 @@ public partial class PartyService
             if (commitments.TryGetValue(id, out var why)) return $"{NameOf(save, id)} is {Describe(why)}.";
         }
         return null;
+    }
+
+    /// <summary>Why one of these heroes is below the level a world asks (<see cref="OtherWorldRules.WhyTooLow"/>), read from their save; or null.</summary>
+    public static async Task<string?> WhyTooLowAsync(ApplicationDbContext context, ILogger logger, Guid gameInstanceId, string userId,
+        OtherWorldInfo world, IReadOnlyCollection<string> heroes)
+    {
+        if (world.LeastLevel <= 0) return null;
+        var save = await MarchingArmy.LoadPlayerSaveAsync(context, logger, gameInstanceId, userId);
+        return OtherWorldRules.WhyTooLow(world, heroes.Select(id =>
+            (NameOf(save, id), save?.Characters?.FirstOrDefault(c => c?.Id == id)?.Level ?? 0L)));
     }
 
     /// <summary>

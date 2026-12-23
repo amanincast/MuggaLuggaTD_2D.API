@@ -2352,6 +2352,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<string>("StudiesJson")
                         .HasColumnType("text");
 
+                    b.Property<string>("UnderworldJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("UserId")
                         .IsRequired()
                         .HasColumnType("text");
@@ -3804,6 +3807,73 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("TrialEntries");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.UnderworldRegion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DropsJson")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("FirstFreedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Freed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("GateBrokeAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Losses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("Refill")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("Region")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Step")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("TopDropsJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "SeasonNumber", "UserId", "Region")
+                        .IsUnique();
+
+                    b.ToTable("UnderworldRegions");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.UserBlock", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4687,6 +4757,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .HasForeignKey("GameInstanceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.UnderworldRegion", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.UserBlock", b =>
