@@ -37,7 +37,7 @@ public class UnderworldRulesTests
 
 
     /// <summary>
-    /// A gate fight pays what a level past 30 is priced in (worlds-story §5.2): level 31 is about six wins at its own level, half a win more
+    /// A gate fight pays what a level past 30 is priced in (worlds-story §5.2): level 31 is about ten wins at its own level, half a win more
     /// each level after, however far down.
     /// </summary>
     [Fact]

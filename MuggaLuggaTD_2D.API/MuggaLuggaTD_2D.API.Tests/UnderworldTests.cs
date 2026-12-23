@@ -351,7 +351,9 @@ public class UnderworldTests : IDisposable
         await RealmAsync();
         await SetAsync(2);
         async Task<List<string?>> HeldAsync(int place, double secondsAgo) =>
-            (await Pve.DropsOfAsync(await BeginAsync(2, place, secondsAgo)))!.Where(d => d.Item != null).Select(d => (string?)d.Item!.Id).ToList();
+            (await Pve.DropsOfAsync(await BeginAsync(2, place, secondsAgo)))!
+                // Not the roll above Legendary, which a loss keeps.
+                .Where(d => d.Item != null && d.Item.Rarity < ItemRarityTypes.Riftforged).Select(d => (string?)d.Item!.Id).ToList();
         var other = await HeldAsync(2, 5);
         var first = await HeldAsync(1, 5);
         Assert.NotEmpty(first);
