@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// The Warlord of the Marches with a friend (coop-fights #6, <c>{region}:marches</c>). The host needs what they need alone: the chapter
+/// The Warlord of the Marches with the party (coop-fights #6, <c>{region}:marches</c>). The host needs what they need alone: the chapter
 /// open, the camp's region theirs, a company at rest there; their try is counted as the fight opens. Both fight him at the host's
 /// level and ease. A win is the host's road key, piece and crystal, as alone; the helper is paid from their own run and nothing more.
 /// </summary>
@@ -39,9 +39,9 @@ public sealed class MarchesKind : ICoopKind
         // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
         // unclaimed would pay a helper over and over while the fight stays.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You won here with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckMarchesAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

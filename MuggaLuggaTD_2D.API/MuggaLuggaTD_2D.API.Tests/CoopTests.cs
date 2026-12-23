@@ -22,6 +22,7 @@ using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
+using MuggaLuggaTD_2D.API.Services.Coop;
 using MuggaLuggaTD_2D.API.Tests.TestSupport;
 using StateManagement.Models;
 
@@ -75,7 +76,22 @@ public class CoopTests
                 await seed.SaveChangesAsync();
             }
             foreach (var id in new[] { Host, Guest, Stranger }) await rig.SeatAsync(id);
+            await rig.PartyAsync(Host, Guest);
             return rig;
+        }
+
+        /// <summary>A party of these players, the first leading; any other they were in is gone.</summary>
+        public async Task PartyAsync(params string[] members)
+        {
+            await using var db = Db();
+            db.SocialPartyMembers.RemoveRange(db.SocialPartyMembers.Where(m => members.Contains(m.UserId)));
+            db.SocialParties.RemoveRange(db.SocialParties.Where(p => members.Contains(p.LeaderId)));
+            await db.SaveChangesAsync();
+            var party = new SocialParty { GameInstanceId = Realm, LeaderId = members[0], CreatedAt = DateTime.UtcNow };
+            party.Members.AddRange(members.Select((id, i) => new SocialPartyMember
+                { GameInstanceId = Realm, UserId = id, PartyId = party.Id, JoinedAt = DateTime.UtcNow.AddMinutes(i) }));
+            db.SocialParties.Add(party);
+            await db.SaveChangesAsync();
         }
 
         public static string NameOf(string id) => id[5..6].ToUpperInvariant() + id[6..];
@@ -108,7 +124,7 @@ public class CoopTests
             Presence.Joined($"c-{id}", Realm, id);
         }
 
-        private static MaterialWalletService Wallet(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
+        internal static MaterialWalletService Wallet(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<MaterialWalletService>.Instance);
 
         public WorldPveService Pve(ApplicationDbContext db)
         {
@@ -189,22 +205,39 @@ public class CoopTests
             return (await Pve(db).BeginDelveAsync(Realm, id, new PveBeginRequest(DelveRules.SiteId(1), SharedContract.Version, PartyId: Companies[id]))).Outcome;
         }
 
-        public CoopInviteRequest Invite(string friend = Guest, int depth = 1) => new(friend, depth, Companies[Host], HeroesOf(Host));
+        public CoopGame Game => new(SharedContract.Version, _content.Version, CoopRules.Protocol);
 
-        public async Task<CoopRoomDto> GatherAsync(int depth = 1)
+        public CoopOpenRequest Fight(int depth = 1) => new(null, null, depth, 0, Companies[Host], HeroesOf(Host), Game);
+
+        public CoopOpenRequest Fight(string kind, string target, int empower = 0) => new(kind, target, 0, empower, Companies[Host], HeroesOf(Host), Game);
+
+        public Task<CoopAnswer<CoopRoomDto>> OpenAsync(CoopOpenRequest? fight = null) => Ask(c => c.OpenAsync(Realm, Host, fight ?? Fight()));
+
+        /// <summary>Every run so far grown too old to claim, so nothing won stands before the next fight.</summary>
+        public async Task<bool> AgeRunsAsync()
         {
-            var room = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite(depth: depth))));
-            return Good(await Ask(c => c.AcceptAsync(Realm, room.Id, Guest, new CoopAcceptRequest(Companies[Guest], HeroesOf(Guest)))));
+            await using var db = Db();
+            foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromMinutes(1);
+            return await db.SaveChangesAsync() > 0;
         }
 
-        public CoopReadyRequest Ready(CoopRoomDto room, string id) =>
-            new(room.Revision, room.Depth, room.Glimmer, Companies[id], HeroesOf(id), SharedContract.Version, _content.Version, CoopRules.Protocol);
+        public Task<CoopAnswer<CoopRoomDto>> JoinAsync(Guid room, string id = Guest) => Ask(c => c.JoinAsync(Realm, room, id, Game));
 
-        public async Task<CoopRoomDto> ReadyBothAsync(CoopRoomDto room)
+        /// <summary>The lobby open and the guest in it, their heroes picked.</summary>
+        public async Task<CoopRoomDto> GatherAsync(CoopOpenRequest? fight = null)
         {
-            foreach (var id in new[] { Host, Guest }) room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id))));
-            return room;
+            var room = Good(await OpenAsync(fight));
+            Good(await JoinAsync(room.Id));
+            return Good(await Ask(c => c.PickAsync(Realm, room.Id, Guest, new CoopPickRequest(Companies[Guest], HeroesOf(Guest)))));
         }
+
+        public CoopReadyRequest Ready(CoopRoomDto room, string id = Guest) =>
+            new(room.Kind, room.Target, room.Depth, room.Empower, Companies[id], HeroesOf(id), Game);
+
+        public async Task<CoopRoomDto> ReadyAsync(CoopRoomDto room) => Good(await Ask(c => c.ReadyAsync(Realm, room.Id, Guest, Ready(room))));
+
+        public Task<CoopAnswer<CoopRoomDto>> StartAsync(CoopRoomDto room, params string[] without) =>
+            Ask(c => c.StartAsync(Realm, room.Id, Host, new CoopStartRequest(room.Glimmer, room.Crystals, without.ToList())));
 
         /// <summary>The host's company at rest at a cave of their own land: the site, for a fight of two there.</summary>
         public async Task<string> SiteForHostAsync()
@@ -376,12 +409,8 @@ public class CoopTests
         /// <summary>A fight of two of this kind that is on, both sides of it, long enough ago to be claimed.</summary>
         public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAtAsync(string kind, string target, int empower = 0)
         {
-            var invited = Good(await Ask(c => c.InviteAsync(Realm, Host, Invite() with { Kind = kind, Target = target, Empower = empower })));
-            var room = Good(await Ask(c => c.AcceptAsync(Realm, invited.Id, Guest, new CoopAcceptRequest(Companies[Guest], HeroesOf(Guest)))));
-            foreach (var id in new[] { Host, Guest })
-                room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id,
-                    Ready(room, id) with { Kind = room.Kind, Target = room.Target, Empower = room.Empower, Crystals = room.Crystals })));
-            Good(await Ask(c => c.BeginAsync(Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+            var room = await ReadyAsync(await GatherAsync(Fight(kind, target, empower)));
+            Good(await StartAsync(room));
             Clock.Advance(TimeSpan.FromMinutes(1));
             var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
             await using var db = Db();
@@ -422,8 +451,8 @@ public class CoopTests
         /// <summary>A fight that is on, with both players' own sides of it, and long enough ago to be claimed.</summary>
         public async Task<(Guid Room, CoopRunDto Host, CoopRunDto Guest)> FightAsync(int depth = 1)
         {
-            var room = await ReadyBothAsync(await GatherAsync(depth));
-            Good(await Ask(c => c.BeginAsync(Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+            var room = await ReadyAsync(await GatherAsync(Fight(depth)));
+            Good(await StartAsync(room));
             Clock.Advance(TimeSpan.FromMinutes(1));
             var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
             await using var db = Db();
@@ -462,58 +491,180 @@ public class CoopTests
     // Gathering
     // -----------------------------------------------------------------
 
+    private static CoopCallDto CallOf(CoopRoomDto room, string id) => room.Calls.Single(c => c.UserId == id);
+
     [Fact]
-    public async Task OnlyAnOnlineFriend_WhoHasNotBlockedYou_CanBeInvited()
+    public async Task ALeadersGoIn_CallsTheParty_AndNobodyElseMayOpenOne()
     {
         var rig = await Rig.CreateAsync();
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(Stranger))), "Only friends");
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(Host))), "Only friends");
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(depth: 2))), "depth");
+        Refused(await rig.Ask(c => c.OpenAsync(rig.Realm, Guest, rig.Fight())), "leader");
+        Refused(await rig.Ask(c => c.OpenAsync(rig.Realm, Stranger, rig.Fight())), "no party");
+        Refused(await rig.OpenAsync(rig.Fight(depth: 3)), "");
 
+        var room = Good(await rig.OpenAsync());
+        Assert.Equal((Host, true), (Assert.Single(room.Seats).UserId, room.Seats[0].Ready));
+        Assert.Equal(CoopCallState.Waiting, Assert.Single(room.Calls).State);
+        Assert.Contains(rig.Hub.Sent, s => s.Group == Guest && s.Method == "CoopCalled");
+        Assert.DoesNotContain(rig.Hub.Sent, s => s.Group == Stranger);
+        Assert.True(room.Level > 0);
+        Assert.Equal(room.Id, (await rig.Ask(c => c.MineAsync(rig.Realm, Guest)))!.Id);   // for a push that was missed
+
+        // A call is no seat: the guest's own fights go on, and the leader sees it.
+        Assert.False(await Fighting(rig, Guest));
+        rig.Presence.At($"c-{Guest}", PlayerPlaces.Fight);
+        Assert.Equal(CoopCallState.Fighting, CallOf((await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!, Guest).State);
         rig.Presence.Left($"c-{Guest}");
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "not in this realm");
-        rig.Presence.Joined("again", rig.Realm, Guest);
+        Assert.Equal(CoopCallState.Away, CallOf((await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!, Guest).State);
+    }
 
-        Assert.Equal(new[] { Guest }, (await rig.Ask(c => c.FriendsAsync(rig.Realm, Host))).Select(f => f.UserId));
+    private static Task<bool> Fighting(Rig rig, string id) => rig.Ask(c => Task.FromResult(c.IsFighting(id)));
+
+    [Fact]
+    public async Task ALeaderShortOfTheCost_CallsNobody()
+    {
+        var rig = await Rig.CreateAsync();
+        await rig.SpendAsync(Host, 5);
+        Refused(await rig.OpenAsync(), "Glimmer");
+        Assert.Empty(rig.Rooms.All);
+        Assert.Empty(rig.Hub.Sent);
+    }
+
+    [Fact]
+    public async Task NotThisTime_ShowsAtOnce_AndCallAgainAsksAgain()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = Good(await rig.OpenAsync());
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Guest)));
+        room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
+        Assert.Equal(CoopCallState.Declined, CallOf(room, Guest).State);
+        Assert.Null(await rig.Ask(c => c.MineAsync(rig.Realm, Guest)));
+
+        Task<CoopAnswer<CoopRoomDto>> Again(string id) => rig.Ask(c => c.AgainAsync(rig.Realm, room.Id, id));
+        int calls = rig.Hub.Sent.Count(s => s.Method == "CoopCalled");
+        Good(await Again(Host));                                          // too soon after the last: nobody is called
+        Assert.Equal(calls, rig.Hub.Sent.Count(s => s.Method == "CoopCalled"));
+        rig.Clock.Advance(CoopService.CallAgainAfter);
+        Assert.Equal(CoopCallState.Waiting, CallOf(Good(await Again(Host)), Guest).State);
+        Assert.Equal(calls + 1, rig.Hub.Sent.Count(s => s.Method == "CoopCalled"));
+        Assert.Equal(404, (await Again(Stranger)).Status);
+        Good(await rig.JoinAsync(room.Id));
+        Refused(await Again(Guest), "leader");
+    }
+
+    [Fact]
+    public async Task WhoeverJoinsTheParty_IsCalled_AndWhoeverLeavesIt_IsOut()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.GatherAsync();
+        await rig.PartyAsync(Host, Guest, Stranger);
+        room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
+        Assert.Equal(CoopCallState.Waiting, CallOf(room, Stranger).State);
+        Refused(await rig.JoinAsync(room.Id, Stranger), "Every seat is taken");   // two in a fight, until it takes more
+
+        await rig.PartyAsync(Host, Stranger);
+        room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
+        Assert.Single(room.Seats);
+        Assert.DoesNotContain(room.Calls, c => c.UserId == Guest);
+        Assert.Equal("closed", ((CoopRoomDto)rig.Hub.Sent.Last(s => s.Group == Guest).Args[0]!).State);
+
+        await rig.PartyAsync(Stranger, Host);                             // the lead passed on
+        Assert.Null(await rig.Ask(c => c.MineAsync(rig.Realm, Host)));
+        Assert.Empty(rig.Rooms.All);
+    }
+
+    [Fact]
+    public async Task ABlockOrAnotherParty_KeepsThemOut_AtTheJoinAndAtTheStart()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
         await using (var db = rig.Db())
         {
             db.UserBlocks.Add(new UserBlock { BlockerId = Guest, BlockedUserId = Host });
             await db.SaveChangesAsync();
         }
-        Assert.Empty(await rig.Ask(c => c.FriendsAsync(rig.Realm, Host)));
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "Only friends");
+        Refused(await rig.StartAsync(room), "party");
+        Assert.False((await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.Seats[1].Ready);
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Guest)));
+        Refused(await rig.JoinAsync(room.Id), "party");
     }
 
     [Fact]
-    public async Task People_AreTheRealm_FriendsFirst_AndOnlyFriendsTellWhereTheyAre()
+    public async Task StartWithout_IsWhatTheLeaderRead_AndAloneTheRoomOnlyCloses()
     {
         var rig = await Rig.CreateAsync();
-        await using (var db = rig.Db())
-        {
-            db.Friendships.Add(new Friendship { RequesterId = Stranger, AddresseeId = Host, Status = FriendshipStatus.Pending });
-            await db.SaveChangesAsync();
-        }
-        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host));
-        Assert.Equal(new[] { Guest, Stranger }, people.Select(p => p.UserId));
-        Assert.Equal(CoopRelation.Friend, people[0].Relation);
-        Assert.True(people[0].Online);
-        Assert.True(people[0].Unlocked);
-        Assert.Equal(CoopRelation.AsksYou, people[1].Relation);
-        Assert.NotNull(people[1].RequestId);
-        Assert.Null(people[1].Online);                         // a stranger is not told who is here
-        Assert.Null(people[1].Deepest);
+        var room = await rig.GatherAsync();
+        Refused(await rig.StartAsync(room), "not ready");
+        room = await rig.ReadyAsync(room);
+        Refused(await rig.StartAsync(room, Guest), "ready now");
+        Refused(await rig.StartAsync(room with { Glimmer = 0 }), "has changed");
+        Refused(await rig.Ask(c => c.StartAsync(rig.Realm, room.Id, Guest, new CoopStartRequest(room.Glimmer, 0))), "leader");
 
-        var theirs = await rig.Ask(c => c.PeopleAsync(rig.Realm, Stranger));
-        Assert.Equal(CoopRelation.Asked, theirs.Single(p => p.UserId == Host).Relation);
-        Assert.Equal(CoopRelation.None, theirs.Single(p => p.UserId == Guest).Relation);
+        rig.Presence.Left($"c-{Guest}");                                  // gone: no READY counts
+        var alone = Good(await rig.StartAsync(room, Guest));
+        Assert.Equal(("closed", "alone"), (alone.State, alone.End));
+        Assert.Empty(rig.Rooms.All);
+        Assert.Equal(5, await rig.GlimmerOf(Host));                       // nothing burned: the fight alone is begun as any other
+        Assert.Empty(await rig.RunsAsync());
+    }
 
-        await using (var db = rig.Db())
-        {
-            db.UserBlocks.Add(new UserBlock { BlockerId = Host, BlockedUserId = Stranger });
-            await db.SaveChangesAsync();
-        }
-        Assert.Equal(new[] { Guest }, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Select(p => p.UserId));
-        Assert.Empty(await rig.Ask(c => c.PeopleAsync(Guid.NewGuid(), Host)));   // not a realm they play in
+    [Fact]
+    public async Task AFightOfOnesOwn_GivesUpTheSeat()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
+        await rig.Do(c => c.StandDownAsync(Guest));
+        room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
+        Assert.Single(room.Seats);
+        Assert.Equal(CoopCallState.Waiting, CallOf(room, Guest).State);   // still called: they may come after it
+        await rig.Do(c => c.StandDownAsync(Host));
+        Assert.Empty(rig.Rooms.All);
+    }
+
+    [Fact]
+    public async Task AReadyGuestInAFightOfTheirOwn_IsNotWaitedInto()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
+        rig.Presence.At($"c-{Guest}", PlayerPlaces.Fight);                // a siege or a trial, begun without the lobby hearing of it
+        Refused(await rig.StartAsync(room), "not ready");
+        rig.Presence.At($"c-{Guest}", PlayerPlaces.Hall);
+        Assert.True((await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.Seats[1].Ready);
+    }
+
+    [PostgresFact]
+    public async Task ALeaderWhoseGameNeverOpenedTheFight_GetsTheirGlimmerBack_AtOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var room = Good(await rig.StartAsync(await rig.ReadyAsync(await rig.GatherAsync())));
+        Assert.Equal(4, await rig.GlimmerOf(Host));
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Host)));  // what the client says when it can't
+        Assert.Equal(5, await rig.GlimmerOf(Host));
+        Assert.Equal(("youLeft", "hostGone"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+    }
+
+    [Fact]
+    public async Task WhoeverIsNoLongerInALobby_IsNotToldWhoIs()
+    {
+        var rig = await Rig.CreateAsync();
+        var room = await rig.GatherAsync();
+        var left = Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Guest)));
+        Assert.Equal(("closed", "left"), (left.State, left.End));
+        Assert.Empty(left.Seats);
+        Assert.Empty(left.Calls);
+    }
+
+    [Fact]
+    public async Task OneSeatAPlayer_WhateverTheyPress()
+    {
+        var rig = await Rig.CreateAsync();
+        var first = Good(await rig.OpenAsync());
+        var second = Good(await rig.OpenAsync());                         // GO IN again: the new lobby stands for the old
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.Equal(second.Id, Assert.Single(rig.Rooms.All).Id);
+        Assert.Equal(404, (await rig.JoinAsync(first.Id)).Status);
+        var joins = await Task.WhenAll(rig.JoinAsync(second.Id), rig.JoinAsync(second.Id));
+        Assert.All(joins, j => Assert.Equal(2, Good(j).Seats.Count));
     }
 
     [Fact]
@@ -523,7 +674,6 @@ public class CoopTests
         var room = await rig.GatherAsync();
         Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Stranger))).Status);
         Assert.Equal(404, (await rig.Ask(c => c.RunAsync(Guid.NewGuid(), room.Id, Host))).Status);
-        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Guest, new CoopBeginRequest(room.Revision))), "The host");
         Assert.Null(await rig.Ask(c => c.MineAsync(rig.Realm, Stranger)));
         Assert.Equal(room.Id, (await rig.Ask(c => c.MineAsync(rig.Realm, Guest)))!.Id);
     }
@@ -538,11 +688,11 @@ public class CoopTests
             db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = rig.Realm, UserId = Guest, Deepest = 23, DeepestAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
         }
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite(depth: 25))), "");
+        Assert.Contains("checkpoint", CallOf(Good(await rig.OpenAsync(rig.Fight(depth: 25))), Guest).WhyNot);   // not called, and the leader sees why
 
         var (_, host, guest) = await rig.FightAsync(24);
         Assert.Equal((24, 24), (host.Delve.Depth, guest.Delve.Depth));
-        Assert.Equal((5 - 3, 5 - 3), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Equal((5 - 3, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
 
     [Fact]
@@ -567,46 +717,48 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task Ready_IsForExactlyTheseTerms_AndFallsWithAnyChange_OrAfterAMinute()
+    public async Task Ready_IsForExactlyThisFight_AndFallsOnlyWithOnesOwnPick()
     {
         var rig = await Rig.CreateAsync();
         var room = await rig.GatherAsync();
-        var right = rig.Ready(room, Guest);
-        foreach (var wrong in new[]
-                 {
-                     right with { Revision = room.Revision - 1 }, right with { Depth = 2 }, right with { Glimmer = 0 },
-                     right with { CompanyId = Guid.NewGuid() }, right with { HeroIds = new List<string> { $"{Guest}-1", $"{Guest}-3" } },
-                     right with { HeroIds = null! },
-                 })
-            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "plan has changed");
-        foreach (var old in new[] { right with { Protocol = 0 }, right with { ContentVersion = "old" }, right with { SharedContractVersion = "1.0.0" } })
-            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, old)), "same version");
+        var right = rig.Ready(room);
+        foreach (var wrong in new[] { right with { Depth = 2 }, right with { Kind = CoopRules.Kinds.Rift }, right with { Target = DelveRules.SiteId(2) }, right with { Empower = 1 } })
+            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "has changed");
+        foreach (var wrong in new[] { right with { CompanyId = Guid.NewGuid() }, right with { HeroIds = null! }, right with { HeroIds = new List<string> { $"{Guest}-1" } } })
+            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "");
+        foreach (var old in new[] { rig.Game with { Protocol = 0 }, rig.Game with { ContentVersion = "old" }, rig.Game with { SharedContractVersion = "1.0.0" }, null! })
+        {
+            Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, right with { Game = old })), "same version");
+            Refused(await rig.Ask(c => c.JoinAsync(rig.Realm, room.Id, Guest, old)), "same version");
+            Refused(await rig.OpenAsync(rig.Fight() with { Game = old }), "same version");
+        }
 
-        room = await rig.ReadyBothAsync(room);
-        Assert.True(room.Host.Ready && room.Guest.Ready);
-        var changed = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room.Id, Guest,
-            new CoopTermsRequest(7, rig.Companies[Guest], new List<string> { $"{Guest}-1", $"{Guest}-3" }))));
-        Assert.False(changed.Host.Ready || changed.Guest.Ready);
-        Assert.Equal(1, changed.Depth);   // not the guest's to choose
-        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(changed.Revision))), "ready");
-
-        changed = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room.Id, Guest, new CoopTermsRequest(1, rig.Companies[Guest], Rig.HeroesOf(Guest)))));
-        await rig.ReadyBothAsync(changed);
-        rig.Clock.Advance(TimeSpan.FromSeconds(CoopRules.ReadySeconds + 1));
-        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(changed.Revision))), "ready");
+        room = await rig.ReadyAsync(room);
+        rig.Clock.Advance(TimeSpan.FromMinutes(1.5));
+        // The leader swaps a hero: nobody else's READY is touched, however long ago it was pressed.
+        room = Good(await rig.Ask(c => c.PickAsync(rig.Realm, room.Id, Host, new CoopPickRequest(rig.Companies[Host], new List<string> { $"{Host}-3", $"{Host}-1" }))));
+        Assert.All(room.Seats, s => Assert.True(s.Ready));
+        room = Good(await rig.Ask(c => c.PickAsync(rig.Realm, room.Id, Guest, new CoopPickRequest(rig.Companies[Guest], new List<string> { $"{Guest}-1", $"{Guest}-3" }))));
+        Assert.Equal(new[] { true, false }, room.Seats.Select(s => s.Ready));
     }
 
     [Fact]
-    public async Task Rooms_PastTheirTime_Close()
+    public async Task ALobby_LastsWhileItsLeaderLooks_AndClosesWhenTheyAreGone()
     {
         var rig = await Rig.CreateAsync();
-        Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())));
-        await rig.Do(c => c.SweepAsync());
+        Good(await rig.OpenAsync());
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Clock.Advance(CoopService.LobbyQuiet - TimeSpan.FromSeconds(1));
+            await rig.Ask(c => c.MineAsync(rig.Realm, Host));
+            await rig.Do(c => c.SweepAsync());
+        }
         Assert.Single(rig.Rooms.All);
-        rig.Clock.Advance(TimeSpan.FromSeconds(CoopRules.InviteSeconds + 1));
+        rig.Clock.Advance(CoopService.LobbyQuiet + TimeSpan.FromSeconds(1));
         await rig.Do(c => c.SweepAsync());
         Assert.Empty(rig.Rooms.All);
-        Assert.Contains(rig.Hub.Sent, s => s.Group == Host && s.Method == "CoopRoomChanged" && ((CoopRoomDto)s.Args[0]!).State == "closed");
+        foreach (var id in new[] { Host, Guest })                         // the one called too, or their card would stay up
+            Assert.Equal(("closed", "quiet"), rig.Hub.Sent.Last(s => s.Group == id && s.Method == "CoopRoomChanged").Args[0] is CoopRoomDto r ? (r.State, r.End) : default);
         await rig.GatherAsync();   // both are free again
     }
 
@@ -624,11 +776,11 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task WithCoopClosed_NobodyIsInvited()
+    public async Task WithCoopClosed_NobodyIsCalled()
     {
         var rig = await Rig.CreateAsync();
         rig.Settings = new CoopSettings(false, false);
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "closed for now");
+        Refused(await rig.OpenAsync(), "closed for now");
     }
 
     [Theory]
@@ -644,16 +796,15 @@ public class CoopTests
     // -----------------------------------------------------------------
 
     [PostgresFact]
-    public async Task Begin_ChargesBothOnce_AndEachSeesOnlyTheirOwnRun()
+    public async Task Start_ChargesTheLeaderOnce_AndEachSeesOnlyTheirOwnRun()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
-        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
-        var begin = new CoopBeginRequest(room.Revision);
-        var both = await Task.WhenAll(rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, begin)), rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, begin)));
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
+        var both = await Task.WhenAll(rig.StartAsync(room), rig.StartAsync(room));
         Assert.All(both, b => Assert.Equal("fighting", Good(b).State));
 
-        Assert.Equal((4, 4), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Equal((4, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));   // the leader pays for both (Mike, 2026-12-23)
         var runs = await rig.RunsAsync();
         Assert.Equal(new[] { Guest, Host }, runs.Select(r => r.UserId).Order());
         Assert.Single(runs.Select(r => r.CoopFightId).Distinct());
@@ -671,28 +822,29 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task Begin_WithOnePlayerShort_TakesNothingFromTheOther()
+    public async Task Start_WithTheLeaderShort_OpensNothing_AndTheGuestStaysReady()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
-        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
-        await rig.SpendAsync(Host, 5);   // after READY; "user-guest" sorts first, so the guest would be charged first
-        Refused(await rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision))), "Host:");
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
+        await rig.SpendAsync(Host, 5);   // since the lobby opened
+        Refused(await rig.StartAsync(room), "Host:");
+        Assert.True((await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.Seats[1].Ready);
         Assert.Equal((0, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
         Assert.Empty(await rig.RunsAsync());
     }
 
     [PostgresFact]
-    public async Task Begin_FailingOnTheSecondRun_UndoesTheFirst()
+    public async Task Start_FailingOnTheSecondRun_UndoesTheFirst()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
-        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
         await using (var db = rig.Db())
             await db.Database.ExecuteSqlRawAsync(
                 "CREATE FUNCTION no_host() RETURNS trigger AS $$ BEGIN IF NEW.\"UserId\" = 'user-host' THEN RAISE EXCEPTION 'no'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql; " +
                 "CREATE TRIGGER no_host BEFORE INSERT ON \"PveRuns\" FOR EACH ROW EXECUTE FUNCTION no_host();");
-        await Assert.ThrowsAsync<DbUpdateException>(() => rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision))));
+        await Assert.ThrowsAsync<DbUpdateException>(() => rig.StartAsync(room));
         Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
         Assert.Empty(await rig.RunsAsync());
         Assert.Equal("gathering", (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.State);
@@ -711,7 +863,8 @@ public class CoopTests
         Assert.Equal(PveError.CoopFight, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
 
         var after = Good(await rig.ResultAsync(room, host.FightId, true));
-        Assert.Equal(("gathering", false), (after.State, after.Host.Ready));
+        Assert.Equal(("closed", "over"), (after.State, after.End));       // the party outlives it; its next fight calls again
+        Assert.Empty(rig.Rooms.All);
         Assert.Equal(("won", "won"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
 
         var hostPaid = await rig.ClaimAsync(Host, host.RunId);
@@ -719,7 +872,6 @@ public class CoopTests
         Assert.Equal(host.Pay!.Experience, hostPaid.Response!.Experience);
 
         // The host and the server may both be gone by the time the guest claims.
-        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
         rig.Rooms = new CoopRooms();
         await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
         var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
@@ -734,8 +886,8 @@ public class CoopTests
         // name, how it ends, what each has of 5 Glimmer after, who is Bloodied, what each is told
         var endings = new (string Name, Func<Rig, Guid, Guid, Task> End, int HostHas, int GuestHas, bool HostHurt, bool GuestHurt, string? HostTold, string? GuestTold)[]
         {
-            ("lost", (r, room, fight) => r.ResultAsync(room, fight, false), 4, 4, false, false, "lost", "lost"),
-            ("host quits", (r, room, _) => r.Ask(c => c.LeaveAsync(r.Realm, room, Host)), 4, 5, false, false, "youLeft", "hostGone"),   // leaving Bloodies nobody (Mike, 2026-12-21)
+            ("lost", (r, room, fight) => r.ResultAsync(room, fight, false), 4, 5, false, false, "lost", "lost"),
+            ("host quits", (r, room, _) => { r.Rooms.All.Single().Host.EverConnected = true; return r.Ask(c => c.LeaveAsync(r.Realm, room, Host)); }, 4, 5, false, false, "youLeft", "hostGone"),   // leaving Bloodies nobody (Mike, 2026-12-21)
             ("host drops", (r, _, _) => r.DropAsync(Host), 4, 5, false, false, "dropped", "hostGone"),
             ("server restarts", (r, _, _) => { r.Rooms = new CoopRooms(); return r.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)); }, 5, 5, false, false, null, null),
             ("nobody arrives", (r, _, _) => { r.Clock.Advance(CoopService.ArriveWithin + TimeSpan.FromSeconds(1)); return r.Do(c => c.SweepAsync()); }, 5, 5, false, false, "dropped", "hostGone"),
@@ -767,7 +919,7 @@ public class CoopTests
             var (room, host, guest) = await rig.FightAsync();
             if (quits) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
             else await rig.DropAsync(Guest);
-            Assert.Equal(4, await rig.GlimmerOf(Guest));
+            Assert.Equal((4, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
             Assert.Equal(0, await rig.BloodiedOf(Guest));   // leaving Bloodies nobody (Mike, 2026-12-21)
             Assert.Equal((quits ? "youLeft" : "dropped", "partnerLeft"), (rig.LastOutcomeFor(Guest), rig.LastOutcomeFor(Host)));
             Assert.Equal(404, (await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest))).Status);
@@ -787,17 +939,18 @@ public class CoopTests
         foreach (var id in new[] { Host, Guest }) await rig.GlimmerAsync(id, 10);
         for (int n = 0; n < 6; n++)
         {
-            int before = await rig.GlimmerOf(Guest);
-            var (room, host, guest) = await rig.FightAsync();
+            int before = await rig.GlimmerOf(Host);
+            var (room, host, _) = await rig.FightAsync();
             var open = rig.Rooms.All.Single();
-            var seat = open.Guest;
+            var seat = open.Guest!;
             // The sweep after a restart takes no room's lock, only the fight's: the worst case.
             await Task.WhenAll(rig.ResultAsync(room, host.FightId, true),
                 rig.Do(c => c.DroppedAsync(open, seat, host.FightId)),
                 rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow)));
-            bool paid = (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded;
-            int refunded = await rig.GlimmerOf(Guest) - (before - 1);
+            bool paid = (await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded;
+            int refunded = await rig.GlimmerOf(Host) - (before - 1);
             Assert.Equal(paid ? 0 : 1, refunded);
+            Assert.Equal(15, await rig.GlimmerOf(Guest));                 // who paid nothing is given nothing back
             rig.Rooms = new CoopRooms();
         }
     }
@@ -810,10 +963,10 @@ public class CoopTests
         var (room, host, guest) = await rig.FightAsync();
         Good(await rig.ResultAsync(room, host.FightId, true));
         Assert.True((await rig.ClaimAsync(Host, host.RunId)).Outcome.Succeeded);
-        Assert.Equal(0, (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!.Guest.Deepest);
+        Assert.NotNull(CallOf(Good(await rig.OpenAsync(rig.Fight(2))), Guest).WhyNot);   // their win is not claimed yet
         Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
-        var seen = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
-        Assert.Equal((1, 1), (seen.Host.Deepest, seen.Guest.Deepest));
+        var next = await rig.GatherAsync(rig.Fight(2));
+        Assert.Equal((2, 20L), (next.Depth, next.Seats[1].Heroes[0].Level));
 
         await using (var db = rig.Db())
         {
@@ -821,9 +974,7 @@ public class CoopTests
             row.GameData = System.Text.RegularExpressions.Regex.Replace(row.GameData, "(?i)(\"level\":\\s*)20", "${1}21");
             await db.SaveChangesAsync();
         }
-        var next = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(2, rig.Companies[Host], Rig.HeroesOf(Host)))));
-        Assert.Equal((2, 20L), (next.Depth, next.Guest.Heroes[0].Level));
-        Assert.Equal(21, (await rig.ReadyBothAsync(next)).Guest.Heroes[0].Level);
+        Assert.Equal(21, (await rig.ReadyAsync(next)).Seats[1].Heroes[0].Level);
     }
 
     [PostgresFact]
@@ -858,23 +1009,23 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce()
+    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce_ToTheLeaderWhoPaid()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
         await using (var db = rig.Db())
             foreach (var id in new[] { Host, Guest }) await DelveService.ReachAsync(db, rig.Realm, id, 9, DateTime.UtcNow);
-        var runs = new List<Guid>();
+        var runs = new List<(string Id, Guid Run)>();
         for (int n = 0; n < 2; n++)
         {
             var (room, host, guest) = await rig.FightAsync(depth: 10);
             Good(await rig.ResultAsync(room, host.FightId, true));
-            runs.Add(guest.RunId!.Value);
-            if (n == 0) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
+            runs.Add((Host, host.RunId!.Value));
+            runs.Add((Guest, guest.RunId!.Value));
         }
-        Assert.Equal(3, await rig.GlimmerOf(Guest));
-        foreach (var run in runs) Assert.True((await rig.ClaimAsync(Guest, run)).Outcome.Succeeded);
-        Assert.Equal(3 + GlimmerRules.ForLeg(10), await rig.GlimmerOf(Guest));
+        Assert.Equal((3, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        foreach (var (id, run) in runs) Assert.True((await rig.ClaimAsync(id, run)).Outcome.Succeeded);
+        Assert.Equal((3 + GlimmerRules.ForLeg(10), 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
 
     [PostgresFact]
@@ -896,7 +1047,7 @@ public class CoopTests
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
-        var room = await rig.ReadyBothAsync(await rig.GatherAsync());
+        var room = await rig.ReadyAsync(await rig.GatherAsync());
         await using (var db = rig.Db())
         {
             var realm = await db.GameInstances.SingleAsync();
@@ -911,7 +1062,7 @@ public class CoopTests
         {
             close = rig.Seasons(closing).EnsureSeasonCurrentAsync(rig.Realm);
             await Task.Delay(300);
-            begin = rig.Ask(c => c.BeginAsync(rig.Realm, room.Id, Host, new CoopBeginRequest(room.Revision)));
+            begin = rig.StartAsync(room);
             await Task.Delay(300);
             return 0;
         });
@@ -922,17 +1073,12 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task AFailedInvite_KeepsTheGroupYouHave()
+    public async Task ALobbyThatCannotOpen_KeepsTheOneYouHave()
     {
         var rig = await Rig.CreateAsync();
-        await using (var db = rig.Db())
-        {
-            db.Friendships.Add(new Friendship { RequesterId = Stranger, AddresseeId = Guest, Status = FriendshipStatus.Accepted });
-            await db.SaveChangesAsync();
-        }
-        Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Stranger, new CoopInviteRequest(Guest, 1, rig.Companies[Stranger], Rig.HeroesOf(Stranger)))));
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite())), "another group");
-        Assert.Single(rig.Rooms.All);
+        var room = Good(await rig.OpenAsync());
+        Refused(await rig.OpenAsync(rig.Fight(depth: 9)), "");
+        Assert.Equal(room.Id, Assert.Single(rig.Rooms.All).Id);
     }
 
     // -----------------------------------------------------------------
@@ -1020,7 +1166,7 @@ public class CoopTests
         // Closing after the end costs nobody anything.
         await h.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Within());
         await Task.Delay(200);
-        Assert.Single(rig.Rooms.All);
+        Assert.All(await rig.RunsAsync(), r => Assert.Equal(CoopOutcome.Won, r.CoopOutcome));
     }
 
     [Fact]
@@ -1032,7 +1178,7 @@ public class CoopTests
         await using var _ = app;
         using var h = await ConnectAsync(url, Host, host.Ticket);
         using var g = await ConnectAsync(url, Guest, guest.Ticket);
-        var line = rig.Rooms.All.Single().Guest.Line!;
+        var line = rig.Rooms.All.Single().Guest!.Line!;
         for (int i = 0; i < 25; i++) await h.SendAsync(new byte[30_000].Select(b => (byte)1).ToArray(), WebSocketMessageType.Binary, true, Within());
         await h.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Within(20));
         for (int i = 0; i < 120 && !line.Cut.IsCancellationRequested; i++) await Task.Delay(100);
@@ -1067,7 +1213,7 @@ public class CoopTests
         h.Abort();
         g.Abort();
         await Task.Delay(500);
-        Assert.Equal((4, 4), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));   // not settled yet
+        Assert.Equal((4, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));   // not settled yet
         rig.Rooms = new CoopRooms();
         await rig.Do(c => c.SettleAfterRestartAsync(DateTime.UtcNow));
         Assert.Equal((5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
@@ -1123,34 +1269,15 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task ARoom_SaysWhichFight_AndOnlyKindsThatCanBeSharedAreInvited()
+    public async Task ALobby_SaysWhichFight_AndOnlyKindsThatCanBeSharedOpenOne()
     {
         var rig = await Rig.CreateAsync();
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = "siege", Target = "anything" })), CoopService.NotShared);
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = "rift:x:0" })), CoopService.NotShared);
-
+        Refused(await rig.OpenAsync(rig.Fight("siege", "anything")), CoopService.NotShared);
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, "rift:x:0")), CoopService.NotShared);
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, new string('x', 500))), CoopService.NotShared);
         var room = await rig.GatherAsync();
         Assert.Equal((CoopRules.Kinds.Delve, DelveRules.SiteId(1), 0, 0), (room.Kind, room.Target, room.Empower, room.Crystals));
         Assert.Contains("leg 1", room.TargetName);
-
-        // READY is for exactly this fight: another kind, or another target, is a changed plan.
-        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Kind = CoopRules.Kinds.Rift })), "The plan has changed");
-        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Target = DelveRules.SiteId(2) })), "The plan has changed");
-        Good(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Host, rig.Ready(room, Host) with { Kind = CoopRules.Kinds.Delve, Target = room.Target })));
-    }
-
-    [Fact]
-    public async Task People_AskedAboutAFight_SayWhoCannotCome()
-    {
-        var rig = await Rig.CreateAsync();
-        var near = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, DelveRules.SiteId(1)));
-        Assert.Null(near.Single(p => p.UserId == Guest).WhyNot);
-        var deep = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, DelveRules.SiteId(40)));
-        Assert.Contains("checkpoint", deep.Single(p => p.UserId == Guest).WhyNot);
-        Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, "siege", "x"))).Single(p => p.UserId == Guest).WhyNot);
-        Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host))).Single(p => p.UserId == Guest).WhyNot);   // nothing asked
-        Assert.Null((await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, null))).Single(p => p.UserId == Guest).WhyNot);   // no target: nothing asked
-        Assert.Equal(CoopService.NotShared, (await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Delve, new string('x', 500)))).Single(p => p.UserId == Guest).WhyNot);
     }
 
 
@@ -1198,9 +1325,9 @@ public class CoopTests
     {
         var rig = await Rig.CreateAsync();
         await rig.SiteForHostAsync();
-        Assert.NotEqual(200, (await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = TestWorld.KeepIn(rig.HostLand) }))).Status);
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = DelveRules.SiteId(1) })), CoopService.NotShared);
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Cache, Target = TestWorld.DungeonIn(rig.HostLand) })), CoopService.NotShared);
+        Assert.NotEqual(200, (await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, TestWorld.KeepIn(rig.HostLand)))).Status);
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, DelveRules.SiteId(1))), CoopService.NotShared);
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Cache, TestWorld.DungeonIn(rig.HostLand))), CoopService.NotShared);
     }
 
     [Fact]
@@ -1208,11 +1335,12 @@ public class CoopTests
     {
         var rig = await Rig.CreateAsync();
         string cave = TestWorld.DungeonIn(rig.HostLand);
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = cave })), "not standing there");
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, cave)), "not standing there");
         await rig.SiteForHostAsync();
-        var room = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Site, Target = cave })));
+        var room = Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, cave)));
         // The helper's company is beyond the map: their two heroes are enough.
-        Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, room.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+        Good(await rig.JoinAsync(room.Id));
+        await rig.ReadyAsync(room);
     }
 
     [PostgresFact]
@@ -1266,9 +1394,7 @@ public class CoopTests
         string cave = await rig.SiteForHostAsync();
         var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
         Good(await rig.ResultAsync(room, host.FightId, true));
-        var again = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(0, rig.Companies[Host], Rig.HeroesOf(Host)))));
-        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room, Host, rig.Ready(again, Host) with { Kind = again.Kind, Target = again.Target })),
-            "a won fight to claim first");
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Site, cave)), "a won fight to claim first");
     }
 
     [PostgresFact]
@@ -1307,14 +1433,10 @@ public class CoopTests
         Good(await rig.ResultAsync(room, host.FightId, true));
         Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
         // The host never opens it, and their win grows too old to claim: the map is still theirs to dig, but not with this helper.
-        await using (var db = rig.Db())
-        {
-            foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromMinutes(1);
-            await db.SaveChangesAsync();
-        }
-        var again = Good(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Host, new CoopTermsRequest(0, rig.Companies[Host], Rig.HeroesOf(Host)))));
-        Refused(await rig.Ask(c => c.TermsAsync(rig.Realm, room, Guest, new CoopTermsRequest(0, rig.Companies[Guest], Rig.HeroesOf(Guest)))),
-            "already helped dig this cache");
+        Assert.True(await rig.AgeRunsAsync());
+        var again = Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Cache, cache)));
+        Assert.Contains("already helped dig this cache", CallOf(again, Guest).WhyNot);
+        Refused(await rig.JoinAsync(again.Id), "already helped dig this cache");
     }
 
 
@@ -1389,11 +1511,7 @@ public class CoopTests
 
         // The host stands at another warlord's lair, in another land, and asks again: the one they beat is still on the map.
         var (target, _) = await rig.LairForHostAsync(regionId: "r10", q: 8);
-        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
-        var invited = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Horde, Target = target })));
-        var next = Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, invited.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
-        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, next.Id, Host, rig.Ready(next, Host) with { Kind = next.Kind, Target = next.Target })),
-            "a won fight to claim first");
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Horde, target)), "a won fight to claim first");
     }
 
     // -----------------------------------------------------------------
@@ -1513,7 +1631,7 @@ public class CoopTests
         var rig = await Rig.CreateAsync();
         await rig.SovereignForHostAsync();
         foreach (var kind in new[] { CoopRules.Kinds.Sovereign, CoopRules.Kinds.Site })
-            Assert.False((await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = kind, Target = SovereignRules.SiteId }))).Ok);
+            Assert.False((await rig.OpenAsync(rig.Fight(kind, SovereignRules.SiteId))).Ok);
     }
 
     [Fact]
@@ -1608,13 +1726,7 @@ public class CoopTests
             foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow - WorldPveService.RunExpiry - TimeSpan.FromHours(1);
             await db.SaveChangesAsync();
         }
-        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
-        // Refused as soon as the host's side is checked (the invite or the friend's accept), and so never readied.
-        var invited = await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Gate, Target = target }));
-        var refused = invited.Ok
-            ? await rig.Ask(c => c.AcceptAsync(rig.Realm, invited.Value!.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest))))
-            : invited;
-        Refused(refused, "won here with a friend already");
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Gate, target)), "won here with your party already");   // before anyone is called
     }
 
     [Fact]
@@ -1625,9 +1737,9 @@ public class CoopTests
         var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Bounty, target);
         Good(await rig.ResultAsync(room, host.FightId, won: true));
         Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
-        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Host)));
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Bounty, Target = target })),
-            "helped bring this champion down already");
+        await using var db = rig.Db();
+        Assert.Contains("helped bring this champion down already", await new BountyKind().WhyNotFriendAsync(
+            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Bounty, target, 0, 0), Guest, "Guest"));
     }
 
     [Fact]
@@ -1673,8 +1785,8 @@ public class CoopTests
                 WorldRegionBlob.ReadAllRegions(System.Text.Json.Nodes.JsonNode.Parse((await db.WorldViewGameData.AsNoTracking().SingleAsync()).GameData)), rift.Id));
         }
         // ...but the helper is locked out too, by the won run itself.
-        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Rift, site));
-        Assert.Contains("too lately", people.Single(p => p.UserId == Guest).WhyNot);
+        await using (var db = rig.Db()) Assert.Contains("too lately", await new RiftCoopKind().WhyNotFriendAsync(
+            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Rift, site, 0, 0), Guest, "Guest"));
 
         var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
         Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
@@ -1713,8 +1825,7 @@ public class CoopTests
             db.PlayerSiteClears.Add(new PlayerSiteClear { GameInstanceId = rig.Realm, UserId = Guest, SiteId = site, LastClearedAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
         }
-        var people = await rig.Ask(c => c.PeopleAsync(rig.Realm, Host, CoopRules.Kinds.Rift, site));
-        Assert.Contains("too lately", people.Single(p => p.UserId == Guest).WhyNot);
+        Assert.Contains("too lately", CallOf(Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, site))), Guest).WhyNot);
 
         // Empowering is a Great Rift's; a Lesser one's lord is the host here, so the helper's company may stand anywhere.
         await using (var db = rig.Db())
@@ -1722,12 +1833,13 @@ public class CoopTests
             db.PlayerSiteClears.RemoveRange(db.PlayerSiteClears);
             await db.SaveChangesAsync();
         }
-        Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site, Empower = 1 })),
+        Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, site, 1)),
             "Only a Great Rift's fight can be empowered");
-        var room = Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site })));
+        var room = Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, site)));
         Assert.Equal((CoopRules.Kinds.Rift, 0), (room.Kind, room.Crystals));
         Assert.Contains("Lesser", room.TargetName);
-        Good(await rig.Ask(c => c.AcceptAsync(rig.Realm, room.Id, Guest, new CoopAcceptRequest(rig.Companies[Guest], Rig.HeroesOf(Guest)))));
+        Good(await rig.JoinAsync(room.Id));
+        await rig.ReadyAsync(room);
     }
 
     [Fact]
@@ -1737,8 +1849,8 @@ public class CoopTests
         string site = await rig.RiftForHostAsync();
         RiftRules.TryParseSiteId(site, out var key, out _);
         foreach (var spelling in new[] { RiftRules.SiteId(key.ToUpperInvariant(), 0), $"rift:{key}:00", $"rift:{{{key}}}:0" })
-            Refused(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = spelling })), CoopService.NotShared);
-        Good(await rig.Ask(c => c.InviteAsync(rig.Realm, Host, rig.Invite() with { Kind = CoopRules.Kinds.Rift, Target = site })));
+            Refused(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, spelling)), CoopService.NotShared);
+        Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, site)));
     }
 
     [PostgresFact]

@@ -337,7 +337,7 @@ public partial class WorldPveService
         // unclaimed can't pay a helper over and over while the place stays held.
         if ((await WonTogetherThisSeasonAsync(gameInstanceId, userId, siteId, asHost: true))
             .Any(r => RoadRunData.Read(r.RiftbornJson)?.Refill == refill))
-            return (new PveOutcome(PveError.NotPveTarget, "You won this place with a friend already. Claim it, or free it alone."), null);
+            return (new PveOutcome(PveError.NotPveTarget, "You won this place with your party already. Claim it, or free it alone."), null);
         return (new PveOutcome(PveError.None), new RoadLeg(company, fighters, fight));
     }
 

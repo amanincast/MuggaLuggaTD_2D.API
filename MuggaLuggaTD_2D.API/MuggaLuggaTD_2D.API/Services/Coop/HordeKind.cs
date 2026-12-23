@@ -7,7 +7,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A site the horde holds, its lair or a wild warlord, with a friend (coop-fights #5): <c>horde:{site}</c>, begun as <c>pve/begin</c> begins it
+/// A site the horde holds, its lair or a wild warlord, with the party (coop-fights #5): <c>horde:{site}</c>, begun as <c>pve/begin</c> begins it
 /// alone. The host needs what they need alone (the site held, their company at it), and the lair's try is counted on the host (their
 /// stake, on wild land). Both fight at the host's level and ease. A win frees, reclaims or cleanses for the host as alone, chests to the
 /// stakeholders; the helper is paid from their own run, with no stake and no chest. Not the warbands met on the roads.
@@ -47,7 +47,7 @@ public sealed class HordeKind : ICoopKind
         var world = await c.Pve.ReadMapAsync(c.Realm);
         if (world == null) return CoopSeatCheck.No("World view data not found.");
         var (outcome, leg) = await c.Pve.CheckHordeAsync(world, c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

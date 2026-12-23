@@ -7,7 +7,7 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// An ordinary site of the world with a friend (coop-fights #8): a cave, a portal, a ruin or a camp, begun as <c>pve/begin</c> begins
+/// An ordinary site of the world with the party (coop-fights #8): a cave, a portal, a ruin or a camp, begun as <c>pve/begin</c> begins
 /// it alone. The host needs what they need alone (their company at the site, the rotation, a hunt on cleansed land); the helper needs
 /// nothing but two heroes. A win is the host's clear (the rotation, resolve, a recruit, the hunt, a treasure map); the helper is paid
 /// from their own run and the site is not cleared for them. A keep is not shared: taking it is a conquest, not a clear.
@@ -28,7 +28,7 @@ public sealed class SiteKind : ICoopKind
         && !FactionSiegeRules.IsSiteId(siteId) && !CaravanRules.TryParseSiteId(siteId, out _);
 
     /// <summary>As the solo begin: the realm is not held for a site.</summary>
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
 
     public bool GuestClaimsAsAlone => false;
 
@@ -57,7 +57,7 @@ public sealed class SiteKind : ICoopKind
         if (leg == null) return CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.");
         if (ConquestResolver.ResolveOnPlayerVictory(leg.Resolved.Site.Type) != ConquestOutcome.RemoveLocation)
             return CoopSeatCheck.No(CoopService.NotShared);
-        return new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

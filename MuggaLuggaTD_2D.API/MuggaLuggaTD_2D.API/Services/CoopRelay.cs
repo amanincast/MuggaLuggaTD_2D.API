@@ -90,7 +90,7 @@ public static class CoopRelay
             if (wait > 0) await Task.Delay(TimeSpan.FromSeconds(wait), over);
 
             if (length == 0 || buffer[0] >= ServerBytes || room.FightId != fight) continue;
-            room.Other(seat).Line?.Send(buffer.AsSpan(0, length).ToArray());
+            room.Other(seat)?.Line?.Send(buffer.AsSpan(0, length).ToArray());
         }
     }
 

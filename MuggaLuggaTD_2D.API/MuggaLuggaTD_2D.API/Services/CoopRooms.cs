@@ -7,7 +7,21 @@ using MuggaLuggaTD_2D.API.DTOs;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
-public enum CoopRoomState { Invited, Gathering, Fighting, Closed }
+public enum CoopRoomState { Gathering, Fighting, Closed }
+
+/// <summary>Why a room closed, for whoever was in it or called to it.</summary>
+public static class CoopRoomEnd
+{
+    /// <summary>Begun without whoever hears this; ended by its leader; begun by the leader alone; gone quiet; its fight is over; they left it themselves.</summary>
+    public const string Started = "started", CalledOff = "calledOff", Alone = "alone", Quiet = "quiet", Over = "over", Left = "left";
+}
+
+/// <summary>
+/// A party member called to the fight (design party §5). A call is no seat: it keeps nobody from their own fights. Replaced, never changed,
+/// so a list read without the room's gate is always whole.
+/// </summary>
+/// <param name="WhyNot">Why they can't come to this fight at all; they are not called then.</param>
+public sealed record CoopCall(string UserId, string Name, DateTime CalledAt, bool Declined = false, string? WhyNot = null);
 
 /// <summary>What waits to go to one connected player, and the way to end their connection.</summary>
 public sealed class CoopLine
@@ -51,16 +65,17 @@ public sealed class CoopLine
     }
 }
 
-/// <summary>One of a room's two players.</summary>
+/// <summary>One of a room's players.</summary>
 public sealed class CoopSeat(string userId, string name)
 {
     public string UserId { get; } = userId;
     public string Name { get; } = name;
-    public int Deepest { get; set; }
     public Guid? CompanyId { get; set; }
     public string? CompanyName { get; set; }
     public List<CoopHeroDto> Heroes { get; set; } = new();
-    public DateTime? ReadyAt { get; set; }
+
+    /// <summary>They agree to this fight with these heroes. It stands until they change them.</summary>
+    public bool Ready { get; set; }
 
     // ---- in a fight ----
     public Guid? RunId { get; set; }
@@ -77,19 +92,33 @@ public sealed class CoopSeat(string userId, string name)
     public CoopLine? Line { get; set; }
 }
 
-/// <summary>Two players and the leg between them. Everything that changes it holds <see cref="Gate"/>.</summary>
-public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
+/// <summary>
+/// The lobby of one fight, and the fight: its leader, whoever took a seat beside them, and whoever of the party is called. Everything that
+/// changes it holds <see cref="Gate"/>; the lists are replaced whole, for they are read without it.
+/// </summary>
+public sealed class CoopRoom(Guid realm, CoopSeat host)
 {
     public Guid Id { get; } = Guid.NewGuid();
     public Guid Realm { get; } = realm;
     public CoopSeat Host { get; } = host;
-    public CoopSeat Guest { get; } = guest;
-    public CoopSeat[] Seats => new[] { Host, Guest };
+
+    /// <summary>The players, the leader first.</summary>
+    public CoopSeat[] Seats { get; internal set; } = { host };
+
+    /// <summary>The one beside the leader; null while they are alone in the lobby. A fight is of two for now (<see cref="CoopRules.MostPlayers"/>).</summary>
+    public CoopSeat? Guest => Seats.Length > 1 ? Seats[1] : null;
+
+    /// <summary>The party's others, called or not to be called; those who sat down too.</summary>
+    public CoopCall[] Calls { get; set; } = Array.Empty<CoopCall>();
+    public CoopCall? CallOf(string userId) => Calls.FirstOrDefault(c => c.UserId == userId);
     public SemaphoreSlim Gate { get; } = new(1, 1);
 
-    public CoopRoomState State { get; set; } = CoopRoomState.Invited;
+    public CoopRoomState State { get; set; } = CoopRoomState.Gathering;
 
-    /// <summary>Which fight (design coop-fights §3): a kind (CoopRules.Kinds) and its site id, fixed when the invite is made.</summary>
+    /// <summary>Why it closed (<see cref="CoopRoomEnd"/>).</summary>
+    public string? End { get; set; }
+
+    /// <summary>Which fight (design coop-fights §3): a kind (CoopRules.Kinds) and its site id, fixed when the lobby opens.</summary>
     public string Kind { get; set; } = CoopRules.Kinds.Delve;
     public string Target { get; set; } = "";
     public string TargetName { get; set; } = "";
@@ -100,13 +129,16 @@ public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
     /// <summary>A rift's empowerment, the host's to choose and to pay for.</summary>
     public int Empower { get; set; }
 
-    /// <summary>What each player burns to go in, and the crystals the host pays.</summary>
+    /// <summary>What the host pays to go in: the Glimmer a leg burns, the crystals an empowering takes. Nobody else pays (Mike, 2026-12-23).</summary>
     public int Glimmer { get; set; }
     public int Crystals { get; set; }
 
+    /// <summary>The level it is fought at, as the lobby opened.</summary>
+    public int Level { get; set; }
+
     public Services.Coop.CoopTerms Terms => new(Kind, Target, Depth, Empower);
 
-    /// <summary>Raised with every change of terms: a READY is for one revision.</summary>
+    /// <summary>Raised with every change, so that a late word is known for one.</summary>
     public int Revision { get; set; } = 1;
     public DateTime ExpiresAt { get; set; }
 
@@ -114,19 +146,10 @@ public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
 
     /// <summary>The fight's encounter, the host's, read once as it began (Services.Coop.CoopEncounter): both runs were priced from it.</summary>
     public object? Encounter { get; set; }
-    public int BegunRevision { get; set; }
     public DateTime BegunAt { get; set; }
 
-    /// <summary>The fight before: a result sent twice gets the first answer.</summary>
-    public Guid? LastFightId { get; set; }
-
-    public CoopSeat? SeatOf(string userId) => Host.UserId == userId ? Host : Guest.UserId == userId ? Guest : null;
-    public CoopSeat Other(CoopSeat seat) => seat == Host ? Guest : Host;
-
-    public static bool IsReady(CoopSeat seat, DateTime now) =>
-        seat.ReadyAt is DateTime at && now - at <= TimeSpan.FromSeconds(CoopRules.ReadySeconds);
-
-    public void ClearReady() => Host.ReadyAt = Guest.ReadyAt = null;
+    public CoopSeat? SeatOf(string userId) => Seats.FirstOrDefault(s => s.UserId == userId);
+    public CoopSeat? Other(CoopSeat seat) => Seats.FirstOrDefault(s => s != seat);
 }
 
 /// <summary>
@@ -135,7 +158,8 @@ public sealed class CoopRoom(Guid realm, CoopSeat host, CoopSeat guest)
 /// </summary>
 public sealed class CoopRooms
 {
-    public const int MostRooms = 50;
+    /// <summary>The rooms at once, and the fights among them: a lobby is a few words in memory, a fight a relay that never rests.</summary>
+    public const int MostRooms = 400, MostFights = 50;
     private static readonly TimeSpan TicketLife = TimeSpan.FromSeconds(30);
 
     private readonly ConcurrentDictionary<Guid, CoopRoom> _rooms = new();
@@ -143,30 +167,58 @@ public sealed class CoopRooms
 
     public ICollection<CoopRoom> All => _rooms.Values;
     public bool Full => _rooms.Count >= MostRooms;
+    public bool FightsFull => _rooms.Values.Count(r => r.State == CoopRoomState.Fighting) >= MostFights;
 
     public CoopRoom? Find(Guid realm, Guid roomId, string userId) =>
         _rooms.TryGetValue(roomId, out var room) && room.Realm == realm && room.SeatOf(userId) is { Out: false } ? room : null;
 
-    /// <summary>The room a player is in or invited to, in any realm. Not one whose fight they are out of.</summary>
+    /// <summary>A room that calls this player, or that they sit in.</summary>
+    public CoopRoom? FindCalled(Guid realm, Guid roomId, string userId) =>
+        _rooms.TryGetValue(roomId, out var room) && room.Realm == realm && (room.CallOf(userId) != null || room.SeatOf(userId) is { Out: false }) ? room : null;
+
+    /// <summary>The lobby that calls this player now: still gathering, and not one they said no to or can't come to.</summary>
+    public CoopRoom? Calling(Guid realm, string userId) => _rooms.Values.FirstOrDefault(r =>
+        r.Realm == realm && r.State == CoopRoomState.Gathering && r.CallOf(userId) is { Declined: false, WhyNot: null });
+
+    /// <summary>The room a player has a seat in, in any realm. Not one whose fight they are out of.</summary>
     public CoopRoom? Of(string userId) => _rooms.Values.FirstOrDefault(r => r.SeatOf(userId) is { Out: false });
 
-    /// <summary>False when either player has a room already, or there are too many.</summary>
+    /// <summary>False when its leader sits in a room already, or there are too many.</summary>
     public bool TryAdd(CoopRoom room)
     {
         lock (_adding)
-            return !Full && room.Seats.All(s => Of(s.UserId) == null) && _rooms.TryAdd(room.Id, room);
+            return !Full && Of(room.Host.UserId) == null && _rooms.TryAdd(room.Id, room);
     }
 
-    public void Close(CoopRoom room)
+    /// <summary>Sits a player down; false when every seat is taken, the lobby is over, or they sit somewhere else.</summary>
+    public bool TrySit(CoopRoom room, CoopSeat seat)
     {
+        lock (_adding)
+        {
+            if (room.State != CoopRoomState.Gathering || room.Seats.Length >= CoopRules.MostPlayers || Of(seat.UserId) != null) return false;
+            room.Seats = room.Seats.Append(seat).ToArray();
+            return true;
+        }
+    }
+
+    /// <summary>Frees a guest's seat.</summary>
+    public void Stand(CoopRoom room, CoopSeat seat)
+    {
+        lock (_adding) room.Seats = room.Seats.Where(s => s != seat || s == room.Host).ToArray();
+    }
+
+    /// <param name="hangUp">False once a fight has its result: the players' lines end with their own screens, not under them.</param>
+    public void Close(CoopRoom room, string end = CoopRoomEnd.CalledOff, bool hangUp = true)
+    {
+        room.End ??= end;
         room.State = CoopRoomState.Closed;
         _rooms.TryRemove(room.Id, out _);
-        foreach (var seat in room.Seats) seat.Line?.Finish();
+        if (hangUp) foreach (var seat in room.Seats) seat.Line?.Finish();
     }
 
     /// <summary>
     /// A realm's season ended: its rooms hold last season's heroes, and any fight's runs are gone. Returns the rooms closed,
-    /// as they stood. Takes no room's gate, since a close can be reached from inside one (<c>CoopService.BeginAsync</c>).
+    /// as they stood. Takes no room's gate, since a close can be reached from inside one (<c>CoopService.StartAsync</c>).
     /// </summary>
     public List<(CoopRoom Room, Guid? Fight)> CloseRealm(Guid realm)
     {

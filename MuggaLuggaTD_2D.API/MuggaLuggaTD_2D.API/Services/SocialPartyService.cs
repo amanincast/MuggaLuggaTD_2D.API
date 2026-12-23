@@ -29,8 +29,11 @@ public class SocialPartyService
     private readonly ILogger<SocialPartyService> _logger;
     private readonly TimeProvider _clock;
 
+    /// <summary>Whether a party can fight together here now (Coop:Enabled): without it a leader's GO IN goes straight in.</summary>
+    private readonly bool _together;
+
     public SocialPartyService(ApplicationDbContext context, IHubContext<GameHub> hub, RealmPresence presence, ISessionLog log,
-        ILogger<SocialPartyService> logger, TimeProvider clock)
+        ILogger<SocialPartyService> logger, TimeProvider clock, CoopSettings? coop = null)
     {
         _context = context;
         _hub = hub;
@@ -38,6 +41,7 @@ public class SocialPartyService
         _log = log;
         _logger = logger;
         _clock = clock;
+        _together = coop?.Enabled == true;
     }
 
     private DateTime Now => _clock.GetUtcNow().UtcDateTime;
@@ -67,7 +71,7 @@ public class SocialPartyService
             (invite.ToUserId == userId ? forYou : fromYou).Add(new SocialInviteDto(invite.Id, invite.FromUserId, names[invite.FromUserId],
                 invite.ToUserId, names[invite.ToUserId], members, invite.ExpiresAt));
         }
-        return new SocialStateDto(party == null ? null : await ToDtoAsync(party, userId, names), forYou, fromYou);
+        return new SocialStateDto(party == null ? null : await ToDtoAsync(party, userId, names), forYou, fromYou, _together);
     }
 
     private async Task<SocialPartyDto> ToDtoAsync(SocialParty party, string userId, IReadOnlyDictionary<string, string> names)
@@ -451,18 +455,20 @@ public class SocialPartyService
     /// The party a player is in, with only the members who still play in the realm; null when fewer than two do. If its leader has gone,
     /// the longest-standing member is read as leading.
     /// </summary>
-    internal async Task<SocialParty?> PartyOfAsync(Guid realm, string userId)
+    internal static async Task<SocialParty?> PartyOfAsync(ApplicationDbContext context, Guid realm, string userId)
     {
-        var party = await _context.SocialParties.AsNoTracking().Include(p => p.Members)
+        var party = await context.SocialParties.AsNoTracking().Include(p => p.Members)
             .FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.Members.Any(m => m.UserId == userId));
         if (party == null) return null;
-        var players = await PlayersAmongAsync(realm, party.Members.Select(m => m.UserId).ToList());
+        var players = await PlayersAmongAsync(context, realm, party.Members.Select(m => m.UserId).ToList());
         party.Members.RemoveAll(m => !players.Contains(m.UserId));
         if (party.Members.Count < 2 || party.Members.All(m => m.UserId != userId)) return null;
         if (party.Members.All(m => m.UserId != party.LeaderId))
             party.LeaderId = party.Members.OrderBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal).First().UserId;
         return party;
     }
+
+    private Task<SocialParty?> PartyOfAsync(Guid realm, string userId) => PartyOfAsync(_context, realm, userId);
 
     private static IEnumerable<SocialPartyMember> InOrder(SocialParty party) =>
         party.Members.OrderByDescending(m => m.UserId == party.LeaderId).ThenBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal);

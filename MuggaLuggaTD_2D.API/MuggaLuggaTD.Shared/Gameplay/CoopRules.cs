@@ -11,8 +11,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static class CoopRules
     {
-        /// <summary>The fight's own language between the two PCs. Raised when a message changes: both must speak the same. 2: an enemy swing's wedge. 3: each hero's cooldowns, told to the guest. 4: the guest's fight report, told at the end. 5: any kind of fight (coop-fights), the host's arena and objective told to the guest.</summary>
-        public const int Protocol = 5;
+        /// <summary>The fight's own language between the two PCs. Raised when a message changes: both must speak the same. 2: an enemy swing's wedge. 3: each hero's cooldowns, told to the guest. 4: the guest's fight report, told at the end. 5: any kind of fight (coop-fights), the host's arena and objective told to the guest. 6: the lobby (design party §5): a room of seats and calls, begun by its leader.</summary>
+        public const int Protocol = 6;
+
+        /// <summary>Players in one fight.</summary>
+        public const int MostPlayers = 2;
 
         /// <summary>Heroes each player brings.</summary>
         public const int HeroesEach = 2;
@@ -20,11 +23,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Heroes in the fight.</summary>
         public const int HeroesInFight = HeroesEach * 2;
 
-        /// <summary>How long a READY stands.</summary>
-        public const int ReadySeconds = 60;
-
-        /// <summary>How long an invite waits for an answer.</summary>
-        public const int InviteSeconds = 120;
+        /// <summary>
+        /// The count shown on a call to a fight. At its end nothing happens by itself: the leader calls again or starts without whoever has
+        /// not answered (Mike, 2026-12-23).
+        /// </summary>
+        public const int CallSeconds = 60;
 
         /// <summary>
         /// Each player's share of what one run pays: two players together earn what one would (Mike, 2026-12-21: split, not

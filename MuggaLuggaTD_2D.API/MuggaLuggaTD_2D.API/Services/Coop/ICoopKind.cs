@@ -12,7 +12,7 @@ public sealed record CoopCtx(ApplicationDbContext Db, WorldPveService Pve, Mater
 public sealed record CoopTerms(string Kind, string Target, int Depth, int Empower);
 
 /// <summary>One player sat down for these terms: why not, or the company and the two heroes that go in.</summary>
-public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List<string>? Fighters = null, int Deepest = 0, object? State = null)
+public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List<string>? Fighters = null, object? State = null)
 {
     public static CoopSeatCheck No(string why) => new(why);
 }
@@ -23,13 +23,26 @@ public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List
 /// as does <c>HostUserId</c>, whose road a road fight is at (six roads are shared by more players than six).
 /// </summary>
 public sealed record CoopEncounter(DelveEncounterDto? Delve = null, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
-    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null, string? HostUserId = null);
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null, string? HostUserId = null)
+{
+    /// <summary>The level it is fought at, which the lobby and the call say.</summary>
+    public int Level => Delve?.Level ?? Rift?.Level ?? Bounty?.Level ?? Cache?.Level ?? Horde?.Level ?? Marches?.Level ?? SiteLevel ?? 0;
+}
 
-/// <summary>Which realm lock a kind's begin takes, as its solo begin does (<c>PveController.Begin</c>), outside the players' own.</summary>
-public enum CoopRealmLock { None, Run, Queue }
+/// <summary>
+/// The realm lock a kind's begin takes, outside the players' own: Run where its solo begin changes the map (<c>PveController.Begin</c>), else Queue.
+/// Queue even where the solo begin takes none: several runs and what the host paid must not land on both sides of a season's end.
+/// </summary>
+public enum CoopRealmLock { Queue, Run }
 
-/// <summary>Why a fight of two cannot open. Thrown, not returned: only a throw undoes the transaction it happens in.</summary>
-public sealed class CoopRefused(string message) : Exception(message);
+/// <summary>
+/// Why a fight of two cannot open. Thrown, not returned: only a throw undoes the transaction it happens in. <c>UserId</c> names the player it is about,
+/// when it is one.
+/// </summary>
+public sealed class CoopRefused(string message, string? userId = null) : Exception(message)
+{
+    public string? UserId { get; } = userId;
+}
 
 /// <summary>
 /// One kind of fight two can share (design coop-fights §3). Each keeps its solo rules for who may go, what is charged, how a run
@@ -59,13 +72,13 @@ public interface ICoopKind
     /// <summary>The name a player sees for the fight.</summary>
     Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms);
 
-    /// <summary>Whether a friend could come along at all, before any heroes are chosen (the list, the invite); why not, or null.</summary>
+    /// <summary>Whether a member could come along at all, before any heroes are chosen (asked as they are called); why not, or null.</summary>
     Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name);
 
     /// <summary>One player with this company and these two heroes, checked as the solo begin checks them, the cost aside.</summary>
     Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId, IReadOnlyCollection<string> heroIds);
 
-    /// <summary>What a player pays to go in, which READY agrees to: (Glimmer each, crystals the host's).</summary>
+    /// <summary>What a player pays to go in: (Glimmer, crystals). Only the host ever pays.</summary>
     (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host);
 
     /// <summary>Whether the player holds what they would pay; why not, or null.</summary>
@@ -97,7 +110,7 @@ public interface ICoopKind
     Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGuestAsync(CoopCtx c, PveRun run, PveClaimRequest request);
 }
 
-/// <summary>Every kind two can share. A kind not listed yet is refused at the invite.</summary>
+/// <summary>Every kind two can share. A kind not listed yet is refused as the lobby opens.</summary>
 public static class CoopKinds
 {
     /// <summary>The site kind is last: it is any site of the world no other kind names.</summary>

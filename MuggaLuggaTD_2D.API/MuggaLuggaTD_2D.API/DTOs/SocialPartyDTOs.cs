@@ -14,7 +14,7 @@ public record SocialPartyDto(Guid Id, string LeaderId, List<SocialMemberDto> Mem
 public record SocialInviteDto(Guid Id, string FromUserId, string FromName, string ToUserId, string ToName, int Members, DateTime ExpiresAt);
 
 /// <summary>The caller's party (null for none) and the invites waiting, to them and from them.</summary>
-public record SocialStateDto(SocialPartyDto? Party, List<SocialInviteDto> ForYou, List<SocialInviteDto> FromYou);
+public record SocialStateDto(SocialPartyDto? Party, List<SocialInviteDto> ForYou, List<SocialInviteDto> FromYou, bool Together = false);
 
 /// <summary>
 /// One of the caller's friends, wherever they play. <c>Here</c>: they are a player of this realm. <c>Online</c>: connected to it now;
