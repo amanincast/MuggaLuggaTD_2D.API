@@ -230,7 +230,7 @@ public class TalentTests : IDisposable
         if (secondNature && own != AffinityTypes.Arcane) (expected[AffinityTypes.Arcane], expected[own]) = (12, 12);
         else expected[AffinityTypes.Arcane] = 24;
         Assert.Equal(expected.OrderBy(e => e.Key),
-            missile.AffinityStats.Where(s => s.GetDamageValue() > 0).ToDictionary(s => s.AffinityType, s => s.GetDamageValue()!.Value).OrderBy(e => e.Key));
+            missile.AffinityStats.Where(s => s.GetDamageValue() > 0).ToDictionary(s => s.AffinityType, s => s.GetDamageValue()).OrderBy(e => e.Key));
     }
 
     [Fact]
