@@ -23,6 +23,10 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<MarketSale> MarketSales => Set<MarketSale>();
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<UserBlock> UserBlocks => Set<UserBlock>();
+    public DbSet<SocialParty> SocialParties => Set<SocialParty>();
+    public DbSet<SocialPartyMember> SocialPartyMembers => Set<SocialPartyMember>();
+    public DbSet<SocialPartyInvite> SocialPartyInvites => Set<SocialPartyInvite>();
+    public DbSet<FriendCode> FriendCodes => Set<FriendCode>();
     public DbSet<PveRun> PveRuns => Set<PveRun>();
     public DbSet<BossFightRecord> BossFightRecords => Set<BossFightRecord>();
     public DbSet<RegionRaid> RegionRaids => Set<RegionRaid>();
@@ -841,6 +845,39 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
                 .WithMany(u => u.ReceivedFriendRequests)
                 .HasForeignKey(e => e.AddresseeId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Parties of players (design party §4). Every key cascades: whatever deletes a realm or a user need not know of these tables.
+        builder.Entity<SocialParty>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.LeaderId }).IsUnique();
+            entity.HasAlternateKey(e => new { e.Id, e.GameInstanceId });
+            entity.HasOne(e => e.GameInstance).WithMany().HasForeignKey(e => e.GameInstanceId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Leader).WithMany().HasForeignKey(e => e.LeaderId).OnDelete(DeleteBehavior.Cascade);
+            // With the realm in the key, nobody can sit in another realm's party.
+            entity.HasMany(e => e.Members).WithOne().HasForeignKey(m => new { m.PartyId, m.GameInstanceId })
+                .HasPrincipalKey(e => new { e.Id, e.GameInstanceId }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SocialPartyMember>(entity =>
+        {
+            entity.HasKey(e => new { e.GameInstanceId, e.UserId });   // one party a realm
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SocialPartyInvite>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.FromUserId, e.ToUserId }).IsUnique();
+            entity.HasIndex(e => new { e.ToUserId, e.GameInstanceId });
+            entity.HasOne(e => e.GameInstance).WithMany().HasForeignKey(e => e.GameInstanceId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.From).WithMany().HasForeignKey(e => e.FromUserId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.To).WithMany().HasForeignKey(e => e.ToUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<FriendCode>(entity =>
+        {
+            entity.HasIndex(e => e.Code).IsUnique();
+            entity.HasOne(e => e.User).WithOne().HasForeignKey<FriendCode>(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // Configure UserBlock entity

@@ -38,7 +38,7 @@ public static class RateLimits
 
     public const string Refused = "Slow down a moment.";
 
-    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/" };
+    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/", "/social-party" };
 
     /// <summary>Routes never limited: content, login and register, saves, the hub, the version check, health.</summary>
     public static bool IsExempt(HttpRequest request)
@@ -50,7 +50,7 @@ public static class RateLimits
         return HttpMethods.IsPost(request.Method) && path.EndsWith("/playerdata/me");
     }
 
-    /// <summary>A write to the Bazaar, quests, hiring, the Forge, hunts or the Sovereign Beyond: it also spends from the trade bucket.</summary>
+    /// <summary>A write to the Bazaar, quests, hiring, the Forge, hunts, the Sovereign Beyond or a party (a search for a friend too): it also spends from the trade bucket.</summary>
     public static bool IsTrade(HttpRequest request)
     {
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;

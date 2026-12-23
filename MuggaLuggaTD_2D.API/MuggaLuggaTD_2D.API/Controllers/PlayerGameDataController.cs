@@ -26,12 +26,14 @@ public class PlayerGameDataController : ControllerBase
     private readonly IGameContentProvider? _content;
     private readonly LetterService? _letters;
     private readonly SeasonSettings _seasonSettings;
+    private readonly Microsoft.AspNetCore.SignalR.IHubContext<Hubs.GameHub>? _hub;
 
     public PlayerGameDataController(
         ApplicationDbContext context, PlayerSaveValidator saveValidator, TavernService tavern, ISessionLog sessionLog,
         ItemLedgerService itemLedger, IGameContentProvider? content = null, LetterService? letters = null,
-        SeasonSettings? seasonSettings = null)
+        SeasonSettings? seasonSettings = null, Microsoft.AspNetCore.SignalR.IHubContext<Hubs.GameHub>? hub = null)
     {
+        _hub = hub;
         _seasonSettings = seasonSettings ?? new SeasonSettings();
         _content = content;
         _letters = letters;
@@ -328,16 +330,20 @@ public class PlayerGameDataController : ControllerBase
         var userId = GetUserId();
         if (userId == null) return Unauthorized();
 
-        var playerData = await _context.PlayerGameData
-            .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
-
-        if (playerData == null)
+        // In the realm's turn, as their party goes on without them (SocialPartyService).
+        var party = await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
         {
-            return NotFound(new { message = "Player data not found" });
-        }
-
-        _context.PlayerGameData.Remove(playerData);
-        await _context.SaveChangesAsync();
+            var playerData = await _context.PlayerGameData
+                .FirstOrDefaultAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId);
+            if (playerData == null) return null;
+            var told = await SocialPartyService.DepartAsync(_context, gameInstanceId, userId);
+            _context.PlayerGameData.Remove(playerData);
+            await _context.SaveChangesAsync();
+            return told;
+        });
+        if (party == null) return NotFound(new { message = "Player data not found" });
+        if (_hub != null)
+            foreach (var member in party) await SocialPartyService.PushAsync(_hub, null, member, SocialPartyService.Changed, gameInstanceId);
 
         return NoContent();
     }
