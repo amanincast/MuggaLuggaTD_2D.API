@@ -60,7 +60,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A share of the ability's hit that becomes an element (0.5 = half). With <see cref="ToSecondElement"/>
-        /// false it is the hero's own affinity; with it true, the second element (Arcane, or Fire for an Arcane hero).
+        /// false it is the hero's own affinity; with it true, the second element (Fire, or Water for a Fire hero).
         /// </summary>
         public double ElementShare { get; private set; }
         public bool ToSecondElement { get; private set; }
@@ -599,15 +599,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Moves a share of the ability's base hit into elements the oaths carry: the hero's affinity (Elemental
         /// Edge, Quiver, Second Nature, Zealot) and the second element (Dual Casting). Done on the base values,
-        /// before upgrades are applied, so every later modifier sees the split. The total is unchanged.
+        /// before upgrades are applied, so every later modifier sees the split. The total is unchanged. The hero's own
+        /// element goes first, whichever oath was sworn first, so the same oaths always give the same split.
         /// </summary>
         public static void CarryElements(IGameAbility ability, IReadOnlyDictionary<string, int> ranks, bool isSignature,
             AffinityTypes heroAffinity)
         {
             if (ability?.AffinityStats == null || ability.AffinityStats.Count == 0) return;
-            foreach (var (node, _) in Held(ranks))
-                foreach (var effect in node.Effects.Where(e => e.IsElement && Applies(e.Target, isSignature)))
-                    MoveShare(ability, effect.ToSecondElement ? SecondElementFor(heroAffinity) : heroAffinity, effect.ElementShare);
+            foreach (var effect in Held(ranks).SelectMany(h => h.node.Effects)
+                         .Where(e => e.IsElement && Applies(e.Target, isSignature)).OrderBy(e => e.ToSecondElement))
+                MoveShare(ability, effect.ToSecondElement ? SecondElementFor(heroAffinity) : heroAffinity, effect.ElementShare);
         }
 
         private static void MoveShare(IGameAbility ability, AffinityTypes element, double share)

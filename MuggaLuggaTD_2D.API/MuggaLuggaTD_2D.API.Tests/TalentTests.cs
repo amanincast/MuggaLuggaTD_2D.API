@@ -233,6 +233,26 @@ public class TalentTests : IDisposable
             missile.AffinityStats.Where(s => s.GetDamageValue() > 0).ToDictionary(s => s.AffinityType, s => s.GetDamageValue()).OrderBy(e => e.Key));
     }
 
+    /// <summary>The same two oaths give the same missile, whichever was sworn first: an oath row can be left for later.</summary>
+    [Theory]
+    [InlineData(AffinityTypes.Fire, AffinityTypes.Water)]
+    [InlineData(AffinityTypes.Earth, AffinityTypes.Fire)]
+    [InlineData(AffinityTypes.Arcane, AffinityTypes.Fire)]
+    public void DualCasting_SwornBeforeSecondNature_GivesTheSameMissile(AffinityTypes own, AffinityTypes second)
+    {
+        Dictionary<AffinityTypes, long> Missile(params (string, int)[] oaths)
+        {
+            var missile = Bow(48);
+            missile.AffinityStats[0].AffinityType = AffinityTypes.Arcane;
+            Apply(missile, Ranks(oaths), signature: false, own);
+            return missile.AffinityStats.Where(s => s.GetDamageValue() > 0).ToDictionary(s => s.AffinityType, s => s.GetDamageValue());
+        }
+
+        var dualFirst = Missile(("dual-casting", 1), ("second-nature", 1));
+        Assert.Equal(24, dualFirst[second]);
+        Assert.Equal(Missile(("second-nature", 1), ("dual-casting", 1)).OrderBy(e => e.Key), dualFirst.OrderBy(e => e.Key));
+    }
+
     [Fact]
     public void Halo_WidensAWard_InsteadOfAHealTarget()
     {
