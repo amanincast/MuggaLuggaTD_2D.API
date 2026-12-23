@@ -51,12 +51,19 @@ public record RiftbornStarRegionDto(int Road, int Region, List<string> FreedBy);
 public record RiftbornStarChangedDto(int Season);
 
 /// <summary>
-/// The Sovereign Beyond as the whole realm sees it (riftborn-world §9, next-direction #22). <paramref name="Number"/>: its waking
-/// this season, 0 while it sleeps. <paramref name="NextAt"/>: the next day it may wake, or go on if it still stands; null when the
-/// season has none left. <paramref name="Chests"/>: yours from its falls, still shut.
+/// The Sovereign Beyond (<paramref name="First"/>), and its Echo as the whole realm sees it (riftborn-world §9, next-direction #22).
+/// <paramref name="Number"/>: the Echo's waking this season, 0 while it sleeps. <paramref name="NextAt"/>: when it next wakes, or goes on
+/// if it still stands; null when the season has none left, or before the Sovereign has fallen. <paramref name="Chests"/>: yours from its
+/// falls, still shut.
 /// </summary>
 public record RiftbornSovereignDto(int Season, int Number, long Pool, long Left, DateTime? WokeAt, DateTime? NextAt, DateTime? FellAt,
-    SovereignPartDto Mine, List<SovereignChestDto> Chests);
+    SovereignPartDto Mine, List<SovereignChestDto> Chests, SovereignFirstDto First);
+
+/// <summary>
+/// The Sovereign itself (worlds-story §4.4). <paramref name="MayFight"/>: this player's road is finished and they have not felled it.
+/// <paramref name="FelledAt"/>: when they did. <paramref name="RealmAt"/> and <paramref name="RealmBy"/>: the realm's first win.
+/// </summary>
+public record SovereignFirstDto(bool MayFight, DateTime? FelledAt, DateTime? RealmAt, string? RealmBy);
 
 /// <summary>
 /// A player's part in the waking. <paramref name="MayFight"/>: they have finished their road. <paramref name="AllAgainAt"/>: when
@@ -80,10 +87,10 @@ public record SovereignReportResponse(long Accepted, bool Closed, int Shards, in
 /// <summary>A chest from its fall, opened: its pieces, the leg armour among them by id when it held one.</summary>
 public record SovereignChestResponse(Enums.ItemRarityTypes Rarity, List<StateManagement.Models.ItemSaveData> Items, string? InfluenceItemId);
 
-/// <summary>The hub's "RiftbornSovereignChanged": it woke, was hurt, went on or fell; and the realm's level cap, which its first fall lifts.</summary>
-public record RiftbornSovereignChangedDto(int Season, int Number, long Pool, long Left, DateTime? FellAt, long LevelCap, Guid Realm);
+/// <summary>The hub's "RiftbornSovereignChanged": the Echo woke, was hurt, went on or fell, or the Sovereign itself was felled (<paramref name="Felled"/>); and the realm's level cap, which that lifts.</summary>
+public record RiftbornSovereignChangedDto(int Season, int Number, long Pool, long Left, DateTime? FellAt, long LevelCap, Guid Realm, bool Felled = false);
 
-/// <summary>Debug: <paramref name="Action"/> is wake, left (to <paramref name="Left"/>), attempts (all again) or week (seven days pass).</summary>
+/// <summary>Debug: <paramref name="Action"/> is felled (you fell the Sovereign), unfelled (nobody has), wake, left (to <paramref name="Left"/>), attempts (all again) or week (the Echo's next day comes).</summary>
 public record SovereignDebugRequest(string Action, long Left = 0);
 
 /// <summary>Every other world, in order (<c>OtherWorldRules.All</c>).</summary>

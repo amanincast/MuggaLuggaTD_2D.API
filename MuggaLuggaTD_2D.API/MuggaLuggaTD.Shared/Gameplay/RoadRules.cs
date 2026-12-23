@@ -39,8 +39,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // Chapter 9: The world beyond. Both regions of each of the road's tiers, freed once this season.
         public const string Beyond = "r-beyond", TierFive = "r-tier5", TierSix = "r-tier6", TierSeven = "r-tier7";
 
-        // Chapter 10: The Sovereign Beyond. Its fall counts for who did it any damage.
-        public const string Stand = "r-stand", Share = "r-share", Fall = "r-fall";
+        // Chapter 10: The Sovereign Beyond (worlds-story §4.4): stand against it, fell it, then stand against its Echo with the realm.
+        // Until 2.75.0 the realm's fight was the only one, and "r-share" asked for a part of it: a record may still hold that key.
+        /// <summary>The first pass begun: recorded with the begin.</summary>
+        public const string Stand = "r-stand";
+        /// <summary>The first pass won.</summary>
+        public const string Fall = "r-fall";
+        /// <summary>An attempt at the Echo.</summary>
+        public const string Echo = "r-echo";
 
         public const int FirstChapter = 5;
 
@@ -64,7 +70,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             (Breach, 7), (Hollow, 7), (Heart, 7),
             (Matriarch, 8), (Gem, 8), (Champion, 8),
             (Beyond, 9), (TierFive, 9), (TierSix, 9), (TierSeven, 9),
-            (Stand, 10), (Share, 10), (Fall, 10),
+            (Stand, 10), (Fall, 10), (Echo, 10),
         };
 
         /// <summary>The regions <see cref="Land"/> asks for, the seat among them.</summary>
@@ -72,9 +78,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The depths chapters 6 and 8 ask for. Each but the first is the boss that ends a stratum (<see cref="DelveRules.IsStratumBoss"/>).</summary>
         public const int DepthFiveAt = 5, ForemanAt = 10, MatriarchAt = 20, ChampionAt = 30;
-
-        /// <summary>What <see cref="Share"/> asks for in one waking: half a good attempt.</summary>
-        public const long ShareNeeded = SovereignRules.GoodAttempt / 2;
 
         /// <summary>
         /// The one chapter that may be passed over, as it locks nothing (§4.2): from the first deed of the next one the bar goes on there,
@@ -163,12 +166,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             public bool WentBeyond;
             /// <summary>The road's regions freed once this season: bit n-1 is region n (<see cref="RiftbornWorldRules.IsRegionOpen"/>'s mask).</summary>
             public int RoadFreed;
-            /// <summary>An attempt made at the Sovereign this season.</summary>
-            public bool StoodAgainst;
-            /// <summary>The most done to it in one waking.</summary>
-            public long SovereignBest;
-            /// <summary>A waking the player hurt has fallen.</summary>
-            public bool SovereignFell;
+            /// <summary>The player has felled the Sovereign itself this season (the first pass).</summary>
+            public bool FelledSovereign;
+            /// <summary>An attempt made at its Echo this season.</summary>
+            public bool StoodAgainstEcho;
         }
 
         /// <summary>The steps the realm shows done.</summary>
@@ -202,9 +203,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (TierFreed(f.RoadFreed, 5)) done.Add(TierFive);
             if (TierFreed(f.RoadFreed, 6)) done.Add(TierSix);
             if (TierFreed(f.RoadFreed, 7)) done.Add(TierSeven);
-            if (f.StoodAgainst) done.Add(Stand);
-            if (f.SovereignBest >= ShareNeeded) done.Add(Share);
-            if (f.SovereignFell) done.Add(Fall);
+            if (f.FelledSovereign) { done.Add(Stand); done.Add(Fall); }
+            if (f.StoodAgainstEcho) done.Add(Echo);
             return done;
         }
 

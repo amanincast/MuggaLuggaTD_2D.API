@@ -56,7 +56,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         RiftbornRegionFreed = 10,
 
         /// <summary>
-        /// Hurt the Sovereign Beyond (riftborn-world §9.3): up to 300 by one's part of a waking
+        /// Hurt the Sovereign's Echo (riftborn-world §9.3): up to 300 by one's part of a waking
         /// (<see cref="SovereignRules.Points"/>), when it falls, or at the season's end for one still standing. They count as clearing.
         /// </summary>
         SovereignHurt = 11

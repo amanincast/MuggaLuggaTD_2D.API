@@ -572,6 +572,10 @@ namespace MuggaLuggaTD.Shared
         //   A level past 30 costs 6 wins at its level, half a win more each (WinsFor); 1 to 30 cost what they did. MostHeld: experience
         //   won at a cap buys nothing past it later. TalentRules.Spendable: points a full tree has no room for are saved, not to spend.
         //   No realm's cap is lifted until the server's LevelCap:Lifts is on.
-        public const string Version = "2.74.0";
+        // 2.75.0 - The Sovereign's first pass (underworld #8, worlds-story §4.4): SovereignRules.FirstSiteId is the Sovereign itself, one
+        //   winnable fight for each player who has finished their road, alone or with a friend (CoopRules.Kinds.Sovereign). Today's realm
+        //   fight is its Echo, unchanged, and first wakes 18 hours after the realm's first win. Chapter X: stand against it, fell it, then
+        //   stand against its Echo (RoadRules.Echo in place of Share). LetterKind.SovereignFelled.
+        public const string Version = "2.75.0";
     }
 }

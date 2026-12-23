@@ -104,7 +104,7 @@ public static class CoopKinds
     public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[]
     {
         new DelveKind(), new RiftCoopKind(), new CacheKind(), new HordeKind(), new MarchesKind(), new BountyKind(), new GateKind(), new RoadKind(),
-        new SiteKind(),
+        new SovereignKind(), new SiteKind(),
     };
 
     /// <summary>The kind by name: none named is the delve, as before kinds (an older client).</summary>

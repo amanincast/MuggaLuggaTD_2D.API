@@ -162,16 +162,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
         GuardDriven,
 
         /// <summary>
-        /// The Sovereign Beyond woke (riftborn-world §9.1, §9.3). Actor: who freed the last region of their road, for the first
-        /// waking. Subject: the waking. Detail: its number.
+        /// The Echo of the Sovereign woke (riftborn-world §9.1, worlds-story §4.4). Actor: who felled the Sovereign itself, for the first
+        /// waking. Subject: the waking. Detail: its number. Letters from before 2.75.0 tell of the Sovereign, whose fight that was then.
         /// </summary>
         SovereignWoke,
 
         /// <summary>
-        /// The Sovereign Beyond fell, to everyone who hurt it (§9.3). Subject: the waking. Detail: "{number}:{amount}:{chest rarity}:{points}".
+        /// The Echo of the Sovereign fell, to everyone who hurt it (§9.3). Subject: the waking. Detail: "{number}:{amount}:{chest rarity}:{points}".
         /// ⚑ until the chest is opened. Items: what was in it.
         /// </summary>
         SovereignFell,
+
+        /// <summary>
+        /// To everyone in the realm: someone felled the Sovereign Beyond itself, the realm's first this season (worlds-story §4.4). Actor: who.
+        /// Detail: when its Echo wakes, as a round-trip UTC time, or empty when the season is too near its end.
+        /// </summary>
+        SovereignFelled,
 
         /// <summary>
         /// What became of the trouble that came while you were away (bases B8a), in one letter in place of <see cref="TroubleCame"/>; or, while
@@ -269,6 +275,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.RiftbornGate:
                 case LetterKind.SovereignWoke:
                 case LetterKind.SovereignFell:
+                case LetterKind.SovereignFelled:
                 case LetterKind.FriendAsked:
                 case LetterKind.FriendAccepted:
                     return LetterCategory.Realm;

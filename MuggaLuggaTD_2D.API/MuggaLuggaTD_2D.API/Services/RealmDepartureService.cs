@@ -151,7 +151,7 @@ public class RealmDepartureService
         _context.PlayerOtherWorlds.RemoveRange(_context.PlayerOtherWorlds.Where(r => r.GameInstanceId == id && r.UserId == userId));
         // Or they would come back as a new player at their old depth.
         _context.PlayerDelves.RemoveRange(_context.PlayerDelves.Where(r => r.GameInstanceId == id && r.UserId == userId));
-        // Their attempts at the Sovereign, and their part of its pool. What they did to it stays done, and their share is kept.
+        // Their attempts at the Sovereign's Echo, and their part of its pool. What they did to it stays done, and their share is kept.
         var poolShrank = await SovereignService.LeaveAsync(_context, _hub, id, userId);
         // Their road with them (the regions cascade from the traveller, but say so: not every store cascades what it hasn't loaded).
         // A road walked takes its banner off the realm's star map (#20): told once the leaving is saved.

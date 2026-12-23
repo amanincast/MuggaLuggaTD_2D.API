@@ -146,11 +146,12 @@ public class OtherWorldController : ControllerBase
     }
 
     // -----------------------------------------------------------------
-    // The Sovereign Beyond (next-direction #22). An attempt is begun through pve/begin at world:riftborn:sovereign; what it does is
+    // The Sovereign Beyond and its Echo (next-direction #22, worlds-story §4.4). The Sovereign itself is an ordinary run
+    // (world:riftborn:sovereign:first). An attempt at the Echo is begun through pve/begin at world:riftborn:sovereign; what it does is
     // reported here, and it is never claimed.
     // -----------------------------------------------------------------
 
-    /// <summary>The Sovereign's pool, for any member of the realm, with your own part and attempts.</summary>
+    /// <summary>The Echo's pool and the Sovereign's own part, for any member of the realm, with your own part and attempts.</summary>
     [HttpGet("riftborn/sovereign")]
     public async Task<ActionResult<RiftbornSovereignDto>> Sovereign(Guid gameInstanceId)
     {
@@ -173,7 +174,7 @@ public class OtherWorldController : ControllerBase
         return error == SovereignError.None ? Ok(response) : NotFound(new { message = "No such attempt of yours." });
     }
 
-    /// <summary>Opens your chest from the Sovereign's fall, of this season's waking <paramref name="number"/>.</summary>
+    /// <summary>Opens your chest from the Echo's fall, of this season's waking <paramref name="number"/>.</summary>
     [HttpPost("riftborn/sovereign/chest/{number:int}")]
     public async Task<ActionResult<SovereignChestResponse>> OpenSovereignChest(Guid gameInstanceId, int number)
     {
@@ -188,7 +189,7 @@ public class OtherWorldController : ControllerBase
         };
     }
 
-    /// <summary>Debug: wakes the Sovereign, sets what is left of it, gives your attempts back, or lets a week pass.</summary>
+    /// <summary>Debug: fells the Sovereign for you or for nobody, wakes its Echo, sets what is left of it, gives your attempts back, or lets a week pass.</summary>
     [HttpPost("riftborn/debug/sovereign")]
     public async Task<ActionResult<RiftbornSovereignDto>> DebugSovereign(Guid gameInstanceId, [FromBody] SovereignDebugRequest request)
     {

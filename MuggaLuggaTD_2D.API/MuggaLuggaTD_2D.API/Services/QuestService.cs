@@ -312,6 +312,11 @@ public class QuestService
         return QuestRules.ClampKills(reported, peoples, RunRewardCalculator.PlannedEnemies(Math.Max(1, tier), _content.RunTuning, site));
     }
 
+    /// <summary>The same for a fight with one foe: one kill at most, with no slack.</summary>
+    public IReadOnlyDictionary<string, int> ClampKillsOfOne(IDictionary<string, int>? reported, BiomeType biome) =>
+        QuestRules.ClampKills(reported ?? new Dictionary<string, int>(), QuestRules.PeoplesOf(biome, _content.EnemyPeoples, FactionId.None), 1)
+            .Take(1).ToDictionary(k => k.Key, _ => 1);
+
     /// <summary>A fight auto mode fought: its kills estimated from the plan at auto mode's share.</summary>
     public IReadOnlyDictionary<string, int> EstimatedKills(BiomeType biome, int tier, LocationType? site, double share,
         FactionId faction = FactionId.None) =>

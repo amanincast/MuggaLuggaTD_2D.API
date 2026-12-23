@@ -6,9 +6,9 @@ using MuggaLuggaTD_2D.API.Data;
 namespace MuggaLuggaTD_2D.API.Models;
 
 /// <summary>
-/// One waking of the Sovereign Beyond in a realm (design riftborn-world §9, Unity repo; next-direction #22): the one pool the
-/// whole realm takes down, stamped with when it was due. The first is made when the first player frees the last region of their
-/// road, each later one when somebody looks (<see cref="Services.SovereignService"/>): nothing ticks. Written only in the realm's
+/// One waking of the Sovereign's Echo in a realm (design riftborn-world §9, Unity repo; next-direction #22): the one pool the
+/// whole realm takes down, stamped with when it was due. The first is due 18 hours after the realm's first win over the Sovereign
+/// itself (<see cref="LordFall"/>; worlds-story §4.4), each later one as long after its own last fall, and each is made when somebody looks (<see cref="Services.SovereignService"/>): nothing ticks. Written only in the realm's
 /// turn. Deleted at every season's close; every read asks for the season, as a server that doesn't know this table leaves rows.
 /// </summary>
 public class RiftbornWaking : IRevisioned

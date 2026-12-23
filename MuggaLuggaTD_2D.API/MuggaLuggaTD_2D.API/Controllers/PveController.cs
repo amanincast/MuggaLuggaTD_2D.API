@@ -85,7 +85,7 @@ public class PveController : ControllerBase
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
-              || SovereignRules.IsSite(request.SiteId)
+              || SovereignRules.IsSite(request.SiteId) || SovereignRules.IsFirstSite(request.SiteId)
                 ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
                 : await begin();
         if (!outcome.Succeeded)
@@ -135,7 +135,13 @@ public class PveController : ControllerBase
             var (outcome, runId, road) = await _pve.BeginRoadAsync(gameInstanceId, userId, request);
             return (outcome, runId, road, null, null, null, null, null);
         }
-        // The realm's own foe, at the world's centre (next-direction #22).
+        // The Sovereign itself, at the world's centre (worlds-story §4.4)...
+        if (SovereignRules.IsFirstSite(request.SiteId))
+        {
+            var (outcome, runId, first) = await _pve.BeginSovereignFirstAsync(gameInstanceId, userId, request);
+            return (outcome, runId, first, null, null, null, null, null);
+        }
+        // ...and its Echo, the realm's own foe (next-direction #22).
         if (SovereignRules.IsSite(request.SiteId))
         {
             var (outcome, runId, sovereign) = await _pve.BeginSovereignAsync(gameInstanceId, userId, request);
@@ -255,6 +261,14 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} road-region={response.Road.Region} place={response.Road.Place} " +
                 $"freed={response.Road.Freed} lord={response.Road.LordFell} next={response.Road.NextOpened} xp={response.Experience} items={response.Items.Count}" +
                 $" influence={response.Road.InfluenceItemId ?? "-"} chest={response.Road.ChestItemIds?.Count ?? 0} points={response.Road.FirstFreedPoints:F0}");
+            return Ok(response);
+        }
+
+        // Nor does the Sovereign's fall: the realm was told of it with the claim (worlds-story §4.4).
+        if (response?.Sovereign != null)
+        {
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} sovereign first={response.Sovereign.First} " +
+                $"echo={response.Sovereign.EchoAt:o} xp={response.Experience} items={response.Items.Count}");
             return Ok(response);
         }
 

@@ -11,7 +11,7 @@ using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
-/// <summary>What the server believes of one attempt at the Sovereign, in good attempts, and of one player's week, in fair shares (riftborn-world §9.4).</summary>
+/// <summary>What the server believes of one attempt at the Echo, in good attempts, and of one player's week, in fair shares (riftborn-world §9.4).</summary>
 public sealed record SovereignSettings(double MostGoodAttempts = SovereignRules.MostGoodAttempts, double MostShares = SovereignRules.MostShares)
 {
     public static SovereignSettings From(IConfiguration configuration) =>
@@ -22,8 +22,9 @@ public sealed record SovereignSettings(double MostGoodAttempts = SovereignRules.
 public enum SovereignError { None, NoSuchAttempt, NoChest, NothingToRoll }
 
 /// <summary>
-/// The Sovereign Beyond (design riftborn-world §9, Unity repo; next-direction #22): the realm's one foe and its one pool. It wakes
-/// when the first road is finished, and again each week; a standing one is taken down attempt by attempt, by what each player's
+/// The Sovereign Beyond itself is in <c>SovereignService.First.cs</c> (worlds-story §4.4). Here is its Echo (design riftborn-world §9, Unity
+/// repo; next-direction #22): the realm's one foe and its one pool. It wakes 18 hours after the realm first fells the Sovereign, and as
+/// long after each fall of its own; a standing one is taken down attempt by attempt, by what each player's
 /// client reports and the server believes (<see cref="SovereignRules"/>).
 ///
 /// <para><b>Nothing ticks.</b> <see cref="SettleAsync"/> brings a realm up to now: a waking due, a week it stood through, attempts
@@ -32,9 +33,9 @@ public enum SovereignError { None, NoSuchAttempt, NoChest, NothingToRoll }
 /// of the pool, and nothing counts once the season's bell has rung: the close pays what was done by then
 /// (<see cref="ScoreStandingAsync"/>).</para>
 /// </summary>
-public class SovereignService
+public partial class SovereignService
 {
-    /// <summary>The hub's event: it woke, was hurt, went on or fell.</summary>
+    /// <summary>The hub's event: the Echo woke, was hurt, went on or fell, or the Sovereign itself was felled.</summary>
     public const string ChangedEvent = "RiftbornSovereignChanged";
 
     private readonly ApplicationDbContext _context;
@@ -75,7 +76,7 @@ public class SovereignService
     // Reading
     // -----------------------------------------------------------------
 
-    /// <summary>The Sovereign as this member of the realm sees it, asleep or awake.</summary>
+    /// <summary>The Sovereign and its Echo as this member of the realm sees them.</summary>
     public async Task<RiftbornSovereignDto> ViewAsync(Guid realm, string userId)
     {
         if (await IsDueAsync(realm))
@@ -88,9 +89,12 @@ public class SovereignService
                         && s.Waking.GameInstanceId == realm && s.Waking.SeasonNumber == instance.SeasonNumber)
             .OrderBy(s => s.Waking.Number)
             .Select(s => new SovereignChestDto(s.Waking.Number, s.ChestRarity!.Value, s.Amount)).ToListAsync();
+        var part = await PartAsync(realm, instance.SeasonNumber, userId, waking);
+        var next = waking != null ? NextOf(waking, instance.SeasonEndsAt)
+            : EchoWakesAt(await FirstFallAsync(_context, realm, instance.SeasonNumber), instance.SeasonEndsAt);
         return new RiftbornSovereignDto(instance.SeasonNumber, waking?.Number ?? 0, waking?.Pool ?? 0, waking?.Left ?? 0,
-            Utc(waking?.WokeAt), Utc(NextOf(waking, instance.SeasonEndsAt)), Utc(waking?.FellAt),
-            await PartAsync(realm, instance.SeasonNumber, userId, waking), chests);
+            Utc(waking?.WokeAt), Utc(next), Utc(waking?.FellAt), part, chests,
+            await FirstViewAsync(realm, instance.SeasonNumber, userId, part.MayFight));
     }
 
     private async Task<SovereignPartDto> PartAsync(Guid realm, int season, string userId, RiftbornWaking? waking)
@@ -121,9 +125,8 @@ public class SovereignService
 
     private static DateTime? Utc(DateTime? at) => at is { } when ? DateTime.SpecifyKind(when, DateTimeKind.Utc) : null;
 
-    private static DateTime? NextOf(RiftbornWaking? waking, DateTime seasonEnds)
+    private static DateTime? NextOf(RiftbornWaking waking, DateTime seasonEnds)
     {
-        if (waking == null) return null;
         if (waking.FellAt is { } fell)
         {
             var again = SovereignRules.WakesAgain(fell);
@@ -186,22 +189,14 @@ public class SovereignService
         if (instance == null || instance.SeasonHasExpired(now)) return false;
         var last = await LastAsync(realm, instance.SeasonNumber, tracked: false);
         if (last == null)
-            return await FirstFinishAsync(realm, instance.SeasonNumber) is { } first && SovereignRules.MayWake(first.At, instance.SeasonEndsAt);
+            return EchoWakesAt(await FirstFallAsync(_context, realm, instance.SeasonNumber), instance.SeasonEndsAt) is { } first && first <= now;
         if (NextOf(last, instance.SeasonEndsAt) is { } next && next <= now) return true;
         var over = now - SovereignRules.AttemptEndsAfter;
         return await _context.RiftbornAttempts.AnyAsync(a => a.GameInstanceId == realm && a.ClosedAt == null && a.BeganAt <= over);
     }
 
-    /// <summary>Who first finished their road this season, and when: it wakes then (§9.1).</summary>
-    private async Task<(string UserId, DateTime At)?> FirstFinishAsync(Guid realm, int season)
-    {
-        var first = await LastRegions(_context, realm, season).OrderBy(r => r.FirstFreedAt)
-            .Select(r => new { r.Traveller.UserId, r.FirstFreedAt }).FirstOrDefaultAsync();
-        return first == null ? null : (first.UserId, first.FirstFreedAt!.Value);
-    }
-
     /// <summary>
-    /// Brings the realm's Sovereign up to now, in the realm's turn: wakes it when it is due, stamped with when that was, sends a
+    /// Brings the realm's Echo up to now, in the realm's turn: wakes it when it is due, stamped with when that was, sends a
     /// standing one on into its next week, and closes attempts whose time is up. Returns the season's latest waking, or null
     /// while it sleeps. After the season's bell it changes nothing.
     /// </summary>
@@ -221,8 +216,9 @@ public class SovereignService
 
         if (waking == null)
         {
-            if (await FirstFinishAsync(realm, season) is not { } first || !SovereignRules.MayWake(first.At, instance.SeasonEndsAt)) return null;
-            waking = await WakeAsync(instance, 1, first.At, now, first.UserId);
+            var first = await FirstFallAsync(_context, realm, season);
+            if (EchoWakesAt(first, instance.SeasonEndsAt) is not { } at || at > now) return null;
+            waking = await WakeAsync(instance, 1, at, now, first!.UserId);
         }
         // As many weeks as have passed since anyone looked.
         while (NextOf(waking, instance.SeasonEndsAt) is { } next && next <= now)
@@ -298,7 +294,7 @@ public class SovereignService
             : (attempt.Waking, null);
     }
 
-    /// <summary>The standing Sovereign this player may try now, or why not. Their attempt still open, if any, ends here with what it has.</summary>
+    /// <summary>The standing Echo this player may try now, or why not. Their attempt still open, if any, ends here with what it has.</summary>
     public async Task<(RiftbornWaking? Waking, string? Why)> StandingForAsync(Guid realm, string userId)
     {
         var now = Clock();
@@ -307,8 +303,8 @@ public class SovereignService
         if (instance.SeasonHasExpired(now)) return (null, "The season is over.");
         if (!await HasFinishedAsync(realm, instance.SeasonNumber, userId))
             return (null, "Only those who have freed the last region of their road may stand against it.");
-        if (waking == null) return (null, "The Sovereign sleeps.");
-        if (waking.FellAt != null) return (null, "The Sovereign has fallen. It will wake again.");
+        if (waking == null) return (null, "The Echo sleeps.");
+        if (waking.FellAt != null) return (null, "The Echo has fallen. It will wake again.");
 
         var unfinished = await _context.RiftbornAttempts
             .Where(a => a.GameInstanceId == realm && a.UserId == userId && a.ClosedAt == null).ToListAsync();
@@ -379,7 +375,7 @@ public class SovereignService
             Utc(waking.FellAt), await PartAsync(attempt.GameInstanceId, waking.SeasonNumber, attempt.UserId, waking), share?.ChestRarity);
     }
 
-    /// <summary>Takes what is believed of <paramref name="total"/> off the pool, and fells the Sovereign with the last of it.</summary>
+    /// <summary>Takes what is believed of <paramref name="total"/> off the pool, and fells the Echo with the last of it.</summary>
     private async Task TakeAsync(RiftbornWaking waking, RiftbornAttempt attempt, long total, DateTime now, bool first)
     {
         double seconds = (now - attempt.BeganAt).TotalSeconds;
@@ -452,12 +448,14 @@ public class SovereignService
             share.HoldsInfluence = SovereignRules.HoldsInfluence(share.Amount, had.Contains(share.UserId), Random.Shared.NextDouble());
         }
         await _context.SaveChangesAsync();
-        await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, waking.GameInstanceId, RealmLevels.Sovereign, waking.FellAt ?? Clock());
 
         var members = (await MembersAsync(waking.GameInstanceId)).ToHashSet(StringComparer.Ordinal);
         var here = shares.Where(s => members.Contains(s.UserId)).ToList();
         if (_scores != null)
             await _scores.AwardManyAsync(waking.GameInstanceId, here.Select(s => (s.UserId, SovereignRules.Points(s.Amount))).ToList(), SeasonDeed.SovereignHurt, waking.FellAt);
+        // The Sovereign's own first fall lifts the cap (FellAsync). This is for a realm felled while the setting was off, whose winners can't win again.
+        if (await FirstFallAsync(_context, waking.GameInstanceId, waking.SeasonNumber) != null)
+            await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, waking.GameInstanceId, RealmLevels.Sovereign, waking.FellAt ?? Clock());
         if (_warLog != null)
             await _warLog.RecordAsync(waking.GameInstanceId, WarLogKind.SovereignFell, by, null, null, waking.Number.ToString(), waking.FellAt);
         if (_letters != null)
@@ -554,6 +552,8 @@ public class SovereignService
     public static async Task<Func<Task>?> LeaveAsync(ApplicationDbContext context, IHubContext<GameHub>? hub, Guid realm, string userId)
     {
         context.RiftbornAttempts.RemoveRange(context.RiftbornAttempts.Where(a => a.GameInstanceId == realm && a.UserId == userId));
+        // Their own win goes with them; that the lord has fallen in this realm does not.
+        foreach (var fall in await context.LordFalls.Where(f => f.GameInstanceId == realm && f.UserId == userId).ToListAsync()) fall.GivenUp = true;
 
         int season = await RiftbornWorldService.SeasonAsync(context, realm);
         var waking = await context.RiftbornWakings.Where(w => w.GameInstanceId == realm && w.SeasonNumber == season)
@@ -572,7 +572,7 @@ public class SovereignService
     // Debug (Development only; Combat Debug, Other Worlds)
     // -----------------------------------------------------------------
 
-    /// <summary>Wakes it, sets what is left, gives this player's attempts back, or lets a week pass.</summary>
+    /// <summary>Fells the Sovereign for this player or for nobody; wakes the Echo, sets what is left, gives this player's attempts back, or brings its next day.</summary>
     public Task DebugAsync(Guid realm, string userId, SovereignDebugRequest request) =>
         RealmLock.QueueAsync(_context, realm, async () =>
         {
@@ -581,6 +581,14 @@ public class SovereignService
             var now = Clock();
             switch (request.Action)
             {
+                case "felled":
+                    await FellAsync(realm, userId);
+                    break;
+                case "unfelled":
+                    _context.LordFalls.RemoveRange(await Falls(_context, realm, instance.SeasonNumber).ToListAsync());
+                    await _context.SaveChangesAsync();
+                    await TellFelledAsync(realm, instance.SeasonNumber);
+                    break;
                 case "wake" when waking == null || waking.FellAt != null:
                     await WakeAsync(instance, (waking?.Number ?? 0) + 1, now, now, userId);
                     break;
@@ -597,7 +605,12 @@ public class SovereignService
                     }
                     await _context.SaveChangesAsync();
                     break;
-                case "week" when waking != null:
+                case "week" when waking == null:
+                    foreach (var fall in await Falls(_context, realm, instance.SeasonNumber).ToListAsync()) fall.FellAt -= SovereignRules.LiesFor;
+                    await _context.SaveChangesAsync();
+                    await SettleAsync(realm);
+                    break;
+                case "week":
                     if (waking.FellAt != null) waking.FellAt -= SovereignRules.LiesFor;
                     else waking.WokeAt -= SovereignRules.Week;
                     await _context.SaveChangesAsync();

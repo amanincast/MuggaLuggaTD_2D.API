@@ -435,7 +435,7 @@ public class LetterService
                     flagged.Add(letter.Id);
         }
 
-        // The Sovereign's fall, until its chest is opened (riftborn-world §9.3). The chest goes with the season.
+        // The Echo's fall, until its chest is opened (riftborn-world §9.3). The chest goes with the season.
         var fallen = candidates.Where(l => l.SubjectId != null && l.Kind == nameof(LetterKind.SovereignFell)).ToList();
         if (fallen.Count > 0)
         {

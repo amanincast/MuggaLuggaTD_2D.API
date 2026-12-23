@@ -77,7 +77,8 @@ public static class SeasonTables
         [typeof(PlayerDelve)] = (SeasonFate.EveryClose, ""),
         [typeof(RiftbornTraveller)] = (SeasonFate.EveryClose, "the trial is the season's"),
         [typeof(RiftbornRegion)] = (SeasonFate.EveryClose, "the road is the season's"),
-        [typeof(RiftbornWaking)] = (SeasonFate.EveryClose, "the Sovereign sleeps until a road is finished again"),
+        [typeof(LordFall)] = (SeasonFate.EveryClose, "each season its worlds open again by a win"),
+        [typeof(RiftbornWaking)] = (SeasonFate.EveryClose, "the Echo sleeps until the Sovereign is felled again"),
         [typeof(RiftbornShare)] = (SeasonFate.EveryClose, "a standing one's points are paid first; a chest still shut goes"),
         [typeof(RiftbornAttempt)] = (SeasonFate.EveryClose, ""),
 

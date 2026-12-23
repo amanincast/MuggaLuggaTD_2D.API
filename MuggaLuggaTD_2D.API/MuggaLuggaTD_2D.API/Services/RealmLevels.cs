@@ -52,7 +52,7 @@ public static class RealmLevels
     /// <summary>
     /// Lifts the realm's cap for the fall of a world's last lord, and notes what every player had been paid by then: a level
     /// past the old cap is bought only with what is paid after (<see cref="CharacterProgression.MostHeld"/>). A later fall of
-    /// the same lord changes nothing, and one while the setting is off is not made up for. Call it in the realm's turn (<see cref="RealmLock"/>), with the fall.
+    /// the same lord changes nothing, and one while the setting is off lifts nothing until it is called again with it on. Call it in the realm's turn (<see cref="RealmLock"/>), with the fall.
     /// </summary>
     /// <param name="lift">Which: <see cref="Sovereign"/>, <see cref="LordOfDeath"/> or <see cref="JudgingLight"/>.</param>
     /// <returns>Whether the cap rose.</returns>

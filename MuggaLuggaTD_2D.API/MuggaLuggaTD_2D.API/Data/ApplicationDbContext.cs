@@ -60,6 +60,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
     public DbSet<RiftbornTraveller> RiftbornTravellers => Set<RiftbornTraveller>();
     public DbSet<RiftbornRegion> RiftbornRegions => Set<RiftbornRegion>();
+    public DbSet<LordFall> LordFalls => Set<LordFall>();
     public DbSet<RiftbornWaking> RiftbornWakings => Set<RiftbornWaking>();
     public DbSet<RiftbornShare> RiftbornShares => Set<RiftbornShare>();
     public DbSet<RiftbornAttempt> RiftbornAttempts => Set<RiftbornAttempt>();
@@ -549,7 +550,14 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.Losses).HasDefaultValue(0);
         });
 
-        // The Sovereign Beyond (next-direction #22). Two who look at once can't both make a waking; the index also finds the last.
+        // A world's last lord felled, once a player a season (worlds-story §4.4).
+        builder.Entity<LordFall>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.World, e.UserId }).IsUnique();
+            entity.Property(e => e.GivenUp).HasDefaultValue(false);
+        });
+
+        // The Sovereign's Echo (next-direction #22). Two who look at once can't both make a waking; the index also finds the last.
         builder.Entity<RiftbornWaking>(entity =>
         {
             entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.Number }).IsUnique();
