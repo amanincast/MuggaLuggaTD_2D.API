@@ -3,51 +3,40 @@ using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.DTOs;
 
-/// <summary>A friend who plays in this realm, and whether they could come along: <c>WhyNot</c> for the fight asked about (null = they may).</summary>
-public record CoopFriendDto(string UserId, string Name, bool Online, bool Unlocked, int Deepest, string? WhyNot = null);
-
-/// <summary>
-/// Another player in this realm, and what they are to the caller. <c>Relation</c>: friend, asksYou (their request waits for the
-/// caller: <c>RequestId</c> answers it), asked (the caller's request waits, or was turned down: they are not told which), or none.
-/// Whether they are here and how deep they have gone is told of friends only; null for anyone else. <c>WhyNot</c>: why a friend can't
-/// help in the fight asked about (<c>?kind=&amp;target=</c>), or null.
-/// </summary>
-public record CoopPersonDto(string UserId, string Name, string Relation, Guid? RequestId, bool? Online, bool? Unlocked, int? Deepest,
-    string? WhyNot = null);
-
-public static class CoopRelation
-{
-    public const string Friend = "friend", AsksYou = "asksYou", Asked = "asked", None = "none";
-}
-
 public record CoopHeroDto(string Id, string Name, string LinkName, long Level);
 
-public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes,
-    bool Ready, int Deepest);
+/// <summary>One seat taken in a lobby or a fight. <c>Heroes</c> is empty until they pick.</summary>
+public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes, bool Ready);
+
+/// <summary>A party member with no seat: where the call to them stands (<see cref="CoopCallState"/>), and why they can't come if they can't.</summary>
+public record CoopCallDto(string UserId, string Name, string State, DateTime CalledAt, string? WhyNot);
+
+public static class CoopCallState
+{
+    public const string Waiting = "waiting", Declined = "declined", Fighting = "fighting", Away = "away", Cannot = "cannot";
+}
 
 /// <summary>
-/// Two players getting ready for a fight, or in it. <c>State</c>: invited, gathering, fighting or closed. <c>Kind</c> (<see cref="CoopRules.Kinds"/>) and
-/// <c>Target</c> (its site id) say which fight; <c>Depth</c> is the delve's leg (0 otherwise). <c>Glimmer</c> is what each burns,
-/// <c>Crystals</c> what the host pays to empower a rift.
+/// The lobby of one fight, and then the fight. <c>State</c>: gathering, fighting or closed, and then <c>End</c> says why (<c>CoopRoomEnd</c>).
+/// <c>Kind</c> (<see cref="CoopRules.Kinds"/>) and <c>Target</c> (its site id) say which fight; <c>Depth</c> is the delve's leg (0 otherwise).
+/// <c>Glimmer</c> and <c>Crystals</c> are what the leader pays: nobody else pays. The leader sits first in <c>Seats</c>.
 /// </summary>
-public record CoopRoomDto(Guid Id, int Revision, int Depth, int Glimmer, string State, DateTime ExpiresAt,
-    CoopPlayerDto Host, CoopPlayerDto Guest, string Kind, string Target, string TargetName, int Empower, int Crystals);
+public record CoopRoomDto(Guid Id, int Revision, string State, string? End, string Kind, string Target, string TargetName, int Depth, int Empower,
+    int Level, int Glimmer, int Crystals, List<CoopPlayerDto> Seats, List<CoopCallDto> Calls);
 
-/// <summary>No <c>Kind</c> is the delve, at <c>Depth</c>; any other kind names its <c>Target</c> (a site id).</summary>
-public record CoopInviteRequest(string FriendUserId, int Depth, Guid CompanyId, List<string> HeroIds,
-    string? Kind = null, string? Target = null, int Empower = 0);
+/// <summary>What the caller's game runs: a fight is shared only between the same rules, content and language.</summary>
+public record CoopGame(string SharedContractVersion, string ContentVersion, int Protocol);
 
-public record CoopAcceptRequest(Guid CompanyId, List<string> HeroIds);
+/// <summary>A leader's GO IN. <c>Target</c> is a site id; the delve's may be left out, its <c>Depth</c> says which leg.</summary>
+public record CoopOpenRequest(string? Kind, string? Target, int Depth, int Empower, Guid CompanyId, List<string> HeroIds, CoopGame Game);
 
-/// <summary>The kind and target are the room's and stay so: only the depth and empowerment (the host's) and the caller's own heroes move.</summary>
-public record CoopTermsRequest(int Depth, Guid CompanyId, List<string> HeroIds, int Empower = 0);
+public record CoopPickRequest(Guid CompanyId, List<string> HeroIds);
 
-/// <summary>READY, for exactly these terms: refused unless every one of them is the room's.</summary>
-public record CoopReadyRequest(int Revision, int Depth, int Glimmer, Guid CompanyId, List<string> HeroIds,
-    string SharedContractVersion, string ContentVersion, int Protocol,
-    string? Kind = null, string? Target = null, int Empower = 0, int Crystals = 0);
+/// <summary>READY for exactly this fight with these heroes: refused unless the fight is the room's.</summary>
+public record CoopReadyRequest(string Kind, string Target, int Depth, int Empower, Guid CompanyId, List<string> HeroIds, CoopGame Game);
 
-public record CoopBeginRequest(int Revision);
+/// <summary>START: what the leader pays, as they read it, and whom they go without (user ids).</summary>
+public record CoopStartRequest(int Glimmer, int Crystals, List<string>? Without = null);
 
 public record CoopResultRequest(Guid FightId, bool Won, int KillCount);
 

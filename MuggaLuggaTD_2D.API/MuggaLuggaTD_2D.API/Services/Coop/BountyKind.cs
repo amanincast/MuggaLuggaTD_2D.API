@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A wanted champion with a friend (coop-fights #6, <c>bounty:{slot}</c>). The host needs what they need alone: the champion roaming
+/// A wanted champion with the party (coop-fights #6, <c>bounty:{slot}</c>). The host needs what they need alone: the champion roaming
 /// and unclaimed, their hour past, a company at rest where it stands; their hour is used. The helper's is not (no limit on helping).
 /// A win is the host's claim, as alone (its chest, the points, the announcement), but the bounty is split (Mike, 2026-12-22): the
 /// host half, the helper the consolation sum, which is the other half
@@ -18,7 +18,7 @@ public sealed class BountyKind : ICoopKind
     public bool IsSite(string siteId) => BountyRules.IsSiteId(siteId);
 
     /// <summary>As the solo begin: the realm is not held for a hunt.</summary>
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
 
     public bool GuestClaimsAsAlone => false;
 
@@ -50,9 +50,9 @@ public sealed class BountyKind : ICoopKind
         // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
         // unclaimed would pay a helper over and over while the fight stays.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You won here with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckBountyAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// The Sovereign itself with a friend (design worlds-story §4.4, Unity repo). The host needs what they need alone: their road finished, the
+/// The Sovereign itself with the party (design worlds-story §4.4, Unity repo). The host needs what they need alone: their road finished, the
 /// Sovereign not felled by them this season, a company beyond the gate. A win is the host's; the helper is paid the fight's pay and may
 /// still fell it for themselves. Its Echo is the realm's fight and is never shared (Mike, 2026-12-21).
 /// </summary>
@@ -37,9 +37,9 @@ public sealed class SovereignKind : ICoopKind
         }
         // As at the gate: led again, a win left unclaimed would pay a helper over and over.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You felled it with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You felled it with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckSovereignFirstAsync(c.Realm, userId, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

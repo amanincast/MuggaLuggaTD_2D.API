@@ -6,7 +6,7 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A rift's fight with a friend (coop-fights #4, <c>rift:{id}:{n}</c>), Great or Lesser. The host needs what they need alone: the rift
+/// A rift's fight with the party (coop-fights #4, <c>rift:{id}:{n}</c>), Great or Lesser. The host needs what they need alone: the rift
 /// open, a company at rest in its region, the Great Rift's places in order, a Lesser one theirs to close, past their own lockout; they
 /// pay any empowering. The helper needs only to be past their own lockout on the site, and two heroes. Both fight the host's
 /// empower level, and both are paid for it (then halved, as everything is). A win seals, chests and counts for the host, as alone;
@@ -18,8 +18,7 @@ public sealed class RiftCoopKind : ICoopKind
 
     public bool IsSite(string siteId) => RiftRules.IsSiteId(siteId);
 
-    /// <summary>As the solo begin: the realm is not held for a rift.</summary>
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
 
     public bool GuestClaimsAsAlone => false;
 
@@ -57,7 +56,7 @@ public sealed class RiftCoopKind : ICoopKind
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
         var (outcome, go) = await c.Pve.CheckRiftAsync(c.Realm, userId, rift, index, terms.Empower, companyId, heroIds);
-        return go == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, go.Company?.Name, go.Fighters, 0, go);
+        return go == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, go.Company?.Name, go.Fighters, go);
     }
 
     /// <summary>The host pays the empowering, in Dark power; the helper nothing.</summary>

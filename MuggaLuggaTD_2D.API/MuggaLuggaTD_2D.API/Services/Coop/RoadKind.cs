@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A place on the host's road of the Riftborn's world with a friend (coop-fights #6, <c>world:riftborn:r{road}-{region}:{place}</c>).
+/// A place on the host's road of the Riftborn's world with the party (coop-fights #6, <c>world:riftborn:r{road}-{region}:{place}</c>).
 /// The host needs what they need alone: the world open to them, their own road, the region open, a company beyond the gate. Both fight
 /// the host's place at the host's step and easing. A win frees it for the host, as alone (the region, the star, the prizes, the points);
 /// the helper is paid the road's pay for that fight and nothing of the road. A loss of the host's drops their region a step, as alone.
@@ -47,7 +47,7 @@ public sealed class RoadKind : ICoopKind
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
         var (outcome, leg) = await c.Pve.CheckRoadAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);

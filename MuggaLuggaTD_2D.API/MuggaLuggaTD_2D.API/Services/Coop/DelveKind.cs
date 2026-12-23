@@ -6,14 +6,14 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
 /// A leg of the Earth Kingdom's delve (design co-op): the first kind, and the one co-op was built for. Both players must be able
-/// to take the leg alone (the Earth Kingdom open, the checkpoint above it reached) with a company there, and each burns their own
-/// Glimmer. Everything a leg's claim does is the claimer's own (their checkpoint), so the guest claims as alone.
+/// to take the leg alone (the Earth Kingdom open, the checkpoint above it reached) with a company there. The host alone burns the
+/// leg's Glimmer (Mike, 2026-12-23: the two earn what one run would, so they pay what one would). Everything a leg's claim does is the claimer's own (their checkpoint), so the guest claims as alone.
 /// </summary>
 public sealed class DelveKind : ICoopKind
 {
     public string Kind => CoopRules.Kinds.Delve;
     public bool IsSite(string siteId) => DelveRules.IsSiteId(siteId);
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
     public bool GuestClaimsAsAlone => true;
 
     public string? WhyNotTerms(CoopTerms terms) => CoopRules.WhyNotDepth(terms.Depth);
@@ -37,20 +37,20 @@ public sealed class DelveKind : ICoopKind
         var (refused, leg) = await c.Pve.CheckDelveAsync(c.Realm, userId, terms.Depth, companyId, heroIds);
         return leg == null
             ? CoopSeatCheck.No(refused.Message ?? "You cannot go down now.")
-            : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg.Deepest, leg);
+            : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
-    public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (c.Pays ? GlimmerRules.Cost(terms.Depth) : 0, 0);
+    public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (host && c.Pays ? GlimmerRules.Cost(terms.Depth) : 0, 0);
 
     public async Task<string?> WhyShortAsync(CoopCtx c, CoopTerms terms, string userId, bool host) =>
-        c.Pays ? GlimmerRules.WhyShort(terms.Depth, await c.Pve.GlimmerOfAsync(c.Realm, userId)) : null;
+        host && c.Pays ? GlimmerRules.WhyShort(terms.Depth, await c.Pve.GlimmerOfAsync(c.Realm, userId)) : null;
 
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
         new(Delve: await c.Pve.DelveEncounterAsync(c.Realm, terms.Depth));
 
     public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
     {
-        if (await c.Pve.BurnGlimmerAsync(c.Realm, userId, terms.Depth) is { } tooLittle) throw new CoopRefused(tooLittle.Message ?? "Not enough Glimmer.");
+        if (host && await c.Pve.BurnGlimmerAsync(c.Realm, userId, terms.Depth) is { } tooLittle) throw new CoopRefused(tooLittle.Message ?? "Not enough Glimmer.");
         return (await c.Pve.OpenDelveAsync(c.Realm, userId, (WorldPveService.DelveLeg)seat.State!, fight, guest: !host)).Run.Id;
     }
 

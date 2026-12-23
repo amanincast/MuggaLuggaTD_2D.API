@@ -94,6 +94,8 @@ public class PveController : ControllerBase
             return ToError(outcome);
         }
 
+        if (_coop != null) await _coop.StandDownAsync(userId);   // a seat in a lobby is given up for it
+
         _sessionLog.Log("PVE-BEGIN", $"user={userId} site={request.SiteId} run={runId}" +
             (rift == null ? "" : $" rift tier={rift.Tier} donor={rift.DonorBiome} mutators={string.Join("+", rift.Mutators)} empower={rift.Empower}") +
             (bounty == null ? "" : $" bounty={bounty.Name} region={bounty.RegionId} tier={bounty.Tier} mutators={string.Join("+", bounty.Mutators)}") +

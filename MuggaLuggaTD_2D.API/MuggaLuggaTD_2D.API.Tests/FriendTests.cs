@@ -150,23 +150,6 @@ public class FriendTests : IDisposable
     }
 
     [Fact]
-    public void RelationOf_HidesADecline_FromWhoeverAsked()
-    {
-        var id = Guid.NewGuid();
-        var now = _clock.UtcNow;
-        Friendship Tie(string from, string to, FriendshipStatus status, double hoursAgo = 1) =>
-            new() { Id = id, RequesterId = from, AddresseeId = to, Status = status, UpdatedAt = now.AddHours(-hoursAgo) };
-
-        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(null, Ann, now));
-        Assert.Equal((CoopRelation.Friend, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Accepted), Ann, now));
-        Assert.Equal((CoopRelation.AsksYou, (Guid?)id), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Pending), Ann, now));
-        Assert.Equal((CoopRelation.Asked, (Guid?)id), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Pending), Ann, now));
-        Assert.Equal((CoopRelation.Asked, (Guid?)null), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Declined), Ann, now));
-        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(Tie(Ann, Bo, FriendshipStatus.Declined, hoursAgo: 25), Ann, now));
-        Assert.Equal((CoopRelation.None, (Guid?)null), CoopService.RelationOf(Tie(Bo, Ann, FriendshipStatus.Declined), Ann, now));
-    }
-
-    [Fact]
     public async Task ANo_LooksLikeAWait_AndOutlastsABlock()
     {
         await WorldAsync();

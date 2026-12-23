@@ -571,6 +571,8 @@ public class SeasonScoreService
             foreach (var (room, fight) in _coop?.CloseRealm(realm) ?? new())
             {
                 _sessionLog.Log("COOP-SEASON-END", $"room={room.Id} realm={realm} fight={fight?.ToString() ?? "none"}");
+                var (to, over) = CoopService.LastWord(room);
+                foreach (var id in to) await _hubContext.Clients.User(id).SendAsync("CoopRoomChanged", over);
                 if (fight is not { } on) continue;
                 foreach (var seat in room.Seats.Where(s => !s.Out))
                     await _hubContext.Clients.User(seat.UserId).SendAsync("CoopEnded", new CoopEndedNotification(room.Id, on, "gone", 0));
