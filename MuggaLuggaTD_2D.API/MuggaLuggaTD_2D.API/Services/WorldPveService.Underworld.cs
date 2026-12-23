@@ -176,8 +176,15 @@ public partial class WorldPveService
         int before = row.Step;
         row.Step = PathRules.StepAfterLoss(row.Step);
         if (row.FirstFreedAt == null) row.Losses = PathRules.WithLoss(row.Losses, lost.Place);
-        // Plans rolled at a stronger step are not kept for a weaker fight.
-        if (row.Step != before) row.DropsJson = null;
+        // Every loss rolls this place's drops anew: what was shown is gone (Mike, 2026-12-23). A step down does it for the whole region, as
+        // plans of a stronger step are not kept for a weaker fight. The one roll above Legendary stays (TopDropsJson).
+        if (row.Step != before)
+        {
+            row.DropsJson = null;
+            return;
+        }
+        var plans = PlansOf(row.DropsJson);
+        if (plans.Remove(lost.Place)) row.DropsJson = plans.Count == 0 ? null : JsonSerializer.Serialize(plans, DropJson);
     }
 
     /// <summary>The player gave up or fell at the gates. The run is closed and the loss counted; nobody is taken.</summary>
@@ -198,6 +205,12 @@ public partial class WorldPveService
         _logger.LogInformation("Gate fight at {Site} lost by {User} (run {RunId}).", run.LocationId, userId, run.Id);
         return (new PveOutcome(PveError.None), new PveAbandonResponse(new List<BloodiedDto>()));
     }
+
+    /// <summary>
+    /// Whether a win that counts is still quick enough to log: under a quarter more than the least. The fastest wins on the bench took
+    /// 29 seconds a gate or more, where the least is 20. <i>(tune)</i>
+    /// </summary>
+    public static bool IsQuickWin(double fought, double least) => fought < least * 1.25;
 
     /// <summary>Pays a won gate fight, if its place is still held in the refill it was begun in, and frees the place.</summary>
     private async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimUnderworldAsync(Guid gameInstanceId, string userId, PveRun run, PveClaimRequest request)
@@ -223,6 +236,8 @@ public partial class WorldPveService
         if (!await _underworld.IsOpenAsync(gameInstanceId)) return No(PveError.NotPveTarget, "The way to the Underworld is shut.");
 
         await TakeRunAsync(run, now);
+        double fought = (now - run.StartedAt).TotalSeconds, leastSeconds = UnderworldRules.LeastSeconds(data.Region, data.Place, encounter.Gates);
+        bool quick = IsQuickWin(fought, leastSeconds);
         var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
         foreach (var r in rows.Values) UnderworldService.Settle(r, days, now);
         // Asked again of the world as it is: held in the same refill, and what must be broken before it still broken.
@@ -262,6 +277,10 @@ public partial class WorldPveService
             await _items.GrantAsync(gameInstanceId, userId, prizes.Items, $"underworld prize run={run.Id}");
         }
 
+        // For us to look at, never a refusal (Mike, 2026-12-23): the server can't see a fight, only how long it took.
+        if (quick)
+            _logger.LogWarning("Quick win at {Site} by {User} (run {RunId}): {Fought:F0}s for {Gates} gate(s) at level {Level}, empower {Empower}; the least is {Least:F0}s.",
+                run.LocationId, userId, run.Id, fought, encounter.Gates, encounter.Level, encounter.Empower, leastSeconds);
         _logger.LogInformation("Gate fight at {Site} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), freed {Freed}, great gate {Gate}, first {First}.",
             run.LocationId, userId, run.Id, rewards.Experience, rewards.Items.Count, row.Freed, gateBroke, firstFreed);
         return (new PveOutcome(PveError.None), new PveClaimResponse(

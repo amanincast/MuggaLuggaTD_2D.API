@@ -346,12 +346,18 @@ public class UnderworldTests : IDisposable
     }
 
     [Fact]
-    public async Task WhatAPlaceHolds_IsKeptThroughALoss_AndItsOneTopRollThroughAStepDown()
+    public async Task WhatAPlaceHolds_IsRolledAnewByEachLoss_ButItsOneTopRollIsKept()
     {
         await RealmAsync();
         await SetAsync(2);
-        var first = (await Pve.DropsOfAsync(await BeginAsync(2, 1)))!.Select(d => d.Item?.Id).ToList();
-        Assert.Equal(first, (await Pve.DropsOfAsync(await BeginAsync(2, 1)))!.Select(d => d.Item?.Id));
+        async Task<List<string?>> HeldAsync(int place, double secondsAgo) =>
+            (await Pve.DropsOfAsync(await BeginAsync(2, place, secondsAgo)))!.Where(d => d.Item != null).Select(d => (string?)d.Item!.Id).ToList();
+        var other = await HeldAsync(2, 5);
+        var first = await HeldAsync(1, 5);
+        Assert.NotEmpty(first);
+        Assert.Equal(first, await HeldAsync(1, 600));      // given up before it was fought: no loss, so the same
+        Assert.Empty(first.Intersect(await HeldAsync(1, 5)));   // lost at step 0: rolled anew
+        Assert.Equal(other, await HeldAsync(2, 600));      // the other places keep theirs
 
         var row = await _db.UnderworldRegions.SingleAsync(r => r.Region == 2);
         row.Step = 1;
@@ -362,6 +368,15 @@ public class UnderworldTests : IDisposable
         Assert.Equal(0, (await RowAsync(2)).Step);
         Assert.Contains(after, d => d.Item?.Id == top.Item.Id);
     }
+
+    [Theory]
+    [InlineData(60, 60, true)]
+    [InlineData(74, 60, true)]
+    [InlineData(75, 60, false)]
+    [InlineData(86, 60, false)]   // the fastest three-gate win on the bench
+    [InlineData(73, 40, false)]   // and the fastest of two
+    public void AWinNearTheLeast_IsLogged(double fought, double least, bool quick) =>
+        Assert.Equal(quick, WorldPveService.IsQuickWin(fought, least));
 
     [Fact]
     public async Task AFreedLand_FillsAgainAnHourLater_AStepStronger_AndAWinFromBefore_PaysNothing()

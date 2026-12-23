@@ -41,12 +41,11 @@ public class UnderworldRegion : IRevisioned
     /// <summary>Losses at each place before the region was first freed, four bits a place (<c>PathRules.LossesAt</c>).</summary>
     public int Losses { get; set; }
 
-    /// <summary>What each place still held will drop, rolled at its first begin in this refill and kept until it is won: place to plan.</summary>
+    /// <summary>What each place still held will drop, rolled at a begin and kept until it is won or lost: place to plan.</summary>
     public string? DropsJson { get; set; }
 
     /// <summary>
-    /// Each fight's one roll for a rarity above Legendary: "refill:place" to the piece, or to null when it missed. Kept through losses and a
-    /// step down, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
+    /// Each fight's one roll for a rarity above Legendary: "refill:place" to the piece, or to null when it missed. Kept through losses, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
     /// </summary>
     public string? TopDropsJson { get; set; }
 
