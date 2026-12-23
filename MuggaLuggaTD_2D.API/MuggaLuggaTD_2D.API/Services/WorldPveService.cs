@@ -105,6 +105,9 @@ public partial class WorldPveService
 
     /// <summary>The Sovereign Beyond, the realm's own foe (riftborn-world §9). Optional so tests can leave it out.</summary>
     private readonly SovereignService? _sovereign;
+
+    /// <summary>The Underworld: whether it is open, and its lord's fall. Optional so tests can leave it out.</summary>
+    private readonly UnderworldService? _underworld;
     private readonly IHubContext<GameHub>? _hub;
 
     private readonly RiftSettings _riftSettings;
@@ -134,8 +137,10 @@ public partial class WorldPveService
         RegionTendingService? tending = null,
         SovereignService? sovereign = null,
         HordeReturnService? hordes = null,
-        FactionService? factions = null)
+        FactionService? factions = null,
+        UnderworldService? underworld = null)
     {
+        _underworld = underworld;
         _factions = factions;
         _hordes = hordes;
         _tending = tending;
@@ -462,6 +467,13 @@ public partial class WorldPveService
         {
             var (roadOutcome, roadResponse) = await ClaimRoadAsync(gameInstanceId, userId, run, request);
             return (roadOutcome, roadResponse, null);
+        }
+
+        // Nor does a gate fight in the Underworld.
+        if (UnderworldRules.IsPlace(run.LocationId))
+        {
+            var (gatesOutcome, gatesResponse) = await ClaimUnderworldAsync(gameInstanceId, userId, run, request);
+            return (gatesOutcome, gatesResponse, null);
         }
 
         if (BountyRules.IsSiteId(run.LocationId))

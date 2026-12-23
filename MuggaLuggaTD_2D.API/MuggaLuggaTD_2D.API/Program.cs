@@ -118,6 +118,8 @@ builder.Services.AddScoped<RiftbornWorldService>();
 builder.Services.AddSingleton(SovereignSettings.From(builder.Configuration));
 builder.Services.AddSingleton(LevelCapSettings.From(builder.Configuration));
 builder.Services.AddScoped<SovereignService>();
+builder.Services.AddSingleton(UnderworldSettings.From(builder.Configuration));
+builder.Services.AddScoped<UnderworldService>();
 builder.Services.AddScoped<AutoFightService>();
 builder.Services.AddScoped<GuardService>();
 builder.Services.AddScoped<WorldSiegeService>();

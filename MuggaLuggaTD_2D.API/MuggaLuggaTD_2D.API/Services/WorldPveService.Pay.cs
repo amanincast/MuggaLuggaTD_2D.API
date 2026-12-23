@@ -21,11 +21,13 @@ public partial class WorldPveService
     /// </summary>
     public async Task<PvePayDto?> PayOfAsync(Guid gameInstanceId, string siteId, RiftEncounterDto? rift,
         BountyEncounterDto? bounty, CacheEncounterDto? cache, HordeEncounterDto? horde, DelveEncounterDto? delve,
-        MarchesEncounterDto? marches = null, string? userId = null, int? siteLevel = null)
+        MarchesEncounterDto? marches = null, string? userId = null, int? siteLevel = null,
+        UnderworldEncounterDto? underworld = null)
     {
         var tuning = _content.RunTuning;
         if (tuning == null) return null;
 
+        if (underworld != null) return UnderworldPayOf(underworld);
         // A road place of the Riftborn's world: as its claim pays (WorldPveService.Road), never as an empowered rift.
         if (rift?.SiteId != null && RiftbornWorldRules.IsRoadPlace(rift.SiteId))
             return RoadPayOf(rift, await RoadTypeOfAsync(gameInstanceId, rift.SiteId));

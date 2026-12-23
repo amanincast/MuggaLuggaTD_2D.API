@@ -60,6 +60,7 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<PlayerDelve> PlayerDelves => Set<PlayerDelve>();
     public DbSet<RiftbornTraveller> RiftbornTravellers => Set<RiftbornTraveller>();
     public DbSet<RiftbornRegion> RiftbornRegions => Set<RiftbornRegion>();
+    public DbSet<UnderworldRegion> UnderworldRegions => Set<UnderworldRegion>();
     public DbSet<LordFall> LordFalls => Set<LordFall>();
     public DbSet<RiftbornWaking> RiftbornWakings => Set<RiftbornWaking>();
     public DbSet<RiftbornShare> RiftbornShares => Set<RiftbornShare>();
@@ -544,6 +545,16 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         {
             entity.HasIndex(e => new { e.TravellerId, e.Region }).IsUnique();
             entity.HasOne(e => e.Traveller).WithMany().HasForeignKey(e => e.TravellerId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.Refill).HasDefaultValue(0);
+            entity.Property(e => e.Freed).HasDefaultValue(0);
+            entity.Property(e => e.Step).HasDefaultValue(0);
+            entity.Property(e => e.Losses).HasDefaultValue(0);
+        });
+
+        // The Underworld: each player's own hold on its six regions. The index also finds a player's rows, and the realm's banners.
+        builder.Entity<UnderworldRegion>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.SeasonNumber, e.UserId, e.Region }).IsUnique();
             entity.Property(e => e.Refill).HasDefaultValue(0);
             entity.Property(e => e.Freed).HasDefaultValue(0);
             entity.Property(e => e.Step).HasDefaultValue(0);

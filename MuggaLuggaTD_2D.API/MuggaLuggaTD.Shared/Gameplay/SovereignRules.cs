@@ -46,7 +46,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             $"riftborn-sovereign:{(realmId ?? "").ToLowerInvariant()}:{season}:first";
 
         /// <summary>How strong it stands in the first pass: tier VIII's.</summary>
-        public static RiftbornWorldRules.Strength FirstStrength => RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
+        public static FightStrength FirstStrength => RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
 
         /// <summary>Its health there, beside a Rift Lord's of its strength. <i>(measured 2026-12-22, Unity repo
         /// docs/design/riftborn-world.md §7.3: a party that wins half its tier VII fights wins 2 of 6)</i></summary>
@@ -136,10 +136,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>How strong it stands in its fight: tier VIII's, and a level more (+20% health, +12% damage) each time it has woken.</summary>
-        public static RiftbornWorldRules.Strength StrengthOf(int number)
+        public static FightStrength StrengthOf(int number)
         {
             var first = RiftbornWorldRules.StrengthOf(RiftbornWorldRules.SovereignTier);
-            return new RiftbornWorldRules.Strength(first.Level, first.Empower + Math.Max(0, number - 1), first.Modifiers, first.Signatures);
+            return new FightStrength(first.Level, first.Empower + Math.Max(0, number - 1), first.Modifiers, first.Signatures);
         }
 
         /// <summary>

@@ -91,6 +91,9 @@ public class PveRun
     /// </summary>
     public string? RiftbornJson { get; set; }
 
+    /// <summary>A gate fight of the Underworld: what it was begun at (<c>WorldPveService.UnderworldRunData</c>). Null for any other run.</summary>
+    public string? UnderworldJson { get; set; }
+
     /// <summary>
     /// What the player's studies lend this run (bases B9b), as <c>RunStudies</c> JSON: worked out when it began and used at its
     /// claim, whatever happens to the studies meanwhile. Empty when they lend nothing;

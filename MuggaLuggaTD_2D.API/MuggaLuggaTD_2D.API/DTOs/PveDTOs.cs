@@ -48,7 +48,9 @@ public record PveBeginResponse(Guid RunId, RiftEncounterDto? Rift = null, Bounty
     /// <summary>A hunt's fight (bases B3b): the level it is fought at, not its place's. Null for any other run.</summary>
     int? HuntLevel = null,
     /// <summary>What the player's studies lend this fight (bases B9b), frozen as it began. Null with none, and for a delve leg.</summary>
-    MuggaLuggaTD.Shared.Gameplay.RunStudies? Studies = null);
+    MuggaLuggaTD.Shared.Gameplay.RunStudies? Studies = null,
+    /// <summary>A gate fight of the Underworld (2.78.0); null for any other run.</summary>
+    UnderworldEncounterDto? Underworld = null);
 
 /// <summary>
 /// The Warlord of the Marches' fight: the region his camp is in, the level he is fought at, how far he has eased, and the key his
@@ -355,7 +357,9 @@ public record PveClaimResponse(
     /// <summary>A friend's share of a fight of two they helped in (coop-fights): pay only, none of the host's world.</summary>
     bool CoopHelper = false,
     /// <summary>The realm's level cap, for the experience above. Set on the way out (WorldPveService.ClaimAsync).</summary>
-    long LevelCap = MuggaLuggaTD.Shared.Gameplay.CharacterProgression.FirstCap
+    long LevelCap = MuggaLuggaTD.Shared.Gameplay.CharacterProgression.FirstCap,
+    /// <summary>A place of the Underworld won (2.78.0); null for any other run.</summary>
+    UnderworldWinDto? Underworld = null
 );
 
 /// <summary>

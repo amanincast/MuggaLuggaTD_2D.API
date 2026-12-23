@@ -578,6 +578,11 @@ namespace MuggaLuggaTD.Shared
         //   stand against its Echo (RoadRules.Echo in place of Share). LetterKind.SovereignFelled.
         // 2.76.0 - Dual Casting works for every Mage (underworld #14): the second element is Fire, or Water for a Fire Mage. It was Arcane,
         //   which Magic Missile is already, so only an Arcane Mage got anything.
-        public const string Version = "2.76.0";
+        // 2.78.0 - The Underworld's rules (underworld #9; 2.77.0 is co-op's room): OtherWorld.Underworld (2), UnderworldRules (six regions of three
+        //   places and a Great Gate, ids world:underworld:r{n}:{place}, what they pay), a region's land from a random stream of its own
+        //   (no other land moves). PathRules is what it shares with the Riftborn's road, whose results are the same, and FightStrength was
+        //   RiftbornWorldRules.Strength. Two influences (risen-servant, soul-ring), SeasonDeed.UnderworldRegionFreed. OtherWorldInfo.LeastLevel:
+        //   every hero needs level 25 there (OtherWorldRules.WhyTooLow, asked by WhyNotSend). Closed until the server's Underworld:Open is on.
+        public const string Version = "2.78.0";
     }
 }

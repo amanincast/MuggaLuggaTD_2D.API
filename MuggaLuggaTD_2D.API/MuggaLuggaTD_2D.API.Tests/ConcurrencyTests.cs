@@ -325,6 +325,52 @@ public class ConcurrencyTests
         Assert.Equal(1, (await after.GameInstances.SingleAsync()).LevelLifts);
         Assert.Equal(players, await after.Letters.CountAsync());
     }
+
+    /// <summary>A gate fight claimed by several requests at once pays once, and the Lord of Death's first fall lifts the realm's cap once.</summary>
+    [PostgresFact]
+    public async Task TheLordOfDeath_ClaimedSeveralTimesAtOnce_FallsAndPaysOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realmId, run = Guid.NewGuid();
+        const string player = "player-1";
+        await using (var seed = scratch.Context())
+        {
+            realmId = (await seed.AddInstanceAsync()).Id;
+            seed.Users.Add(new ApplicationUser { Id = player, UserName = player });
+            await seed.AddPlayerSaveAsync(realmId, player, "{}");
+            for (int region = 1; region <= UnderworldRules.Regions; region++)
+                seed.UnderworldRegions.Add(new UnderworldRegion
+                {
+                    GameInstanceId = realmId, SeasonNumber = 1, UserId = player, Region = region, Freed = region == 6 ? 0b1110 : 0,
+                    FirstFreedAt = region == 6 ? null : DateTime.UtcNow,
+                });
+            seed.PveRuns.Add(new PveRun
+            {
+                Id = run, GameInstanceId = realmId, UserId = player, LocationId = UnderworldRules.PlaceId(6, 0), StartedAt = DateTime.UtcNow.AddMinutes(-20),
+                UnderworldJson = new WorldPveService.UnderworldRunData(WorldPveService.UnderworldRunData.Version, 1, 6, 0, 0, 0, 0).Write(),
+            });
+            await seed.SaveChangesAsync();
+        }
+        async Task<PveError> ClaimAsync()
+        {
+            await using var db = scratch.Context();
+            var log = new FakeSessionLog();
+            var content = new FakeGameContent();
+            var items = new ItemLedgerService(db, log, NullLogger<ItemLedgerService>.Instance);
+            var gold = new GoldService(db, log, NullLogger<GoldService>.Instance);
+            var pve = new WorldPveService(db, content, Wallet(db), gold, new TavernService(db, content, Wallet(db), gold, log, NullLogger<TavernService>.Instance),
+                NullLogger<WorldPveService>.Instance, items, underworld: new UnderworldService(db, log, new UnderworldSettings(true), new LevelCapSettings(true)));
+            return await RealmLock.RunAsync(db, realmId, async _ => (await pve.ClaimAsync(realmId, player, player,
+                new PveClaimRequest(run, MuggaLuggaTD.Shared.SharedContract.Version))).Outcome.Error);
+        }
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ClaimAsync()));
+        Assert.Single(outcomes, o => o == PveError.None);
+        await using var after = scratch.Context();
+        Assert.Single(await after.LordFalls.ToListAsync());
+        Assert.Equal(RealmLevels.LordOfDeath, (await after.GameInstances.SingleAsync()).LevelLifts);
+        Assert.Equal(0b1111, (await after.UnderworldRegions.SingleAsync(r => r.Region == 6)).Freed);
+    }
 }
 
 /// <summary>Runs only where the local Postgres (Docker) answers; skipped elsewhere.</summary>

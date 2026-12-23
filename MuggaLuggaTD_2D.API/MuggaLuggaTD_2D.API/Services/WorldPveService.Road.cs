@@ -177,16 +177,21 @@ public partial class WorldPveService
     /// The player's company beyond the Riftborn's gate and who of it fights, or why it can't. A fight of two names the two
     /// <paramref name="heroes"/> of the company that go in.
     /// </summary>
-    private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> BeyondTheGateAsync(Guid gameInstanceId,
-        string userId, Guid? partyId, IReadOnlyCollection<string>? heroes = null)
+    private Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> BeyondTheGateAsync(Guid gameInstanceId,
+        string userId, Guid? partyId, IReadOnlyCollection<string>? heroes = null) =>
+        AbroadCompanyAsync(gameInstanceId, userId, partyId, OtherWorld.Riftborn, "the Riftborn's gate", heroes);
+
+    /// <summary>The same for any world behind a gate: <paramref name="gate"/> is what a company goes through. Its heroes are of the world's level.</summary>
+    private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> AbroadCompanyAsync(Guid gameInstanceId,
+        string userId, Guid? partyId, OtherWorld world, string gate, IReadOnlyCollection<string>? heroes = null)
     {
         var none = new List<string>();
         var company = partyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
             p.Id == partyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (company == null)
-            return (null, none, new PveOutcome(PveError.NoCompanyThere, "Send a company through the Riftborn's gate first."));
-        if (!string.Equals(company.WorldId, OtherWorldRules.Key(OtherWorld.Riftborn), StringComparison.Ordinal))
-            return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not beyond the Riftborn's gate."));
+            return (null, none, new PveOutcome(PveError.NoCompanyThere, $"Send a company through {gate} first."));
+        if (!string.Equals(company.WorldId, OtherWorldRules.Key(world), StringComparison.Ordinal))
+            return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not beyond {gate}."));
         if (company.State != CompanyState.Abroad)
             return (null, none, new PveOutcome(PveError.NoCompanyThere, $"{company.Name} is not ready to fight."));
         var fighters = MarchingArmy.ReadIds(company.CharacterIdsJson)
@@ -197,7 +202,8 @@ public partial class WorldPveService
             if (notTwo != null) return (null, none, new PveOutcome(PveError.FightersUnavailable, notTwo));
             fighters = heroes.ToList();
         }
-        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true);
+        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true)
+                     ?? await PartyService.WhyTooLowAsync(_context, _logger, gameInstanceId, userId, OtherWorldRules.Info(world), fighters);
         return cannot == null ? (company, fighters, null) : (null, none, new PveOutcome(PveError.FightersUnavailable, cannot));
     }
 
@@ -226,10 +232,21 @@ public partial class WorldPveService
     /// <summary>How long a road fight must have gone on for its end to count as a loss.</summary>
     public const int LeastLossSeconds = 60;
 
-    private static Dictionary<int, List<RunDrop>> RoadPlansOf(RiftbornRegion row)
+    private static Dictionary<int, List<RunDrop>> RoadPlansOf(RiftbornRegion row) => PlansOf(row.DropsJson);
+
+    /// <summary>A region's kept plans, place to plan: the road's and the Underworld's.</summary>
+    private static Dictionary<int, List<RunDrop>> PlansOf(string? json)
     {
-        if (string.IsNullOrEmpty(row.DropsJson)) return new();
-        try { return JsonSerializer.Deserialize<Dictionary<int, List<RunDrop>>>(row.DropsJson, DropJson) ?? new(); }
+        if (string.IsNullOrEmpty(json)) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<int, List<RunDrop>>>(json, DropJson) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    /// <summary>A region's kept rolls for the rarities above Legendary, by refill and place.</summary>
+    private static Dictionary<string, RunDrop?> TopRollsOf(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>(json, DropJson) ?? new(); }
         catch (JsonException) { return new(); }
     }
 
@@ -255,9 +272,7 @@ public partial class WorldPveService
     private async Task<RunDrop?> RoadTopAsync(RiftbornRegion here, PveRun run, RoadFightOf fight, int place, List<RunDrop> plan, bool guest = false)
     {
         if (await RealmRarities.OddsAsync(_context, run.GameInstanceId) != RarityOdds.Worlds) return null;
-        Dictionary<string, RunDrop?> rolled;
-        try { rolled = JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>(here.TopDropsJson ?? "{}", DropJson) ?? new(); }
-        catch (JsonException) { rolled = new(); }
+        var rolled = TopRollsOf(here.TopDropsJson);
 
         // The refill is in the key too: a roll of an earlier one never answers for this, whoever settled the region.
         string key = guest ? $"{here.Refill}:{place}:{run.UserId}" : $"{here.Refill}:{place}";
