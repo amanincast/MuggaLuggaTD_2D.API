@@ -4364,6 +4364,71 @@
       ]
     },
     {
+      "TypeName": "The Gatekeeper",
+      "Roster": "Underworld",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Underworld/Enemy_Underworld_Gatekeeper",
+      "LinkName": "Enemy_Underworld_Gatekeeper",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 110
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Foreman_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Foreman_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Bone Shepherd",
+      "Roster": "Underworld",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Underworld/Enemy_Underworld_BoneShepherd",
+      "LinkName": "Enemy_Underworld_BoneShepherd",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 100
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Arcane_Detonation_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Lizard Warlord",
       "Biome": "Grassland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
