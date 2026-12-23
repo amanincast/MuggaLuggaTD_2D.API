@@ -207,19 +207,30 @@ public class TalentTests : IDisposable
         Assert.Equal(30, bow.AffinityStats.Single(s => s.AffinityType == AffinityTypes.Physical).GetDamageValue());
     }
 
-    [Fact]
-    public void DualCasting_AddsArcane_OrFireForAnArcaneMage()
+    public static TheoryData<AffinityTypes, bool> EveryMage()
     {
-        Assert.Equal(AffinityTypes.Arcane, TalentRules.SecondElementFor(AffinityTypes.Water));
-        Assert.Equal(AffinityTypes.Fire, TalentRules.SecondElementFor(AffinityTypes.Arcane));
+        var mages = new TheoryData<AffinityTypes, bool>();
+        foreach (var own in Enum.GetValues<AffinityTypes>().Where(a => a != AffinityTypes.Physical))
+            foreach (bool secondNature in new[] { false, true })
+                mages.Add(own, secondNature);
+        return mages;
+    }
 
-        var missile = Bow(50);
+    /// <summary>Half of every Mage's missile becomes an element it did not have (level-40-talents §13.2), and the hit is as big as before.</summary>
+    [Theory]
+    [MemberData(nameof(EveryMage))]
+    public void DualCasting_ChangesEveryMagesMissile_KeepingTheTotal(AffinityTypes own, bool secondNature)
+    {
+        var second = own == AffinityTypes.Fire ? AffinityTypes.Water : AffinityTypes.Fire;
+        var missile = Bow(48);
         missile.AffinityStats[0].AffinityType = AffinityTypes.Arcane;
-        Apply(missile, Ranks(("second-nature", 1), ("dual-casting", 1)), signature: false, AffinityTypes.Arcane);
+        Apply(missile, secondNature ? Ranks(("second-nature", 1), ("dual-casting", 1)) : Ranks(("dual-casting", 1)), signature: false, own);
 
-        Assert.Equal(new[] { AffinityTypes.Fire, AffinityTypes.Arcane },
-            missile.AffinityStats.Where(s => s.GetDamageValue() > 0).Select(s => s.AffinityType).OrderBy(a => a).ToArray());
-        Assert.Equal(50, missile.AffinityStats.Sum(s => s.GetDamageValue()));
+        var expected = new Dictionary<AffinityTypes, long> { [second] = 24 };
+        if (secondNature && own != AffinityTypes.Arcane) (expected[AffinityTypes.Arcane], expected[own]) = (12, 12);
+        else expected[AffinityTypes.Arcane] = 24;
+        Assert.Equal(expected.OrderBy(e => e.Key),
+            missile.AffinityStats.Where(s => s.GetDamageValue() > 0).ToDictionary(s => s.AffinityType, s => s.GetDamageValue()!.Value).OrderBy(e => e.Key));
     }
 
     [Fact]

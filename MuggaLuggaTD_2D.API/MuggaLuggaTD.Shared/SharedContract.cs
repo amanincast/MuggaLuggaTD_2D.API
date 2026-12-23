@@ -576,6 +576,8 @@ namespace MuggaLuggaTD.Shared
         //   winnable fight for each player who has finished their road, alone or with a friend (CoopRules.Kinds.Sovereign). Today's realm
         //   fight is its Echo, unchanged, and first wakes 18 hours after the realm's first win. Chapter X: stand against it, fell it, then
         //   stand against its Echo (RoadRules.Echo in place of Share). LetterKind.SovereignFelled.
-        public const string Version = "2.75.0";
+        // 2.76.0 - Dual Casting works for every Mage (underworld #14): the second element is Fire, or Water for a Fire Mage. It was Arcane,
+        //   which Magic Missile is already, so only an Arcane Mage got anything.
+        public const string Version = "2.76.0";
     }
 }

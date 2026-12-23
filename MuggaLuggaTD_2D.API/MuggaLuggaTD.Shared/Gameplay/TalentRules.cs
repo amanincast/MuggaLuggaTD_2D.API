@@ -319,7 +319,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Mastery(0.08)),
 
             new TalentNode("dual-casting", "Dual Casting", TalentKind.Oath, OathIII, 1,
-                "Magic Missile carries a second element too (Arcane; Fire if you are Arcane): half of each hit, so one hero applies two statuses and can set off reactions alone.", "Two statuses from one hero.",
+                "Magic Missile carries Fire too (Water if you are Fire): half of each hit, so one hero applies two statuses and can set off reactions alone.", "Two statuses from one hero.",
                 TalentEffect.Carry(B, ElementShare, secondElement: true)),
             new TalentNode("missile-storm", "Missile Storm", TalentKind.Oath, OathIII, 1,
                 "Magic Missile: +2 missiles more and +1 chain.", "A swarm.",
@@ -542,9 +542,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ---- What the ranks do to an ability ---------------------------------------------------------------
 
-        /// <summary>The second element Dual Casting adds: Arcane, or Fire for an Arcane hero.</summary>
+        /// <summary>The second element Dual Casting adds: Fire, or Water for a Fire hero. Never Arcane, which Magic Missile is already.</summary>
         public static AffinityTypes SecondElementFor(AffinityTypes heroAffinity)
-            => heroAffinity == AffinityTypes.Arcane ? AffinityTypes.Fire : AffinityTypes.Arcane;
+            => heroAffinity == AffinityTypes.Fire ? AffinityTypes.Water : AffinityTypes.Fire;
 
         /// <summary>
         /// The talents' changes to one of a hero's abilities, as upgrades (the same pipeline awakening and the
