@@ -344,6 +344,8 @@ public class ConcurrencyTests
                     GameInstanceId = realmId, SeasonNumber = 1, UserId = player, Region = region, Freed = region == 6 ? 0b1110 : 0,
                     FirstFreedAt = region == 6 ? null : DateTime.UtcNow,
                 });
+            // The Sovereign's fall is what opened it.
+            seed.LordFalls.Add(new LordFall { GameInstanceId = realmId, SeasonNumber = 1, World = "riftborn", UserId = "player-2", FellAt = DateTime.UtcNow.AddDays(-1) });
             seed.PveRuns.Add(new PveRun
             {
                 Id = run, GameInstanceId = realmId, UserId = player, LocationId = UnderworldRules.PlaceId(6, 0), StartedAt = DateTime.UtcNow.AddMinutes(-20),
@@ -367,7 +369,7 @@ public class ConcurrencyTests
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ClaimAsync()));
         Assert.Single(outcomes, o => o == PveError.None);
         await using var after = scratch.Context();
-        Assert.Single(await after.LordFalls.ToListAsync());
+        Assert.Single(await after.LordFalls.Where(f => f.World == "underworld").ToListAsync());
         Assert.Equal(RealmLevels.LordOfDeath, (await after.GameInstances.SingleAsync()).LevelLifts);
         Assert.Equal(0b1111, (await after.UnderworldRegions.SingleAsync(r => r.Region == 6)).Freed);
     }

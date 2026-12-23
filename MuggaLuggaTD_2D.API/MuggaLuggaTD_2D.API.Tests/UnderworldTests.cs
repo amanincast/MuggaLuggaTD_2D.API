@@ -1,10 +1,14 @@
+using System.Security.Claims;
 using Enums;
 using Items.Models;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Controllers;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -250,6 +254,54 @@ public class UnderworldTests : IDisposable
 
         // Once: neither the same run nor another begun before it pays again.
         Assert.Equal(PveError.RunAlreadyClaimed, (await ClaimAsync(run)).Outcome.Error);
+    }
+
+    private PveController Controller => new(_db, _hub, Pve,
+        new SeasonScoreService(_db, Gold, new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance), _hub, _log,
+            NullLogger<SeasonScoreService>.Instance), _log, null!, null!)
+    {
+        ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, TestIds.Player) }, "test"))
+            }
+        }
+    };
+
+    private static T Ok<T>(ActionResult<T> result) => Assert.IsType<T>(Assert.IsType<OkObjectResult>(result.Result).Value);
+
+    [Fact]
+    public async Task ThroughTheEndpoints_AFightSaysWhatItPays_ALossIsCounted_AndAFreedLandGivesItsPoints()
+    {
+        await RealmAsync();
+        var request = new PveBeginRequest(UnderworldRules.PlaceId(1, 1), Contract, null, _company);
+        var begun = Ok(await Controller.Begin(_realm, request));
+        Assert.NotNull(begun.Underworld);
+        Assert.NotNull(begun.Drops);
+        Assert.True(begun.Pay!.Experience > 0);
+
+        (await _db.PveRuns.SingleAsync(r => r.Id == begun.RunId)).StartedAt = DateTime.UtcNow.AddMinutes(-10);
+        await _db.SaveChangesAsync();
+        Assert.Empty(Ok(await Controller.Abandon(_realm, new PveAbandonRequest(begun.RunId, Contract))).Bloodied);
+        Assert.Equal(1, PathRules.LossesAt((await _db.UnderworldRegions.SingleAsync()).Losses, 1));
+
+        for (int place = 1; place <= 3; place++) await WinAsync(1, place);
+        var gate = await BeginAsync(1, UnderworldRules.GreatGate);
+        var won = Ok(await Controller.Claim(_realm, new PveClaimRequest(gate, Contract)));
+        Assert.Equal(UnderworldRules.FirstFreedPoints(1), won.Underworld!.FirstFreedPoints);
+        Assert.Equal(UnderworldRules.FirstFreedPoints(1), (await _db.SeasonScores.SingleAsync(s => s.UserId == TestIds.Player)).ClearingPoints);
+    }
+
+    [Fact]
+    public async Task AFightUnderWay_WhenTheSwitchIsShut_PaysNothing()
+    {
+        await RealmAsync();
+        var run = await BeginAsync(1, 1);
+        _settings = new UnderworldSettings();
+        var (outcome, response) = await ClaimAsync(run);
+        Assert.Equal(PveError.NotPveTarget, outcome.Error);
+        Assert.Null(response);
     }
 
     [Fact]

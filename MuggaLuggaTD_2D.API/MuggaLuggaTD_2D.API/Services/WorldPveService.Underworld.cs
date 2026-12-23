@@ -219,6 +219,9 @@ public partial class WorldPveService
         if (data.Season != season || (lord && instance.SeasonHasExpired(now)))
             return No(PveError.NotPveTarget, "That fight was in a season that is over.");
 
+        // Shutting the switch stops what is under way too: a win there can lift the realm's cap.
+        if (!await _underworld.IsOpenAsync(gameInstanceId)) return No(PveError.NotPveTarget, "The way to the Underworld is shut.");
+
         await TakeRunAsync(run, now);
         var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
         foreach (var r in rows.Values) UnderworldService.Settle(r, days, now);
@@ -265,7 +268,7 @@ public partial class WorldPveService
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
             rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: null, WorldRewardsBackAt: null,
             Underworld: new UnderworldWinDto(data.Region, data.Place, row.Freed, gateBroke, firstFreed && data.Region < UnderworldRules.Regions,
-                PathRules.RefillsAt(row.GateBrokeAt) is { } at ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : null,
+                UnderworldService.Utc(PathRules.RefillsAt(row.GateBrokeAt)),
                 prizes.InfluenceItemId, prizes.ChestItemIds, prizes.Points, lordFirst)));
     }
 
@@ -280,7 +283,9 @@ public partial class WorldPveService
         List<string>? chest = null;
         if (firstFreed)
         {
-            items.AddRange(QuestRules.RollChest(templates, Random.Shared, UnderworldRules.StrengthOf(region).Level, UnderworldRules.ChestRarity(region),
+            // A season from before the worlds' rarities has none of theirs, in the chest as in the fights.
+            var best = odds == RarityOdds.Worlds ? UnderworldRules.ChestRarity(region) : ItemRarityTypes.Legendary;
+            items.AddRange(QuestRules.RollChest(templates, Random.Shared, UnderworldRules.StrengthOf(region).Level, best,
                 UnderworldRules.LowestGearTier(region, step)));
             chest = items.Select(p => p.Id).ToList();
         }

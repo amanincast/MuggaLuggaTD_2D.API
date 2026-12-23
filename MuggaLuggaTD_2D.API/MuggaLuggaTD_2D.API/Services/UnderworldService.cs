@@ -100,9 +100,10 @@ public class UnderworldService
     }
 
     /// <summary>Bit n-1 for each region n freed once: what opens the next.</summary>
-    public static int FirstFreedMask(IEnumerable<UnderworldRegion> regions) =>
-        regions.Where(r => r.FirstFreedAt != null && r.Region >= 1 && r.Region <= UnderworldRules.Regions)
-            .Aggregate(0, (mask, r) => mask | (1 << (r.Region - 1)));
+    public static int FirstFreedMask(IEnumerable<UnderworldRegion> regions) => MaskOf(regions.Where(r => r.FirstFreedAt != null).Select(r => r.Region));
+
+    private static int MaskOf(IEnumerable<int> freed) =>
+        freed.Where(n => n >= 1 && n <= UnderworldRules.Regions).Aggregate(0, (mask, n) => mask | (1 << (n - 1)));
 
     /// <summary>The levels a place is eased for a player stuck there: only until its region is first freed, and never the Lord of Death's.</summary>
     public static int EasedAt(UnderworldRegion? row, int region, int place) =>
@@ -149,7 +150,7 @@ public class UnderworldService
         var names = await PlayerNames.OfAsync(_context,
             freed.Select(r => r.UserId).Concat(falls.Select(f => f.UserId)).Append(opened.UserId).Distinct().ToArray());
         var banners = freed.GroupBy(r => r.UserId).Select(g => new UnderworldBannerDto(g.Key, names.GetValueOrDefault(g.Key),
-                PathRules.ReachedRegion(g.Where(r => r.FirstFreedAt != null).Aggregate(0, (mask, r) => mask | (1 << (r.Region - 1))), UnderworldRules.Regions),
+                PathRules.ReachedRegion(MaskOf(g.Where(r => r.FirstFreedAt != null).Select(r => r.Region)), UnderworldRules.Regions),
                 falls.Any(f => f.UserId == g.Key && !f.GivenUp)))
             .OrderByDescending(b => b.Region).ThenBy(b => b.UserId, StringComparer.Ordinal).ToList();
 
@@ -159,7 +160,7 @@ public class UnderworldService
             first == null ? null : new UnderworldLordFellDto(names.GetValueOrDefault(first.UserId), Utc(first.FellAt)!.Value), regions, banners);
     }
 
-    private static DateTime? Utc(DateTime? at) => at is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null;
+    internal static DateTime? Utc(DateTime? at) => at is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null;
 
     // -----------------------------------------------------------------
     // What the realm hears

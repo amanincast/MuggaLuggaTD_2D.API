@@ -117,7 +117,6 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return false;
         }
 
-        public static bool IsRegion(string regionId) => TryParseRegion(regionId, out _);
         public static bool IsPlace(string siteId) => TryParsePlace(siteId, out _, out _);
 
         /// <summary>Whether this is the Lord of Death's own place, behind the last Great Gate.</summary>
@@ -301,12 +300,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int GateOf(int kill, int planned, int gates) =>
             gates <= 1 || planned <= 0 ? 0 : (int)((long)(Math.Max(1, Math.Min(planned, kill)) - 1) * gates / planned);
 
-        /// <summary>A plan's drops by the gate they fall from, first gate first.</summary>
+        /// <summary>A plan's drops by the gate they fall from, first gate first. A piece above Legendary always falls from the last (§3.3).</summary>
         public static List<List<RunDrop>> ByGate(IEnumerable<RunDrop> plan, int planned, int gates)
         {
             var shares = Enumerable.Range(0, Math.Max(1, gates)).Select(_ => new List<RunDrop>()).ToList();
             foreach (var drop in plan ?? Enumerable.Empty<RunDrop>())
-                if (drop != null) shares[GateOf(drop.Kill, planned, gates)].Add(drop);
+                if (drop != null) shares[drop.Item?.Rarity >= ItemRarityTypes.Riftforged ? shares.Count - 1 : GateOf(drop.Kill, planned, gates)].Add(drop);
             return shares;
         }
     }

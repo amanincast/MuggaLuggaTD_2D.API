@@ -1,5 +1,6 @@
 using Enums;
 using Items.Models;
+using StateManagement.Models;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -207,6 +208,9 @@ public class UnderworldRulesTests
         Assert.Equal(0, UnderworldRules.GateOf(0, 90, 3));
         Assert.Equal(90, UnderworldRules.ByGate(plan, 0, 1).Single().Count);
         Assert.Equal(4, UnderworldRules.ByGate(null, 90, 4).Count);
+
+        var top = new RunDrop { Kill = 2, Item = new ItemSaveData { Rarity = ItemRarityTypes.Deathless } };
+        Assert.Same(top, UnderworldRules.ByGate(plan.Append(top), 90, 3)[2][^1]);   // the rarest piece, from the last gate
     }
 
     [Fact]
