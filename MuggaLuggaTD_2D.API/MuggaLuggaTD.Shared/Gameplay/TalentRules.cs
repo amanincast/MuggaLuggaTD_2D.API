@@ -60,7 +60,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A share of the ability's hit that becomes an element (0.5 = half). With <see cref="ToSecondElement"/>
-        /// false it is the hero's own affinity; with it true, the second element (Arcane, or Fire for an Arcane hero).
+        /// false it is the hero's own affinity; with it true, the second element (Fire, or Water for a Fire hero).
         /// </summary>
         public double ElementShare { get; private set; }
         public bool ToSecondElement { get; private set; }
@@ -319,7 +319,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Mastery(0.08)),
 
             new TalentNode("dual-casting", "Dual Casting", TalentKind.Oath, OathIII, 1,
-                "Magic Missile carries a second element too (Arcane; Fire if you are Arcane): half of each hit, so one hero applies two statuses and can set off reactions alone.", "Two statuses from one hero.",
+                "Magic Missile carries Fire too (Water if you are Fire): half of each hit, so one hero applies two statuses and can set off reactions alone.", "Two statuses from one hero.",
                 TalentEffect.Carry(B, ElementShare, secondElement: true)),
             new TalentNode("missile-storm", "Missile Storm", TalentKind.Oath, OathIII, 1,
                 "Magic Missile: +2 missiles more and +1 chain.", "A swarm.",
@@ -542,9 +542,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         // ---- What the ranks do to an ability ---------------------------------------------------------------
 
-        /// <summary>The second element Dual Casting adds: Arcane, or Fire for an Arcane hero.</summary>
+        /// <summary>The second element Dual Casting adds: Fire, or Water for a Fire hero. Never Arcane, which Magic Missile is already.</summary>
         public static AffinityTypes SecondElementFor(AffinityTypes heroAffinity)
-            => heroAffinity == AffinityTypes.Arcane ? AffinityTypes.Fire : AffinityTypes.Arcane;
+            => heroAffinity == AffinityTypes.Fire ? AffinityTypes.Water : AffinityTypes.Fire;
 
         /// <summary>
         /// The talents' changes to one of a hero's abilities, as upgrades (the same pipeline awakening and the
@@ -599,15 +599,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// Moves a share of the ability's base hit into elements the oaths carry: the hero's affinity (Elemental
         /// Edge, Quiver, Second Nature, Zealot) and the second element (Dual Casting). Done on the base values,
-        /// before upgrades are applied, so every later modifier sees the split. The total is unchanged.
+        /// before upgrades are applied, so every later modifier sees the split. The total is unchanged. The hero's own
+        /// element goes first, whichever oath was sworn first, so the same oaths always give the same split.
         /// </summary>
         public static void CarryElements(IGameAbility ability, IReadOnlyDictionary<string, int> ranks, bool isSignature,
             AffinityTypes heroAffinity)
         {
             if (ability?.AffinityStats == null || ability.AffinityStats.Count == 0) return;
-            foreach (var (node, _) in Held(ranks))
-                foreach (var effect in node.Effects.Where(e => e.IsElement && Applies(e.Target, isSignature)))
-                    MoveShare(ability, effect.ToSecondElement ? SecondElementFor(heroAffinity) : heroAffinity, effect.ElementShare);
+            foreach (var effect in Held(ranks).SelectMany(h => h.node.Effects)
+                         .Where(e => e.IsElement && Applies(e.Target, isSignature)).OrderBy(e => e.ToSecondElement))
+                MoveShare(ability, effect.ToSecondElement ? SecondElementFor(heroAffinity) : heroAffinity, effect.ElementShare);
         }
 
         private static void MoveShare(IGameAbility ability, AffinityTypes element, double share)
