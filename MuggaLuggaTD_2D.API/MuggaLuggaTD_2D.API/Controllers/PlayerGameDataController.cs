@@ -330,6 +330,10 @@ public class PlayerGameDataController : ControllerBase
         var userId = GetUserId();
         if (userId == null) return Unauthorized();
 
+        // Asked first without the realm's turn: whoever has nothing here must not make a realm wait.
+        if (!await _context.PlayerGameData.AsNoTracking().AnyAsync(p => p.GameInstanceId == gameInstanceId && p.UserId == userId))
+            return NotFound(new { message = "Player data not found" });
+
         // In the realm's turn, as their party goes on without them (SocialPartyService).
         var party = await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
         {

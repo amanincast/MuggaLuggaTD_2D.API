@@ -41,7 +41,7 @@ public class UserBlockController : ControllerBase
         if (existingBlock)
         {
             // Again, in case a realm was too busy the first time.
-            if (_parties != null) await _parties.BlockedAsync(userId, request.BlockedUserId);
+            if (_parties != null) await _parties.BlockedAsync(userId, request.BlockedUserId, again: true);
             return BadRequest(new { message = "You have already blocked this user." });
         }
 

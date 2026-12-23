@@ -165,10 +165,16 @@ public class SocialPartyService
             _context.SocialPartyInvites.Remove(invite);
             return null;
         }
+        // The same words as any other end, before what a party can say for itself, and the invite goes: a block is not told.
+        var blocked = await BlockedWithAsync(userId);
+        if (theirs?.Members.Any(m => blocked.Contains(m.UserId)) == true)
+        {
+            _context.SocialPartyInvites.Remove(invite);
+            await _context.SaveChangesAsync();
+            return "That invite is over.";
+        }
         if (theirs != null && theirs.LeaderId != from) return "They no longer lead their party.";
         if (theirs?.Members.Count >= SocialPartyRules.MostMembers) return "Their party is full.";
-        var blocked = await BlockedWithAsync(userId);
-        if (theirs?.Members.Any(m => blocked.Contains(m.UserId)) == true) return "That invite is over.";   // the same words as any other end: a block is not told
 
         await LeaveCoreAsync(realm, userId, told);
         await DropSentAsync(realm, userId, told);
@@ -231,11 +237,12 @@ public class SocialPartyService
     /// Whoever blocked another leaves any party the two share, in every realm: the one who blocked, or a block would be a way to throw
     /// someone out. Their invites to each other go too. Called once the block is saved, and safe to call again.
     /// <para>Every realm both are in is looked at in its own turn, sharing a party or not: a join that did not see the block yet may be
-    /// about to be kept. One realm that fails does not keep the others from being done.</para>
+    /// about to be kept. One realm that fails does not keep the others from being done. <paramref name="again"/>, for a block that stood
+    /// already, looks only where the two still share something, so repeating it holds no realm for nothing.</para>
     /// </summary>
-    public async Task BlockedAsync(string blocker, string blocked)
+    public async Task BlockedAsync(string blocker, string blocked, bool again = false)
     {
-        var realms = (await RealmsOf(blocker).Intersect(RealmsOf(blocked)).ToListAsync());
+        var realms = await (again ? RealmsShared(blocker, blocked) : RealmsOf(blocker).Intersect(RealmsOf(blocked))).ToListAsync();
         foreach (var realm in realms.OrderBy(r => r))
             try
             {
@@ -257,6 +264,11 @@ public class SocialPartyService
                 _logger.LogError(e, "Realm {Realm}: a block did not take its maker out of the party. Blocking again does it.", realm);
             }
     }
+
+    /// <summary>The realms two players are in one party in, or have an invite between them in.</summary>
+    private IQueryable<Guid> RealmsShared(string a, string b) =>
+        _context.SocialPartyMembers.Where(m => m.UserId == a && _context.SocialPartyMembers.Any(o => o.PartyId == m.PartyId && o.UserId == b)).Select(m => m.GameInstanceId)
+            .Union(_context.SocialPartyInvites.Where(i => (i.FromUserId == a && i.ToUserId == b) || (i.FromUserId == b && i.ToUserId == a)).Select(i => i.GameInstanceId));
 
     /// <summary>The realms a player has a save, a party or an invite in.</summary>
     private IQueryable<Guid> RealmsOf(string userId) =>
@@ -282,7 +294,7 @@ public class SocialPartyService
 
     // No 0, O, 1, I or L: codes are read out and typed.
     private const string CodeLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private const int MostFound = 8, MostPeople = 30, LongestText = 64;
+    private const int MostFound = 8, MostPeople = 100, LongestText = 64;
 
     /// <summary>The caller's friend code, made the first time it is asked for.</summary>
     public async Task<string> CodeAsync(string userId)
@@ -314,13 +326,16 @@ public class SocialPartyService
     {
         if (!await PlaysAsync(realm, userId)) return null;
         var blocked = (await BlockedWithAsync(userId)).ToList();
-        var ids = await _context.PlayerGameData.AsNoTracking()
-            .Where(p => p.GameInstanceId == realm && p.UserId != userId && !blocked.Contains(p.UserId))
-            .Where(p => !_context.Friendships.Any(f => f.Status != FriendshipStatus.Declined
-                && ((f.RequesterId == userId && f.AddresseeId == p.UserId) || (f.AddresseeId == userId && f.RequesterId == p.UserId))))
-            .Select(p => p.UserId).Distinct().ToListAsync();
-        return (await NamesAsync(ids)).OrderBy(n => n.Value, StringComparer.OrdinalIgnoreCase).ThenBy(n => n.Key, StringComparer.Ordinal)
-            .Take(MostPeople).Select(n => new SocialFoundDto(n.Key, n.Value)).ToList();
+        // Whoever said no stays away as long as a waiting ask would, or their coming back would tell of the no.
+        var declinedSince = Now - Controllers.FriendshipController.AskAgainAfter;
+        var people = await _context.Users.AsNoTracking()
+            .Where(u => u.Id != userId && !blocked.Contains(u.Id) && _context.PlayerGameData.Any(p => p.GameInstanceId == realm && p.UserId == u.Id))
+            .Where(u => !_context.Friendships.Any(f =>
+                (f.RequesterId == userId && f.AddresseeId == u.Id && (f.Status != FriendshipStatus.Declined || f.UpdatedAt > declinedSince))
+                || (f.AddresseeId == userId && f.RequesterId == u.Id && f.Status != FriendshipStatus.Declined)))
+            .Select(u => new { u.Id, Name = u.DisplayName == null || u.DisplayName.Trim() == "" ? u.UserName : u.DisplayName })
+            .OrderBy(u => u.Name!.ToLower()).ThenBy(u => u.Id).Take(MostPeople).ToListAsync();
+        return people.Select(u => new SocialFoundDto(u.Id, (u.Name ?? "").Trim())).ToList();
     }
 
     /// <summary>

@@ -215,6 +215,33 @@ public class SocialPartyTests : IDisposable
         Assert.Equal(new[] { Ann, Bo }, await MembersAsync(Ann));
         // Nor back in while the block stands, though Ann is a friend of both.
         Assert.NotNull((await Parties.JoinAsync(_realm, Cy, await InviteAsync(Ann, Cy))).Why);
+        Assert.Empty((await Parties.StateAsync(_realm, Cy))!.ForYou);        // over, as it said
+    }
+
+    [Fact]
+    public async Task ABlockInAFullParty_SaysTheSameAsAnyInviteThatIsOver()
+    {
+        _realm = await SeedAsync(_db);
+        var asked = await InviteAsync(Ann, Ed);
+        foreach (var id in new[] { Bo, Cy, Di }) await JoinAsync(Ann, id);
+        _db.UserBlocks.Add(new UserBlock { BlockerId = Bo, BlockedUserId = Ed });
+        await _db.SaveChangesAsync();
+        Assert.Equal("That invite is over.", (await Parties.JoinAsync(_realm, Ed, asked)).Why);
+    }
+
+    [Fact]
+    public async Task ABlockSaidAgain_LooksOnlyWhereTheTwoShareSomething()
+    {
+        _realm = await SeedAsync(_db);
+        await JoinAsync(Ann, Bo);
+        await JoinAsync(Ann, Cy);
+        _db.UserBlocks.Add(new UserBlock { BlockerId = Cy, BlockedUserId = Bo });
+        await _db.SaveChangesAsync();
+        await Parties.BlockedAsync(Cy, Bo, again: true);
+        Assert.Equal(new[] { Ann, Bo }, await MembersAsync(Ann));
+        await InviteAsync(Ann, Cy);
+        await Parties.BlockedAsync(Cy, Ann, again: true);
+        Assert.Empty((await Parties.StateAsync(_realm, Cy))!.ForYou);
     }
 
     [Fact]
@@ -395,6 +422,20 @@ public class SocialPartyTests : IDisposable
         Assert.Null(await Parties.PeopleAsync(_realm, "user-far"));
     }
 
+    [Fact]
+    public async Task WhoeverSaidNo_StaysOffThePeople_ForAsLongAsAnAskWouldWait()
+    {
+        _realm = await SeedAsync(_db);
+        var ask = new Friendship { RequesterId = Bo, AddresseeId = Cy, Status = FriendshipStatus.Declined, UpdatedAt = _clock.GetUtcNow().UtcDateTime };
+        _db.Friendships.Add(ask);
+        await _db.SaveChangesAsync();
+        async Task<string[]> People(string of) => (await Parties.PeopleAsync(_realm, of))!.Select(p => p.UserId).ToArray();
+        Assert.Equal(new[] { Di, Ed }, await People(Bo));                    // as if the ask still waited
+        Assert.Equal(new[] { Bo, Di, Ed }, await People(Cy));                // who said no may still ask
+        _clock.Advance(FriendshipController.AskAgainAfter + TimeSpan.FromMinutes(1));
+        Assert.Equal(new[] { Cy, Di, Ed }, await People(Bo));
+    }
+
     // ---- on real Postgres: several at once ----
 
     private async Task<(ScratchPostgres Scratch, Dictionary<string, Guid> Invites)> CrowdAsync(params string[] asked)
@@ -444,6 +485,7 @@ public class SocialPartyTests : IDisposable
         await using var db = scratch.Context();
         Assert.Equal(Cy, Assert.Single(await On(db).FindAsync(Bo, "cy")).UserId);
         Assert.Equal(8, (await On(db).CodeAsync(Bo)).Length);
+        await On(db).BlockedAsync(Bo, Cy, again: true);
     }
 
     [Fact]
