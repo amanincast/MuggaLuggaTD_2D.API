@@ -282,7 +282,7 @@ public class SocialPartyService
 
     // No 0, O, 1, I or L: codes are read out and typed.
     private const string CodeLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private const int MostFound = 8, LongestText = 64;
+    private const int MostFound = 8, MostPeople = 30, LongestText = 64;
 
     /// <summary>The caller's friend code, made the first time it is asked for.</summary>
     public async Task<string> CodeAsync(string userId)
@@ -304,6 +304,23 @@ public class SocialPartyService
                 _context.Entry(made).State = EntityState.Detached;
             }
         }
+    }
+
+    /// <summary>
+    /// The players of this realm the caller has no tie with yet, so a friend can be asked without typing (a controller has no keys). Names
+    /// only, as the co-op list shows them: who is online is for friends. Null when the caller doesn't play here.
+    /// </summary>
+    public async Task<List<SocialFoundDto>?> PeopleAsync(Guid realm, string userId)
+    {
+        if (!await PlaysAsync(realm, userId)) return null;
+        var blocked = (await BlockedWithAsync(userId)).ToList();
+        var ids = await _context.PlayerGameData.AsNoTracking()
+            .Where(p => p.GameInstanceId == realm && p.UserId != userId && !blocked.Contains(p.UserId))
+            .Where(p => !_context.Friendships.Any(f => f.Status != FriendshipStatus.Declined
+                && ((f.RequesterId == userId && f.AddresseeId == p.UserId) || (f.AddresseeId == userId && f.RequesterId == p.UserId))))
+            .Select(p => p.UserId).Distinct().ToListAsync();
+        return (await NamesAsync(ids)).OrderBy(n => n.Value, StringComparer.OrdinalIgnoreCase).ThenBy(n => n.Key, StringComparer.Ordinal)
+            .Take(MostPeople).Select(n => new SocialFoundDto(n.Key, n.Value)).ToList();
     }
 
     /// <summary>

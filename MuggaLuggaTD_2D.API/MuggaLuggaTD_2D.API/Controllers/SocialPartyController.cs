@@ -25,6 +25,10 @@ public class SocialPartyController : ControllerBase
     [HttpGet("friends")]
     public async Task<IActionResult> Friends(Guid gameInstanceId) => await _parties.FriendsAsync(gameInstanceId, UserId) is { } friends ? Ok(friends) : NotFound();
 
+    /// <summary>Who else plays here and is no friend yet.</summary>
+    [HttpGet("people")]
+    public async Task<IActionResult> People(Guid gameInstanceId) => await _parties.PeopleAsync(gameInstanceId, UserId) is { } people ? Ok(people) : NotFound();
+
     [HttpPost("invites")]
     public async Task<IActionResult> Invite(Guid gameInstanceId, [FromBody] SocialUserRequest request) =>
         Answer(await _parties.InviteAsync(gameInstanceId, UserId, request.UserId ?? ""));

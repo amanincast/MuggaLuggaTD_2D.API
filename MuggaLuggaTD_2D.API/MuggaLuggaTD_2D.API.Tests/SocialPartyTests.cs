@@ -383,6 +383,18 @@ public class SocialPartyTests : IDisposable
         Assert.Empty(await Parties.FindAsync(Bo, code));
     }
 
+    [Fact]
+    public async Task People_AreThoseOfTheRealm_WithNoTieYet()
+    {
+        _realm = await SeedAsync(_db);
+        Assert.Empty((await Parties.PeopleAsync(_realm, Ann))!);             // friends with everyone
+        _db.UserBlocks.Add(new UserBlock { BlockerId = Di, BlockedUserId = Bo });
+        _db.Friendships.Add(new Friendship { RequesterId = Bo, AddresseeId = Cy, Status = FriendshipStatus.Pending });
+        await _db.SaveChangesAsync();
+        Assert.Equal(new[] { Ed }, (await Parties.PeopleAsync(_realm, Bo))!.Select(p => p.UserId));
+        Assert.Null(await Parties.PeopleAsync(_realm, "user-far"));
+    }
+
     // ---- on real Postgres: several at once ----
 
     private async Task<(ScratchPostgres Scratch, Dictionary<string, Guid> Invites)> CrowdAsync(params string[] asked)
@@ -428,6 +440,7 @@ public class SocialPartyTests : IDisposable
     {
         var (scratch, _) = await CrowdAsync();
         await using var __ = scratch;
+        await using (var people = scratch.Context()) Assert.Equal(3, (await On(people).PeopleAsync(_realm, Bo))!.Count);
         await using var db = scratch.Context();
         Assert.Equal(Cy, Assert.Single(await On(db).FindAsync(Bo, "cy")).UserId);
         Assert.Equal(8, (await On(db).CodeAsync(Bo)).Length);
