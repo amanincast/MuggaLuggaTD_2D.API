@@ -459,7 +459,7 @@ public partial class WorldPveService
     /// <summary>
     /// The helper's side of a road fight won together (coop-fights #6): the road's pay for the host's fight at its share, their
     /// drops and kills. Nothing of the road: no place freed, no region, star, prize or points, and no road of theirs touched. The run
-    /// is already taken; a claim too soon gives it back.
+    /// is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRoadGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)

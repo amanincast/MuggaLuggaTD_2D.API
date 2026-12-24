@@ -246,7 +246,9 @@ public class CoopService
             string name = room.CallOf(userId)!.Name;
             if (await CoopKinds.Find(room.Kind)!.WhyNotFriendAsync(Ctx(realm), room.Terms, userId, name) is { } cannot) return CoopAnswer<CoopRoomDto>.No(cannot.Why);
             if (!_rooms.TrySit(room, new CoopSeat(userId, name))) return CoopAnswer<CoopRoomDto>.No("Every seat is taken.");
-            room.Calls = room.Calls.Select(c => c.UserId == userId ? c with { Declined = false, WhyNot = null } : c).ToArray();
+            // Called while they could not come, nobody had worked it out.
+            var worth = room.CallOf(userId)!.Worth ?? await PartyRoad.WorthAsync(_context, realm, room.Terms, room.Deed, userId, leads: false);
+            room.Calls = room.Calls.Select(c => c.UserId == userId ? c with { Declined = false, WhyNot = null, Worth = worth } : c).ToArray();
             return await ChangedAsync(room);
         }, called: true);
     }
@@ -522,12 +524,20 @@ public class CoopService
         {
             if (seat != room.Host) return CoopAnswer<CoopRoomDto>.No("The host says how the fight ended.");
             if (room.State != CoopRoomState.Fighting || room.FightId != request.FightId) return CoopAnswer<CoopRoomDto>.No("That fight is over.");
-            if (request.Won && Now - room.BegunAt < WorldPveService.MinimumRunDuration)
-                return CoopAnswer<CoopRoomDto>.No("That fight was won implausibly fast.");
-            // Before it is stored: a rift won is a place on every player's road from that moment.
-            if (request.Won && room.Encounter is CoopEncounter encounter && CoopKinds.Find(room.Kind) is { } kind
-                && _pve.WonTooFast(room.Target, userId, (Now - room.BegunAt).TotalSeconds, kind.LeastSeconds(Ctx(realm), room.Terms, encounter)))
-                return CoopAnswer<CoopRoomDto>.No("That fight was over sooner than its waves can arrive, so the win could not be counted.");
+            // Settled before it is stored as won: a rift won is a place on every player's road from that moment.
+            if (request.Won && (Now - room.BegunAt < WorldPveService.MinimumRunDuration
+                || room.Encounter is CoopEncounter encounter && CoopKinds.Find(room.Kind) is { } kind
+                    && _pve.WonTooFast(room.Target, userId, (Now - room.BegunAt).TotalSeconds, kind.LeastSeconds(Ctx(realm), room.Terms, encounter))))
+            {
+                await SettleAsync(request.FightId, _ => new Ending(CoopOutcome.TooFast));
+                Log("COOP-TOO-FAST", room, $"fight={request.FightId} seconds={(Now - room.BegunAt).TotalSeconds:F0}");
+                foreach (var s in room.Seats.Where(s => !s.Out)) await EndedAsync(room, s, "tooFast", 0);
+                return await FightOverAsync(room);
+            }
+
+            // A guest whose game never came to the fight won nothing: a place on their road and a rift's chest hang on it.
+            if (request.Won)
+                foreach (var absent in room.Guests.Where(s => !s.Out && !s.EverConnected).ToList()) await OutAsync(room, absent, quit: false);
 
             var outcome = request.Won ? CoopOutcome.Won : CoopOutcome.Lost;
             var (_, settled) = await SettleAsync(request.FightId, _ => new Ending(outcome));
@@ -541,14 +551,21 @@ public class CoopService
                 await EndedAsync(room, s, gone ? "gone" : request.Won ? "won" : "lost", 0);
             }
 
-            // The room was this fight's: the party outlives it, and its next fight calls again (design party §5). The players' lines stay
-            // up until their own screens let go of them, or the word above could be lost under a closing one.
-            room.FightId = null;
-            _rooms.Close(room, CoopRoomEnd.Over, hangUp: false);
-            await PushRoomAsync(room);
-            await LeadGoesBackAsync(room);
-            return new(ToDto(room));
+            return await FightOverAsync(room);
         });
+
+    /// <summary>
+    /// The room was this fight's: the party outlives it, and its next fight calls again (design party §5). The players' lines stay up until
+    /// their own screens let go of them, or the last word could be lost under a closing one.
+    /// </summary>
+    private async Task<CoopAnswer<CoopRoomDto>> FightOverAsync(CoopRoom room)
+    {
+        room.FightId = null;
+        _rooms.Close(room, CoopRoomEnd.Over, hangUp: false);
+        await PushRoomAsync(room);
+        await LeadGoesBackAsync(room);
+        return new(ToDto(room));
+    }
 
     /// <summary>Out: NOT THIS TIME, a seat given up, the lobby called off by its leader, or a fight quit.</summary>
     public Task<CoopAnswer<CoopRoomDto>> LeaveAsync(Guid realm, Guid roomId, string userId) =>

@@ -17,6 +17,8 @@ public enum CoopOutcome
     HostGone = 5,
     /// <summary>The server stopped under it: the Glimmer came back.</summary>
     ServerRestart = 6,
+    /// <summary>Won sooner than its waves can arrive, so not counted: nothing is paid or handed back, and nothing lost beyond that, as alone.</summary>
+    TooFast = 7,
 }
 
 /// <summary>

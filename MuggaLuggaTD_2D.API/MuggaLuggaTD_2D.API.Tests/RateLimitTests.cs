@@ -60,6 +60,8 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", "/api/blocks", true)]
     [InlineData("POST", Realm + "/coop/rooms", true)]
     [InlineData("GET", Realm + "/coop/rooms/mine", false)]
+    [InlineData("GET", Realm + "/social-party/road", true)]
+    [InlineData("GET", Realm + "/social-party", false)]
     [InlineData("GET", "/api/blocks", false)]
     [InlineData("GET", Realm + "/bazaar", false)]
     [InlineData("POST", Realm + "/parties/travel", false)]

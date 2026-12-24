@@ -220,6 +220,8 @@ public partial class WorldPveService
         if (rift == null || encounter == null) return (refusal ?? new PveOutcome(PveError.LocationNotFound, "That rift is gone."), null);
 
         var now = DateTime.UtcNow;
+        // Theirs since the win was stored; written again for one stored by a server that gave guests none. It never moves back.
+        await MarkRiftFoughtAsync(gameInstanceId, userId, run.LocationId, run.CoopEndedAt ?? now);
         // The chest before the pay, as the host's claim.
         var did = rift.Kind == RiftKind.Great && _rifts != null
             ? await _rifts.RecordWinAsync(rift.Id, userId, index, empower, seals: false) : new RiftWinResult();

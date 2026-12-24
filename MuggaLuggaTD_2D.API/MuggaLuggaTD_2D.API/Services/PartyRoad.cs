@@ -18,12 +18,6 @@ public static class PartyRoad
     /// <summary>Where one player stands. <c>Step</c>: what their bar names, of the opening chapters or the road; null at the road's end. <c>Current</c>: the road's own, null while the opening is not done.</summary>
     internal sealed record Stand(string UserId, string? Step, string? Current, HashSet<string> Done, bool EarthOpen, int Deepest);
 
-    internal static async Task<List<WorldRegionData>> RegionsAsync(ApplicationDbContext context, Guid realm)
-    {
-        var world = await context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == realm);
-        return world == null ? new() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(world.GameData)).ToList();
-    }
-
     internal static async Task<Stand> StandAsync(ApplicationDbContext context, Guid realm, int season, string userId, IReadOnlyList<WorldRegionData> regions)
     {
         var row = await context.FirstStepsProgress.AsNoTracking().FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.UserId == userId);
@@ -39,13 +33,20 @@ public static class PartyRoad
     /// <summary>What a win at these terms does for a player's road, for their seat in the lobby; null when there is nothing to say (the leader's own land).</summary>
     internal static async Task<CoopWorthDto?> WorthAsync(ApplicationDbContext context, Guid realm, CoopTerms terms, CoopDeed? deed, string userId, bool leads)
     {
-        if (!leads && deed is not { Shared: true }) return new CoopWorthDto(PartyDeeds.Pay);
+        if (!leads && deed is not { Shared: true }) return new CoopWorthDto(PartyDeeds.Pay, Chest: await ChestLeftAsync(context, terms, userId));
         if (deed == null) return null;
         // The leader's own, which nobody could begin who has it done: a place of their road, the Marches, the Sovereign.
         if (!deed.Shared) return new CoopWorthDto(PartyDeeds.Counts, deed.Step);
-        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RegionsAsync(context, realm));
-        return WorthOf(stand, terms.Depth, deed);
+        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RiftService.RegionsAsync(context, realm));
+        var worth = WorthOf(stand, terms.Depth, deed);
+        return worth.Worth == PartyDeeds.Pay ? worth with { Chest = await ChestLeftAsync(context, terms, userId) } : worth;
     }
+
+    /// <summary>Whether a win at these terms gives this player a Great Rift's chest: at its Heart, once a rift, however many Hearts they have won.</summary>
+    private static async Task<bool> ChestLeftAsync(ApplicationDbContext context, CoopTerms terms, string userId) =>
+        RiftRules.TryParseSiteId(terms.Target, out var id, out int place) && place == RiftRules.HeartIndex && Guid.TryParse(id, out var rift)
+        && await context.Rifts.AsNoTracking().AnyAsync(r => r.Id == rift && r.Kind == RiftKind.Great)
+        && !await context.RiftContributions.AsNoTracking().AnyAsync(c => c.RiftId == rift && c.UserId == userId && c.ChestRarity != null);
 
     private static CoopWorthDto WorthOf(Stand stand, int depth, CoopDeed deed) =>
         deed.Step == null
@@ -53,20 +54,21 @@ public static class PartyRoad
             : new CoopWorthDto(PartyDeeds.Worth(deed.Step, stand.Done, stand.Current), deed.Step, stand.Step);
 
     /// <summary>Each member's next step and best company, in the party's order, and the party's next fight.</summary>
-    internal static async Task<SocialRoadDto> OfAsync(ApplicationDbContext context, ILogger logger, SocialParty party, string leader)
+    /// <param name="blocked">Who has a block between them and whoever asks, for the moment before it takes them out of the party: nothing is told of them.</param>
+    internal static async Task<SocialRoadDto> OfAsync(ApplicationDbContext context, ILogger logger, SocialParty party, string leader, ICollection<string> blocked)
     {
         var realm = party.GameInstanceId;
         int season = await RiftbornWorldService.SeasonAsync(context, realm);
-        var regions = await RegionsAsync(context, realm);
+        var regions = await RiftService.RegionsAsync(context, realm);
         var stands = new List<Stand>();
         var members = new List<SocialRoadMemberDto>();
-        foreach (var id in party.Members.OrderBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal).Select(m => m.UserId))
+        foreach (var id in party.Members.Where(m => !blocked.Contains(m.UserId)).OrderBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal).Select(m => m.UserId))
         {
             var stand = await StandAsync(context, realm, season, id, regions);
             stands.Add(stand);
             members.Add(new SocialRoadMemberDto(id, stand.Step, await BestCompanyLevelAsync(context, logger, realm, id)));
         }
-        return new SocialRoadDto(members, await NextFightAsync(context, realm, season, stands, leader, regions));
+        return new SocialRoadDto(members, blocked.Contains(leader) ? null : await NextFightAsync(context, realm, season, stands, leader, regions));
     }
 
     /// <summary>The level of a player's strongest company, wherever it stands; 0 for none.</summary>
@@ -100,7 +102,7 @@ public static class PartyRoad
         var rifts = await context.Rifts.AsNoTracking().Where(r => r.GameInstanceId == realm && r.SeasonNumber == season && r.Kind == RiftKind.Great && r.ClosesAt > now).ToListAsync();
         foreach (var rift in rifts.Where(r => RiftRules.CanFight(r.Stage)))
         {
-            if (regions.FirstOrDefault(r => r.RegionId == rift.RegionId) is not { } land || land.Tier < RiftRules.GreatLeastTier) continue;
+            if (regions.FirstOrDefault(r => r.RegionId == rift.RegionId) is not { } land || !RiftService.IsRoadLand(land)) continue;
             var won = await RiftService.GreatPlacesWonAsync(context, realm, season, leaderId, regions, rift.Id);
             for (int place = 0; place <= RiftRules.HeartIndex; place++)
                 if (RiftRules.MayEnter(RiftKind.Great, place, won))

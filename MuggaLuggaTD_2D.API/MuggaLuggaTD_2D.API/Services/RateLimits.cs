@@ -53,8 +53,10 @@ public static class RateLimits
     /// <summary>A write to the Bazaar, quests, hiring, the Forge, hunts, the Sovereign Beyond, a party's lobby (which calls the others), a party (a search for a friend too) or a block (which takes the turn of every realm both are in): it also spends from the trade bucket.</summary>
     public static bool IsTrade(HttpRequest request)
     {
-        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         string path = request.Path.Value?.ToLowerInvariant() ?? "";
+        // A party's road too, though it is a GET: it reads the world, and every member's save.
+        if (path.EndsWith("/social-party/road")) return true;
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         return TradeAreas.Any(a => path.Contains(a));
     }
 

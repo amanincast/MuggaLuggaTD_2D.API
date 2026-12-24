@@ -130,7 +130,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// The helper's side of a first pass won together: the fight's experience and gold at their share, and their kill. The Sovereign is
-    /// felled for the host only, and so is its chest. The run is already taken; a claim too soon gives it back.
+    /// felled for the host only, and so is its chest. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)

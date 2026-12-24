@@ -7,9 +7,9 @@ public record CoopHeroDto(string Id, string Name, string LinkName, long Level);
 
 /// <summary>
 /// What a win does for a player's road (<see cref="PartyDeeds"/>: counts, kept or pay), the step it is (null: none of the road's), and the step
-/// they are at.
+/// they are at. <c>Chest</c>: worth no step, but this rift's chest, which they have not had.
 /// </summary>
-public record CoopWorthDto(string Worth, string? Step = null, string? Current = null);
+public record CoopWorthDto(string Worth, string? Step = null, string? Current = null, bool Chest = false);
 
 /// <summary>One seat taken in a lobby or a fight. <c>Heroes</c> is empty until they pick.</summary>
 public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes, bool Ready, CoopWorthDto? Worth = null);

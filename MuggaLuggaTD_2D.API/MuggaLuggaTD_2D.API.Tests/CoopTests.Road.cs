@@ -115,6 +115,24 @@ public partial class CoopTests
     }
 
     [Fact]
+    public async Task AHeartWorthNoStep_StillSaysTheChestIsTheirs_UntilTheyHaveIt()
+    {
+        var rig = await Rig.CreateAsync();
+        await rig.PartyAsync(Host, Guest, Stranger);
+        string heart = await rig.RiftForHostAsync(index: RiftRules.HeartIndex);
+        foreach (int place in new[] { 0, 1 }) await ClearAsync(rig, Host, PlaceOf(heart, place));
+        Assert.True(RiftRules.TryParseSiteId(heart, out var id, out _));
+        await using (var db = rig.Db())
+        {
+            db.RiftContributions.Add(new RiftContribution { RiftId = Guid.Parse(id), UserId = Stranger, ChestRarity = Enums.ItemRarityTypes.Rare });
+            await db.SaveChangesAsync();
+        }
+        var room = Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Rift, heart)));   // land too easy for the road
+        Assert.Equal(new CoopWorthDto(PartyDeeds.Pay, Chest: true), CallOf(room, Guest).Worth);
+        Assert.Equal(new CoopWorthDto(PartyDeeds.Pay), CallOf(room, Stranger).Worth);
+    }
+
+    [Fact]
     public async Task ALegBetweenTheRoadsCheckpoints_CountsForWhoeverHasNotBeenThere()
     {
         var rig = await Rig.CreateAsync();
@@ -325,6 +343,34 @@ public partial class CoopTests
         await AskParty(rig, p => p.LeaveAsync(rig.Realm, Guest));
         await using (var db = rig.Db()) Assert.Null((await rig.Parties(db).StateAsync(rig.Realm, Host))!.Party!.LentTo);
         Good(await rig.OpenAsync());
+
+        // Back in the party, they lead nothing they were not lent again; nor after the lead went round and came back.
+        await rig.PartyAsync(Host, Guest, Stranger);
+        await using (var db = rig.Db()) Assert.Null((await rig.Parties(db).StateAsync(rig.Realm, Host))!.Party!.LentTo);
+        await AskParty(rig, p => p.LendAsync(rig.Realm, Host, Guest));
+        await AskParty(rig, p => p.MakeLeaderAsync(rig.Realm, Host, Stranger));
+        Assert.Null((await AskParty(rig, p => p.MakeLeaderAsync(rig.Realm, Stranger, Host))).Party!.LentTo);
+    }
+
+    [Fact]
+    public async Task AGuestWhoseGameNeverCame_WinsNothing()
+    {
+        var rig = await Rig.CreateAsync();
+        string heart = await rig.RiftForHostAsync(index: RiftRules.HeartIndex);
+        await using (var db = rig.Db())
+        {
+            foreach (int place in new[] { 0, 1 })
+                db.PlayerSiteClears.Add(new PlayerSiteClear { GameInstanceId = rig.Realm, UserId = Host, SiteId = heart[..^1] + place, LastClearedAt = DateTime.UtcNow.AddHours(-1) });
+            await db.SaveChangesAsync();
+        }
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Rift, heart);
+        Good(await rig.ResultAsync(room, host.FightId, won: true, arrived: false));
+        Assert.Equal("dropped", rig.LastOutcomeFor(Guest));
+        Assert.Equal("won", rig.LastOutcomeFor(Host));
+        await using var after = rig.Db();
+        Assert.Equal(CoopOutcome.YouDropped, (await after.PveRuns.SingleAsync(r => r.Id == guest.RunId)).CoopOutcome);
+        Assert.False(await after.PlayerSiteClears.AnyAsync(c => c.UserId == Guest && c.SiteId == heart));
+        Assert.True(await after.PlayerSiteClears.AnyAsync(c => c.UserId == Host && c.SiteId == heart));
     }
 
     // -----------------------------------------------------------------

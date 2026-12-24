@@ -94,7 +94,8 @@ public class SocialPartyService
 
     /// <summary>Where the caller's party stands on THE ROAD, and the fight that helps the most of it; null in no party. Read when the party's page is, for it reads every member's road.</summary>
     public async Task<SocialRoadDto?> RoadAsync(Guid realm, string userId) =>
-        await PartyOfAsync(realm, userId) is { } party ? await PartyRoad.OfAsync(_context, _logger, party, _rooms?.FightLeaderOf(party) ?? party.LeaderId) : null;
+        await PartyOfAsync(realm, userId) is { } party
+            ? await PartyRoad.OfAsync(_context, _logger, party, _rooms?.FightLeaderOf(party) ?? party.LeaderId, await BlockedWithAsync(userId)) : null;
 
     /// <summary>Every friend of the caller, wherever they play: those here now first, then those elsewhere, then the rest by name.</summary>
     public async Task<List<SocialFriendDto>?> FriendsAsync(Guid realm, string userId)
@@ -231,6 +232,7 @@ public class SocialPartyService
         if (await WhyNotLeadsAsync(realm, userId, memberId) is { } why) return why;
         var party = (await PartyOfAsync(realm, userId))!;
         await LeadAsync(party, memberId);
+        _rooms?.TakeBack(party.Id);
         await DropSentAsync(realm, userId, told);
         told.Changed.UnionWith(party.Members.Select(m => m.UserId));
         _log.Log("PARTY-LEAD", $"realm={realm} party={party.Id} from={userId} to={memberId}");
@@ -243,7 +245,7 @@ public class SocialPartyService
         if (_rooms == null || !_together) return CoopService.ClosedNow;
         if (await WhyNotLeadsAsync(realm, userId, memberId) is { } why) return why;
         var party = (await PartyOfAsync(realm, userId))!;
-        _rooms.Lend(party, memberId);
+        _rooms.Lend(party, memberId, Now);
         told.Changed.UnionWith(party.Members.Select(m => m.UserId));
         _log.Log("PARTY-LEND", $"realm={realm} party={party.Id} from={userId} to={memberId}");
         return null;
@@ -440,7 +442,12 @@ public class SocialPartyService
         catch (Exception e) { logger?.LogWarning(e, "Party push {Method} failed.", method); }
     }
 
-    private Task LeaveCoreAsync(Guid realm, string userId, Told told) => LeaveCoreAsync(_context, realm, userId, told);
+    private async Task LeaveCoreAsync(Guid realm, string userId, Told told)
+    {
+        // A loan ends with either of its two, or it would stand again if they came back.
+        if (_rooms != null && await PartyOfAsync(realm, userId) is { } party && (userId == party.LeaderId || userId == _rooms.FightLeaderOf(party))) _rooms.TakeBack(party.Id);
+        await LeaveCoreAsync(_context, realm, userId, told);
+    }
 
     /// <summary>
     /// Takes a player out, and whoever no longer plays here: the longest-standing of the rest leads after a leader, and a party of one is

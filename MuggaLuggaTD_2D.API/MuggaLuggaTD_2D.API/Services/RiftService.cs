@@ -638,7 +638,7 @@ public partial class RiftService
         var rifts = await context.Rifts.AsNoTracking()
             .Where(r => r.GameInstanceId == gameInstanceId && r.SeasonNumber == season && r.Kind == RiftKind.Great)
             .Select(r => new { r.Id, r.RegionId }).ToListAsync();
-        var hard = regions.Where(r => r.Tier >= RiftRules.GreatLeastTier).Select(r => r.RegionId).ToHashSet(StringComparer.Ordinal);
+        var hard = regions.Where(IsRoadLand).Select(r => r.RegionId).ToHashSet(StringComparer.Ordinal);
         var counted = rifts.Where(r => hard.Contains(r.RegionId) || r.Id == andRift).Select(r => r.Id).ToHashSet();
         var won = new HashSet<int>();
         if (counted.Count == 0) return won;
@@ -652,14 +652,12 @@ public partial class RiftService
         return won;
     }
 
+    /// <summary>Land whose Great Rifts count for the road and the trial.</summary>
+    internal static bool IsRoadLand(WorldRegionData region) => region.Tier >= RiftRules.GreatLeastTier;
+
     /// <summary>Whether a win at this rift is a place won for the road and the trial (<see cref="GreatPlacesWonAsync"/>).</summary>
-    public static async Task<bool> CountsAsync(ApplicationDbContext context, Rift rift)
-    {
-        if (rift.Kind != RiftKind.Great) return false;
-        var world = await context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == rift.GameInstanceId);
-        var region = world == null ? null : WorldRegionBlob.FindRegion(JsonNode.Parse(world.GameData), rift.RegionId);
-        return region != null && WorldRegionBlob.ReadRegion(region).Tier >= RiftRules.GreatLeastTier;
-    }
+    public static async Task<bool> CountsAsync(ApplicationDbContext context, Rift rift) =>
+        rift.Kind == RiftKind.Great && (await RegionsAsync(context, rift.GameInstanceId)).Any(r => r.RegionId == rift.RegionId && IsRoadLand(r));
 
     /// <summary>Opens this player's chest from a rift, as soon as they have it: rolled now, at their roster's level, as a quest chest is.</summary>
     public async Task<(RiftChestError Error, RiftChestResponse? Chest)> OpenChestAsync(Guid gameInstanceId, string userId, Guid riftId)
@@ -761,9 +759,11 @@ public partial class RiftService
     /// <summary>When a rift left the map: a Great Rift at the end of its time, sealed or not; a Lesser Rift when it was sealed.</summary>
     private static DateTime EndedAt(Rift rift) => rift.Kind == RiftKind.Great ? rift.ClosesAt : rift.SealedAt ?? rift.ClosesAt;
 
-    private async Task<List<WorldRegionData>> RegionsAsync(Guid gameInstanceId)
+    private Task<List<WorldRegionData>> RegionsAsync(Guid gameInstanceId) => RegionsAsync(_context, gameInstanceId);
+
+    internal static async Task<List<WorldRegionData>> RegionsAsync(ApplicationDbContext context, Guid gameInstanceId)
     {
-        var world = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
+        var world = await context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
         return world == null ? new List<WorldRegionData>() : WorldRegionBlob.ReadAllRegions(JsonNode.Parse(world.GameData)).ToList();
     }
 

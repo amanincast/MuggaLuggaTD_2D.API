@@ -185,13 +185,25 @@ public sealed class CoopRooms
     public bool FightsFull => _rooms.Values.Count(r => r.State == CoopRoomState.Fighting) >= MostFights;
 
     // The lead lent for one fight (LEAD THIS, design party §7), by party. In memory as the lobbies are: a restart can strand nobody without it.
-    private readonly ConcurrentDictionary<Guid, (string By, string To)> _lent = new();
+    private readonly ConcurrentDictionary<Guid, (string By, string To, DateTime At)> _lent = new();
+    private static readonly TimeSpan LoanLife = TimeSpan.FromDays(1);
 
     /// <summary>Who takes the party to a fight: its leader, or whoever they lent the lead to. A loan ends when either is out of the party, or the lead passes on for good.</summary>
-    public string FightLeaderOf(SocialParty party) =>
-        _lent.TryGetValue(party.Id, out var lent) && lent.By == party.LeaderId && party.Members.Any(m => m.UserId == lent.To) ? lent.To : party.LeaderId;
+    public string FightLeaderOf(SocialParty party)
+    {
+        if (!_lent.TryGetValue(party.Id, out var lent)) return party.LeaderId;
+        if (lent.By == party.LeaderId && party.Members.Any(m => m.UserId == lent.To)) return lent.To;
+        // Over for good, or it would stand again when they came back.
+        _lent.TryRemove(new KeyValuePair<Guid, (string By, string To, DateTime At)>(party.Id, lent));
+        return party.LeaderId;
+    }
 
-    public void Lend(SocialParty party, string to) => _lent[party.Id] = (party.LeaderId, to);
+    public void Lend(SocialParty party, string to, DateTime now)
+    {
+        // Nobody asks after a party that ended: what it lent goes by age.
+        foreach (var old in _lent.Where(l => now - l.Value.At > LoanLife).ToList()) _lent.TryRemove(old);
+        _lent[party.Id] = (party.LeaderId, to, now);
+    }
 
     /// <summary>The lead goes back to the party's leader; false when it was theirs.</summary>
     public bool TakeBack(Guid party) => _lent.TryRemove(party, out _);

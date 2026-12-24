@@ -509,8 +509,12 @@ public partial class CoopTests
             return sides;
         }
 
-        public Task<CoopAnswer<CoopRoomDto>> ResultAsync(Guid room, Guid fight, bool won) =>
-            Ask(c => c.ResultAsync(Realm, room, Host, new CoopResultRequest(fight, won, 30)));
+        /// <param name="arrived">Whether the guests' games came to the fight: without it nobody but the host wins.</param>
+        public Task<CoopAnswer<CoopRoomDto>> ResultAsync(Guid room, Guid fight, bool won, bool arrived = true)
+        {
+            if (arrived && Rooms.All.FirstOrDefault(r => r.Id == room) is { } on) foreach (var guest in on.Guests) guest.EverConnected = true;
+            return Ask(c => c.ResultAsync(Realm, room, Host, new CoopResultRequest(fight, won, 30)));
+        }
 
         public Task DropAsync(string id)
         {
@@ -1086,15 +1090,12 @@ public partial class CoopTests
     }
 
     [PostgresFact]
-    public async Task ARunGoneUnderTheFight_IsNotCalledWon_NorIsOneWonAtOnce()
+    public async Task ARunGoneUnderTheFight_IsNotCalledWon()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
         var (room, host, guest) = await rig.FightAsync();
         await using (var db = rig.Db()) await db.PveRuns.Where(r => r.UserId == Guest).ExecuteDeleteAsync();   // as the season's end does
-        rig.Clock.Advance(TimeSpan.FromSeconds(-175));
-        Refused(await rig.ResultAsync(room, host.FightId, true), "fast");
-        rig.Clock.Advance(TimeSpan.FromSeconds(175));
         Good(await rig.ResultAsync(room, host.FightId, true));
         Assert.Equal(("won", "gone"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
     }
@@ -1922,7 +1923,7 @@ public partial class CoopTests
     }
 
     [PostgresFact]
-    public async Task ARiftWonSoonerThanItCanBe_IsNeverStored_AndIsNobodysPlace()
+    public async Task ARiftWonSoonerThanItCanBe_IsNobodysPlace_AndTheFightIsOverForAll()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
@@ -1933,12 +1934,12 @@ public partial class CoopTests
         double least = RiftRules.MinimumFightSeconds(new FakeGameContent().RunTuning, host.Rift!.Tier);
         Assert.True(least > WorldPveService.MinimumRunDuration.TotalSeconds);
         rig.Clock.Advance(TimeSpan.FromSeconds(least - 1));
-        Refused(await rig.ResultAsync(begun.Id, host.FightId, true), "sooner than its waves");
-        await using (var db = rig.Db()) Assert.False(await db.PlayerSiteClears.AnyAsync());
-        Assert.All(await rig.RunsAsync(), r => Assert.Null(r.CoopOutcome));
-        rig.Clock.Advance(TimeSpan.FromSeconds(2));
         Good(await rig.ResultAsync(begun.Id, host.FightId, true));
-        await using (var db = rig.Db()) Assert.Equal(2, await db.PlayerSiteClears.CountAsync());
+        Assert.Equal(("tooFast", "tooFast"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
+        Assert.All(await rig.RunsAsync(), r => Assert.Equal((CoopOutcome.TooFast, true), (r.CoopOutcome!.Value, r.ClaimedAt != null)));
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Null((await rig.ResultAsync(begun.Id, host.FightId, true)).Value);   // waiting makes it no slower
+        await using (var db = rig.Db()) Assert.False(await db.PlayerSiteClears.AnyAsync());
     }
 
     [PostgresFact]
