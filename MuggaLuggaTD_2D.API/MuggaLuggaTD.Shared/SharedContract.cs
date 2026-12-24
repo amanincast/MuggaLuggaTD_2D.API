@@ -584,6 +584,7 @@ namespace MuggaLuggaTD.Shared
         //   RiftbornWorldRules.Strength. Two influences (risen-servant, soul-ring), SeasonDeed.UnderworldRegionFreed. OtherWorldInfo.LeastLevel:
         //   every hero needs level 25 there (OtherWorldRules.WhyTooLow, asked by WhyNotSend). Closed until the server's Underworld:Open is on.
         //   A level past 30 costs 10 wins at its level, not 6 (CharacterProgression.WinsPastFirstCap); still half a win more each.
-        public const string Version = "2.78.0";
+        // 2.79.0 - CoopRules.Protocol 6 (combat-feel #8): reactions and the timed shield are told to the guest. No other rule changes.
+        public const string Version = "2.79.0";
     }
 }
