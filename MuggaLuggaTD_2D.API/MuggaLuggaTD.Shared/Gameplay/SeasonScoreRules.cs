@@ -59,7 +59,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Hurt the Sovereign's Echo (riftborn-world §9.3): up to 300 by one's part of a waking
         /// (<see cref="SovereignRules.Points"/>), when it falls, or at the season's end for one still standing. They count as clearing.
         /// </summary>
-        SovereignHurt = 11
+        SovereignHurt = 11,
+
+        /// <summary>
+        /// Broke a Great Gate of the Underworld for the first time this season (underworld §6): 20 to 100 by its region
+        /// (<see cref="UnderworldRules.FirstFreedPoints"/>). Refills score nothing. They count as clearing.
+        /// </summary>
+        UnderworldRegionFreed = 12
     }
 
     /// <summary>

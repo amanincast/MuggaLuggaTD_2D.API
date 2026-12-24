@@ -66,8 +66,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters,
@@ -96,14 +96,14 @@ public partial class WorldPveService
 
     /// <summary>
     /// Opens a leg already checked and burned for: its drops are rolled and it is saved. With <paramref name="coopFight"/> it is
-    /// one player's run of a fight of two (<paramref name="guest"/>: the guest's), and its drops are that player's share.
+    /// one player's run of a fight together (<paramref name="guest"/>: a guest's), paid that player's share.
     /// </summary>
     public async Task<(PveRun Run, DelveEncounterDto Encounter)> OpenDelveAsync(Guid gameInstanceId, string userId, DelveLeg leg,
-        Guid? coopFight = null, bool guest = false)
+        CoopFightOf? coopFight = null, bool guest = false)
     {
         var (depth, deepest, company, fighters) = leg;
 
-        // One leg open at a time: a new one closes whichever was left (a crash, a closed game). Not one of a fight of two: that
+        // One leg open at a time: a new one closes whichever was left (a crash, a closed game). Not one of a fight together: that
         // is settled with its other player (CoopService), and a won one still waits for its claim.
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && r.CoopFightId == null
@@ -120,36 +120,53 @@ public partial class WorldPveService
             LocationType = (int)DelveRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
             GlimmerPaid = coopFight == null || guest ? null : GlimmerRules.Cost(depth)   // the host paid for both
         };
-        // Two players earn what one run would (Mike, 2026-12-21): each keeps every piece on a coin, the plan fixed as it opens.
-        double share = coopFight == null ? 1.0 : CoopRules.Share;
+        // A leg together keeps what the last try at it was going to drop: a helper pays nothing to go in again, and a host is paid back a
+        // fight they never reached, so a new plan each time would be a free reroll. Alone each try is paid for, and rolls its own.
+        var carried = coopFight == null ? null
+            : (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, run.LocationId, run.StartedAt, coop: true)).Plan;
+        if (carried != null)
+        {
+            StoreDrops(run, carried);
+            return await SavedAsync();
+        }
         // Deep legs pay better gear: each piece's lowest tier climbs with depth (riftborn-world §8, D14).
         // Kept at the leg's share (DelveRules.PayShare): a shallow leg is a long cave at level 10 and paid far too well.
         var plan = RunDropPlan.Kept(
             await PlanDropsAsync(run, encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: r => DelveRules.LowestGearTier(depth, r)),
-            DelveRules.PayShare(depth) * share, Random.Shared);
+            DelveRules.PayShare(depth), Random.Shared);
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
         // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
         // itself: leg 10 burns 1 and its boss gave 2 (Mike, 2026-12-10).
-        // Of a pair, to the host alone, who burned for both (Mike, 2026-12-23).
-        if (depth > deepest && !guest)
-            plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
-                RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
-        // Every chamber holds a Geode; a boss's a Deep Geode, a stratum boss's both (§7). Halved for a pair like the rest. The
-        // boss's Glimmer above is not: it gives back what was burned to go down.
-        plan.AddRange(RunDropPlan.Kept(GemRules.Drops(depth,
-            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)), share, Random.Shared));
+        // Whole for each player of a shared fight the first time they beat it, a guest too, though the leader alone burned (Mike, 2026-12-24).
+        if (depth > deepest)
+        {
+            var back = GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
+                RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType));
+            foreach (var drop in back) drop.Draw = 0;   // whole
+            plan.AddRange(back);
+        }
+        // Every chamber holds a Geode; a boss's a Deep Geode, a stratum boss's both (§7). Split like the rest.
+        plan.AddRange(GemRules.Drops(depth,
+            RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
         StoreDrops(run, plan);
-        _context.PveRuns.Add(run);
-        await _context.SaveChangesAsync();
+        return await SavedAsync();
 
-        _logger.LogInformation("Delve leg {Depth} opened by {User} with {Company} (run {RunId}, level {Level}, tier {Tier}, {Mutators}{Coop}).",
-            depth, userId, company.Name, run.Id, encounter.Level, encounter.Tier, string.Join("+", encounter.Mutators),
-            coopFight == null ? "" : $", co-op fight {coopFight}");
-        return (run, encounter);
+        async Task<(PveRun Run, DelveEncounterDto Encounter)> SavedAsync()
+        {
+            _context.PveRuns.Add(run);
+            await _context.SaveChangesAsync();
+
+            _logger.LogInformation("Delve leg {Depth} opened by {User} with {Company} (run {RunId}, level {Level}, tier {Tier}, {Mutators}{Coop}).",
+                depth, userId, company.Name, run.Id, encounter.Level, encounter.Tier, string.Join("+", encounter.Mutators),
+                coopFight == null ? "" : $", co-op fight {coopFight.Id}");
+            return (run, encounter);
+        }
     }
 
     /// <summary>What waits on leg <paramref name="depth"/> in this realm this season.</summary>
@@ -178,11 +195,7 @@ public partial class WorldPveService
             null, Random.Shared, site: DelveRules.SiteType);
         rewards.Experience = DelveRules.PaidExperience(rewards.Experience, depth);
         rewards.Gold = GoldRules.GoldForClear(rewards.Experience);
-        if (run.CoopFightId != null)
-        {
-            rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-            rewards.Gold = CoopRules.GoldFor(rewards.Gold);   // split, not doubled (Mike, 2026-12-21)
-        }
+        SplitPay(run, rewards);   // split, not doubled (Mike, 2026-12-21)
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType),
             encounter.Level, encounter.Tier, DelveRules.SiteType, lowestTier: DelveRules.LowestGearTier(depth, Random.Shared));
@@ -196,8 +209,8 @@ public partial class WorldPveService
         // drops one and pays season points, which the controller awards; a replay drops one 25% of the time.
         var influenced = BossInfluenceRules.Roll(depth, encounter.Level, _content.DroppableItems.ToList(), isNew, Random.Shared,
             DelveRules.LowestGearTier(depth, Random.Shared), await RealmRarities.OddsAsync(_context, gameInstanceId));
-        // A pair's replay is half as likely to leave one each (the split). Its first defeat is each player's own, as its Glimmer is.
-        if (influenced != null && run.CoopFightId != null && !isNew && Random.Shared.NextDouble() >= CoopRules.Share) influenced = null;
+        // A replay together leaves one for each at their share (the split). Its first defeat is each player's own, as its Glimmer is.
+        if (influenced != null && run.CoopFightId != null && !isNew && Random.Shared.NextDouble() >= CoopRules.Share(PlayersOf(run))) influenced = null;
         if (influenced != null) rewards.Items.Add(influenced);
         double firstDefeatPoints = isNew ? BossInfluenceRules.FirstDefeatPoints(depth) : 0;
 
@@ -212,7 +225,7 @@ public partial class WorldPveService
             {
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, info.Biome, encounter.Tier, DelveRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation("Delve leg {Depth} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), deepest {Deepest}{New}{Influence}.",

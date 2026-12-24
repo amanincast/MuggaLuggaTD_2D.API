@@ -12,7 +12,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 public partial class WorldPveService
 {
     // -----------------------------------------------------------------
-    // A rift's fight, split so a fight of two opens it the solo way (coop-fights #4)
+    // A rift's fight, split so a fight together opens it the solo way (coop-fights #4)
     // -----------------------------------------------------------------
 
     /// <summary>A rift fight a player may begin: everything checked, nothing written. <c>SiteId</c> is the site's one true id.</summary>
@@ -89,8 +89,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -135,15 +135,15 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Opens a run at a rift site, its crystals already paid (<paramref name="paid"/>, the host's alone). In a fight of two
-    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, its plan a pair's share; the helper
+    /// Opens a run at a rift site, its crystals already paid (<paramref name="paid"/>, the host's alone). In a fight together
+    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, paid its share; the helper
     /// (<paramref name="guest"/>) brings no company and never carries a record of crystals paid, so no refund can hand them any.
     /// </summary>
     internal async Task<PveRun> OpenRiftAsync(Guid gameInstanceId, string userId, RiftGo go, List<MaterialGrant>? paid,
-        Guid? coopFight = null, bool guest = false, string? attemptKey = null)
+        CoopFightOf? coopFight = null, bool guest = false, string? attemptKey = null)
     {
         var now = DateTime.UtcNow;
-        // Starting again keeps the open attempt's drops, its boosted piece with them. A try of two carries only from tries of two.
+        // Starting again keeps the open attempt's drops, its boosted piece with them. A try together carries only from tries together.
         var (carried, _) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, go.SiteId, now, coop: coopFight != null);
 
         // It has gone in: what it was sent for is done.
@@ -161,25 +161,22 @@ public partial class WorldPveService
             AttemptKey = attemptKey,
             RiftEmpower = empower > 0 ? empower : null,
             RiftEmpowerPaidJson = paid == null || guest ? null : JsonSerializer.Serialize(paid, DropJson),
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         var plan = carried;
         if (plan == null)
-        {
             plan = await PlanRiftDropsAsync(run, go.Rift.Kind, go.Index, go.Encounter);
-            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
-            if (coopFight != null) plan = RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared);
-        }
         // What every empower level would add, each marked with the level it needs: stored whole, so the same drops wait whatever
-        // level the next try is at. A plan carried from before 2.19.0 has none yet; a pair's carried plan may have lost them all to
-        // the coin, and is not rolled again.
-        if (go.Rift.Kind == RiftKind.Great && (carried == null || (coopFight == null && plan.All(d => d.Empower == 0))))
+        // level the next try is at. A plan carried from before 2.19.0 has none yet.
+        if (go.Rift.Kind == RiftKind.Great && plan.All(d => d.Empower == 0))
         {
             var empowered = RiftLoot.RollEmpowered(go.Encounter.Level,
                 RunRewardCalculator.PlannedEnemies(go.Encounter.Tier, _content.RunTuning, RiftRules.SiteType),
                 _content.DroppableItems, Random.Shared, await RealmRarities.OddsAsync(_context, gameInstanceId));
-            plan.AddRange(coopFight != null ? RunDropPlan.Kept(empowered, CoopRules.Share, Random.Shared) : empowered);
+            plan.AddRange(empowered);
         }
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);
@@ -215,7 +212,7 @@ public partial class WorldPveService
         return (Of(RiftEmpowerRules.MinorCrystal), Of(RiftEmpowerRules.MajorCrystal), Of(RiftEmpowerRules.PerfectCrystal));
     }
 
-    /// <summary>Hands back the host's crystals for a fight of two that never ran (<see cref="ReturnEmpowerAsync"/>), once.</summary>
+    /// <summary>Hands back the host's crystals for a fight together that never ran (<see cref="ReturnEmpowerAsync"/>), once.</summary>
     internal async Task ReturnRiftCrystalsAsync(PveRun run)
     {
         if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return;
@@ -225,7 +222,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's won rift fight (coop-fights #4): their own run's pay at a pair's share, priced from the host's empower level, and
+    /// The helper's won rift fight (coop-fights #4): their own run's pay at its share, priced from the host's empower level, and
     /// nothing of the rift's: no seal, chest, contribution, season points or place won. Their lockout is the win itself. The
     /// run is already taken (<see cref="Coop.ICoopKind.ClaimGuestAsync"/>).
     /// </summary>

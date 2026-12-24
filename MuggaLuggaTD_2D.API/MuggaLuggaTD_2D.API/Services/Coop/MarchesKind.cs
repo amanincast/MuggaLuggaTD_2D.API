@@ -52,7 +52,7 @@ public sealed class MarchesKind : ICoopKind
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
         new(Marches: await c.Pve.NextMarchesEncounterAsync(c.Realm, hostUserId) ?? throw new CoopRefused("No warlord is camped there now."));
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.MarchesLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var run = await c.Pve.OpenMarchesAsync(c.Realm, userId, terms.Target, leg, leg?.Fighters ?? seat.Fighters ?? new List<string>(),

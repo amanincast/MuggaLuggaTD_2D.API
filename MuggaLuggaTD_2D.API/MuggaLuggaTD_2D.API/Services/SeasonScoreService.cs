@@ -58,7 +58,7 @@ public class SeasonScoreService
     /// <summary>Grants the season chest's piece; optional so tests can build this without it.</summary>
     private readonly ItemLedgerService? _items;
 
-    /// <summary>The realm's fights of two, closed with its season; optional so tests can build this without it.</summary>
+    /// <summary>The realm's fights together, closed with its season; optional so tests can build this without it.</summary>
     private readonly CoopRooms? _coop;
 
     /// <summary>The players' reset; optional so tests can build this without it, and then no season resets in full.</summary>
@@ -195,7 +195,7 @@ public class SeasonScoreService
     {
         if (points <= 0 || string.IsNullOrEmpty(userId)) return;
 
-        // One at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in the
+        // One at a time in a realm: each settles every player's row first, so two at once (a fight together claims twice in the
         // same second) could write the other's points away.
         await SettleAllAsync(gameInstanceId, world);
         await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
@@ -236,7 +236,8 @@ public class SeasonScoreService
         score.SettledPoints += points;
         if (deed == SeasonDeed.SiteCleared || deed == SeasonDeed.RiftSealed || deed == SeasonDeed.BountyClaimed
             || deed == SeasonDeed.RealmGoalReached || deed == SeasonDeed.RegionCleansed || deed == SeasonDeed.DelveBossDefeated
-            || deed == SeasonDeed.RiftbornRegionFreed || deed == SeasonDeed.SovereignHurt)
+            || deed == SeasonDeed.RiftbornRegionFreed || deed == SeasonDeed.SovereignHurt
+            || deed == SeasonDeed.UnderworldRegionFreed)
             score.ClearingPoints += points;
         else score.RaidingPoints += points;
 
@@ -751,6 +752,7 @@ public class SeasonScoreService
         await DelveService.ResetRealmAsync(_context, instance.Id);
         await OtherWorldService.ResetRealmAsync(_context, instance.Id);
         RiftbornWorldService.ResetRealm(_context, instance.Id);
+        UnderworldService.ResetRealm(_context, instance.Id);
 
         // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.
         foreach (var save in await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToListAsync())

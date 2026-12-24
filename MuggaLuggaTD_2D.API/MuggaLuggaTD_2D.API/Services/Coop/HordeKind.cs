@@ -63,7 +63,7 @@ public sealed class HordeKind : ICoopKind
     }
 
     /// <summary>Under the realm's lock, which the room already holds for this kind (<see cref="RealmLock"/>): this joins it.</summary>
-    public Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight) =>
+    public Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight) =>
         Data.RealmLock.RunAsync(c.Db, c.Realm, async realm =>
         {
             var world = await realm.LoadMapAsync() ?? throw new CoopRefused("World view data not found.");

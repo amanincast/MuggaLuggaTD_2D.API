@@ -43,7 +43,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// Whether this player may fight at a place of the gate now: open, its places in order, the company at the gate, its fighters free.
-    /// A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// A fight together names the <paramref name="heroes"/> of the company that go in. Writes nothing.
     /// </summary>
     internal async Task<(PveOutcome Outcome, GateLeg? Leg)> CheckGateAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
         IReadOnlyCollection<string>? heroes = null)
@@ -67,8 +67,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -78,12 +78,12 @@ public partial class WorldPveService
 
     /// <summary>
     /// A gate fight's run, after <see cref="CheckGateAsync"/>. Alone, it closes the player's other open gate fight. The host's plan
-    /// for the place is settled at their first try and kept on their record whole until they win it; a fight of two
-    /// (<paramref name="coopFight"/>) takes a pair's share of it. The helper (<paramref name="guest"/>) rolls a plan of their own and
-    /// keeps nothing on their record.
+    /// for the place is settled at their first try and kept on their record whole until they win it; a fight together
+    /// (<paramref name="coopFight"/>) is paid each player's share of it. The helper (<paramref name="guest"/>) has a plan of their own, kept
+    /// from their last try there together and never on their record.
     /// </summary>
     internal async Task<PveRun> OpenGateAsync(Guid gameInstanceId, string userId, string siteId, RiftEncounterDto encounter,
-        List<string> fighters, PlayerParty? company, string? attemptKey = null, Guid? coopFight = null, bool guest = false)
+        List<string> fighters, PlayerParty? company, string? attemptKey = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         RiftbornWorldRules.TryParseGateSiteId(siteId, out int place);
         int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
@@ -93,7 +93,7 @@ public partial class WorldPveService
             var gateSites = RiftbornWorldRules.GateSiteIds.ToList();
             _context.PveRuns.RemoveRange(await _context.PveRuns
                 .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && gateSites.Contains(r.LocationId)
-                            && r.CoopFightId == null)   // a fight of two's are settled with its other player
+                            && r.CoopFightId == null)   // a fight together's are settled with its other player
                 .ToListAsync());
         }
         if (company != null) PartyService.ClearPurpose(company);
@@ -108,7 +108,9 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow,
             AttemptKey = attemptKey,
             FightLevel = encounter.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
 
@@ -118,15 +120,13 @@ public partial class WorldPveService
             // What the place drops is settled at the first try and kept until it is won.
             var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
             var plans = GatePlansOf(traveller);
-            if (!plans.TryGetValue(place, out plan) || plan == null)
-            {
-                plan = await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
-                plans[place] = plan;
-                traveller.GateDropsJson = JsonSerializer.Serialize(plans, DropJson);
-            }
+            bool settled = plans.TryGetValue(place, out plan) && plan != null;
+            if (!settled) plan = await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
+            if (!settled || Undrawn(plan!)) traveller.GateDropsJson = Keep(plans, place, plan!);
         }
+        else plan = (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, run.StartedAt, coop: true)).Plan;
         plan ??= await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
-        StoreDrops(run, coopFight != null ? RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared) : plan);
+        StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -188,7 +188,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of a gate fight won together (coop-fights #6): the rift fight's pay at a pair's share, their drops and kills.
+    /// The helper's side of a gate fight won together (coop-fights #6): the rift fight's pay at its share, their drops and kills.
     /// The place is won for the host only. The run is already taken; a claim too soon gives it back, as the host's refuses before it
     /// takes the run.
     /// </summary>

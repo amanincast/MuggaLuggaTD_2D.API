@@ -101,7 +101,8 @@ public class RealmGoalService
     }
 
     /// <summary>Counts a deed toward today's goal. Never throws: a goal must not break the fight that fed it.</summary>
-    public async Task RecordAsync(Guid gameInstanceId, string userId, QuestDeed deed)
+    /// <param name="shareOnly">A guest's in a fight together: their own share grows, the goal does not.</param>
+    public async Task RecordAsync(Guid gameInstanceId, string userId, QuestDeed deed, bool shareOnly = false)
     {
         if (string.IsNullOrEmpty(userId) || deed == null) return;
         try
@@ -114,7 +115,7 @@ public class RealmGoalService
             // the claim that did it, or one of its own for auto mode's, which come after their pay is saved.
             await RealmLock.QueueAsync(_context, gameInstanceId, async () =>
             {
-                await CountAsync(gameInstanceId, userId, goal!, amount);
+                await CountAsync(gameInstanceId, userId, goal!, amount, shareOnly);
                 return true;
             });
         }
@@ -125,7 +126,7 @@ public class RealmGoalService
         }
     }
 
-    private async Task CountAsync(Guid gameInstanceId, string userId, RealmGoal goal, int amount)
+    private async Task CountAsync(Guid gameInstanceId, string userId, RealmGoal goal, int amount, bool shareOnly)
     {
         await Concurrency.RefreshAsync<RealmGoal>(_context, g => g.Id == goal.Id);
         await Concurrency.RefreshAsync<RealmGoalShare>(_context, s => s.GoalId == goal.Id);
@@ -139,7 +140,7 @@ public class RealmGoalService
 
         // Past the target, deeds still count toward each player's share of the day, not the bar.
         share.Count += amount;
-        goal.Count += amount;
+        if (!shareOnly) goal.Count += amount;   // a guest's: its leader's claim moves the bar for the party
 
         bool reachedNow = goal.ReachedAt == null && goal.Count >= goal.Target;
         if (reachedNow) goal.ReachedAt = Clock();

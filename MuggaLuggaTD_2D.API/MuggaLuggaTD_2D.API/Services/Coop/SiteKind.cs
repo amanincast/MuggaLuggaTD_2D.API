@@ -9,7 +9,7 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 /// <summary>
 /// An ordinary site of the world with the party (coop-fights #8): a cave, a portal, a ruin or a camp, begun as <c>pve/begin</c> begins
 /// it alone. The host needs what they need alone (their company at the site, the rotation, a hunt on cleansed land); the helper needs
-/// nothing but two heroes. A win is the host's clear (the rotation, resolve, a recruit, the hunt, a treasure map); the helper is paid
+/// nothing but heroes to bring. A win is the host's clear (the rotation, resolve, a recruit, the hunt, a treasure map); the helper is paid
 /// from their own run and the site is not cleared for them. A keep is not shared: taking it is a conquest, not a clear.
 /// </summary>
 public sealed class SiteKind : ICoopKind
@@ -22,6 +22,7 @@ public sealed class SiteKind : ICoopKind
     public static bool IsOrdinary(string? siteId) =>
         !string.IsNullOrEmpty(siteId) && SiteSpec.RegionIdOf(siteId) != null
         && !RiftRules.IsSiteId(siteId) && !RiftbornWorldRules.IsGateSite(siteId) && !RiftbornWorldRules.IsRoadPlace(siteId)
+        && !UnderworldRules.IsPlace(siteId)
         && !SovereignRules.IsSite(siteId) && !SovereignRules.IsFirstSite(siteId) && !BountyRules.IsSiteId(siteId) && !TreasureMapRules.IsSiteId(siteId)
         && !HordeRules.IsSiteId(siteId) && !HordeRules.IsPackSiteId(siteId) && !DelveRules.IsSiteId(siteId)
         && !MarchesRules.IsSiteId(siteId) && !TroubleRoad.IsSiteId(siteId) && !UprisingRules.IsSiteId(siteId)
@@ -71,7 +72,7 @@ public sealed class SiteKind : ICoopKind
         return new CoopEncounter(SiteLevel: await c.Pve.FightLevelForAsync(c.Realm, hostUserId, resolved));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host)
         {

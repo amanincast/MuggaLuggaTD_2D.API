@@ -147,12 +147,15 @@ public class ItemRarityRulesTests
             var with = TopRarityRules.With(plan, top);
             Assert.Equal(3, with.Count);
             Assert.Equal(2, with.Count(d => d.Item != null));
-            Assert.Contains(top, with);
+            Assert.Contains(with, d => d.Item == top.Item && d.Kill == top.Kill);
+            // Carried to another try, the hit stays with its place: the plan is as it was.
+            Assert.Equal(plan.OrderBy(d => d.Kill), TopRarityRules.Without(with).OrderBy(d => d.Kill));
         }
         Assert.Equal(3, plan.Count);   // the plan itself is left alone
         Assert.Equal(3, TopRarityRules.With(plan, null).Count);
         var bare = TopRarityRules.With(new List<RunDrop>(), TopRarityRules.Roll(new List<RunDrop>(), ItemRarityTypes.Riftforged, 30, 100, Templates, random));
         Assert.Equal(50, Assert.Single(bare).Kill);   // a fight that drops nothing still pays its hit
+        Assert.Empty(TopRarityRules.Without(bare));
     }
 
     [Theory]

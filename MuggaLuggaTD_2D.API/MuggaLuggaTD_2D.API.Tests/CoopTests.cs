@@ -29,13 +29,14 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// Two friends on one leg (design co-op §4, Unity repo): both charged or neither, each paid for their own run and only once it
-/// is stored as won, and every way a fight can end. What moves Glimmer runs on a real Postgres, since the promise is a
+/// Friends in one fight (design co-op §4, party §6, Unity repo): the leader charged once or nobody, each paid for their own run and only
+/// once it is stored as won, and every way a fight can end. What moves Glimmer runs on a real Postgres, since the promise is a
 /// transaction's; the in-memory store has none.
 /// </summary>
 public class CoopTests
 {
-    private const string Host = "user-host", Guest = "user-guest", Stranger = "user-stranger";
+    private const string Host = "user-host", Guest = "user-guest", Stranger = "user-stranger", Fourth = "user-fourth";
+    private static readonly string[] Players = { Host, Guest, Stranger, Fourth };
 
     /// <summary>The server as one realm's two friends meet it. Every call is its own request, with a context of its own.</summary>
     private sealed class Rig
@@ -63,7 +64,7 @@ public class CoopTests
             await using (var seed = rig.Db())
             {
                 rig.Realm = (await seed.AddInstanceAsync()).Id;
-                var capitals = new[] { Host, Guest, Stranger }.Select((id, i) =>
+                var capitals = Players.Select((id, i) =>
                 {
                     var capital = TestWorld.OwnedBy(id, $"r{i}");
                     capital.IsCapital = true;
@@ -71,11 +72,11 @@ public class CoopTests
                 }).ToArray();
                 rig.HostLand = capitals[0];
                 await seed.AddWorldAsync(rig.Realm, TestWorld.Blob(capitals));
-                foreach (var id in new[] { Host, Guest, Stranger }) seed.Users.Add(new ApplicationUser { Id = id, UserName = id, DisplayName = NameOf(id) });
+                foreach (var id in Players) seed.Users.Add(new ApplicationUser { Id = id, UserName = id, DisplayName = NameOf(id) });
                 seed.Friendships.Add(new Friendship { RequesterId = Guest, AddresseeId = Host, Status = FriendshipStatus.Accepted });
                 await seed.SaveChangesAsync();
             }
-            foreach (var id in new[] { Host, Guest, Stranger }) await rig.SeatAsync(id);
+            foreach (var id in Players) await rig.SeatAsync(id);
             await rig.PartyAsync(Host, Guest);
             return rig;
         }
@@ -135,8 +136,24 @@ public class CoopTests
                 maps: new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance),
                 bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance),
                 sovereign: new SovereignService(db, _content, new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
-                    Wallet(db), new FakeSessionLog()));
+                    Wallet(db), new FakeSessionLog()),
+                quests: !_counts ? null : new QuestService(db, _content, Items(db), gold, Wallet(db), new FakeSessionLog(),
+                    goals: new RealmGoalService(db, _content, Items(db), new FakeSessionLog(), NullLogger<RealmGoalService>.Instance)));
         }
+
+        private bool _counts;
+
+        /// <summary>From here on claims count toward the realm's goal: slay Goblins, who live everywhere.</summary>
+        public async Task CountGoalsAsync()
+        {
+            _counts = true;
+            _content.EnemyPeoples = new Dictionary<BiomeType, IReadOnlyList<string>> { [BiomeType.Grassland] = new[] { "Goblin" } };
+            await using var db = Db();
+            db.RealmGoals.Add(new RealmGoal { GameInstanceId = Realm, Day = RealmGoalRules.DayOf(DateTime.UtcNow), Kind = RealmGoalKind.Slay, Subject = "Goblin", Target = 1000 });
+            await db.SaveChangesAsync();
+        }
+
+        private static ItemLedgerService Items(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance);
 
         public CoopService Service(ApplicationDbContext db)
         {
@@ -191,10 +208,10 @@ public class CoopTests
             return await db.PveRuns.AsNoTracking().ToListAsync();
         }
 
-        public async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimAsync(string id, Guid? run)
+        public async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimAsync(string id, Guid? run, Dictionary<string, int>? kills = null)
         {
             await using var db = Db();
-            var (outcome, response, _) = await Pve(db).ClaimAsync(Realm, id, NameOf(id), new PveClaimRequest(run!.Value, SharedContract.Version, KillCount: 99));
+            var (outcome, response, _) = await Pve(db).ClaimAsync(Realm, id, NameOf(id), new PveClaimRequest(run!.Value, SharedContract.Version, kills, KillCount: 99));
             return (outcome, response);
         }
 
@@ -222,6 +239,31 @@ public class CoopTests
         }
 
         public Task<CoopAnswer<CoopRoomDto>> JoinAsync(Guid room, string id = Guest) => Ask(c => c.JoinAsync(Realm, room, id, Game));
+
+        /// <summary>The lobby of a whole party of these, each guest READY with as many heroes as they may bring.</summary>
+        public async Task<CoopRoomDto> AllReadyAsync(CoopOpenRequest fight, params string[] guests)
+        {
+            await PartyAsync(guests.Prepend(Host).ToArray());
+            var room = Good(await OpenAsync(fight));
+            foreach (var id in guests) Good(await JoinAsync(room.Id, id));
+            foreach (var id in guests)
+                room = Good(await Ask(c => c.ReadyAsync(Realm, room.Id, id, Ready(room, id) with { HeroIds = HeroesOf(id).Take(room.GuestHeroes).ToList() })));
+            return room;
+        }
+
+        /// <summary>A fight of the leader's whole company and these guests that is on, everyone's side of it, long enough ago to be claimed.</summary>
+        public async Task<(Guid Room, Dictionary<string, CoopRunDto> Sides)> FightOfAsync(CoopOpenRequest fight, params string[] guests)
+        {
+            var room = await AllReadyAsync(fight with { HeroIds = new List<string> { $"{Host}-1", $"{Host}-2", $"{Host}-3" } }, guests);
+            Good(await StartAsync(room));
+            Clock.Advance(TimeSpan.FromMinutes(1));
+            var sides = new Dictionary<string, CoopRunDto>();
+            foreach (var id in guests.Prepend(Host)) sides[id] = Good(await Ask(c => c.RunAsync(Realm, room.Id, id)));
+            await using var db = Db();
+            foreach (var run in await db.PveRuns.Where(r => r.CoopFightId != null && r.ClaimedAt == null).ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
+            await db.SaveChangesAsync();
+            return (room.Id, sides);
+        }
 
         /// <summary>The lobby open and the guest in it, their heroes picked.</summary>
         public async Task<CoopRoomDto> GatherAsync(CoopOpenRequest? fight = null)
@@ -559,7 +601,8 @@ public class CoopTests
         await rig.PartyAsync(Host, Guest, Stranger);
         room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
         Assert.Equal(CoopCallState.Waiting, CallOf(room, Stranger).State);
-        Refused(await rig.JoinAsync(room.Id, Stranger), "Every seat is taken");   // two in a fight, until it takes more
+        Assert.Equal(new[] { Host, Guest, Stranger }, Good(await rig.JoinAsync(room.Id, Stranger)).Seats.Select(s => s.UserId));
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Stranger)));
 
         await rig.PartyAsync(Host, Stranger);
         room = (await rig.Ask(c => c.MineAsync(rig.Realm, Host)))!;
@@ -724,7 +767,8 @@ public class CoopTests
         var right = rig.Ready(room);
         foreach (var wrong in new[] { right with { Depth = 2 }, right with { Kind = CoopRules.Kinds.Rift }, right with { Target = DelveRules.SiteId(2) }, right with { Empower = 1 } })
             Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "has changed");
-        foreach (var wrong in new[] { right with { CompanyId = Guid.NewGuid() }, right with { HeroIds = null! }, right with { HeroIds = new List<string> { $"{Guest}-1" } } })
+        foreach (var wrong in new[] { right with { CompanyId = Guid.NewGuid() }, right with { HeroIds = null! }, right with { HeroIds = new List<string> { $"{Guest}-1", $"{Guest}-1" } },
+                     right with { HeroIds = new List<string> { $"{Guest}-1", $"{Guest}-2", $"{Guest}-3" } }, right with { HeroIds = Rig.HeroesOf(Stranger) } })
             Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, wrong)), "");
         foreach (var old in new[] { rig.Game with { Protocol = 0 }, rig.Game with { ContentVersion = "old" }, rig.Game with { SharedContractVersion = "1.0.0" }, null! })
         {
@@ -815,10 +859,17 @@ public class CoopTests
         Assert.Equal(("host", "guest"), (host.Role, guest.Role));
         Assert.Equal(runs.Single(r => r.UserId == Guest).Id, guest.RunId);
         Assert.NotEqual(host.Ticket, guest.Ticket);
-        Assert.NotEmpty(guest.Drops!);
-        Assert.Equal(Rig.HeroesOf(Guest), host.Partner.Select(p => p.Hero.Id));
-        Assert.Equal($"{Guest}-sword", host.Partner[0].Items.Single().Id);   // what is worn, not the bags
-        Assert.Equal(("Prefabs/Characters/Archer", ""), (host.Partner[0].Hero.PrefabAssetLocation, host.Partner[0].Hero.SpriteLibraryAssetLocation));
+        // Their share of a plan stored whole, and nothing of how it was drawn. (What a leg rolls is chance: the share can be empty.)
+        var plan = WorldPveService.DropsOf(runs.Single(r => r.UserId == Guest))!;
+        Assert.NotEmpty(plan);
+        Assert.Equal(plan.Where(d => d.Draw < 0.5).Select(d => (d.Kill, d.Material, d.Item?.Id)), guest.Drops!.Select(d => (d.Kill, d.Material, d.Item?.Id)));
+        Assert.All(guest.Drops!, d => Assert.Null(d.Draw));
+        var partner = host.Partners.Single();
+        Assert.Equal((0, 1, 1), (host.Seat, guest.Seat, partner.Seat));
+        Assert.Equal(Rig.HeroesOf(Host).Concat(Rig.HeroesOf(Guest)), host.HeroIds.Concat(guest.HeroIds));
+        Assert.Equal(Rig.HeroesOf(Guest), partner.Heroes.Select(p => p.Hero.Id));
+        Assert.Equal($"{Guest}-sword", partner.Heroes[0].Items.Single().Id);   // what is worn, not the bags
+        Assert.Equal(("Prefabs/Characters/Archer", ""), (partner.Heroes[0].Hero.PrefabAssetLocation, partner.Heroes[0].Hero.SpriteLibraryAssetLocation));
     }
 
     [PostgresFact]
@@ -942,7 +993,7 @@ public class CoopTests
             int before = await rig.GlimmerOf(Host);
             var (room, host, _) = await rig.FightAsync();
             var open = rig.Rooms.All.Single();
-            var seat = open.Guest!;
+            var seat = open.SeatOf(Guest)!;
             // The sweep after a restart takes no room's lock, only the fight's: the worst case.
             await Task.WhenAll(rig.ResultAsync(room, host.FightId, true),
                 rig.Do(c => c.DroppedAsync(open, seat, host.FightId)),
@@ -1009,7 +1060,7 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce_ToTheLeaderWhoPaid()
+    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce_ToEachPlayer()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
@@ -1025,7 +1076,7 @@ public class CoopTests
         }
         Assert.Equal((3, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
         foreach (var (id, run) in runs) Assert.True((await rig.ClaimAsync(id, run)).Outcome.Succeeded);
-        Assert.Equal((3 + GlimmerRules.ForLeg(10), 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Equal((3 + GlimmerRules.ForLeg(10), 5 + GlimmerRules.ForLeg(10)), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
 
     [PostgresFact]
@@ -1153,11 +1204,12 @@ public class CoopTests
         using var g = await ConnectAsync(url, Guest, guest.Ticket);
         await Assert.ThrowsAsync<WebSocketException>(() => ConnectAsync(url, Host, host.Ticket));
 
-        await SayAsync(h, 1, 2, 3);
-        Assert.Equal(new byte[] { 1, 2, 3 }, await HearAsync(g));
-        await SayAsync(g, CoopRelay.Won);   // the server's own byte: not passed on
-        await SayAsync(g, 1, 9);
-        Assert.Equal(new byte[] { 1, 9 }, await HearAsync(h));
+        await SayAsync(h, 1, CoopRelay.Everyone, 3);
+        Assert.Equal(new byte[] { 1, 0, 3 }, await HearAsync(g));   // from the leader's seat, whatever they wrote
+        await SayAsync(g, CoopRelay.Won, 0);   // the server's own byte: not passed on
+        await SayAsync(g, 1);                  // a sign of life: nor this
+        await SayAsync(g, 1, 0, 9);
+        Assert.Equal(new byte[] { 1, 1, 9 }, await HearAsync(h));
 
         // Told over the relay that it is won, and only after both runs say so.
         Good(await rig.ResultAsync(room, host.FightId, true));
@@ -1178,8 +1230,8 @@ public class CoopTests
         await using var _ = app;
         using var h = await ConnectAsync(url, Host, host.Ticket);
         using var g = await ConnectAsync(url, Guest, guest.Ticket);
-        var line = rig.Rooms.All.Single().Guest!.Line!;
-        for (int i = 0; i < 25; i++) await h.SendAsync(new byte[30_000].Select(b => (byte)1).ToArray(), WebSocketMessageType.Binary, true, Within());
+        var line = rig.Rooms.All.Single().SeatOf(Guest)!.Line!;
+        for (int i = 0; i < 25; i++) await h.SendAsync(Enumerable.Repeat((byte)1, 30_000).ToArray(), WebSocketMessageType.Binary, true, Within());
         await h.CloseAsync(WebSocketCloseStatus.NormalClosure, null, Within(20));
         for (int i = 0; i < 120 && !line.Cut.IsCancellationRequested; i++) await Task.Delay(100);
         Assert.True(line.Cut.IsCancellationRequested);
@@ -1195,7 +1247,7 @@ public class CoopTests
         var h = await ConnectAsync(url, Host, host.Ticket);
         using var g = await ConnectAsync(url, Guest, guest.Ticket);
         h.Abort();
-        Assert.Equal(new[] { CoopRelay.PartnerGone }, await HearAsync(g));
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 0 }, await HearAsync(g));
         Assert.Empty(await HearAsync(g));   // and the line is closed after the news, not before it
         Assert.Equal((4, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
@@ -1224,11 +1276,18 @@ public class CoopTests
     // -----------------------------------------------------------------
 
     [Fact]
-    public void APair_EarnsWhatOneRunWould()
+    public void AParty_EarnsWhatOneRunWould()
     {
-        Assert.Equal(0.5, CoopRules.Share);
-        Assert.Equal((50L, 50L), (CoopRules.ExperienceFor(100), CoopRules.GoldFor(100)));
-        Assert.Equal((0L, 1L, 1L, 0L), (CoopRules.GoldFor(0), CoopRules.GoldFor(1), CoopRules.GoldFor(3), CoopRules.GoldFor(-5)));
+        for (int players = 1; players <= CoopRules.MostPlayers; players++)
+        {
+            Assert.Equal(1.0, players * CoopRules.Share(players), 6);
+            Assert.Equal(1200, players * CoopRules.GoldFor(1200, players));
+            var heroes = Enumerable.Range(0, players).Select(seat => SocialPartyRules.HeroesFor(players, seat)).ToList();
+            Assert.Equal(CoopRules.HeroesInFight, heroes.Sum());
+            Assert.Equal(1200, heroes.Sum(h => CoopRules.ExperienceFor(1200, h, 4)));   // a hero's part is the same whoever brought it
+        }
+        Assert.Equal(600, CoopRules.ExperienceFor(1200, 1, 2));   // a small company: fewer to share it
+        Assert.Equal((0L, 1L, 1L, 0L), (CoopRules.GoldFor(0, 2), CoopRules.GoldFor(1, 4), CoopRules.GoldFor(3, 2), CoopRules.GoldFor(-5, 2)));
         Assert.True(CoopRules.Kinds.IsKnown(CoopRules.Kinds.Delve));
         Assert.False(CoopRules.Kinds.IsKnown("siege"));
     }
@@ -1241,7 +1300,7 @@ public class CoopTests
         var (room, host, guest) = await rig.FightAsync();
         PvePayDto alone;
         await using (var db = rig.Db()) alone = (await rig.Pve(db).PayOfAsync(rig.Realm, DelveRules.SiteId(1), null, null, null, null, host.Delve))!;
-        Assert.Equal((CoopRules.ExperienceFor(alone.Experience), CoopRules.GoldFor(alone.Gold)), (host.Pay!.Experience, host.Pay.Gold));
+        Assert.Equal((CoopRules.ExperienceFor(alone.Experience, 2, 4), CoopRules.GoldFor(alone.Gold, 2)), (host.Pay!.Experience, host.Pay.Gold));
         Assert.Equal(host.Pay, guest.Pay);
 
         Good(await rig.ResultAsync(room, host.FightId, true));
@@ -1553,7 +1612,7 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task AChampionHuntedTogether_IsTheHostsClaim_TheHelperGetsTheConsolation_AndKeepsTheirHour()
+    public async Task AChampionHuntedTogether_IsTheHostsClaim_TheHelperGetsTheOtherHalf_AndKeepsTheirHour()
     {
         var rig = await Rig.CreateAsync();
         string target = await rig.BountyForHostAsync();
@@ -1572,11 +1631,11 @@ public class CoopTests
         var (hostPaid, mine) = await rig.ClaimAsync(Host, host.RunId);
         Assert.True(hostPaid.Succeeded, hostPaid.Message);
         Assert.True(mine!.Bounty!.First);
-        Assert.Equal(CoopRules.GoldFor(bounty), mine.Gold);   // split (Mike, 2026-12-22)
+        Assert.Equal(CoopRules.GoldFor(bounty, 2), mine.Gold);   // split (Mike, 2026-12-22)
         var (guestPaid, theirs) = await rig.ClaimAsync(Guest, _guest.RunId);
         Assert.True(guestPaid.Succeeded, guestPaid.Message);
         Assert.Null(theirs!.Bounty);
-        Assert.Equal(BountyRules.Consolation(bounty), theirs.Gold);
+        Assert.Equal(CoopRules.GoldFor(bounty, 2), theirs.Gold);
         await using (var db = rig.Db()) Assert.Equal(Host, (await db.Bounties.SingleAsync()).ClaimedByUserId);
     }
 
@@ -1677,7 +1736,7 @@ public class CoopTests
     }
 
     /// <summary>
-    /// The world's piece each rolled at the host's place is what each run holds, whole, whatever a pair's share leaves of the rest; and it
+    /// The world's piece each rolled at the host's place is in each one's plan, to be paid at their share like the rest; and it
     /// is the host's own row that keeps it, though another player is on the same road.
     /// </summary>
     [Fact]
@@ -1902,4 +1961,315 @@ public class CoopTests
         Assert.Equal(PveError.SiteLocked, (await rig.ClaimAsync(Host, solo)).Outcome.Error);
     }
 
+    // -----------------------------------------------------------------
+    // Three and four in a fight (design party §6)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task TheFourHeroes_AreSplitByWhoCanStillCome_AndTheLeaderFillsTheRest()
+    {
+        var rig = await Rig.CreateAsync();
+        await rig.PartyAsync(Host, Guest, Stranger, Fourth);
+        rig.Presence.Left($"c-{Fourth}");
+        var whole = new List<string> { $"{Host}-2", $"{Host}-1", $"{Host}-3" };
+        var room = Good(await rig.OpenAsync(rig.Fight() with { HeroIds = whole }));
+        Assert.Equal((1, 2), (room.GuestHeroes, room.Seats[0].Heroes.Count));                    // 2 + 1 + 1: the one who is away is not counted
+        Assert.Equal(whole.Take(2), room.Seats[0].Heroes.Select(h => h.Id));                      // in the leader's own order
+
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room.Id, Stranger)));                     // NOT THIS TIME: 2 + 2
+        Good(await rig.JoinAsync(room.Id));
+        room = Good(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Guest, rig.Ready(room))));
+        Assert.Equal((2, 2, 2), (room.GuestHeroes, room.Seats[0].Heroes.Count, room.Seats[1].Heroes.Count));
+
+        // Someone comes after all: the ready guest brings the first they picked, and stays ready.
+        room = Good(await rig.JoinAsync(room.Id, Stranger));
+        Assert.Equal(new[] { $"{Guest}-1" }, room.Seats[1].Heroes.Select(h => h.Id));
+        Assert.True(room.Seats[1].Ready);
+        Refused(await rig.Ask(c => c.ReadyAsync(rig.Realm, room.Id, Stranger, rig.Ready(room, Stranger))), "has changed");   // two, as they read it before
+        room = Good(await rig.Ask(c => c.PickAsync(rig.Realm, room.Id, Stranger, new CoopPickRequest(rig.Companies[Stranger], Rig.HeroesOf(Stranger)))));
+        Assert.Equal((2, 1, 1), (room.Seats[0].Heroes.Count, room.Seats[1].Heroes.Count, room.Seats[2].Heroes.Count));
+
+        // START WITHOUT them: what they would have brought is the leader's, 3 + 1.
+        Good(await rig.StartAsync(room, Stranger));
+        var runs = await rig.RunsAsync();
+        Assert.Equal(whole, MarchingArmy.ReadIds(runs.Single(r => r.UserId == Host).FighterIdsJson));
+        Assert.Equal(new[] { $"{Guest}-1" }, MarchingArmy.ReadIds(runs.Single(r => r.UserId == Guest).FighterIdsJson));
+        Assert.All(runs, r => Assert.Equal((2, 4), (r.CoopPlayers, r.CoopHeroes)));
+        var guest = Good(await rig.Ask(c => c.RunAsync(rig.Realm, room.Id, Guest)));
+        Assert.Equal(3, guest.Partners.Single().Heroes.Count);
+        var host = Good(await rig.Ask(c => c.RunAsync(rig.Realm, room.Id, Host)));
+        Assert.Equal((host.Pay!.Gold, true), (guest.Pay!.Gold, host.Pay.Experience > 2 * guest.Pay.Experience));   // gold by player, XP by hero
+    }
+
+    [PostgresTheory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task MorePlayers_EachPaidTheirShare_AddingUpToOneRun(int players)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Site, cave), Players.Skip(1).Take(players - 1).ToArray());
+        PvePayDto alone;
+        await using (var db = rig.Db()) alone = (await rig.Pve(db).PayOfAsync(rig.Realm, cave, null, null, null, null, null, siteLevel: sides[Host].FightLevel))!;
+
+        Assert.Equal(Enumerable.Range(0, players), sides.Values.Select(s => s.Seat));
+        Assert.All(sides.Values, s => Assert.Equal(Enumerable.Range(0, players).Where(n => n != s.Seat), s.Partners.Select(p => p.Seat)));
+        Assert.All(sides.Values, s => Assert.Equal(4, s.Partners.Sum(p => p.Heroes.Count) + SocialPartyRules.HeroesFor(players, s.Seat)));
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        long gold = 0, experience = 0;
+        foreach (var (id, side) in sides)
+        {
+            var (outcome, paid) = await rig.ClaimAsync(id, side.RunId);
+            Assert.True(outcome.Succeeded, outcome.Message);
+            Assert.Equal((side.Pay!.Experience, side.Pay.Gold), (paid!.Experience, paid.Gold));
+            gold += paid.Gold;
+            experience += paid.Experience;
+        }
+        Assert.InRange(gold, alone.Gold - players, alone.Gold);
+        Assert.InRange(experience, alone.Experience - players, alone.Experience);
+    }
+
+    /// <summary>Leaving, or a fight that never ran, and going in again with more or fewer players: the same pieces, the same draws.</summary>
+    [PostgresTheory]
+    [InlineData(CoopRules.Kinds.Delve)]
+    [InlineData(CoopRules.Kinds.Site)]
+    [InlineData(CoopRules.Kinds.Gate)]
+    [InlineData(CoopRules.Kinds.Road)]
+    [InlineData(CoopRules.Kinds.Horde)]
+    [InlineData(CoopRules.Kinds.Marches)]
+    [InlineData(CoopRules.Kinds.Rift)]
+    public async Task GoingInAgain_WithAnotherNumberOfPlayers_NeverRollsAgain(string kind)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var fight = kind == CoopRules.Kinds.Delve ? rig.Fight() : rig.Fight(kind, kind switch
+        {
+            CoopRules.Kinds.Site => await rig.SiteForHostAsync(),
+            CoopRules.Kinds.Gate => await rig.GateForHostAsync(),
+            CoopRules.Kinds.Road => await rig.RoadForHostAsync(),
+            CoopRules.Kinds.Marches => await rig.MarchesForHostAsync(),
+            CoopRules.Kinds.Horde => (await rig.LairForHostAsync()).Target,
+            _ => await rig.RiftForHostAsync(),
+        });
+        // Quitting a road fight is a loss, which eases the next: a fight of another strength. One nobody reached is none.
+        async Task<Dictionary<string, List<RunDrop>>> PlansAsync(params string[] guests)
+        {
+            var (room, sides) = await rig.FightOfAsync(fight, guests);
+            var runs = await rig.RunsAsync();
+            var plans = sides.ToDictionary(s => s.Key, s => WorldPveService.DropsOf(runs.Single(r => r.Id == s.Value.RunId))!);
+            foreach (var (id, side) in sides)
+                Assert.Equal(plans[id].Where(d => d.Empower == 0 && d.Draw < 1.0 / sides.Count).Select(Of), side.Drops!.Select(Of));
+            foreach (var id in guests.Append(Host)) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, id)));
+            rig.Rooms = new CoopRooms();
+            return plans;
+        }
+        static (int, string?, string?) Of(RunDrop d) => (d.Kill, d.Material, d.Item?.Id);
+
+        var two = await PlansAsync(Guest);
+        var four = await PlansAsync(Guest, Stranger, Fourth);
+        foreach (var id in new[] { Host, Guest })
+        {
+            Assert.NotEmpty(two[id]);
+            Assert.Equal(two[id].Select(d => (Of(d), d.Draw)), four[id].Select(d => (Of(d), d.Draw)));
+        }
+    }
+
+    /// <summary>The realm's goal counts a party's kills once, whatever the fight; each player's own share of the day grows by theirs.</summary>
+    [PostgresTheory]
+    [InlineData(CoopRules.Kinds.Delve)]
+    [InlineData(CoopRules.Kinds.Site)]
+    [InlineData(CoopRules.Kinds.Cache)]
+    [InlineData(CoopRules.Kinds.Rift)]
+    [InlineData(CoopRules.Kinds.Horde)]
+    [InlineData(CoopRules.Kinds.Marches)]
+    [InlineData(CoopRules.Kinds.Bounty)]
+    [InlineData(CoopRules.Kinds.Gate)]
+    [InlineData(CoopRules.Kinds.Road)]
+    [InlineData(CoopRules.Kinds.Sovereign)]
+    public async Task APartysKills_CountOnceForTheRealm_AndForEachOfThemsShare(string kind)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        await rig.CountGoalsAsync();
+        var fight = kind == CoopRules.Kinds.Delve ? rig.Fight() : rig.Fight(kind, kind switch
+        {
+            CoopRules.Kinds.Site => await rig.SiteForHostAsync(),
+            CoopRules.Kinds.Cache => await rig.CacheForHostAsync(),
+            CoopRules.Kinds.Gate => await rig.GateForHostAsync(),
+            CoopRules.Kinds.Road => await rig.RoadForHostAsync(),
+            CoopRules.Kinds.Marches => await rig.MarchesForHostAsync(),
+            CoopRules.Kinds.Bounty => await rig.BountyForHostAsync(),
+            CoopRules.Kinds.Sovereign => await rig.SovereignForHostAsync(),
+            CoopRules.Kinds.Horde => (await rig.LairForHostAsync()).Target,
+            _ => await rig.RiftForHostAsync(),
+        });
+        var (room, sides) = await rig.FightOfAsync(fight, Guest);
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        foreach (var id in new[] { Guest, Host })
+        {
+            var outcome = (await rig.ClaimAsync(id, sides[id].RunId, new() { ["Goblin"] = 1 })).Outcome;
+            Assert.True(outcome.Succeeded, outcome.Message);
+        }
+
+        await using var db = rig.Db();
+        Assert.Equal(1, (await db.RealmGoals.SingleAsync()).Count);
+        Assert.Equal(new[] { (Guest, 1), (Host, 1) }, (await db.RealmGoalShares.ToListAsync()).Select(s => (s.UserId, s.Count)).OrderBy(s => s.UserId, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// A road place's plan is kept on the leader's record. One settled alone, or before draws were stored, gets its draws once: else each try
+    /// together would draw again which pieces the share holds.
+    /// </summary>
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARoadPlanSettledAlone_IsDrawnOnce_ForEveryTryTogether(bool fromBefore)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string target = await rig.RoadForHostAsync();
+        await using (var db = rig.Db())
+        {
+            var (outcome, runId, _) = await rig.Pve(db).BeginRoadAsync(rig.Realm, Host, new PveBeginRequest(target, SharedContract.Version, PartyId: rig.Companies[Host]));
+            Assert.True(outcome.Succeeded, outcome.Message);
+            db.PveRuns.Remove(await db.PveRuns.SingleAsync(r => r.Id == runId));
+            if (fromBefore)
+                foreach (var region in await db.RiftbornRegions.Where(r => r.DropsJson != null).ToListAsync())
+                    region.DropsJson = System.Text.RegularExpressions.Regex.Replace(region.DropsJson!, ",?\"draw\":[0-9.eE+-]+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            await db.SaveChangesAsync();
+        }
+        async Task<List<double?>> TryAsync()
+        {
+            var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Road, target), Guest);
+            var plan = WorldPveService.DropsOf((await rig.RunsAsync()).Single(r => r.Id == sides[Host].RunId))!;
+            foreach (var id in new[] { Guest, Host }) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, id)));
+            rig.Rooms = new CoopRooms();
+            return plan.Select(d => d.Draw).ToList();
+        }
+        var first = await TryAsync();
+        Assert.NotEmpty(first);
+        Assert.Equal(first, await TryAsync());
+    }
+
+    [PostgresFact]
+    public async Task ARunFromBeforePartySizes_IsPaidAsAPair_AndItsHalvedPlanIsNotCarried()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string cave = await rig.SiteForHostAsync();
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        await using (var db = rig.Db())
+        {
+            foreach (var run in await db.PveRuns.ToListAsync())
+            {
+                run.CoopPlayers = run.CoopHeroes = null;
+                run.DropsJson = """[{"kill":1,"material":"Old Iron","quantity":1}]""";   // already cut to its half: no draws
+            }
+            await db.SaveChangesAsync();
+        }
+        Good(await rig.ResultAsync(room, host.FightId, true));
+        var (_, paid) = await rig.ClaimAsync(Guest, guest.RunId);
+        Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (paid!.Experience, paid.Gold));
+        Assert.Equal("Old Iron", Assert.Single(paid.Materials!).MaterialName);
+
+        await using (var db = rig.Db())
+        {
+            foreach (var run in await db.PveRuns.ToListAsync()) run.CoopOutcome = CoopOutcome.Lost;
+            await db.SaveChangesAsync();
+        }
+        var (_, _, again) = await rig.FightAtAsync(CoopRules.Kinds.Site, cave);
+        Assert.DoesNotContain("Old Iron", (await rig.RunsAsync()).Single(r => r.Id == again.RunId).DropsJson);
+    }
+
+    [Fact]
+    public async Task ABounty_IsSplitByPlayer_HoweverManyHunt()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.BountyForHostAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Bounty, target), Guest, Stranger, Fourth);
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        long paid = 0;
+        foreach (var (id, side) in sides) paid += (await rig.ClaimAsync(id, side.RunId)).Response!.Gold;
+        Assert.InRange(paid, sides[Host].Bounty!.Gold - 3, sides[Host].Bounty!.Gold);
+    }
+
+    [Fact]
+    public async Task ABountyAnotherHunterHadFirst_LeavesTheConsolation_ForEveryoneToSplit()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.BountyForHostAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Bounty, target), Guest, Stranger);
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        await using (var db = rig.Db())
+        {
+            BountyRules.TryParseSiteId(target, out long slot);
+            int season = (await db.GameInstances.SingleAsync(g => g.Id == rig.Realm)).SeasonNumber;
+            Assert.True(await new BountyService(db, new FakeGameContent(), NullLogger<BountyService>.Instance)
+                .TryClaimAsync(rig.Realm, season, slot, Fourth, sides[Host].Bounty!.RegionId));
+        }
+        long each = CoopRules.GoldFor(BountyRules.Consolation(sides[Host].Bounty!.Gold), 3);
+        foreach (var (id, side) in sides) Assert.Equal(each, (await rig.ClaimAsync(id, side.RunId)).Response!.Gold);
+    }
+
+    /// <summary>A guest lost before the others were on the relay: the word was sent to nobody, and the host would wait for them for good.</summary>
+    [Fact]
+    public async Task WhoWentBeforeALineWasUp_IsToldAsItComesUp()
+    {
+        var rig = await Rig.CreateAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(), Guest, Stranger);
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+        using var h = await ConnectAsync(url, Host, sides[Host].Ticket);
+        using var s = await ConnectAsync(url, Stranger, sides[Stranger].Ticket);
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 1 }, await HearAsync(h));
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 1 }, await HearAsync(s));
+    }
+
+    [Fact]
+    public async Task OneOfFourGoes_TheOthersHearWho_AndFightOn_AndTheHostsGoingEndsItForAll()
+    {
+        var rig = await Rig.CreateAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(), Guest, Stranger, Fourth);
+        Assert.Equal((4, 5, 5, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest), await rig.GlimmerOf(Stranger), await rig.GlimmerOf(Fourth)));
+        rig.Hub.Sent.Clear();
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Stranger)));
+        foreach (var id in new[] { Host, Guest, Fourth })
+        {
+            var word = (CoopEndedNotification)rig.Hub.Sent.Single(s => s.Group == id && s.Method == "CoopEnded").Args[0]!;
+            Assert.Equal(("partnerLeft", Rig.NameOf(Stranger)), (word.Outcome, word.Who));
+        }
+        Assert.Equal("youLeft", rig.LastOutcomeFor(Stranger));
+
+        await rig.DropAsync(Host);
+        Assert.Equal(("dropped", "hostGone", "hostGone", "youLeft"),
+            (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest), rig.LastOutcomeFor(Fourth), rig.LastOutcomeFor(Stranger)));
+        Assert.All(await rig.RunsAsync(), r => Assert.NotNull(r.ClaimedAt));
+        Assert.Empty(rig.Rooms.All);
+    }
+
+    [Fact]
+    public async Task TheRelay_CarriesTheHostsWordToAllOrOne_AndAGuestsToTheHostOnly()
+    {
+        var rig = await Rig.CreateAsync();
+        var (_, sides) = await rig.FightOfAsync(rig.Fight(), Guest, Stranger);
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+        using var h = await ConnectAsync(url, Host, sides[Host].Ticket);
+        using var one = await ConnectAsync(url, Guest, sides[Guest].Ticket);
+        using var two = await ConnectAsync(url, Stranger, sides[Stranger].Ticket);
+
+        await SayAsync(h, 1, 2, 7);                       // for seat 2 alone
+        await SayAsync(h, 1, CoopRelay.Everyone, 8);
+        Assert.Equal(new byte[] { 1, 0, 8 }, await HearAsync(one));
+        Assert.Equal(new byte[] { 1, 0, 7 }, await HearAsync(two));
+        Assert.Equal(new byte[] { 1, 0, 8 }, await HearAsync(two));
+
+        await SayAsync(two, 1, 1, 9);                     // a guest can't reach another, nor say it is somebody else
+        Assert.Equal(new byte[] { 1, 2, 9 }, await HearAsync(h));
+        two.Abort();
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 2 }, await HearAsync(h));
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 2 }, await HearAsync(one));
+    }
 }

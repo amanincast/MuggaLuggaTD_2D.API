@@ -85,7 +85,7 @@ public class PveController : ControllerBase
             ? await RealmLock.RunAsync(_context, gameInstanceId, _ => begin())
             // The trial's row is the season's: it may not be written as the season closes.
             : RiftbornWorldRules.IsGateSite(request.SiteId) || RiftbornWorldRules.IsRoadPlace(request.SiteId) || MarchesRules.IsSiteId(request.SiteId)
-              || SovereignRules.IsSite(request.SiteId) || SovereignRules.IsFirstSite(request.SiteId)
+              || SovereignRules.IsSite(request.SiteId) || SovereignRules.IsFirstSite(request.SiteId) || UnderworldRules.IsPlace(request.SiteId)
                 ? await RealmLock.QueueAsync(_context, gameInstanceId, begin, ofThisSeason: true)
                 : await begin();
         if (!outcome.Succeeded)
@@ -111,10 +111,11 @@ public class PveController : ControllerBase
                 $"best={drops.Where(d => d.Item != null).Select(d => d.Item.Rarity).DefaultIfEmpty().Max()}");
         // What a win would pay, for the fight to show as it goes (testers 2026-12-07).
         var studies = await _pve.StudiesOfAsync(runId);
-        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches, userId);
+        var underworld = await _pve.UnderworldEncounterOfAsync(runId);
+        var pay = await _pve.PayOfAsync(gameInstanceId, request.SiteId, rift, bounty, cache, horde, delve, marches, userId, underworld: underworld);
         if (pay != null && studies != null) pay = pay with { Experience = RunStudies.Lift(pay.Experience, studies.Experience) };
         var huntLevel = await _pve.HuntLevelOfAsync(runId);
-        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches, huntLevel, studies));
+        return Ok(new PveBeginResponse(runId, rift, bounty, cache, horde, drops, delve, pay, marches, huntLevel, studies, underworld));
     }
 
     /// <summary>Opens the run its site's kind calls for. A rift's site (Invasions spec, phase 3) is not a place in the world blob: it has a path of its own.</summary>
@@ -179,7 +180,9 @@ public class PveController : ControllerBase
             var (outcome, runId, marches) = await _pve.BeginMarchesAsync(gameInstanceId, userId, request);
             return (outcome, runId, null, null, null, null, null, marches);
         }
-        var (siteOutcome, siteRunId) = TroubleRoad.IsSiteId(request.SiteId)
+        var (siteOutcome, siteRunId) = UnderworldRules.IsPlace(request.SiteId)
+            ? await _pve.BeginUnderworldAsync(gameInstanceId, userId, request)
+            : TroubleRoad.IsSiteId(request.SiteId)
             ? await _pve.BeginTroubleAsync(gameInstanceId, userId, request)
             : UprisingRules.IsSiteId(request.SiteId) ? await _pve.BeginUprisingAsync(gameInstanceId, userId, request)
             : FactionSiegeRules.IsSiteId(request.SiteId) ? await _pve.BeginFactionSiegeAsync(gameInstanceId, userId, request)
@@ -229,7 +232,7 @@ public class PveController : ControllerBase
             return ToError(outcome);
         }
 
-        // A friend who helped in a fight of two: paid their share, and nothing of the host's world is theirs to change or score
+        // A friend who helped in a fight together: paid their share, and nothing of the host's world is theirs to change or score
         // (design coop-fights §3). Before every branch below.
         if (response?.CoopHelper == true)
         {
@@ -263,6 +266,17 @@ public class PveController : ControllerBase
             _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} road-region={response.Road.Region} place={response.Road.Place} " +
                 $"freed={response.Road.Freed} lord={response.Road.LordFell} next={response.Road.NextOpened} xp={response.Experience} items={response.Items.Count}" +
                 $" influence={response.Road.InfluenceItemId ?? "-"} chest={response.Road.ChestItemIds?.Count ?? 0} points={response.Road.FirstFreedPoints:F0}");
+            return Ok(response);
+        }
+
+        // Nor does a place of the Underworld: the realm was told of a Great Gate with the claim.
+        if (response?.Underworld is { } gates)
+        {
+            if (gates.FirstFreedPoints > 0)
+                await _seasons.AwardAsync(gameInstanceId, userId, SeasonDeed.UnderworldRegionFreed, gates.FirstFreedPoints);
+            _sessionLog.Log("PVE-CLAIM", $"user={userId} site={response.SiteId} underworld={gates.Region} place={gates.Place} freed={gates.Freed} " +
+                $"greatGate={gates.GateBroke} next={gates.NextOpened} xp={response.Experience} items={response.Items.Count} " +
+                $"influence={gates.InfluenceItemId ?? "-"} chest={gates.ChestItemIds?.Count ?? 0} points={gates.FirstFreedPoints:F0} lordFirst={gates.LordFirst}");
             return Ok(response);
         }
 
@@ -379,13 +393,15 @@ public class PveController : ControllerBase
         if (userId == null) return Unauthorized();
         if (!await HasAccessToGameInstance(gameInstanceId, userId)) return Forbid();
 
-        // A fight on a road of the Riftborn's world lost: the region's row is written, so it takes the realm's turn, in the
+        // A fight on a road of the Riftborn's world or in the Underworld lost: the region's row is written, so it takes the realm's turn, in the
         // season, and the player's, as its begin does.
         var at = await _context.PveRuns.AsNoTracking().Where(r => r.Id == request.RunId && r.GameInstanceId == gameInstanceId && r.UserId == userId)
             .Select(r => r.LocationId).FirstOrDefaultAsync();
-        var (outcome, response) = at != null && RiftbornWorldRules.IsRoadPlace(at)
+        var (outcome, response) = at != null && (RiftbornWorldRules.IsRoadPlace(at) || UnderworldRules.IsPlace(at))
             ? await RealmLock.QueueAsync(_context, gameInstanceId,
-                () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
+                () => _pve.OneBeginAtATimeAsync(gameInstanceId, userId, () => UnderworldRules.IsPlace(at)
+                    ? _pve.LoseUnderworldAsync(gameInstanceId, userId, request.RunId)
+                    : _pve.LoseRoadAsync(gameInstanceId, userId, request.RunId)),
                 ofThisSeason: true)
             // Trouble met on the road goes on from where it was held, and a horde or an army at the walls wins: the map is written with the run.
             : TroubleRoad.IsSiteId(at) || IsAtTheWalls(at)

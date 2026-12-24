@@ -61,7 +61,7 @@ public sealed class RoadKind : ICoopKind
         return new CoopEncounter(Rift: fight?.Encounter ?? throw new CoopRefused(why ?? "That land is not open now."), HostUserId: hostUserId);
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.RoadLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         // The helper fights the host's place: its land and kind are the road's, its level and step the host's (the encounter).

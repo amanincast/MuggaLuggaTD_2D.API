@@ -14,6 +14,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The Riftborn's home (design riftborn-world, Unity repo), behind a gate the whole realm opens.</summary>
         Riftborn = 1,
+
+        /// <summary>The land of the dead (design underworld, Unity repo), behind the grave gates that open once the Sovereign has fallen.</summary>
+        Underworld = 2,
     }
 
     /// <summary>What a player does in an other world. Each world has one.</summary>
@@ -24,6 +27,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Roads of regions walked in from the rim, each player's own progress (<see cref="RiftbornWorldRules"/>).</summary>
         Road = 1,
+
+        /// <summary>One way down, the same for everyone in the realm, each player's own progress on it (<see cref="UnderworldRules"/>).</summary>
+        Descent = 2,
     }
 
     /// <summary>One other world as both sides describe it.</summary>
@@ -57,9 +63,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public bool KeepsUnlock { get; }
 
+        /// <summary>The level every hero needs to be sent there or to fight there; 0 for a land that asks none.</summary>
+        public int LeastLevel { get; }
+
+        /// <summary>Who turns the ones below it away, for the refusal: "THE DEAD".</summary>
+        public string Keepers { get; }
+
         public OtherWorldInfo(OtherWorld world, string key, string name, Enums.AffinityTypes affinity, OtherWorldStyle style,
-            BiomeType biome, string line, bool keepsUnlock = true)
+            BiomeType biome, string line, bool keepsUnlock = true, int leastLevel = 0, string keepers = null)
         {
+            LeastLevel = leastLevel;
+            Keepers = keepers;
             KeepsUnlock = keepsUnlock;
             World = world;
             Key = key;
@@ -98,6 +112,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
             // Its name is a working one.
             new OtherWorldInfo(OtherWorld.Riftborn, "riftborn", "The Riftborn's World", Enums.AffinityTypes.Dark, OtherWorldStyle.Road,
                 BiomeType.Volcanic, "Six roads to one centre, and everything on them hostile.", keepsUnlock: false),
+            new OtherWorldInfo(OtherWorld.Underworld, "underworld", "The Underworld", Enums.AffinityTypes.Dark, OtherWorldStyle.Descent,
+                BiomeType.Swamp, "One road down through six lands of the dead, to the throne at the end of it.", keepsUnlock: false,
+                leastLevel: UnderworldRules.LeastLevel, keepers: "THE DEAD"),
         };
 
         /// <summary>Every other world a player can be shown or sent to, in order.</summary>
@@ -162,8 +179,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         /// <param name="unlocked">Whether this player has opened the world.</param>
         /// <param name="inCapitalRegion">Whether the company stands in its player's capital region.</param>
+        /// <param name="tooLow">Why its heroes are too low for the world (<see cref="WhyTooLow"/>), or null.</param>
         public static string WhyNotSend(string companyName, bool unlocked, CompanyState state, bool autoMode, bool hasCaravan,
-            int members, bool inCapitalRegion, string worldName)
+            int members, bool inCapitalRegion, string worldName, string tooLow = null)
         {
             if (!unlocked) return $"The way into {worldName} is sealed.";
             if (state == CompanyState.Abroad) return $"{companyName} is already beyond the map.";
@@ -172,6 +190,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (hasCaravan) return $"{companyName} has a caravan in its care.";
             if (members == 0) return $"{companyName} has nobody in it to send.";
             if (!inCapitalRegion) return $"The portal opens in your capital. Bring {companyName} home first.";
+            return tooLow;
+        }
+
+        /// <summary>
+        /// Why one of these heroes is too low for the world, or null: "MARA IS LEVEL 23 · THE DEAD TAKE NO ONE UNDER 25". Asked at the
+        /// send, at every fight's begin and of a friend who helps, so nobody is carried in below it.
+        /// </summary>
+        public static string WhyTooLow(OtherWorldInfo world, IEnumerable<(string Name, long Level)> heroes)
+        {
+            if (world == null || world.LeastLevel <= 0 || heroes == null) return null;
+            foreach (var (name, level) in heroes)
+                if (level < world.LeastLevel)
+                    return $"{(name ?? "").ToUpperInvariant()} IS LEVEL {level} · {world.Keepers} TAKE NO ONE UNDER {world.LeastLevel}";
             return null;
         }
     }

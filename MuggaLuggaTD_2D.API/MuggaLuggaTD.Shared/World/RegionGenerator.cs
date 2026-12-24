@@ -42,7 +42,10 @@ namespace MuggaLuggaTD.Shared.World
         public static RegionLayout Generate(string regionId, int seed, BiomeType biome, int tier, int ruleSet = WorldRuleSets.Today)
         {
             var terrain = GenerateTerrain(seed, biome);
-            if (RiftbornWorldRules.IsRoadRegion(regionId)) return GenerateRoad(regionId, seed, tier, terrain);
+            if (RiftbornWorldRules.IsRoadRegion(regionId))
+                return GeneratePath(regionId, seed, 0x21F7B0, terrain, RiftbornWorldRules.StrengthOf(tier).Level, RiftbornWorldRules.KindsOf);
+            if (UnderworldRules.TryParseRegion(regionId, out int depth))
+                return GeneratePath(regionId, seed, 0x0DEAD5, terrain, UnderworldRules.StrengthOf(depth).Level, UnderworldRules.KindsOf);
             var sites = PlaceSites(regionId, seed, biome, tier, terrain, ruleSet);
             // Both rule sets stand on the same ground (a realm can change rules at a season's bell), so the passes are cut to
             // every site of both: today's first, so the keep the passes start from is the same whichever set is asked for.
@@ -595,7 +598,7 @@ namespace MuggaLuggaTD.Shared.World
         }
 
         // -----------------------------------------------------------------
-        // A road region of the Riftborn's world (design riftborn-world §6.1)
+        // A region of a core world's path: the Riftborn's roads (design riftborn-world §6.1), the Underworld (underworld §5)
         // -----------------------------------------------------------------
 
         /// <summary>The least cells between two places of a road region while there is room: four have far more than a home's dozen.</summary>
@@ -604,15 +607,18 @@ namespace MuggaLuggaTD.Shared.World
         /// <summary>The least ground a road region may stand on. A wetter or rockier one gets a band of open land across its middle.</summary>
         private const int LeastRoadGround = 60;
 
+        /// <summary>The kinds of a region's held places, in the order of their indexes, drawn from the land's own stream if they vary.</summary>
+        private delegate List<LocationType> HeldKinds(ref DeterministicRandom random);
+
         /// <summary>
         /// The same ground as a home's with four places of its own: the lord's seat toward the far (east) side, three held
         /// places, and the way in from the west. Always all four, since the seat opens on the other three, and all on one body
         /// of ground that is nowhere a single cell wide: the client rounds the land's edges, and a one-cell neck could close
-        /// on foot. Its random stream is its own, so nothing here moves a home region.
+        /// on foot. Each world's random stream is its own (<paramref name="stream"/>), so nothing here moves a home region or the other world.
         /// </summary>
-        private static RegionLayout GenerateRoad(string regionId, int seed, int tier, TerrainClass[] terrain)
+        private static RegionLayout GeneratePath(string regionId, int seed, ulong stream, TerrainClass[] terrain, int level, HeldKinds heldKinds)
         {
-            var random = DeterministicRandom.ForSubject((ulong)(uint)seed, 0x21F7B0);
+            var random = DeterministicRandom.ForSubject((ulong)(uint)seed, stream);
             var ground = WidestGround(terrain);
             if (ground.Count < LeastRoadGround)
             {
@@ -633,32 +639,31 @@ namespace MuggaLuggaTD.Shared.World
             ground.Remove(entrance);
             random.Shuffle(ground);
 
-            var kinds = RiftbornWorldRules.KindsOf(ref random);
+            var kinds = heldKinds(ref random);
             // The seat stands on the far third of the ground, the rest as far apart as the ground lets them.
             var seat = ground.Find(c => (c.X - entrance.X) * 3 >= (farthest - entrance.X) * 2);
             var cells = new List<GridCell>();
-            for (int spacing = RoadSpacing; cells.Count < RiftbornWorldRules.Places && spacing >= 1; spacing--)
+            for (int spacing = RoadSpacing; cells.Count < PathRules.Places && spacing >= 1; spacing--)
             {
                 cells.Clear();
                 cells.Add(seat);
                 foreach (var cell in ground)
                 {
-                    if (cells.Count == RiftbornWorldRules.Places) break;
+                    if (cells.Count == PathRules.Places) break;
                     if (DistanceSquared(cell, entrance) * 2 < spacing * spacing) continue;
                     if (cells.TrueForAll(c => DistanceSquared(c, cell) >= spacing * spacing)) cells.Add(cell);
                 }
             }
 
             var sites = new List<SiteSpec>();
-            int level = RiftbornWorldRules.StrengthOf(tier).Level;
             for (int i = 0; i < cells.Count; i++)
                 sites.Add(new SiteSpec
                 {
                     SiteId = $"{regionId}:{i}",
-                    Type = i == RiftbornWorldRules.SeatIndex ? LocationType.Portal : kinds[i - 1],
+                    Type = i == PathRules.SeatIndex ? LocationType.Portal : kinds[i - 1],
                     Cell = cells[i],
                     // What the waves are asked for, as no table knows a tier above IV. The land's own tier is the region's.
-                    Tier = RiftbornWorldRules.WaveTier,
+                    Tier = RiftRules.HighestTier,
                     Level = level,
                 });
             return new RegionLayout(Width, Height, terrain, sites, entrance: entrance);

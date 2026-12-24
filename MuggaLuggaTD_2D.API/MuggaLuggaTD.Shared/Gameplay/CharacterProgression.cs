@@ -40,9 +40,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A level past 30 is priced in wins at that level, not by the 1.2 of the levels before: this many for the first, and half
-        /// a win more for each after (§5.2) <i>(tune)</i>.
+        /// a win more for each after (§5.2) <i>(tune)</i>. No fewer than 29 to 30 takes: the climb never gets quicker (Mike, 2026-12-23).
         /// </summary>
-        public const double WinsPastFirstCap = 6, MoreWinsPerLevel = 0.5;
+        public const double WinsPastFirstCap = 10, MoreWinsPerLevel = 0.5;
 
         /// <summary>
         /// What a win pays each of four heroes, in ordinary enemies of its level: the mean of a road region's kinds of place

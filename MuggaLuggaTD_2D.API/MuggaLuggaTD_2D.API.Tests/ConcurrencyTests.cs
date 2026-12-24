@@ -325,6 +325,54 @@ public class ConcurrencyTests
         Assert.Equal(1, (await after.GameInstances.SingleAsync()).LevelLifts);
         Assert.Equal(players, await after.Letters.CountAsync());
     }
+
+    /// <summary>A gate fight claimed by several requests at once pays once, and the Lord of Death's first fall lifts the realm's cap once.</summary>
+    [PostgresFact]
+    public async Task TheLordOfDeath_ClaimedSeveralTimesAtOnce_FallsAndPaysOnce()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        Guid realmId, run = Guid.NewGuid();
+        const string player = "player-1";
+        await using (var seed = scratch.Context())
+        {
+            realmId = (await seed.AddInstanceAsync()).Id;
+            seed.Users.Add(new ApplicationUser { Id = player, UserName = player });
+            await seed.AddPlayerSaveAsync(realmId, player, "{}");
+            for (int region = 1; region <= UnderworldRules.Regions; region++)
+                seed.UnderworldRegions.Add(new UnderworldRegion
+                {
+                    GameInstanceId = realmId, SeasonNumber = 1, UserId = player, Region = region, Freed = region == 6 ? 0b1110 : 0,
+                    FirstFreedAt = region == 6 ? null : DateTime.UtcNow,
+                });
+            // The Sovereign's fall is what opened it.
+            seed.LordFalls.Add(new LordFall { GameInstanceId = realmId, SeasonNumber = 1, World = "riftborn", UserId = "player-2", FellAt = DateTime.UtcNow.AddDays(-1) });
+            seed.PveRuns.Add(new PveRun
+            {
+                Id = run, GameInstanceId = realmId, UserId = player, LocationId = UnderworldRules.PlaceId(6, 0), StartedAt = DateTime.UtcNow.AddMinutes(-20),
+                UnderworldJson = new WorldPveService.UnderworldRunData(WorldPveService.UnderworldRunData.Version, 1, 6, 0, 0, 0, 0).Write(),
+            });
+            await seed.SaveChangesAsync();
+        }
+        async Task<PveError> ClaimAsync()
+        {
+            await using var db = scratch.Context();
+            var log = new FakeSessionLog();
+            var content = new FakeGameContent();
+            var items = new ItemLedgerService(db, log, NullLogger<ItemLedgerService>.Instance);
+            var gold = new GoldService(db, log, NullLogger<GoldService>.Instance);
+            var pve = new WorldPveService(db, content, Wallet(db), gold, new TavernService(db, content, Wallet(db), gold, log, NullLogger<TavernService>.Instance),
+                NullLogger<WorldPveService>.Instance, items, underworld: new UnderworldService(db, log, new UnderworldSettings(true), new LevelCapSettings(true)));
+            return await RealmLock.RunAsync(db, realmId, async _ => (await pve.ClaimAsync(realmId, player, player,
+                new PveClaimRequest(run, MuggaLuggaTD.Shared.SharedContract.Version))).Outcome.Error);
+        }
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ClaimAsync()));
+        Assert.Single(outcomes, o => o == PveError.None);
+        await using var after = scratch.Context();
+        Assert.Single(await after.LordFalls.Where(f => f.World == "underworld").ToListAsync());
+        Assert.Equal(RealmLevels.LordOfDeath, (await after.GameInstances.SingleAsync()).LevelLifts);
+        Assert.Equal(0b1111, (await after.UnderworldRegions.SingleAsync(r => r.Region == 6)).Freed);
+    }
 }
 
 /// <summary>Runs only where the local Postgres (Docker) answers; skipped elsewhere.</summary>
@@ -362,11 +410,30 @@ public sealed class ScratchPostgres : IAsyncDisposable
 
     public static async Task<ScratchPostgres> CreateAsync()
     {
-        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}" };
-        var scratch = new ScratchPostgres(builder.ConnectionString, builder.Database);
-        await using var db = scratch.Context();
-        await db.Database.EnsureCreatedAsync();
-        return scratch;
+        string template = await Template.Value;
+        // A throwaway database need not survive a power cut: its commits don't wait for the disk.
+        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}", Options = "-c synchronous_commit=off" };
+        await AdminAsync($"CREATE DATABASE \"{builder.Database}\" TEMPLATE \"{template}\"");
+        return new ScratchPostgres(builder.ConnectionString, builder.Database);
+    }
+
+    /// <summary>The model's tables, made once for this test run and copied for each test: making them takes over a second, a copy a fraction.</summary>
+    private static readonly Lazy<Task<string>> Template = new(async () =>
+    {
+        // Pooling off: a connection left open to it would refuse every copy.
+        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}", Pooling = false };
+        var made = new ScratchPostgres(builder.ConnectionString, builder.Database);
+        await using (var db = made.Context()) await db.Database.EnsureCreatedAsync();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => AdminAsync($"DROP DATABASE IF EXISTS \"{builder.Database}\" WITH (FORCE)").Wait(TimeSpan.FromSeconds(2));
+        return builder.Database;
+    });
+
+    private static async Task AdminAsync(string sql)
+    {
+        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(Server.Value!) { Database = "postgres" }.ConnectionString);
+        await conn.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, conn) { CommandTimeout = 120 };
+        await command.ExecuteNonQueryAsync();
     }
 
     public ApplicationDbContext Context() =>
@@ -398,11 +465,7 @@ public sealed class ScratchPostgres : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
-        var admin = new NpgsqlConnectionStringBuilder(_connection) { Database = "postgres" };
-        await using var conn = new NpgsqlConnection(admin.ConnectionString);
-        await conn.OpenAsync();
-        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)", conn);
-        await drop.ExecuteNonQueryAsync();
+        await AdminAsync($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)");
     }
 
     /// <summary>The API's own connection string (its appsettings.json), if that server answers.</summary>

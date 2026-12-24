@@ -26,10 +26,13 @@ public class OtherWorldController : ControllerBase
     private readonly IGameContentProvider _content;
     private readonly RiftbornWorldService _riftborn;
     private readonly SovereignService _sovereign;
+    private readonly UnderworldService _underworld;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
-        DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn, SovereignService sovereign)
+        DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn, SovereignService sovereign,
+        UnderworldService underworld)
     {
+        _underworld = underworld;
         _sovereign = sovereign;
         _riftborn = riftborn;
         _worlds = worlds;
@@ -84,6 +87,7 @@ public class OtherWorldController : ControllerBase
         if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         if (OtherWorldRules.Info(which).KeepsUnlock) await _worlds.UnlockAsync(gameInstanceId, userId, which, "debug");
+        else if (which == OtherWorld.Underworld) await _sovereign.DebugAsync(gameInstanceId, userId, new SovereignDebugRequest("felled"));
         else await _riftborn.DebugSetWonAsync(gameInstanceId, userId, RiftbornWorldRules.GatePlaces);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
@@ -97,6 +101,7 @@ public class OtherWorldController : ControllerBase
         if (!OtherWorldRules.TryParseKey(world, out var which)) return NotFound(new { message = "There is no such world." });
 
         if (OtherWorldRules.Info(which).KeepsUnlock) await _worlds.SealAsync(gameInstanceId, userId, which);
+        else if (which == OtherWorld.Underworld) await _sovereign.DebugAsync(gameInstanceId, userId, new SovereignDebugRequest("unfelled"));
         else await _riftborn.DebugSetWonAsync(gameInstanceId, userId, 0);
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }
@@ -199,6 +204,26 @@ public class OtherWorldController : ControllerBase
         if (request == null) return BadRequest();
         await _sovereign.DebugAsync(gameInstanceId, userId, request);
         return Ok(await _sovereign.ViewAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>The Underworld as you see it: open or shut, your way down, and everyone's banners. Its fights go through pve/begin and pve/claim.</summary>
+    [HttpGet("underworld")]
+    public async Task<ActionResult<UnderworldDto>> Underworld(Guid gameInstanceId)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        return Ok(await _underworld.ViewAsync(gameInstanceId, userId));
+    }
+
+    /// <summary>Debug: sets one region of your way down (Combat Debug, Other Worlds).</summary>
+    [HttpPost("underworld/debug/region")]
+    public async Task<ActionResult<UnderworldDto>> DebugUnderworld(Guid gameInstanceId, [FromBody] UnderworldDebugRequest request)
+    {
+        if (!_environment.IsDevelopment()) return NotFound();
+        var userId = await MemberAsync(gameInstanceId);
+        if (userId == null) return Forbid();
+        if (request == null) return BadRequest();
+        return Ok(await _underworld.DebugSetRegionAsync(gameInstanceId, userId, request));
     }
 
     // -----------------------------------------------------------------

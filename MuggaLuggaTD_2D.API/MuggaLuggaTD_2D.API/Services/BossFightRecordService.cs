@@ -49,7 +49,7 @@ public class BossFightRecordService
 
         var run = await _context.PveRuns.AsNoTracking()
             .Where(r => r.Id == report.RunId && r.GameInstanceId == gameInstanceId && r.UserId == userId
-                        && r.CoopFightId == null)   // four heroes of two players: not the fight the records tune
+                        && r.CoopFightId == null)   // heroes of several players: not the fight the records tune
             .Select(r => new { r.LocationId, r.RiftEmpower, r.StartedAt, r.GameInstance.SeasonNumber })
             .FirstOrDefaultAsync();
         if (run == null) return Result.NoSuchRun;
@@ -107,6 +107,7 @@ public class BossFightRecordService
         : RiftbornWorldRules.IsGateSite(locationId) ? "gate"
         : DelveRules.IsSiteId(locationId) ? "delve"
         : RiftbornWorldRules.IsRoadPlace(locationId) ? "road"
+        : UnderworldRules.IsPlace(locationId) ? "underworld"
         : SovereignRules.IsSite(locationId) ? "sovereign"
         : SovereignRules.IsFirstSite(locationId) ? "sovereign-first"
         : OtherWorldRules.IsOtherWorld(locationId) ? null

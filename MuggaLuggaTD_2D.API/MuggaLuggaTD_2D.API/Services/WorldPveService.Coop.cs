@@ -8,10 +8,13 @@ using System.Text.Json.Nodes;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
+/// <summary>The fight a run is opened for: its id, and by how many players and heroes it is split.</summary>
+public sealed record CoopFightOf(Guid Id, int Players, int Heroes);
+
 public partial class WorldPveService
 {
     // -----------------------------------------------------------------
-    // The helper in a fight of two (design coop-fights §2, Unity repo)
+    // The helper in a fight together (design coop-fights §2, Unity repo)
     // -----------------------------------------------------------------
 
     /// <summary>
@@ -25,8 +28,8 @@ public partial class WorldPveService
             .FirstOrDefaultAsync(p => p.Id == companyId && p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (company == null) return (new PveOutcome(PveError.NoCompanyThere, "Choose one of your companies."), null, null);
         var members = MarchingArmy.ReadIds(company.CharacterIdsJson).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
-        var notTwo = CoopRules.WhyNotHeroes(heroes, members);
-        if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null, null);
+        var notThese = CoopRules.WhyNotHeroes(heroes, members);
+        if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null, null);
         var fighters = heroes.ToList();
         // The world says who is garrisoned or held.
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
@@ -43,7 +46,7 @@ public partial class WorldPveService
     internal async Task<TreasureMapState?> CacheTermsAsync(Guid gameInstanceId, string siteId) =>
         _maps != null && TreasureMapRules.TryParseSiteId(siteId, out var mapId) ? await _maps.TermsAsync(gameInstanceId, mapId) : null;
 
-    /// <summary>The site a fight of two is at, as the world stands now; null when it is gone.</summary>
+    /// <summary>The site a fight together is at, as the world stands now; null when it is gone.</summary>
     internal async Task<SiteResolution?> ResolveSiteAsync(Guid gameInstanceId, string siteId)
     {
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
@@ -51,7 +54,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's won run at a site of the world (coop-fights #8): their own pay at a pair's share, priced as the host's claim prices
+    /// The helper's won run at a site of the world (coop-fights #8): their own pay at its share, priced as the host's claim prices
     /// it, and nothing of the site's. No clear, rotation, resolve, recruit, hunt or treasure map: those are the host's. Their kills
     /// count for quests and the Slayers board. The run is already taken (<see cref="Coop.ICoopKind.ClaimGuestAsync"/>).
     /// </summary>
@@ -77,8 +80,7 @@ public partial class WorldPveService
             foreach (var grant in materials) grant.Quantity = (int)Math.Round(grant.Quantity * rats);
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
         ApplySiteFactors(rewards, rats, realmBoon);
-        rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-        rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+        SplitPay(run, rewards);
 
         string reason = $"coop-helper-claim run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, reason);
@@ -93,7 +95,7 @@ public partial class WorldPveService
                 RegionId = resolved.Region.RegionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, resolved.Region.Biome, site.Tier, site.Type, FactionCatalog.PeopleHolderOf(resolved.Region)))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation("Co-op helper {User} paid at {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
@@ -103,7 +105,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// This player's runs of fights of two at <paramref name="target"/> stored as won this season, as its host or as its helper
+    /// This player's runs of fights together at <paramref name="target"/> stored as won this season, as its host or as its helper
     /// (Gate B, #6): what pays once alone pays a pair once too, though a win left unclaimed outlives the claim's own window.
     /// </summary>
     internal async Task<List<PveRun>> WonTogetherThisSeasonAsync(Guid gameInstanceId, string userId, string target, bool asHost)
@@ -117,18 +119,27 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The host of a fight of two is paid the fight's own experience and gold at a pair's share (the plan was halved as the run opened).
+    /// A run of a fight together is paid its part of the fight's own experience and gold (its plan is read at its share); alone, all of it.
     /// What the world gives for the win (a chest, reclaim gold, a worker) stays whole: it is the host's credit.
     /// </summary>
-    internal static void HalveForTwo(PveRun run, RunRewards rewards)
+    internal static void SplitPay(PveRun run, RunRewards rewards)
     {
-        if (run.CoopFightId == null) return;
-        rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-        rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+        rewards.Experience = ExperienceOf(run, rewards.Experience);
+        rewards.Gold = GoldOf(run, rewards.Gold);
     }
 
+    /// <summary>The players in this run's fight as it began: 1 alone, 2 for a run from before party sizes were kept.</summary>
+    internal static int PlayersOf(PveRun run) => run.CoopFightId == null ? 1 : run.CoopPlayers ?? 2;
+
+    /// <summary>This run's part of the fight's gold, by player.</summary>
+    internal static long GoldOf(PveRun run, long gold) => run.CoopFightId == null ? gold : CoopRules.GoldFor(gold, PlayersOf(run));
+
+    /// <summary>This run's part of the fight's experience, by the heroes it brought.</summary>
+    internal static long ExperienceOf(PveRun run, long experience) => run.CoopFightId == null ? experience
+        : CoopRules.ExperienceFor(experience, MarchingArmy.ReadIds(run.FighterIdsJson).Count(id => !string.IsNullOrEmpty(id)), run.CoopHeroes ?? CoopRules.HeroesInFight);
+
     /// <summary>
-    /// The helper's side of a horde fight won together (coop-fights #5): the fight's pay at the host's level, halved, and their kills.
+    /// The helper's side of a horde fight won together (coop-fights #5): the fight's pay at the host's level, split, and their kills.
     /// Nothing of the land: no site freed, no lair try, no stake, no chest, no reclaim, no worker, no road note.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimHordeGuestAsync(Guid gameInstanceId, string userId,
@@ -145,8 +156,7 @@ public partial class WorldPveService
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(tier, _content.RunTuning, HordeRules.SiteType), level, tier, HordeRules.SiteType);
         rewards.Items = dropped;
-        rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-        rewards.Gold = CoopRules.GoldFor(rewards.Gold);
+        SplitPay(run, rewards);
 
         string reason = $"coop-helper-claim run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, reason);
@@ -160,7 +170,7 @@ public partial class WorldPveService
             {
                 RegionId = resolved.Region.RegionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(request.Kills, resolved.Region.Biome, tier, HordeRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation("Co-op helper {User} paid at {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",

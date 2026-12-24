@@ -60,7 +60,7 @@ public sealed class GateKind : ICoopKind
         return new CoopEncounter(Rift: WorldPveService.EncounterOfGate(c.Realm, season, place));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.GateLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var run = await c.Pve.OpenGateAsync(c.Realm, userId, terms.Target, encounter.Rift ?? throw new CoopRefused("The gate is shut."),

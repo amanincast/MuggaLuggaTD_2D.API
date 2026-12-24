@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace MuggaLuggaTD_2D.API.Models;
 
-/// <summary>How a co-op fight ended for one of its two players. Stored by number: add at the end only.</summary>
+/// <summary>How a co-op fight ended for one of its players. Stored by number: add at the end only.</summary>
 public enum CoopOutcome
 {
     /// <summary>Won: the only ending a claim is paid for.</summary>
@@ -91,6 +91,9 @@ public class PveRun
     /// </summary>
     public string? RiftbornJson { get; set; }
 
+    /// <summary>A gate fight of the Underworld: what it was begun at (<c>WorldPveService.UnderworldRunData</c>). Null for any other run.</summary>
+    public string? UnderworldJson { get; set; }
+
     /// <summary>
     /// What the player's studies lend this run (bases B9b), as <c>RunStudies</c> JSON: worked out when it began and used at its
     /// claim, whatever happens to the studies meanwhile. Empty when they lend nothing;
@@ -106,10 +109,17 @@ public class PveRun
     public string? AttemptKey { get; set; }
 
     /// <summary>
-    /// The fight two players took together (design co-op §4): the same id on both their runs, null on a run taken alone.
+    /// The fight players took together (design co-op §4): the same id on all their runs, null on a run taken alone.
     /// Each player's run is their own, paid by their own claim.
     /// </summary>
     public Guid? CoopFightId { get; set; }
+
+    /// <summary>
+    /// The players in it as it began, and the heroes they brought together (design party §6): the pay is split by them, hours after the room
+    /// is gone. Null alone, and on a run opened when a fight was always of two, whose plan was already cut to its half.
+    /// </summary>
+    public int? CoopPlayers { get; set; }
+    public int? CoopHeroes { get; set; }
 
     /// <summary>The Glimmer this run burned in a co-op fight: exactly what is handed back if the other player is why it ended.</summary>
     public int? GlimmerPaid { get; set; }
@@ -120,7 +130,7 @@ public class PveRun
     public DateTime? CoopEndedAt { get; set; }
 
     /// <summary>
-    /// Whose run of a fight of two this is (coop-fights #2): true the guest's, false the host's. The room is in memory and a won run
+    /// Whose run of a fight together this is (coop-fights #2): true a guest's, false the host's. The room is in memory and a won run
     /// waits hours for its claim, so it is stored. Null on a solo run, and on a co-op run opened before the column, which is read
     /// as a guest's: those are all delve legs, whose claim is the same either way.
     /// </summary>
