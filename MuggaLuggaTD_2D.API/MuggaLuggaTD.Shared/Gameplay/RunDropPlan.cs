@@ -36,6 +36,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// again. 0 stays whole for everyone. The server's alone: never sent.
         /// </summary>
         public double? Draw { get; set; }
+
+        /// <summary>
+        /// The piece this one stands in for (<see cref="TopRarityRules.With"/>): one that belongs to a place of one player's world, and leaves
+        /// again when the plan goes on without it (<see cref="TopRarityRules.Without"/>). An empty one: it was added. The server's alone.
+        /// </summary>
+        public RunDrop InPlaceOf { get; set; }
     }
 
     /// <summary>

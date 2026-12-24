@@ -143,6 +143,18 @@ public partial class WorldPveService
         return plan;
     }
 
+    /// <summary>
+    /// A plan kept on a player's record until its place is won (the gate, the road), written with its draws: without them each try together
+    /// would draw again which pieces its share holds. One kept from before draws were stored (<see cref="Undrawn"/>) gets them once.
+    /// </summary>
+    private static string Keep(Dictionary<int, List<RunDrop>> plans, int place, List<RunDrop> plan)
+    {
+        plans[place] = Drawn(plan);
+        return JsonSerializer.Serialize(plans, DropJson);
+    }
+
+    private static bool Undrawn(List<RunDrop> plan) => plan.Any(d => d is { Draw: null });
+
     /// <summary>The part of its plan a run is paid: all of it alone, and of a plan already cut as it was stored (before party sizes).</summary>
     internal static double ShareOf(PveRun run) => run.CoopFightId != null && run.CoopPlayers is int players ? CoopRules.Share(players) : 1.0;
 
@@ -161,7 +173,7 @@ public partial class WorldPveService
         var run = await _context.PveRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId);
         if (run == null || RunDropPlan.AtEmpower(DropsOf(run), run.RiftEmpower ?? 0) is not { } plan) return null;
         var mine = RunDropPlan.AtShare(plan, ShareOf(run));
-        foreach (var drop in mine) drop.Draw = null;   // the server's own
+        foreach (var drop in mine) { drop.Draw = null; drop.InPlaceOf = null; }   // the server's own
         return mine;
     }
 

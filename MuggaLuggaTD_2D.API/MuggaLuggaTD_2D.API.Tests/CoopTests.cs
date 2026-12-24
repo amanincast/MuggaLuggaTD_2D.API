@@ -136,8 +136,24 @@ public class CoopTests
                 maps: new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance),
                 bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance),
                 sovereign: new SovereignService(db, _content, new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
-                    Wallet(db), new FakeSessionLog()));
+                    Wallet(db), new FakeSessionLog()),
+                quests: !_counts ? null : new QuestService(db, _content, Items(db), gold, Wallet(db), new FakeSessionLog(),
+                    goals: new RealmGoalService(db, _content, Items(db), new FakeSessionLog(), NullLogger<RealmGoalService>.Instance)));
         }
+
+        private bool _counts;
+
+        /// <summary>From here on claims count toward the realm's goal: slay Goblins, who live everywhere.</summary>
+        public async Task CountGoalsAsync()
+        {
+            _counts = true;
+            _content.EnemyPeoples = new Dictionary<BiomeType, IReadOnlyList<string>> { [BiomeType.Grassland] = new[] { "Goblin" } };
+            await using var db = Db();
+            db.RealmGoals.Add(new RealmGoal { GameInstanceId = Realm, Day = RealmGoalRules.DayOf(DateTime.UtcNow), Kind = RealmGoalKind.Slay, Subject = "Goblin", Target = 1000 });
+            await db.SaveChangesAsync();
+        }
+
+        private static ItemLedgerService Items(ApplicationDbContext db) => new(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance);
 
         public CoopService Service(ApplicationDbContext db)
         {
@@ -192,10 +208,10 @@ public class CoopTests
             return await db.PveRuns.AsNoTracking().ToListAsync();
         }
 
-        public async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimAsync(string id, Guid? run)
+        public async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimAsync(string id, Guid? run, Dictionary<string, int>? kills = null)
         {
             await using var db = Db();
-            var (outcome, response, _) = await Pve(db).ClaimAsync(Realm, id, NameOf(id), new PveClaimRequest(run!.Value, SharedContract.Version, KillCount: 99));
+            var (outcome, response, _) = await Pve(db).ClaimAsync(Realm, id, NameOf(id), new PveClaimRequest(run!.Value, SharedContract.Version, kills, KillCount: 99));
             return (outcome, response);
         }
 
@@ -2020,6 +2036,7 @@ public class CoopTests
     [InlineData(CoopRules.Kinds.Site)]
     [InlineData(CoopRules.Kinds.Gate)]
     [InlineData(CoopRules.Kinds.Road)]
+    [InlineData(CoopRules.Kinds.Horde)]
     [InlineData(CoopRules.Kinds.Marches)]
     [InlineData(CoopRules.Kinds.Rift)]
     public async Task GoingInAgain_WithAnotherNumberOfPlayers_NeverRollsAgain(string kind)
@@ -2032,6 +2049,7 @@ public class CoopTests
             CoopRules.Kinds.Gate => await rig.GateForHostAsync(),
             CoopRules.Kinds.Road => await rig.RoadForHostAsync(),
             CoopRules.Kinds.Marches => await rig.MarchesForHostAsync(),
+            CoopRules.Kinds.Horde => (await rig.LairForHostAsync()).Target,
             _ => await rig.RiftForHostAsync(),
         });
         // Quitting a road fight is a loss, which eases the next: a fight of another strength. One nobody reached is none.
@@ -2055,6 +2073,83 @@ public class CoopTests
             Assert.NotEmpty(two[id]);
             Assert.Equal(two[id].Select(d => (Of(d), d.Draw)), four[id].Select(d => (Of(d), d.Draw)));
         }
+    }
+
+    /// <summary>The realm's goal counts a party's kills once, whatever the fight; each player's own share of the day grows by theirs.</summary>
+    [PostgresTheory]
+    [InlineData(CoopRules.Kinds.Delve)]
+    [InlineData(CoopRules.Kinds.Site)]
+    [InlineData(CoopRules.Kinds.Cache)]
+    [InlineData(CoopRules.Kinds.Rift)]
+    [InlineData(CoopRules.Kinds.Horde)]
+    [InlineData(CoopRules.Kinds.Marches)]
+    [InlineData(CoopRules.Kinds.Bounty)]
+    [InlineData(CoopRules.Kinds.Gate)]
+    [InlineData(CoopRules.Kinds.Road)]
+    [InlineData(CoopRules.Kinds.Sovereign)]
+    public async Task APartysKills_CountOnceForTheRealm_AndForEachOfThemsShare(string kind)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        await rig.CountGoalsAsync();
+        var fight = kind == CoopRules.Kinds.Delve ? rig.Fight() : rig.Fight(kind, kind switch
+        {
+            CoopRules.Kinds.Site => await rig.SiteForHostAsync(),
+            CoopRules.Kinds.Cache => await rig.CacheForHostAsync(),
+            CoopRules.Kinds.Gate => await rig.GateForHostAsync(),
+            CoopRules.Kinds.Road => await rig.RoadForHostAsync(),
+            CoopRules.Kinds.Marches => await rig.MarchesForHostAsync(),
+            CoopRules.Kinds.Bounty => await rig.BountyForHostAsync(),
+            CoopRules.Kinds.Sovereign => await rig.SovereignForHostAsync(),
+            CoopRules.Kinds.Horde => (await rig.LairForHostAsync()).Target,
+            _ => await rig.RiftForHostAsync(),
+        });
+        var (room, sides) = await rig.FightOfAsync(fight, Guest);
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        foreach (var id in new[] { Guest, Host })
+        {
+            var outcome = (await rig.ClaimAsync(id, sides[id].RunId, new() { ["Goblin"] = 1 })).Outcome;
+            Assert.True(outcome.Succeeded, outcome.Message);
+        }
+
+        await using var db = rig.Db();
+        Assert.Equal(1, (await db.RealmGoals.SingleAsync()).Count);
+        Assert.Equal(new[] { (Guest, 1), (Host, 1) }, (await db.RealmGoalShares.ToListAsync()).Select(s => (s.UserId, s.Count)).OrderBy(s => s.UserId, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// A road place's plan is kept on the leader's record. One settled alone, or before draws were stored, gets its draws once: else each try
+    /// together would draw again which pieces the share holds.
+    /// </summary>
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARoadPlanSettledAlone_IsDrawnOnce_ForEveryTryTogether(bool fromBefore)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        string target = await rig.RoadForHostAsync();
+        await using (var db = rig.Db())
+        {
+            var (outcome, runId, _) = await rig.Pve(db).BeginRoadAsync(rig.Realm, Host, new PveBeginRequest(target, SharedContract.Version, PartyId: rig.Companies[Host]));
+            Assert.True(outcome.Succeeded, outcome.Message);
+            db.PveRuns.Remove(await db.PveRuns.SingleAsync(r => r.Id == runId));
+            if (fromBefore)
+                foreach (var region in await db.RiftbornRegions.Where(r => r.DropsJson != null).ToListAsync())
+                    region.DropsJson = System.Text.RegularExpressions.Regex.Replace(region.DropsJson!, ",?\"draw\":[0-9.eE+-]+", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            await db.SaveChangesAsync();
+        }
+        async Task<List<double?>> TryAsync()
+        {
+            var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Road, target), Guest);
+            var plan = WorldPveService.DropsOf((await rig.RunsAsync()).Single(r => r.Id == sides[Host].RunId))!;
+            foreach (var id in new[] { Guest, Host }) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, id)));
+            rig.Rooms = new CoopRooms();
+            return plan.Select(d => d.Draw).ToList();
+        }
+        var first = await TryAsync();
+        Assert.NotEmpty(first);
+        Assert.Equal(first, await TryAsync());
     }
 
     [PostgresFact]
@@ -2097,6 +2192,39 @@ public class CoopTests
         long paid = 0;
         foreach (var (id, side) in sides) paid += (await rig.ClaimAsync(id, side.RunId)).Response!.Gold;
         Assert.InRange(paid, sides[Host].Bounty!.Gold - 3, sides[Host].Bounty!.Gold);
+    }
+
+    [Fact]
+    public async Task ABountyAnotherHunterHadFirst_LeavesTheConsolation_ForEveryoneToSplit()
+    {
+        var rig = await Rig.CreateAsync();
+        string target = await rig.BountyForHostAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(CoopRules.Kinds.Bounty, target), Guest, Stranger);
+        Good(await rig.ResultAsync(room, sides[Host].FightId, true));
+        await using (var db = rig.Db())
+        {
+            BountyRules.TryParseSiteId(target, out long slot);
+            int season = (await db.GameInstances.SingleAsync(g => g.Id == rig.Realm)).SeasonNumber;
+            Assert.True(await new BountyService(db, new FakeGameContent(), NullLogger<BountyService>.Instance)
+                .TryClaimAsync(rig.Realm, season, slot, Fourth, sides[Host].Bounty!.RegionId));
+        }
+        long each = CoopRules.GoldFor(BountyRules.Consolation(sides[Host].Bounty!.Gold), 3);
+        foreach (var (id, side) in sides) Assert.Equal(each, (await rig.ClaimAsync(id, side.RunId)).Response!.Gold);
+    }
+
+    /// <summary>A guest lost before the others were on the relay: the word was sent to nobody, and the host would wait for them for good.</summary>
+    [Fact]
+    public async Task WhoWentBeforeALineWasUp_IsToldAsItComesUp()
+    {
+        var rig = await Rig.CreateAsync();
+        var (room, sides) = await rig.FightOfAsync(rig.Fight(), Guest, Stranger);
+        Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, Guest)));
+        var (app, url) = await RelayAsync(rig);
+        await using var _ = app;
+        using var h = await ConnectAsync(url, Host, sides[Host].Ticket);
+        using var s = await ConnectAsync(url, Stranger, sides[Stranger].Ticket);
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 1 }, await HearAsync(h));
+        Assert.Equal(new byte[] { CoopRelay.PartnerGone, 1 }, await HearAsync(s));
     }
 
     [Fact]

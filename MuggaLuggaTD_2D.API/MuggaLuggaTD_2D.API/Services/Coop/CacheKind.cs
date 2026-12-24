@@ -7,8 +7,8 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
 /// A treasure map's cache with the party (coop-fights #8, <c>cache:{map id}</c>). The host needs what they need alone: the map held and
-/// unopened, their company at rest in its region. The helper needs nothing but two heroes. A win opens the cache for the host (its
-/// chest, any next map); the helper is paid from their own run, at a pair's share, and holds no map. A loss keeps the map, as alone.
+/// unopened, their company at rest in its region. The helper needs nothing but heroes to bring. A win opens the cache for the host (its
+/// chest, any next map); the helper is paid from their own run, at its share, and holds no map. A loss keeps the map, as alone.
 /// </summary>
 public sealed class CacheKind : ICoopKind
 {

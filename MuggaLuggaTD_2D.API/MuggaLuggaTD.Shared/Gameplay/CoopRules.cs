@@ -15,7 +15,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int Protocol = 7;
 
         /// <summary>Players in one fight.</summary>
-        public const int MostPlayers = 4;
+        public const int MostPlayers = SocialPartyRules.MostMembers;
 
         /// <summary>Heroes in the fight, however many players bring them.</summary>
         public const int HeroesInFight = 4;
@@ -57,13 +57,22 @@ namespace MuggaLuggaTD.Shared.Gameplay
             public static bool IsKnown(string kind) => kind != null && All.Contains(kind);
         }
 
-        /// <summary>Why these are not heroes to bring out of this company, or null. At most <paramref name="most"/>.</summary>
-        public static string WhyNotHeroes(IReadOnlyCollection<string> heroIds, IReadOnlyCollection<string> companyIds, int most = HeroesInFight)
+        /// <summary>
+        /// Players a lobby is shared out for: everyone seated, and whoever may still answer, from two up. A guest may bring
+        /// <c>HeroesFor(Expected, 1)</c> heroes, and the pay is told for as many.
+        /// </summary>
+        public static int Expected(int seated, int asked) => Math.Max(2, Math.Min(MostPlayers, seated + asked));
+
+        /// <summary>Heroes the leader brings beside the guests': every place they leave, and at least one ("3 + 1").</summary>
+        public static int LeaderBrings(int guestHeroes) => Math.Max(1, HeroesInFight - guestHeroes);
+
+        /// <summary>Why these are not heroes to bring out of this company, or null.</summary>
+        public static string WhyNotHeroes(IReadOnlyCollection<string> heroIds, IReadOnlyCollection<string> companyIds)
         {
             var heroes = (heroIds ?? Array.Empty<string>()).Where(id => !string.IsNullOrEmpty(id)).ToList();
             if (heroes.Count == 0) return "Pick a hero to bring.";
             if (heroes.Distinct(StringComparer.Ordinal).Count() != heroes.Count) return "Each hero goes in once.";
-            if (heroes.Count > most) return most == 1 ? "You bring one hero to this fight." : $"You bring at most {most} heroes to this fight.";
+            if (heroes.Count > HeroesInFight) return $"You bring at most {HeroesInFight} heroes to this fight.";
             if (companyIds == null || heroes.Any(id => !companyIds.Contains(id)))
                 return "Your heroes must all be in the company you send.";
             return null;

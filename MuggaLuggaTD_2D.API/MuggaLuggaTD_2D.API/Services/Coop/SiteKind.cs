@@ -9,7 +9,7 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 /// <summary>
 /// An ordinary site of the world with the party (coop-fights #8): a cave, a portal, a ruin or a camp, begun as <c>pve/begin</c> begins
 /// it alone. The host needs what they need alone (their company at the site, the rotation, a hunt on cleansed land); the helper needs
-/// nothing but two heroes. A win is the host's clear (the rotation, resolve, a recruit, the hunt, a treasure map); the helper is paid
+/// nothing but heroes to bring. A win is the host's clear (the rotation, resolve, a recruit, the hunt, a treasure map); the helper is paid
 /// from their own run and the site is not cleared for them. A keep is not shared: taking it is a conquest, not a clear.
 /// </summary>
 public sealed class SiteKind : ICoopKind

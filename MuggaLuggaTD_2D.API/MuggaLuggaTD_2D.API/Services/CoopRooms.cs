@@ -75,7 +75,7 @@ public sealed class CoopSeat(string userId, string name)
 
     /// <summary>
     /// Who they bring, the one they move first. The leader's is their whole company in the order it goes in: how many of it go depends on what
-    /// the guests bring (<see cref="CoopRoom.LeaderBrings"/>), and is settled at the start.
+    /// the guests bring (<see cref="CoopRules.LeaderBrings"/>), and is settled at the start.
     /// </summary>
     public List<CoopHeroDto> Heroes { get; set; } = new();
 
@@ -115,9 +115,6 @@ public sealed class CoopRoom(Guid realm, CoopSeat host)
     /// <summary>A seat's number in the fight, the leader's 0. The seats do not change once it has begun.</summary>
     public byte NumberOf(CoopSeat seat) => (byte)Array.IndexOf(Seats, seat);
 
-    /// <summary>The leader's heroes beside these guests': what is left of the four, and always one.</summary>
-    public static int LeaderBrings(int guestHeroes) => Math.Max(1, CoopRules.HeroesInFight - guestHeroes);
-
     /// <summary>The party's others, called or not to be called; those who sat down too.</summary>
     public CoopCall[] Calls { get; set; } = Array.Empty<CoopCall>();
     public CoopCall? CallOf(string userId) => Calls.FirstOrDefault(c => c.UserId == userId);
@@ -154,7 +151,7 @@ public sealed class CoopRoom(Guid realm, CoopSeat host)
 
     public Guid? FightId { get; set; }
 
-    /// <summary>The fight's encounter, the host's, read once as it began (Services.Coop.CoopEncounter): both runs were priced from it.</summary>
+    /// <summary>The fight's encounter, the host's, read once as it began (Services.Coop.CoopEncounter): every run was priced from it.</summary>
     public object? Encounter { get; set; }
     public DateTime BegunAt { get; set; }
 
@@ -268,6 +265,8 @@ public sealed class CoopRooms
             seat.Ticket = null;
             seat.Line = new CoopLine();
             seat.EverConnected = true;
+            // Whoever went before this line was up: the word was sent to no one, and the others would wait for them for good.
+            foreach (var gone in room.Seats.Where(s => s.Out)) seat.Line.Send(new[] { CoopRelay.PartnerGone, room.NumberOf(gone) });
             return (room, seat, fight, seat.Line);
         }
     }

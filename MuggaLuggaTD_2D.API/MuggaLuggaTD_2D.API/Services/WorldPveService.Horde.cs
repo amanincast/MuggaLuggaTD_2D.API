@@ -74,8 +74,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var unavailable = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -86,7 +86,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// The horde fight's run, after <see cref="CheckHordeAsync"/>. A lair counts the try on the map (the holder's, or their stake on wild
-    /// land), so the caller holds the realm. A fight of two (<paramref name="coopFight"/>): both runs at the host's <paramref name="level"/>
+    /// land), so the caller holds the realm. A fight together (<paramref name="coopFight"/>): both runs at the host's <paramref name="level"/>
     /// (their ease), only the host's try counted, and each run's plan kept at its share.
     /// </summary>
     internal async Task<(PveRun Run, HordeEncounterDto Encounter)> OpenHordeAsync(RealmLock realm, JsonNode world, Guid gameInstanceId,
@@ -113,6 +113,7 @@ public partial class WorldPveService
             CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
+        var carried = coopFight == null ? default : await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, run.StartedAt, coop: true);
         _context.PveRuns.Add(run);
 
         // The lair counts its tries: every one before the win was lost or given up, and from the third loss the
@@ -129,7 +130,9 @@ public partial class WorldPveService
         var encounter = HordeEncounterOf(resolved, layout, userId);
         if (level is int fought) encounter = encounter with { Level = fought };
         // What it drops, decided now (ClickUp 32), at the level it is fought at.
-        await PlanDropsAsync(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
+        // A try together keeps what the last one there was going to drop while the fight is as strong: a helper's costs nothing, and would reroll it.
+        if (carried.Plan != null && carried.Level == encounter.Level) StoreDrops(run, carried.Plan);
+        else await PlanDropsAsync(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
         await _context.SaveChangesAsync();
         int tries = HordeRules.IsWild(resolved.Region)
             ? HordeRules.StakeOf(resolved.Region, userId)?.LairTries ?? 0
@@ -140,7 +143,7 @@ public partial class WorldPveService
         return (run, encounter);
     }
 
-    /// <summary>The fight at a horde site as <paramref name="userId"/> would meet it next (their ease): a fight of two's, read before the try.</summary>
+    /// <summary>The fight at a horde site as <paramref name="userId"/> would meet it next (their ease): a fight together's, read before the try.</summary>
     internal static HordeEncounterDto NextHordeEncounterOf(SiteResolution resolved, string userId)
     {
         var layout = RegionGenerator.Generate(resolved.Region);
@@ -193,7 +196,7 @@ public partial class WorldPveService
         }
 
         var encounter = HordeEncounterOf(resolved, layout, userId);
-        // A fight of two is paid at the level both fought, fixed as it opened (the helper's claim reads the same).
+        // A fight together is paid at the level both fought, fixed as it opened (the helper's claim reads the same).
         if (run.CoopFightId != null && run.FightLevel is int fought) encounter = encounter with { Level = fought };
         WorldRegionBlob.FreeHordeSite(resolved.RegionNode, target!);
         if (encounter.IsLair) WorldRegionBlob.Reclaim(resolved.RegionNode, now, userId);

@@ -185,7 +185,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// Whether the player may begin <paramref name="siteId"/> with this company, or with <paramref name="heroes"/> of it (co-op: only
-    /// the two named go in). The solo begin's checks, shared with a fight of two (<see cref="Coop.SiteKind"/>). Reads only.
+    /// the two named go in). The solo begin's checks, shared with a fight together (<see cref="Coop.SiteKind"/>). Reads only.
     /// </summary>
     internal async Task<(PveOutcome Outcome, SiteLeg? Leg)> CheckSiteAsync(Guid gameInstanceId, string userId, string siteId,
         Guid? partyId, IReadOnlyCollection<string>? heroes = null)
@@ -240,8 +240,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -251,7 +251,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Opens a run at a site of the world. Alone, the company's run, at the site's level or its hunt's. In a fight of two
+    /// Opens a run at a site of the world. Alone, the company's run, at the site's level or its hunt's. In a fight together
     /// (<paramref name="coopFight"/>), each player's own, at the host's level (<paramref name="level"/>), paid its share
     /// (<see cref="CoopRules.Share"/>); the helper (<paramref name="guest"/>) brings no company and opens under no hunt.
     /// </summary>
@@ -263,7 +263,7 @@ public partial class WorldPveService
         var started = DateTime.UtcNow;
         string siteId = resolved.Site.SiteId;
         // A hunt's run carries only a plan rolled under this same hunt (or trouble): one begun before it opened was another fight.
-        // A fight of two carries from the tries of two there (a pair's share), never a solo plan, and leaves the solo run open.
+        // A fight together carries from the tries together there (its share), never a solo plan, and leaves the solo run open.
         var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, started, hunt?.OpenedAt,
             coop: coopFight != null);
 
@@ -335,7 +335,7 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.RunNotFound, "No such run for this player."), null);
         if (run.ClaimedAt != null)
             return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
-        // Leaving a fight of two settles the other player too (CoopService).
+        // Leaving a fight together settles the other player too (CoopService).
         if (run.CoopFightId != null)
             return (new PveOutcome(PveError.CoopFight, "That fight has two players: leave it instead."), null);
 
@@ -416,14 +416,14 @@ public partial class WorldPveService
         if (elapsed > RunExpiry)
             return (new PveOutcome(PveError.RunNotFound, "That run has expired."), null, null);
 
-        // A fight of two is paid only once its end is stored as won (design co-op §4): the host reports it, not the claimer. A guest
+        // A fight together is paid only once its end is stored as won (design co-op §4): the host reports it, not the claimer. A guest
         // whose kind keeps the world the host's is paid their share there and nothing else (design coop-fights §3); the response is
         // marked, so the controller returns it before any world change.
         if (run.CoopFightId != null)
         {
             if (run.CoopOutcome != CoopOutcome.Won)
                 return (new PveOutcome(PveError.CoopFight, "That fight was not won."), null, null);
-            // A fight of two of no kind this server knows is never claimed as a solo one: it could take the host's world.
+            // A fight together of no kind this server knows is never claimed as a solo one: it could take the host's world.
             if (Coop.CoopKinds.ForSite(run.LocationId) is not { } kind)
                 return (new PveOutcome(PveError.CoopFight, "That fight can't be claimed here."), null, null);
             if (run.CoopGuest != false && !kind.GuestClaimsAsAlone)
@@ -565,7 +565,7 @@ public partial class WorldPveService
             return (new PveOutcome(PveError.NotPveTarget, notWild), null, null);
 
         // One clear per rotation (Gate B, coop-fights #8): a run begun before this player's last clear here is another try at a
-        // fight already won. A fight of two leaves a solo run open beside it, so two could otherwise be claimed for one clear.
+        // fight already won. A fight together leaves a solo run open beside it, so two could otherwise be claimed for one clear.
         if (outcome == ConquestOutcome.RemoveLocation
             && (await ClearOfAsync(gameInstanceId, userId, run.LocationId))?.LastClearedAt is { } lastClear && lastClear > run.StartedAt)
         {
@@ -1070,7 +1070,7 @@ public partial class WorldPveService
         var encounter = EncounterOf(rift, index, region) with { Empower = empower };
         var now = DateTime.UtcNow;
 
-        // One win per lockout (Gate B, coop-fights #4): a fight of two leaves a solo run open beside it, so a solo run begun before
+        // One win per lockout (Gate B, coop-fights #4): a fight together leaves a solo run open beside it, so a solo run begun before
         // this player's last clear here is another try at a fight already won. Its crystals go back: it can pay nothing.
         if (run.CoopFightId == null && (await ClearOfAsync(gameInstanceId, userId, run.LocationId))?.LastClearedAt is { } lastWon
             && lastWon > run.StartedAt)
@@ -1149,7 +1149,7 @@ public partial class WorldPveService
         // (Mike, 2026-12-10: 1-3 / 2-4 / 3-5 a win, as designed).
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftEmpowerRules.Paid(grant.Quantity, empower);
-        // A fight of two, either player (coop-fights #4): split, not doubled. Its drops were kept at a pair's share.
+        // A fight together, either player (coop-fights #4): split, not multiplied. Its drops are kept at its share.
         SplitPay(run, rewards);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"{source} run={run.Id}");
@@ -1163,7 +1163,7 @@ public partial class WorldPveService
                 RegionId = regionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, encounter.DonorBiome, encounter.Tier, RiftRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
         return (rewards, materials, goldBalance);
     }

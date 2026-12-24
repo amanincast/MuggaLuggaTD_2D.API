@@ -21,7 +21,7 @@ public static class CoopRelay
     public const byte Everyone = 0xFF;
 
     private const int MostBytes = 32 * 1024;
-    private const double MessagesPerSecond = 120, BytesPerSecond = 128 * 1024, BurstSeconds = 2;
+    private const double MessagesPerSecond = 240, BytesPerSecond = 128 * 1024, BurstSeconds = 2;
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(10);
 
     public static void MapCoopRelay(this IEndpointRouteBuilder app) => app.MapGet(Path, RunAsync).RequireAuthorization();

@@ -8,9 +8,9 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 /// <summary>
 /// A rift's fight with the party (coop-fights #4, <c>rift:{id}:{n}</c>), Great or Lesser. The host needs what they need alone: the rift
 /// open, a company at rest in its region, the Great Rift's places in order, a Lesser one theirs to close, past their own lockout; they
-/// pay any empowering. The helper needs only to be past their own lockout on the site, and two heroes. Both fight the host's
-/// empower level, and both are paid for it (then halved, as everything is). A win seals, chests and counts for the host, as alone;
-/// it locks the site for both when it is stored. The helper gets their run's pay and nothing of the rift's.
+/// pay any empowering. The helper needs only to be past their own lockout on the site, and heroes to bring. All fight the host's
+/// empower level, and all are paid for it (then split, as everything is). A win seals, chests and counts for the host, as alone;
+/// it locks the site for everyone when it is stored. The helper gets their run's pay and nothing of the rift's.
 /// </summary>
 public sealed class RiftCoopKind : ICoopKind
 {
@@ -92,7 +92,7 @@ public sealed class RiftCoopKind : ICoopKind
             }
             return (await c.Pve.OpenRiftAsync(c.Realm, userId, go, paid, fight, guest: false)).Id;
         }
-        // The helper fights the host's rift, at the host's empower level, with their own two.
+        // The helper fights the host's rift, at the host's empower level, with their own heroes.
         var (rift, index, _) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         if (rift == null || encounter.Rift == null) throw new CoopRefused("That rift is gone.");
         var theirs = new WorldPveService.RiftGo(rift, index, RiftRules.SiteId(rift.Id.ToString(), index), encounter.Rift, null,

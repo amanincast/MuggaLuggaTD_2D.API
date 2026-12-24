@@ -33,8 +33,8 @@ public sealed record CoopSettings(bool Enabled, bool Pays, bool SettleOnStart = 
 
 /// <summary>
 /// A party in one fight (design co-op §4, coop-fights §3 for fights beyond the delve, party §5 for the lobby; Unity repo). Each has an ordinary run of
-/// their own: opened together, both or neither, and claimed apart. The host's PC runs the fight and says how it ended; that is stored
-/// on both runs before the guest hears it, and only a run stored as won is ever paid. A run whose player did not end the fight gets
+/// their own: opened together, all or none, and claimed apart. The host's PC runs the fight and says how it ended; that is stored
+/// on every run before the guests hear it, and only a run stored as won is ever paid. A run whose player did not end the fight gets
 /// back what it was charged. What a fight asks, charges, opens and pays is its kind's (<see cref="ICoopKind"/>); the room is here.
 /// </summary>
 public class CoopService
@@ -43,7 +43,7 @@ public class CoopService
     public const string InAFight = "You are in a fight with your party.";
     public const string NotShared = "That fight can't be shared yet.";
 
-    /// <summary>How long both players have to reach the relay once a fight begins, and the longest a fight can be.</summary>
+    /// <summary>How long the players have to reach the relay once a fight begins, and the longest a fight can be.</summary>
     public static readonly TimeSpan ArriveWithin = TimeSpan.FromSeconds(90), LongestFight = TimeSpan.FromHours(2);
 
     /// <summary>How long a lobby stands after its leader last looked at it (their game asks every few seconds), and the least time between two calls.</summary>
@@ -286,7 +286,7 @@ public class CoopService
     /// How many heroes a guest may bring: their part of the four among everyone who is here or can still answer (Mike, 2026-12-23: 2 + 2, 2 + 1 + 1,
     /// one each). Whoever is away, said no or can't come is not counted; the leader fills what is left.
     /// </summary>
-    private int GuestHeroes(CoopRoom room) => SocialPartyRules.HeroesFor(Math.Clamp(room.Seats.Length + StillAsked(room), 2, CoopRules.MostPlayers), 1);
+    private int GuestHeroes(CoopRoom room) => SocialPartyRules.HeroesFor(CoopRules.Expected(room.Seats.Length, StillAsked(room)), 1);
 
     private int StillAsked(CoopRoom room) => room.Calls.Count(c => room.SeatOf(c.UserId) == null && AnswerOf(room, c) is CoopCallState.Waiting or CoopCallState.Fighting);
 
@@ -295,7 +295,7 @@ public class CoopService
     {
         int each = GuestHeroes(room), free = CoopRules.MostPlayers - room.Seats.Length;
         int guests = room.Guests.Sum(g => g.Heroes.Count == 0 ? each : g.Heroes.Count) + Math.Min(free, StillAsked(room)) * each;
-        return room.Host.Heroes.Take(CoopRoom.LeaderBrings(guests));
+        return room.Host.Heroes.Take(CoopRules.LeaderBrings(guests));
     }
 
     /// <summary>Why these two may not fight together, or null: one party, led by the host, and no block either way. A block is not told.</summary>
@@ -361,14 +361,14 @@ public class CoopService
 
             // The leader fills what the guests leave of the four, in the order of their company (Mike, 2026-12-23).
             var bring = going.ToDictionary(s => s, s => s.Heroes);
-            bring[room.Host] = room.Host.Heroes.Take(CoopRoom.LeaderBrings(going.Where(s => s != room.Host).Sum(s => s.Heroes.Count))).ToList();
+            bring[room.Host] = room.Host.Heroes.Take(CoopRules.LeaderBrings(going.Where(s => s != room.Host).Sum(s => s.Heroes.Count))).ToList();
             var fight = new CoopFightOf(Guid.NewGuid(), going.Length, bring.Values.Sum(h => h.Count));
             (Dictionary<CoopSeat, Guid> Runs, CoopEncounter Encounter) opened;
             try
             {
                 // Once before the realm's lock, so that a START that can't be is refused without holding the realm up; again under it.
                 foreach (var s in going) await CheckAsync(room, kind, s, bring[s], named: true);
-                // The realm's lock where the kind's solo begin takes one, outside both players' own (PveController.Begin).
+                // The realm's lock where the kind's solo begin takes one, outside the players' own (PveController.Begin).
                 opened = kind.RealmLock switch
                 {
                     CoopRealmLock.Run => await RealmLock.RunAsync(_context, realm, _ => OpenAllAsync(room, bring, kind, fight)),

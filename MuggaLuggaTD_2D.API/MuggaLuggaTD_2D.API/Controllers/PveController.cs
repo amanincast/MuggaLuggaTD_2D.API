@@ -232,7 +232,7 @@ public class PveController : ControllerBase
             return ToError(outcome);
         }
 
-        // A friend who helped in a fight of two: paid their share, and nothing of the host's world is theirs to change or score
+        // A friend who helped in a fight together: paid their share, and nothing of the host's world is theirs to change or score
         // (design coop-fights §3). Before every branch below.
         if (response?.CoopHelper == true)
         {

@@ -58,7 +58,7 @@ public class SeasonScoreService
     /// <summary>Grants the season chest's piece; optional so tests can build this without it.</summary>
     private readonly ItemLedgerService? _items;
 
-    /// <summary>The realm's fights of two, closed with its season; optional so tests can build this without it.</summary>
+    /// <summary>The realm's fights together, closed with its season; optional so tests can build this without it.</summary>
     private readonly CoopRooms? _coop;
 
     /// <summary>The players' reset; optional so tests can build this without it, and then no season resets in full.</summary>
@@ -195,7 +195,7 @@ public class SeasonScoreService
     {
         if (points <= 0 || string.IsNullOrEmpty(userId)) return;
 
-        // One at a time in a realm: each settles every player's row first, so two at once (a fight of two claims twice in the
+        // One at a time in a realm: each settles every player's row first, so two at once (a fight together claims twice in the
         // same second) could write the other's points away.
         await SettleAllAsync(gameInstanceId, world);
         await RealmLock.QueueAsync(_context, gameInstanceId, async () =>

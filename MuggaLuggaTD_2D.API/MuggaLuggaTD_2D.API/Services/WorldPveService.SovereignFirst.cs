@@ -43,7 +43,7 @@ public partial class WorldPveService
     /// <summary>The host's side of the fight, checked: the company beyond the gate and who fights.</summary>
     internal sealed record SovereignLeg(PlayerParty Company, List<string> Fighters);
 
-    /// <summary>Whether this player may fight the Sovereign now, with the two <paramref name="heroes"/> of a fight of two if named. Writes nothing.</summary>
+    /// <summary>Whether this player may fight the Sovereign now, with the <paramref name="heroes"/> of a fight together if named. Writes nothing.</summary>
     internal async Task<(PveOutcome Outcome, SovereignLeg? Leg)> CheckSovereignFirstAsync(Guid gameInstanceId, string userId, Guid? partyId,
         IReadOnlyCollection<string>? heroes = null)
     {
@@ -164,7 +164,7 @@ public partial class WorldPveService
             {
                 RegionId = null,
                 Kills = new Dictionary<string, int>(_quests.ClampKillsOfOne(request.Kills, donor))
-            });
+            }, guest: run.CoopGuest == true);
         }
         return (rewards, goldBalance);
     }

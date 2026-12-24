@@ -41,7 +41,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// Whether this player may face their own warlord now: the chapter open, the camp's region still theirs, the company at rest there,
-    /// its fighters free. A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// its fighters free. A fight together names the <paramref name="heroes"/> of the company that go in. Writes nothing.
     /// </summary>
     internal async Task<(PveOutcome Outcome, MarchesLeg? Leg)> CheckMarchesAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
         IReadOnlyCollection<string>? heroes = null)
@@ -73,8 +73,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var unavailable = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -85,7 +85,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// The Marches run, after <see cref="CheckMarchesAsync"/>. The host (<paramref name="leg"/>) counts a try, alone or with a friend;
-    /// the helper (<paramref name="guest"/>) counts none and brings no company. In a fight of two both runs are at the host's
+    /// the helper (<paramref name="guest"/>) counts none and brings no company. In a fight together both runs are at the host's
     /// <paramref name="level"/>, each paid its share of its plan; the host's plan is that of their last try, alone or leading, and their
     /// tries alone stay.
     /// </summary>
@@ -135,7 +135,7 @@ public partial class WorldPveService
         MarchesEncounterFor(run.GameInstanceId, season, run.UserId, SiteSpec.RegionIdOf(run.LocationId)!, run.FightLevel ?? MarchesRules.BaseLevel);
 
     /// <summary>
-    /// A player's warlord as they would meet him at their next try (that try counted), or null with none camped: a fight of two's
+    /// A player's warlord as they would meet him at their next try (that try counted), or null with none camped: a fight together's
     /// encounter, read before the host's run counts it. Reads only.
     /// </summary>
     internal async Task<MarchesEncounterDto?> NextMarchesEncounterAsync(Guid gameInstanceId, string userId)
@@ -147,7 +147,7 @@ public partial class WorldPveService
         return MarchesEncounterFor(gameInstanceId, season, userId, progress.MarchesRegionId, MarchesRules.LevelAt(progress.MarchesTries + 1));
     }
 
-    /// <summary>A player's warlord at a level: his camp, his ease and his seed are theirs (a fight of two: the host's, for both).</summary>
+    /// <summary>A player's warlord at a level: his camp, his ease and his seed are theirs (a fight together: the host's, for both).</summary>
     internal static MarchesEncounterDto MarchesEncounterFor(Guid gameInstanceId, int season, string userId, string regionId, int level) =>
         new(regionId, level, MarchesRules.Tier, MarchesRules.BaseLevel - level, MarchesRules.SeedKey(gameInstanceId.ToString(), season, userId));
 
@@ -174,7 +174,7 @@ public partial class WorldPveService
 
         int level = run.FightLevel ?? MarchesRules.BaseLevel;
         var rewards = Price(level, MarchesRules.Tier, MarchesRules.SiteType);
-        // A fight of two (coop-fights #6): the fight's pay at a pair's share; the piece and the crystal stay whole.
+        // A fight together (coop-fights #6): the fight's pay at its share; the piece and the crystal stay whole.
         SplitPay(run, rewards);
         var (items, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(MarchesRules.Tier, _content.RunTuning, MarchesRules.SiteType),
@@ -204,7 +204,7 @@ public partial class WorldPveService
                     RegionId = regionId,
                     Kills = new Dictionary<string, int>(_quests.ClampKills(
                         request.Kills, WorldRegionBlob.ReadRegion(node).Biome, MarchesRules.Tier, MarchesRules.SiteType))
-                });
+                }, guest: run.CoopGuest == true);
         }
         await _context.SaveChangesAsync();
 
@@ -218,7 +218,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of the Warlord of the Marches felled together (coop-fights #6): the fight's pay at the host's level, halved,
+    /// The helper's side of the Warlord of the Marches felled together (coop-fights #6): the fight's pay at the host's level, split,
     /// their drops and their kills. Nothing of the host's road: no key, no piece, no crystal, no chapter. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimMarchesGuestAsync(Guid gameInstanceId, string userId,
@@ -246,7 +246,7 @@ public partial class WorldPveService
                     RegionId = regionId,
                     Kills = new Dictionary<string, int>(_quests.ClampKills(
                         request.Kills, WorldRegionBlob.ReadRegion(node).Biome, MarchesRules.Tier, MarchesRules.SiteType))
-                });
+                }, guest: run.CoopGuest == true);
         }
         await _context.SaveChangesAsync();
 

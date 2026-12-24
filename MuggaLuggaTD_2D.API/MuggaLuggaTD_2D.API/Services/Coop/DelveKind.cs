@@ -5,9 +5,9 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A leg of the Earth Kingdom's delve (design co-op): the first kind, and the one co-op was built for. Both players must be able
+/// A leg of the Earth Kingdom's delve (design co-op): the first kind, and the one co-op was built for. Every player must be able
 /// to take the leg alone (the Earth Kingdom open, the checkpoint above it reached) with a company there. The host alone burns the
-/// leg's Glimmer (Mike, 2026-12-23: the two earn what one run would, so they pay what one would). Everything a leg's claim does is the claimer's own (their checkpoint), so the guest claims as alone.
+/// leg's Glimmer (Mike, 2026-12-23: together they earn what one run would, so they pay what one would). Everything a leg's claim does is the claimer's own (their checkpoint), so the guest claims as alone.
 /// </summary>
 public sealed class DelveKind : ICoopKind
 {

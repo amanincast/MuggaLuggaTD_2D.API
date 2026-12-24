@@ -55,8 +55,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (top?.Item == null) return all;
             var replaced = all.Where(d => d.Item != null && d.Empower == 0).OrderBy(d => Math.Abs(d.Kill - top.Kill)).FirstOrDefault();
             if (replaced != null) all.Remove(replaced);
-            all.Add(new RunDrop { Kill = top.Kill, Item = top.Item, Quantity = top.Quantity, Empower = top.Empower, Draw = replaced?.Draw ?? top.Draw });
+            all.Add(new RunDrop { Kill = top.Kill, Item = top.Item, Quantity = top.Quantity, Empower = top.Empower, Draw = replaced?.Draw ?? top.Draw, InPlaceOf = replaced ?? new RunDrop() });
             return all;
         }
+
+        /// <summary>A plan as it was before <see cref="With"/>: a hit belongs to its place, so a plan carried to another try leaves it there.</summary>
+        public static List<RunDrop> Without(IReadOnlyList<RunDrop> plan) =>
+            plan.Select(d => d?.InPlaceOf ?? d).Where(d => d != null && (d.Item != null || d.Material != null)).ToList();
     }
 }

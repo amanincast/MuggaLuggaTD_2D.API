@@ -66,8 +66,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters,
@@ -103,7 +103,7 @@ public partial class WorldPveService
     {
         var (depth, deepest, company, fighters) = leg;
 
-        // One leg open at a time: a new one closes whichever was left (a crash, a closed game). Not one of a fight of two: that
+        // One leg open at a time: a new one closes whichever was left (a crash, a closed game). Not one of a fight together: that
         // is settled with its other player (CoopService), and a won one still waits for its claim.
         var open = await _context.PveRuns
             .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null && r.CoopFightId == null
@@ -225,7 +225,7 @@ public partial class WorldPveService
             {
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, info.Biome, encounter.Tier, DelveRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation("Delve leg {Depth} won by {User} (run {RunId}): {Xp} XP, {Items} item(s), deepest {Deepest}{New}{Influence}.",
