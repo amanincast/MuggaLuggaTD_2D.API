@@ -86,7 +86,7 @@ public partial class WorldPveService
 
         bool boss = SiteClaimEndsOnBoss(resolved);
         // A hunt is fought at its own level (bases B3b).
-        // A fight of two is priced at the host's level (siteLevel), for both.
+        // A fight together is priced at the host's level (siteLevel), for both.
         int level = siteLevel ?? (userId == null ? FightLevel(resolved) : await FightLevelForAsync(gameInstanceId, userId, resolved));
         var site = Price(level, resolved.Site.Tier, resolved.Site.Type, boss);
         double rats = RegionConditionRules.ClearPayFactor(RegionConditionRules.At(gameInstanceId.ToString(),

@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// The Sovereign itself with a friend (design worlds-story §4.4, Unity repo). The host needs what they need alone: their road finished, the
+/// The Sovereign itself with the party (design worlds-story §4.4, Unity repo). The host needs what they need alone: their road finished, the
 /// Sovereign not felled by them this season, a company beyond the gate. A win is the host's; the helper is paid the fight's pay and may
 /// still fell it for themselves. Its Echo is the realm's fight and is never shared (Mike, 2026-12-21).
 /// </summary>
@@ -24,8 +24,13 @@ public sealed class SovereignKind : ICoopKind
 
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult(SovereignRules.Name);
 
-    /// <summary>The helper needs nothing of the road: the host's is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>The leader's fall alone.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(RoadRules.Fall, Shared: false));
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => SovereignRules.FirstLeastSeconds;
+
+    /// <summary>The helper needs nothing of the road, but the world it is in must be open to them.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => RoadKind.WhyNotThroughAsync(c, userId, name);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
@@ -37,9 +42,9 @@ public sealed class SovereignKind : ICoopKind
         }
         // As at the gate: led again, a win left unclaimed would pay a helper over and over.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You felled it with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You felled it with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckSovereignFirstAsync(c.Realm, userId, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -49,7 +54,7 @@ public sealed class SovereignKind : ICoopKind
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
         new(Rift: WorldPveService.SovereignFirstEncounter(c.Realm, await RiftbornWorldService.SeasonAsync(c.Db, c.Realm)));
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.SovereignLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var run = await c.Pve.OpenSovereignFirstAsync(c.Realm, userId, encounter.Rift!, leg?.Fighters ?? seat.Fighters ?? new List<string>(),

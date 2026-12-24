@@ -6,7 +6,7 @@
   //   Chill       - share of movement speed lost
   //   Stagger     - stun in seconds (DurationSeconds is how long the effect is tracked for)
   //   Wither      - extra damage taken; SecondaryMagnitude is the healing lost
-  //   Radiance    - share of max health healed, to the target's allies within Radius
+  //   Radiance    - not read since combat-feel #8 (GameAbilityBehaviour.RadianceShare): builds before it heal the target's allies by it
   //   Unravel     - seconds added to the target's ability cooldowns when it has no buff to strip
   //   Shock       - no magnitude; the next hit on the target chains one extra time
   "Effects": [
@@ -61,7 +61,7 @@
       "AffinityType": "Light",
       "Status": "Radiance",
       "DisplayName": "Radiance",
-      "Description": "Radiance: the target's allies nearby are healed.",
+      "Description": "Radiance: a tenth of the hit heals the attacker's most hurt ally near the target.",
       "Magnitude": 0.05,
       "Radius": 3.0
     },

@@ -96,6 +96,7 @@ builder.Services.AddScoped<SeasonScoreService>();
 builder.Services.AddScoped<WarLogService>();
 builder.Services.AddScoped<LetterService>();
 builder.Services.AddScoped<FriendLetters>();
+builder.Services.AddScoped<SocialPartyService>();
 builder.Services.AddScoped<MaterialWalletService>();
 builder.Services.AddScoped<ItemLedgerService>();
 builder.Services.AddScoped<GoldService>();

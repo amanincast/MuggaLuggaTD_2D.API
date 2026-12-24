@@ -6,9 +6,9 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A treasure map's cache with a friend (coop-fights #8, <c>cache:{map id}</c>). The host needs what they need alone: the map held and
-/// unopened, their company at rest in its region. The helper needs nothing but two heroes. A win opens the cache for the host (its
-/// chest, any next map); the helper is paid from their own run, at a pair's share, and holds no map. A loss keeps the map, as alone.
+/// A treasure map's cache with the party (coop-fights #8, <c>cache:{map id}</c>). The host needs what they need alone: the map held and
+/// unopened, their company at rest in its region. The helper needs nothing but heroes to bring. A win opens the cache for the host (its
+/// chest, any next map); the helper is paid from their own run, at its share, and holds no map. A loss keeps the map, as alone.
 /// </summary>
 public sealed class CacheKind : ICoopKind
 {
@@ -17,7 +17,7 @@ public sealed class CacheKind : ICoopKind
     public bool IsSite(string siteId) => TreasureMapRules.IsSiteId(siteId);
 
     /// <summary>As the solo begin: the realm is not held for a cache.</summary>
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
 
     public bool GuestClaimsAsAlone => false;
 
@@ -25,23 +25,24 @@ public sealed class CacheKind : ICoopKind
 
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult("A buried cache");
 
-    /// <summary>The helper needs nothing of the cache: the host's map and march are enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>A cache pays each helper once (Gate B): a host who never opens it would otherwise dig it with them for ever.</summary>
+    public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
+        await HelpedAsync(c, terms, userId) ? new CoopNo($"{name} has already helped dig this cache.") : null;
+
+    private static Task<bool> HelpedAsync(CoopCtx c, CoopTerms terms, string userId) =>
+        c.Db.PveRuns.AnyAsync(r => r.GameInstanceId == c.Realm && r.UserId == userId && r.LocationId == terms.Target && r.CoopOutcome == CoopOutcome.Won);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
     {
         if (!host)
         {
-            // A cache pays each helper once (Gate B): a host who never opens it would otherwise dig it with them for ever.
-            if (await c.Db.PveRuns.AnyAsync(r => r.GameInstanceId == c.Realm && r.UserId == userId && r.LocationId == terms.Target
-                    && r.CoopOutcome == CoopOutcome.Won))
-                return CoopSeatCheck.No("You have already helped dig this cache.");
+            if (await HelpedAsync(c, terms, userId)) return CoopSeatCheck.No("You have already helped dig this cache.");
             var (refused, company, fighters) = await c.Pve.CheckHelperAsync(c.Realm, userId, companyId, heroIds);
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
         var (outcome, dig) = await c.Pve.CheckCacheAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return dig == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot dig now.") : new CoopSeatCheck(null, dig.Company.Name, dig.Fighters, 0, dig);
+        return dig == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot dig now.") : new CoopSeatCheck(null, dig.Company.Name, dig.Fighters, dig);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -55,7 +56,7 @@ public sealed class CacheKind : ICoopKind
         return new CoopEncounter(Cache: WorldPveService.EncounterOf(state));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host)
         {

@@ -410,11 +410,30 @@ public sealed class ScratchPostgres : IAsyncDisposable
 
     public static async Task<ScratchPostgres> CreateAsync()
     {
-        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}" };
-        var scratch = new ScratchPostgres(builder.ConnectionString, builder.Database);
-        await using var db = scratch.Context();
-        await db.Database.EnsureCreatedAsync();
-        return scratch;
+        string template = await Template.Value;
+        // A throwaway database need not survive a power cut: its commits don't wait for the disk.
+        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}", Options = "-c synchronous_commit=off" };
+        await AdminAsync($"CREATE DATABASE \"{builder.Database}\" TEMPLATE \"{template}\"");
+        return new ScratchPostgres(builder.ConnectionString, builder.Database);
+    }
+
+    /// <summary>The model's tables, made once for this test run and copied for each test: making them takes over a second, a copy a fraction.</summary>
+    private static readonly Lazy<Task<string>> Template = new(async () =>
+    {
+        // Pooling off: a connection left open to it would refuse every copy.
+        var builder = new NpgsqlConnectionStringBuilder(Server.Value!) { Database = $"mltest_{Guid.NewGuid():N}", Pooling = false };
+        var made = new ScratchPostgres(builder.ConnectionString, builder.Database);
+        await using (var db = made.Context()) await db.Database.EnsureCreatedAsync();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => AdminAsync($"DROP DATABASE IF EXISTS \"{builder.Database}\" WITH (FORCE)").Wait(TimeSpan.FromSeconds(2));
+        return builder.Database;
+    });
+
+    private static async Task AdminAsync(string sql)
+    {
+        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(Server.Value!) { Database = "postgres" }.ConnectionString);
+        await conn.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, conn) { CommandTimeout = 120 };
+        await command.ExecuteNonQueryAsync();
     }
 
     public ApplicationDbContext Context() =>
@@ -446,11 +465,7 @@ public sealed class ScratchPostgres : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         NpgsqlConnection.ClearAllPools();
-        var admin = new NpgsqlConnectionStringBuilder(_connection) { Database = "postgres" };
-        await using var conn = new NpgsqlConnection(admin.ConnectionString);
-        await conn.OpenAsync();
-        await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)", conn);
-        await drop.ExecuteNonQueryAsync();
+        await AdminAsync($"DROP DATABASE IF EXISTS \"{_name}\" WITH (FORCE)");
     }
 
     /// <summary>The API's own connection string (its appsettings.json), if that server answers.</summary>

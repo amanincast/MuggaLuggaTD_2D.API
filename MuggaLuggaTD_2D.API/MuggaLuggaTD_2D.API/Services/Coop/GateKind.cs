@@ -5,9 +5,9 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A fight of the trial at the Riftborn's gate with a friend (coop-fights #6, <c>world:riftborn:{n}</c>). The host needs what they need
+/// A fight of the trial at the Riftborn's gate with the party (coop-fights #6, <c>world:riftborn:{n}</c>). The host needs what they need
 /// alone: the gate open, its places in order, a company at the gate. Both fight the realm's gate fight, the same for everyone. A win is
-/// the host's place won, as alone; the helper is paid the rift fight's pay and nothing of the trial.
+/// the place won for everyone in the fight (Mike, 2026-12-23), written down as each claims.
 /// </summary>
 public sealed class GateKind : ICoopKind
 {
@@ -29,8 +29,14 @@ public sealed class GateKind : ICoopKind
         return Task.FromResult($"The Riftborn's gate, fight {place + 1}");
     }
 
-    /// <summary>The helper needs nothing of the trial: the host's march is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>A place of the trial, everyone's.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+        RiftbornWorldRules.TryParseGateSiteId(terms.Target, out int place) ? new CoopDeed(PartyDeeds.StepOfPlace(place), Shared: true) : null);
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => c.Pve.LeastRiftSeconds(encounter.Rift?.Tier ?? 1);
+
+    /// <summary>The helper needs nothing of the trial, or nobody who still needs it could be called to it: the realm's open gate is enough.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<CoopNo?>(null);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
@@ -43,9 +49,9 @@ public sealed class GateKind : ICoopKind
         // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
         // unclaimed would pay a helper over and over while the fight stays.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You won here with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckGateAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -60,7 +66,7 @@ public sealed class GateKind : ICoopKind
         return new CoopEncounter(Rift: WorldPveService.EncounterOfGate(c.Realm, season, place));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.GateLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var run = await c.Pve.OpenGateAsync(c.Realm, userId, terms.Target, encounter.Rift ?? throw new CoopRefused("The gate is shut."),

@@ -7,7 +7,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A site the horde holds, its lair or a wild warlord, with a friend (coop-fights #5): <c>horde:{site}</c>, begun as <c>pve/begin</c> begins it
+/// A site the horde holds, its lair or a wild warlord, with the party (coop-fights #5): <c>horde:{site}</c>, begun as <c>pve/begin</c> begins it
 /// alone. The host needs what they need alone (the site held, their company at it), and the lair's try is counted on the host (their
 /// stake, on wild land). Both fight at the host's level and ease. A win frees, reclaims or cleanses for the host as alone, chests to the
 /// stakeholders; the helper is paid from their own run, with no stake and no chest. Not the warbands met on the roads.
@@ -34,7 +34,7 @@ public sealed class HordeKind : ICoopKind
     }
 
     /// <summary>The helper needs nothing of the land: the host's march is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<CoopNo?>(null);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
@@ -47,7 +47,7 @@ public sealed class HordeKind : ICoopKind
         var world = await c.Pve.ReadMapAsync(c.Realm);
         if (world == null) return CoopSeatCheck.No("World view data not found.");
         var (outcome, leg) = await c.Pve.CheckHordeAsync(world, c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -63,7 +63,7 @@ public sealed class HordeKind : ICoopKind
     }
 
     /// <summary>Under the realm's lock, which the room already holds for this kind (<see cref="RealmLock"/>): this joins it.</summary>
-    public Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight) =>
+    public Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight) =>
         Data.RealmLock.RunAsync(c.Db, c.Realm, async realm =>
         {
             var world = await realm.LoadMapAsync() ?? throw new CoopRefused("World view data not found.");

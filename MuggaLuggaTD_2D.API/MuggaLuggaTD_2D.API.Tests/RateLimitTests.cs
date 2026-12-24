@@ -56,6 +56,13 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", Realm + "/hiring/hire", true)]
     [InlineData("POST", Realm + "/forge/temper", true)]
     [InlineData("POST", Realm + "/other-worlds/debug/forget", false)]
+    [InlineData("POST", Realm + "/social-party/invites", true)]
+    [InlineData("POST", "/api/blocks", true)]
+    [InlineData("POST", Realm + "/coop/rooms", true)]
+    [InlineData("GET", Realm + "/coop/rooms/mine", false)]
+    [InlineData("GET", Realm + "/social-party/road", true)]
+    [InlineData("GET", Realm + "/social-party", false)]
+    [InlineData("GET", "/api/blocks", false)]
     [InlineData("GET", Realm + "/bazaar", false)]
     [InlineData("POST", Realm + "/parties/travel", false)]
     public void TradesAreWritesToTheBazaarQuestsHiringAndTheForge(string method, string path, bool trade) =>

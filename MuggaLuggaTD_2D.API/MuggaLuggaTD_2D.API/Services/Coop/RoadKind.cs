@@ -5,7 +5,7 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A place on the host's road of the Riftborn's world with a friend (coop-fights #6, <c>world:riftborn:r{road}-{region}:{place}</c>).
+/// A place on the host's road of the Riftborn's world with the party (coop-fights #6, <c>world:riftborn:r{road}-{region}:{place}</c>).
 /// The host needs what they need alone: the world open to them, their own road, the region open, a company beyond the gate. Both fight
 /// the host's place at the host's step and easing. A win frees it for the host, as alone (the region, the star, the prizes, the points);
 /// the helper is paid the road's pay for that fight and nothing of the road. A loss of the host's drops their region a step, as alone.
@@ -35,8 +35,20 @@ public sealed class RoadKind : ICoopKind
             : $"The Riftborn's road: region {region}, place {place + 1}");
     }
 
-    /// <summary>The helper needs nothing of the road: it is the host's.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>The leader's road alone: each player has their own.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+        RiftbornWorldRules.TryParseRoadPlace(terms.Target, out _, out int region, out _) ? new CoopDeed(PartyDeeds.StepOfRoadRegion(region), Shared: false) : null);
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) =>
+        RiftbornWorldRules.TryParseRoadPlace(terms.Target, out _, out int region, out _) ? RiftbornWorldRules.MinimumRoadSeconds(RiftbornWorldRules.TierOf(region)) : 0;
+
+    /// <summary>The helper needs nothing of the road, which is the host's, but the world it is in must be open to them.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => WhyNotThroughAsync(c, userId, name);
+
+    /// <summary>The Riftborn's world is shut to a player until they have passed its trial (Mike, 2026-12-23: nobody is taken past a door they have not opened).</summary>
+    internal static async Task<CoopNo?> WhyNotThroughAsync(CoopCtx c, string userId, string name) =>
+        await RiftbornWorldService.IsOpenAsync(c.Db, c.Realm, userId) ? null
+            : new CoopNo($"{name} has not opened the Riftborn's world yet. It opens at the end of chapter VII.", Door: true);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
@@ -47,7 +59,7 @@ public sealed class RoadKind : ICoopKind
             return company == null ? CoopSeatCheck.No(refused.Message ?? "You cannot help now.") : new CoopSeatCheck(null, company.Name, fighters);
         }
         var (outcome, leg) = await c.Pve.CheckRoadAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -61,7 +73,7 @@ public sealed class RoadKind : ICoopKind
         return new CoopEncounter(Rift: fight?.Encounter ?? throw new CoopRefused(why ?? "That land is not open now."), HostUserId: hostUserId);
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.RoadLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         // The helper fights the host's place: its land and kind are the road's, its level and step the host's (the encounter).

@@ -185,6 +185,9 @@ public class RealmDepartureService
         await RegionTendingService.DepartAsync(_context, id, userId);
         _context.HiredCharacters.RemoveRange(_context.HiredCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.TreasureMaps.RemoveRange(_context.TreasureMaps.Where(r => r.GameInstanceId == id && r.UserId == userId));
+        var party = await SocialPartyService.DepartAsync(_context, id, userId);
+        if (_hub != null)
+            held.After(async () => { foreach (var member in party) await SocialPartyService.PushAsync(_hub, null, member, SocialPartyService.Changed, id); });
         // Last, the membership itself: from here they are no longer in the realm.
         _context.PlayerGameData.RemoveRange(_context.PlayerGameData.Where(r => r.GameInstanceId == id && r.UserId == userId));
 

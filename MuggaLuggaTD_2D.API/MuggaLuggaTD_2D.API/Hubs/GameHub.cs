@@ -44,6 +44,13 @@ public class GameHub : Hub
             name ?? userId, gameInstance.Name, _presence?.ConnectionsOf(gameInstanceId, userId) ?? 1);
     }
 
+    /// <summary>The kind of screen the player is on, for their friends and party (<see cref="RealmPresence.At"/>). Never which region.</summary>
+    public Task SetPlace(string place)
+    {
+        _presence?.At(Context.ConnectionId, place);
+        return Task.CompletedTask;
+    }
+
     public async Task LeaveGameInstance(Guid gameInstanceId)
     {
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, gameInstanceId.ToString());
