@@ -25,8 +25,11 @@ public sealed class MarchesKind : ICoopKind
 
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult("The Warlord of the Marches");
 
+    /// <summary>The leader's chapter alone: he is camped on their land.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(RoadRules.Marches, Shared: false));
+
     /// <summary>The helper needs nothing of the host's road: the host's march is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<CoopNo?>(null);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)

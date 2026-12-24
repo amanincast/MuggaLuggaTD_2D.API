@@ -51,6 +51,18 @@ public class SocialPartyController : ControllerBase
     public async Task<IActionResult> MakeLeader(Guid gameInstanceId, [FromBody] SocialUserRequest request) =>
         Answer(await _parties.MakeLeaderAsync(gameInstanceId, UserId, request.UserId ?? ""));
 
+    /// <summary>LEAD THIS: the lead for one fight.</summary>
+    [HttpPost("lend")]
+    public async Task<IActionResult> Lend(Guid gameInstanceId, [FromBody] SocialUserRequest request) =>
+        Answer(await _parties.LendAsync(gameInstanceId, UserId, request.UserId ?? ""));
+
+    [HttpPost("take-back")]
+    public async Task<IActionResult> TakeBack(Guid gameInstanceId) => Answer(await _parties.TakeBackAsync(gameInstanceId, UserId));
+
+    /// <summary>Every member's next step on THE ROAD, and the party's next fight.</summary>
+    [HttpGet("road")]
+    public async Task<IActionResult> Road(Guid gameInstanceId) => await _parties.RoadAsync(gameInstanceId, UserId) is { } road ? Ok(road) : NotFound();
+
     [HttpGet("code")]
     public async Task<IActionResult> Code() => Ok(new FriendCodeDto(await _parties.CodeAsync(UserId)));
 

@@ -1085,7 +1085,9 @@ public partial class WorldPveService
 
         await TakeRunAsync(run, now);
 
-        await MarkRiftFoughtAsync(gameInstanceId, userId, run.LocationId, now);
+        // A fight together was marked as it was won.
+        var fought = run.CoopEndedAt ?? now;
+        await MarkRiftFoughtAsync(gameInstanceId, userId, run.LocationId, fought);
 
         // A rift that closed before this win is not sealed by it, but the fight was entered, and its crystals paid, while the
         // rift was open: it pays in full (Mike, 2026-12-12; it used to return them and pay a plain win), a Heart's chest too.
@@ -1104,7 +1106,7 @@ public partial class WorldPveService
         var win = new RiftWinDto(rift.Id, rift.Kind, index, after.Stage, did.Sealed, did.Chest, late, empower);
         return (new PveOutcome(PveError.None), new PveClaimResponse(
             run.LocationId, nameof(ConquestOutcome.RemoveLocation), rewards.Experience, rewards.Items, 0, materials,
-            rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(now), WorldRewardsBackAt: null,
+            rewards.Gold, goldBalance, WorldRewards: true, LockedUntil: RiftRules.LockedUntil(fought), WorldRewardsBackAt: null,
             Rift: win));
     }
 
@@ -1114,12 +1116,24 @@ public partial class WorldPveService
     /// nothing is written, paid or handed back. Null: it counts (or the rule only logs).
     /// </summary>
     private PveOutcome? WhyTooFast(PveRun run, string userId, int tier, DateTime now, string asItWas) =>
-        WhyTooFast(run, userId, RiftRules.MinimumFightSeconds(_content.RunTuning, tier), now, $"tier {tier} rift", asItWas);
+        WhyTooFast(run, userId, LeastRiftSeconds(tier), now, $"tier {tier} rift", asItWas);
+
+    internal double LeastRiftSeconds(int tier) => RiftRules.MinimumFightSeconds(_content.RunTuning, tier);
+
+    /// <summary>Whether a fight together was won sooner than it can be (<see cref="Coop.ICoopKind.LeastSeconds"/>). Logged; let through while the rule only logs.</summary>
+    internal bool WonTooFast(string site, string userId, double fought, double least)
+    {
+        if (fought >= least) return false;
+        _logger.LogWarning("Win together at {Site} led by {User} after {Fought:F1}s, under the least {Least:F1}s: {Verdict}.",
+            site, userId, fought, least, _riftSettings.EnforceMinimumFight ? "refused" : "let through");
+        return _riftSettings.EnforceMinimumFight;
+    }
 
     /// <summary>A rift fight, or one fought as one, claimed sooner than its waves can arrive (<paramref name="least"/> seconds).</summary>
     private PveOutcome? WhyTooFast(PveRun run, string userId, double least, DateTime now, string what, string asItWas,
         string tooSoon = "That rift fight was over sooner than its waves can arrive")
     {
+        if (run.CoopFightId != null) return null;   // asked as its win was stored (CoopService.ResultAsync)
         double fought = (now - run.StartedAt).TotalSeconds;
         if (fought >= least) return null;
         _logger.LogWarning(

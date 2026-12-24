@@ -170,11 +170,7 @@ public partial class WorldPveService
         var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
         if (RiftbornWorldRules.GateIsWon(traveller.GateWon, place))
             return (new PveOutcome(PveError.RunAlreadyClaimed, "You have won that fight at the gate already."), null);
-        traveller.GateWon |= 1 << place;
-        var plans = GatePlansOf(traveller);
-        plans.Remove(place);
-        traveller.GateDropsJson = plans.Count == 0 ? null : JsonSerializer.Serialize(plans, DropJson);
-        await _context.SaveChangesAsync();
+        await WinGatePlaceAsync(traveller, place);
 
         var (rewards, materials, goldBalance) = await PayRiftWinAsync(gameInstanceId, userId, run, request, encounter, 0, null, "gate-claim");
 
@@ -188,9 +184,9 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of a gate fight won together (coop-fights #6): the rift fight's pay at its share, their drops and kills.
-    /// The place is won for the host only. The run is already taken; a claim too soon gives it back, as the host's refuses before it
-    /// takes the run.
+    /// The helper's side of a gate fight won together: the rift fight's pay at its share, their drops and kills, and the place won for them too,
+    /// in any order (Mike, 2026-12-23: a fight counts for each player as if they had fought it alone). Written here, not as the win is stored: the
+    /// trial's row is written under the realm's lock, which a claim holds. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimGateGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
@@ -198,17 +194,25 @@ public partial class WorldPveService
         RiftbornWorldRules.TryParseGateSiteId(run.LocationId, out int place);
         int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
         var encounter = EncounterOfGate(gameInstanceId, season, place);
-        if (WhyTooFast(run, userId, encounter.Tier, DateTime.UtcNow, "The gate is as it was") is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
+        var traveller = await RiftbornWorldService.TravellerAsync(_context, gameInstanceId, season, userId);
+        if (!RiftbornWorldRules.GateIsWon(traveller.GateWon, place)) await WinGatePlaceAsync(traveller, place);
 
         var (rewards, materials, goldBalance) = await PayRiftWinAsync(gameInstanceId, userId, run, request, encounter, 0, null, "coop-helper-claim");
+        int won = await RiftbornWorldService.WonAsync(_context, gameInstanceId, season, userId);
         _logger.LogInformation("Co-op helper {User} paid at gate fight {Place} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
             userId, place + 1, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);
         return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
-            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null));
+            rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false, LockedUntil: null, WorldRewardsBackAt: null,
+            Gate: new RiftbornGateWinDto(place, won, RiftbornWorldRules.GatePassed(won))));
+    }
+
+    /// <summary>A place of the trial won: what it was to drop is settled no more.</summary>
+    private async Task WinGatePlaceAsync(RiftbornTraveller traveller, int place)
+    {
+        traveller.GateWon |= 1 << place;
+        var plans = GatePlansOf(traveller);
+        plans.Remove(place);
+        traveller.GateDropsJson = plans.Count == 0 ? null : JsonSerializer.Serialize(plans, DropJson);
+        await _context.SaveChangesAsync();
     }
 }

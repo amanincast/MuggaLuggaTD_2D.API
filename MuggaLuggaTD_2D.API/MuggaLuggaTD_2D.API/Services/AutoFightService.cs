@@ -1052,7 +1052,7 @@ public partial class AutoFightService
     /// <summary>The level of a region's mobs (<see cref="AutoFightRules.MobLevel"/>).</summary>
     private static int SkirmishLevel(RegionLayout layout) => AutoFightRules.MobLevel(layout.Sites);
 
-    private static IEnumerable<int> LevelsOf(UserSaveData? save, List<string> ids) =>
+    internal static IEnumerable<int> LevelsOf(UserSaveData? save, List<string> ids) =>
         ids.Select(id => (int)Math.Max(1, save?.Characters?.FirstOrDefault(c => c?.Id == id)?.Level ?? 1));
 
     private static AutoReportDto ToDto(AutoFightReport r) => new(

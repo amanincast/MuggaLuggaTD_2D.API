@@ -34,9 +34,9 @@ public sealed class BountyKind : ICoopKind
     /// The helper's own hour is not used, but they are paid for a champion once (Gate B, #6): its consolation is a sum, not a fight's
     /// pay, and alone it is paid at most once.
     /// </summary>
-    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
+    public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
         (await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: false)).Count > 0
-            ? $"{name} has helped bring this champion down already."
+            ? new CoopNo($"{name} has helped bring this champion down already.")
             : null;
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,

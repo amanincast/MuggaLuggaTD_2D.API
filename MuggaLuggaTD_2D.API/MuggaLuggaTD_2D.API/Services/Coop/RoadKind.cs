@@ -35,8 +35,20 @@ public sealed class RoadKind : ICoopKind
             : $"The Riftborn's road: region {region}, place {place + 1}");
     }
 
-    /// <summary>The helper needs nothing of the road: it is the host's.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>The leader's road alone: each player has their own.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+        RiftbornWorldRules.TryParseRoadPlace(terms.Target, out _, out int region, out _) ? new CoopDeed(PartyDeeds.StepOfRoadRegion(region), Shared: false) : null);
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) =>
+        RiftbornWorldRules.TryParseRoadPlace(terms.Target, out _, out int region, out _) ? RiftbornWorldRules.MinimumRoadSeconds(RiftbornWorldRules.TierOf(region)) : 0;
+
+    /// <summary>The helper needs nothing of the road, which is the host's, but the world it is in must be open to them.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => WhyNotThroughAsync(c, userId, name);
+
+    /// <summary>The Riftborn's world is shut to a player until they have passed its trial (Mike, 2026-12-23: nobody is taken past a door they have not opened).</summary>
+    internal static async Task<CoopNo?> WhyNotThroughAsync(CoopCtx c, string userId, string name) =>
+        await RiftbornWorldService.IsOpenAsync(c.Db, c.Realm, userId) ? null
+            : new CoopNo($"{name} has not opened the Riftborn's world yet. It opens at the end of chapter VII.", Door: true);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)

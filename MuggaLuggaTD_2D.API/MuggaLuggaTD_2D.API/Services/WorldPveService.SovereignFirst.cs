@@ -130,17 +130,11 @@ public partial class WorldPveService
 
     /// <summary>
     /// The helper's side of a first pass won together: the fight's experience and gold at their share, and their kill. The Sovereign is
-    /// felled for the host only, and so is its chest. The run is already taken; a claim too soon gives it back.
+    /// felled for the host only, and so is its chest. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
     {
-        if (WhySovereignTooFast(run, userId) is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
         var (rewards, goldBalance) = await PaySovereignFirstAsync(gameInstanceId, userId, run, request, new(), $"coop-helper-claim run={run.Id}");
         _logger.LogInformation("Co-op helper {User} paid at the Sovereign's first pass (run {RunId}): {Xp} XP, {Gold} gold.",
             userId, run.Id, rewards.Experience, rewards.Gold);

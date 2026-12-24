@@ -7,7 +7,7 @@ namespace MuggaLuggaTD_2D.API.Services.Coop;
 /// <summary>
 /// A fight of the trial at the Riftborn's gate with the party (coop-fights #6, <c>world:riftborn:{n}</c>). The host needs what they need
 /// alone: the gate open, its places in order, a company at the gate. Both fight the realm's gate fight, the same for everyone. A win is
-/// the host's place won, as alone; the helper is paid the rift fight's pay and nothing of the trial.
+/// the place won for everyone in the fight (Mike, 2026-12-23), written down as each claims.
 /// </summary>
 public sealed class GateKind : ICoopKind
 {
@@ -29,8 +29,14 @@ public sealed class GateKind : ICoopKind
         return Task.FromResult($"The Riftborn's gate, fight {place + 1}");
     }
 
-    /// <summary>The helper needs nothing of the trial: the host's march is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>A place of the trial, everyone's.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+        RiftbornWorldRules.TryParseGateSiteId(terms.Target, out int place) ? new CoopDeed(PartyDeeds.StepOfPlace(place), Shared: true) : null);
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => c.Pve.LeastRiftSeconds(encounter.Rift?.Tier ?? 1);
+
+    /// <summary>The helper needs nothing of the trial, or nobody who still needs it could be called to it: the realm's open gate is enough.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<CoopNo?>(null);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)

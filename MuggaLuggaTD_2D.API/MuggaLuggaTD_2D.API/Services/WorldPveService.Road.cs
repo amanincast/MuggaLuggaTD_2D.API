@@ -459,7 +459,7 @@ public partial class WorldPveService
     /// <summary>
     /// The helper's side of a road fight won together (coop-fights #6): the road's pay for the host's fight at its share, their
     /// drops and kills. Nothing of the road: no place freed, no region, star, prize or points, and no road of theirs touched. The run
-    /// is already taken; a claim too soon gives it back.
+    /// is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRoadGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
@@ -476,14 +476,6 @@ public partial class WorldPveService
         if (run.FightLevel is int level) fight = fight with { Encounter = fight.Encounter with { Level = level } };
 
         int tier = RiftbornWorldRules.TierOf(data.Region);
-        if (WhyTooFast(run, userId, RiftbornWorldRules.MinimumRoadSeconds(tier), DateTime.UtcNow,
-                $"tier {tier} road place", "The Riftborn still hold it") is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
-
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
         _logger.LogInformation("Co-op helper {User} paid at road place {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
             userId, run.LocationId, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);

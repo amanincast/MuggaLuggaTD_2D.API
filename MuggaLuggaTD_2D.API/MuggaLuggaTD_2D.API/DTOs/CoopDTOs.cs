@@ -5,11 +5,20 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 
 public record CoopHeroDto(string Id, string Name, string LinkName, long Level);
 
-/// <summary>One seat taken in a lobby or a fight. <c>Heroes</c> is empty until they pick.</summary>
-public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes, bool Ready);
+/// <summary>
+/// What a win does for a player's road (<see cref="PartyDeeds"/>: counts, kept or pay), the step it is (null: none of the road's), and the step
+/// they are at. <c>Chest</c>: worth no step, but this rift's chest, which they have not had.
+/// </summary>
+public record CoopWorthDto(string Worth, string? Step = null, string? Current = null, bool Chest = false);
 
-/// <summary>A party member with no seat: where the call to them stands (<see cref="CoopCallState"/>), and why they can't come if they can't.</summary>
-public record CoopCallDto(string UserId, string Name, string State, DateTime CalledAt, string? WhyNot);
+/// <summary>One seat taken in a lobby or a fight. <c>Heroes</c> is empty until they pick.</summary>
+public record CoopPlayerDto(string UserId, string Name, Guid? CompanyId, string? CompanyName, List<CoopHeroDto> Heroes, bool Ready, CoopWorthDto? Worth = null);
+
+/// <summary>
+/// A party member with no seat: where the call to them stands (<see cref="CoopCallState"/>), and why they can't come if they can't. <c>Door</c>:
+/// the fight is in a world they have not opened.
+/// </summary>
+public record CoopCallDto(string UserId, string Name, string State, DateTime CalledAt, string? WhyNot, CoopWorthDto? Worth = null, bool Door = false);
 
 public static class CoopCallState
 {
@@ -21,9 +30,10 @@ public static class CoopCallState
 /// <c>Kind</c> (<see cref="CoopRules.Kinds"/>) and <c>Target</c> (its site id) say which fight; <c>Depth</c> is the delve's leg (0 otherwise).
 /// <c>Glimmer</c> and <c>Crystals</c> are what the leader pays: nobody else pays. The leader sits first in <c>Seats</c>, with the heroes that would
 /// go in now: whatever the guests leave of the four. <c>GuestHeroes</c> is how many a guest may bring, with everyone who can still come.
+/// <c>LentBy</c>: the party's own leader, when the lobby's leads this fight only.
 /// </summary>
 public record CoopRoomDto(Guid Id, int Revision, string State, string? End, string Kind, string Target, string TargetName, int Depth, int Empower,
-    int Level, int Glimmer, int Crystals, List<CoopPlayerDto> Seats, List<CoopCallDto> Calls, int GuestHeroes = 1);
+    int Level, int Glimmer, int Crystals, List<CoopPlayerDto> Seats, List<CoopCallDto> Calls, int GuestHeroes = 1, string? LentBy = null);
 
 /// <summary>What the caller's game runs: a fight is shared only between the same rules, content and language.</summary>
 public record CoopGame(string SharedContractVersion, string ContentVersion, int Protocol);
