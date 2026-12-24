@@ -33,7 +33,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// once it is stored as won, and every way a fight can end. What moves Glimmer runs on a real Postgres, since the promise is a
 /// transaction's; the in-memory store has none.
 /// </summary>
-public class CoopTests
+public partial class CoopTests
 {
     private const string Host = "user-host", Guest = "user-guest", Stranger = "user-stranger", Fourth = "user-fourth";
     private static readonly string[] Players = { Host, Guest, Stranger, Fourth };
@@ -134,12 +134,17 @@ public class CoopTests
             return new(db, _content, Wallet(db), gold, tavern, NullLogger<WorldPveService>.Instance,
                 new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
                 maps: new TreasureMapService(db, new FakeSessionLog(), NullLogger<TreasureMapService>.Instance),
-                bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance),
+                bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance), rifts: Rifts(db),
                 sovereign: new SovereignService(db, _content, new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
                     Wallet(db), new FakeSessionLog()),
                 quests: !_counts ? null : new QuestService(db, _content, Items(db), gold, Wallet(db), new FakeSessionLog(),
                     goals: new RealmGoalService(db, _content, Items(db), new FakeSessionLog(), NullLogger<RealmGoalService>.Instance)));
         }
+
+        public RiftService Rifts(ApplicationDbContext db) => new(db, _content, Items(db), new FakeSessionLog(), NullLogger<RiftService>.Instance, Hub, Presence, scores: Seasons(db));
+
+        public SocialPartyService Parties(ApplicationDbContext db) =>
+            new(db, Hub, Presence, new FakeSessionLog(), NullLogger<SocialPartyService>.Instance, Clock, Settings, Rooms);
 
         private bool _counts;
 
@@ -256,7 +261,7 @@ public class CoopTests
         {
             var room = await AllReadyAsync(fight with { HeroIds = new List<string> { $"{Host}-1", $"{Host}-2", $"{Host}-3" } }, guests);
             Good(await StartAsync(room));
-            Clock.Advance(TimeSpan.FromMinutes(1));
+            Clock.Advance(TimeSpan.FromMinutes(3));
             var sides = new Dictionary<string, CoopRunDto>();
             foreach (var id in guests.Prepend(Host)) sides[id] = Good(await Ask(c => c.RunAsync(Realm, room.Id, id)));
             await using var db = Db();
@@ -413,7 +418,8 @@ public class CoopTests
             await GateForHostAsync();
             await using var db = Db();
             var riftborn = new RiftbornWorldService(db, new FakeSessionLog(), Hub);
-            await riftborn.DebugSetWonAsync(Realm, Host, RiftbornWorldRules.GatePlaces);
+            // Everyone may come: nobody is called past a door they have not opened.
+            foreach (var id in Players) await riftborn.DebugSetWonAsync(Realm, id, RiftbornWorldRules.GatePlaces);
             int road = (await riftborn.RoadAsync(Realm, Host)).Road;
             var party = await db.PlayerParties.SingleAsync(p => p.Id == Companies[Host]);
             party.WorldId = OtherWorldRules.Key(OtherWorld.Riftborn);
@@ -453,7 +459,7 @@ public class CoopTests
         {
             var room = await ReadyAsync(await GatherAsync(Fight(kind, target, empower)));
             Good(await StartAsync(room));
-            Clock.Advance(TimeSpan.FromMinutes(1));
+            Clock.Advance(TimeSpan.FromMinutes(3));
             var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
             await using var db = Db();
             foreach (var run in await db.PveRuns.Where(r => r.CoopFightId != null && r.ClaimedAt == null).ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
@@ -495,7 +501,7 @@ public class CoopTests
         {
             var room = await ReadyAsync(await GatherAsync(Fight(depth)));
             Good(await StartAsync(room));
-            Clock.Advance(TimeSpan.FromMinutes(1));
+            Clock.Advance(TimeSpan.FromMinutes(3));
             var sides = (room.Id, Good(await Ask(c => c.RunAsync(Realm, room.Id, Host))), Good(await Ask(c => c.RunAsync(Realm, room.Id, Guest))));
             await using var db = Db();
             foreach (var run in await db.PveRuns.ToListAsync()) run.StartedAt = DateTime.UtcNow.AddMinutes(-3);
@@ -1086,9 +1092,9 @@ public class CoopTests
         var rig = await Rig.CreateAsync(scratch.Context);
         var (room, host, guest) = await rig.FightAsync();
         await using (var db = rig.Db()) await db.PveRuns.Where(r => r.UserId == Guest).ExecuteDeleteAsync();   // as the season's end does
-        rig.Clock.Advance(TimeSpan.FromSeconds(-55));
+        rig.Clock.Advance(TimeSpan.FromSeconds(-175));
         Refused(await rig.ResultAsync(room, host.FightId, true), "fast");
-        rig.Clock.Advance(TimeSpan.FromSeconds(55));
+        rig.Clock.Advance(TimeSpan.FromSeconds(175));
         Good(await rig.ResultAsync(room, host.FightId, true));
         Assert.Equal(("won", "gone"), (rig.LastOutcomeFor(Host), rig.LastOutcomeFor(Guest)));
     }
@@ -1640,25 +1646,27 @@ public class CoopTests
     }
 
     [Fact]
-    public async Task AFightAtTheGateWonTogether_IsTheHostsPlace_AndPaysTheHelperOnly()
+    public async Task AFightAtTheGateWonTogether_IsEachPlayersPlace_WhateverTheHelperHadWon()
     {
         var rig = await Rig.CreateAsync();
-        string target = await rig.GateForHostAsync();
-        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Gate, target);
+        await rig.GateForHostAsync();
+        await using (var db = rig.Db()) await new RiftbornWorldService(db, new FakeSessionLog(), rig.Hub).DebugSetWonAsync(rig.Realm, Host, 1);
+        // The second place, which the helper could not begin alone: it is kept for them.
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Gate, RiftbornWorldRules.GateSiteId(1));
         Assert.Equal(host.Rift!.Level, guest.Rift!.Level);
         await rig.LongAgoAsync();
 
         Good(await rig.ResultAsync(room, host.FightId, won: true));
         var (hostPaid, mine) = await rig.ClaimAsync(Host, host.RunId);
         Assert.True(hostPaid.Succeeded, hostPaid.Message);
-        Assert.Equal(1, mine!.Gate!.Won);
+        Assert.Equal(0b11, mine!.Gate!.Won);
         var (guestPaid, theirs) = await rig.ClaimAsync(Guest, guest.RunId);
         Assert.True(guestPaid.Succeeded, guestPaid.Message);
-        Assert.Null(theirs!.Gate);
+        Assert.Equal((1, 0b10, false), (theirs!.Gate!.Place, theirs.Gate.Won, theirs.Gate.Passed));
         Assert.True(theirs.Experience > 0);
-        await using var db = rig.Db();
-        Assert.Equal(1, (await db.RiftbornTravellers.SingleAsync(t => t.UserId == Host)).GateWon);
-        Assert.False(await db.RiftbornTravellers.AnyAsync(t => t.UserId == Guest));
+        await using var after = rig.Db();
+        Assert.Equal(0b11, (await after.RiftbornTravellers.SingleAsync(t => t.UserId == Host)).GateWon);
+        Assert.Equal(0b10, (await after.RiftbornTravellers.SingleAsync(t => t.UserId == Guest)).GateWon);
     }
 
     [Fact]
@@ -1731,7 +1739,7 @@ public class CoopTests
         {
             var row = await db.RiftbornRegions.SingleAsync();
             Assert.Equal(1, RiftbornWorldRules.LossesAt(row.Losses, 2));
-            Assert.False(await db.RiftbornTravellers.AnyAsync(t => t.UserId == Guest));
+            Assert.Equal(0, (await db.RiftbornTravellers.SingleAsync(t => t.UserId == Guest)).Road);   // no road of theirs was touched
         }
     }
 
@@ -1797,8 +1805,8 @@ public class CoopTests
         Good(await rig.ResultAsync(room, host.FightId, won: true));
         Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
         await using var db = rig.Db();
-        Assert.Contains("helped bring this champion down already", await new BountyKind().WhyNotFriendAsync(
-            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Bounty, target, 0, 0), Guest, "Guest"));
+        Assert.Contains("helped bring this champion down already", (await new BountyKind().WhyNotFriendAsync(
+            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Bounty, target, 0, 0), Guest, "Guest"))!.Why);
     }
 
     [Fact]
@@ -1816,7 +1824,7 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task ARiftWonTogether_LocksBoth_AndPaysEachTheirShare_TheHelperNothingOfTheRift()
+    public async Task ARiftWonTogether_IsEachPlayersPlace_LocksBoth_AndPaysEachTheirShare()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
@@ -1836,21 +1844,22 @@ public class CoopTests
         Good(await rig.ResultAsync(room, host.FightId, true));
         await using (var db = rig.Db())
         {
-            // The host's clear is written when the win is stored. The helper gets none: a Great Rift's place cleared is a place won.
-            var cleared = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == site).Select(c => c.UserId).ToListAsync();
-            Assert.Equal(new[] { Host }, cleared);
+            // Written as the win is stored, before anyone claims, and stamped with the fight's end.
+            var cleared = await db.PlayerSiteClears.AsNoTracking().Where(c => c.SiteId == site).OrderBy(c => c.UserId).ToListAsync();
+            Assert.Equal(new[] { Guest, Host }, cleared.Select(c => c.UserId));
+            var ended = (await db.PveRuns.AsNoTracking().SingleAsync(r => r.Id == guest.RunId)).CoopEndedAt!.Value;
+            Assert.All(cleared, c => Assert.Equal(ended, c.LastClearedAt, TimeSpan.FromSeconds(1)));
             var rift = await db.Rifts.AsNoTracking().SingleAsync();
-            Assert.Empty(await RiftService.GreatPlacesWonAsync(db, rig.Realm, rift.SeasonNumber, Guest,
+            Assert.Equal(new[] { 0 }, await RiftService.GreatPlacesWonAsync(db, rig.Realm, rift.SeasonNumber, Guest,
                 WorldRegionBlob.ReadAllRegions(System.Text.Json.Nodes.JsonNode.Parse((await db.WorldViewGameData.AsNoTracking().SingleAsync()).GameData)), rift.Id));
         }
-        // ...but the helper is locked out too, by the won run itself.
-        await using (var db = rig.Db()) Assert.Contains("too lately", await new RiftCoopKind().WhyNotFriendAsync(
-            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Rift, site, 0, 0), Guest, "Guest"));
+        await using (var db = rig.Db()) Assert.Contains("too lately", (await new RiftCoopKind().WhyNotFriendAsync(
+            new CoopCtx(db, rig.Pve(db), Rig.Wallet(db), rig.Realm, true), new CoopTerms(CoopRules.Kinds.Rift, site, 0, 0), Guest, "Guest"))!.Why);
 
         var guestPaid = await rig.ClaimAsync(Guest, guest.RunId);
         Assert.True(guestPaid.Outcome.Succeeded, guestPaid.Outcome.Message);
         Assert.True(guestPaid.Response!.CoopHelper);
-        Assert.Null(guestPaid.Response.Rift);                          // no seal, chest or world block
+        Assert.Equal((0, false, null), (guestPaid.Response.Rift!.SiteIndex, guestPaid.Response.Rift.SealedByMe, guestPaid.Response.Rift.Chest));
         Assert.Equal((guest.Pay!.Experience, guest.Pay.Gold), (guestPaid.Response.Experience, guestPaid.Response.Gold));
 
         var hostPaid = await rig.ClaimAsync(Host, host.RunId);
@@ -1913,26 +1922,23 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task AHelpersRiftWinClaimedTooFast_IsGivenBack_ToClaimWhenItMay()
+    public async Task ARiftWonSoonerThanItCanBe_IsNeverStored_AndIsNobodysPlace()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
         string site = await rig.RiftForHostAsync();
-        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Rift, site);
-        Good(await rig.ResultAsync(room, host.FightId, true));
-        await using (var db = rig.Db())
-        {
-            (await db.PveRuns.SingleAsync(r => r.Id == guest.RunId)).StartedAt = DateTime.UtcNow;   // as if won at once
-            await db.SaveChangesAsync();
-        }
-        Assert.Equal(PveError.RunTooFast, (await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Error);
-        Assert.Null((await rig.RunsAsync()).Single(r => r.Id == guest.RunId).ClaimedAt);
-        await using (var db = rig.Db())
-        {
-            (await db.PveRuns.SingleAsync(r => r.Id == guest.RunId)).StartedAt = DateTime.UtcNow.AddMinutes(-3);
-            await db.SaveChangesAsync();
-        }
-        Assert.True((await rig.ClaimAsync(Guest, guest.RunId)).Outcome.Succeeded);
+        var room = await rig.ReadyAsync(await rig.GatherAsync(rig.Fight(CoopRules.Kinds.Rift, site)));
+        var begun = Good(await rig.StartAsync(room));
+        var host = Good(await rig.Ask(c => c.RunAsync(rig.Realm, begun.Id, Host)));
+        double least = RiftRules.MinimumFightSeconds(new FakeGameContent().RunTuning, host.Rift!.Tier);
+        Assert.True(least > WorldPveService.MinimumRunDuration.TotalSeconds);
+        rig.Clock.Advance(TimeSpan.FromSeconds(least - 1));
+        Refused(await rig.ResultAsync(begun.Id, host.FightId, true), "sooner than its waves");
+        await using (var db = rig.Db()) Assert.False(await db.PlayerSiteClears.AnyAsync());
+        Assert.All(await rig.RunsAsync(), r => Assert.Null(r.CoopOutcome));
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        Good(await rig.ResultAsync(begun.Id, host.FightId, true));
+        await using (var db = rig.Db()) Assert.Equal(2, await db.PlayerSiteClears.CountAsync());
     }
 
     [PostgresFact]

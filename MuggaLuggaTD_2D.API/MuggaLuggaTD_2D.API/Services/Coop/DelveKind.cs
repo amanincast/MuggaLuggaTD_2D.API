@@ -20,16 +20,19 @@ public sealed class DelveKind : ICoopKind
 
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult($"The Earth Kingdom, leg {terms.Depth}");
 
-    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name)
+    /// <summary>Each player's own checkpoint, and the road's step where the leg is one.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(PartyDeeds.StepOfDepth(terms.Depth), Shared: true));
+
+    public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name)
     {
-        if (!await DelveService.IsUnlockedAsync(c.Db, c.Realm, userId)) return $"{name} has not opened the Earth Kingdom yet.";
+        if (!await DelveService.IsUnlockedAsync(c.Db, c.Realm, userId)) return new CoopNo($"{name} has not opened the Earth Kingdom yet. The Deep Envoy opens it in chapter VI.", Door: true);
         int deepest = await DelveService.DeepestOfAsync(c.Db, c.Realm, userId);
         return WhyTooDeep(name, deepest, terms.Depth);
     }
 
     /// <summary>A leg is open to a player from the checkpoint above it: their deepest, or one past it.</summary>
-    private static string? WhyTooDeep(string name, int deepest, int depth) =>
-        depth - 1 > deepest ? $"{name} has not reached the checkpoint above depth {depth}." : null;
+    private static CoopNo? WhyTooDeep(string name, int deepest, int depth) =>
+        depth - 1 > deepest ? new CoopNo($"{name} has not reached the checkpoint above depth {depth}.") : null;
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)

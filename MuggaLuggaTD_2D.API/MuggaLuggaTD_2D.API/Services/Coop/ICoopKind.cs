@@ -11,6 +11,15 @@ public sealed record CoopCtx(ApplicationDbContext Db, WorldPveService Pve, Mater
 /// <summary>Which fight a room is for (design coop-fights §3). <c>Depth</c> is the delve's leg; <c>Empower</c> a rift's (the host pays).</summary>
 public sealed record CoopTerms(string Kind, string Target, int Depth, int Empower);
 
+/// <summary>
+/// The step of the long road a win is (<see cref="PartyDeeds"/>): for everyone in the fight (<c>Shared</c>), or for its leader alone. A shared one
+/// of no step is a leg between the road's checkpoints: a new checkpoint for whoever has not been there.
+/// </summary>
+public sealed record CoopDeed(string? Step, bool Shared);
+
+/// <summary>Why a member can't come to a fight. <c>Door</c>: it is beyond a door to another world they have not opened.</summary>
+public sealed record CoopNo(string Why, bool Door = false);
+
 /// <summary>One player sat down for these terms: why not, or the company and the heroes that go in.</summary>
 public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List<string>? Fighters = null, object? State = null)
 {
@@ -72,8 +81,17 @@ public interface ICoopKind
     /// <summary>The name a player sees for the fight.</summary>
     Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms);
 
+    /// <summary>What a win is on the road, or null when it is no step of it. Asked once, as the lobby opens.</summary>
+    Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(null);
+
+    /// <summary>
+    /// The seconds a win takes at the very least, asked as the host reports one: it is stored for every player, and a rift's credits each of them
+    /// at once. A run's claim is not asked again: it can come hours later.
+    /// </summary>
+    double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => 0;
+
     /// <summary>Whether a member could come along at all, before any heroes are chosen (asked as they are called); why not, or null.</summary>
-    Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name);
+    Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name);
 
     /// <summary>One player with this company and these heroes, checked as the solo begin checks them, the cost aside.</summary>
     Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId, IReadOnlyCollection<string> heroIds);

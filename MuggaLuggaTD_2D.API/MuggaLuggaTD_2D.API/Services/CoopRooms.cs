@@ -4,6 +4,7 @@ using System.Text;
 using System.Threading.Channels;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
@@ -21,7 +22,8 @@ public static class CoopRoomEnd
 /// so a list read without the room's gate is always whole.
 /// </summary>
 /// <param name="WhyNot">Why they can't come to this fight at all; they are not called then.</param>
-public sealed record CoopCall(string UserId, string Name, DateTime CalledAt, bool Declined = false, string? WhyNot = null);
+/// <param name="Worth">What a win does for their road, as they were called.</param>
+public sealed record CoopCall(string UserId, string Name, DateTime CalledAt, bool Declined = false, Coop.CoopNo? WhyNot = null, CoopWorthDto? Worth = null);
 
 /// <summary>What waits to go to one connected player, and the way to end their connection.</summary>
 public sealed class CoopLine
@@ -145,6 +147,13 @@ public sealed class CoopRoom(Guid realm, CoopSeat host)
 
     public Services.Coop.CoopTerms Terms => new(Kind, Target, Depth, Empower);
 
+    /// <summary>What a win is on the road, as the lobby opened, and what it does for the leader's.</summary>
+    public Services.Coop.CoopDeed? Deed { get; set; }
+    public CoopWorthDto? HostWorth { get; set; }
+
+    /// <summary>The party's own leader, when the host leads this one fight for them (<see cref="CoopRooms.FightLeaderOf"/>).</summary>
+    public string? LentBy { get; set; }
+
     /// <summary>Raised with every change, so that a late word is known for one.</summary>
     public int Revision { get; set; } = 1;
     public DateTime ExpiresAt { get; set; }
@@ -174,6 +183,18 @@ public sealed class CoopRooms
     public ICollection<CoopRoom> All => _rooms.Values;
     public bool Full => _rooms.Count >= MostRooms;
     public bool FightsFull => _rooms.Values.Count(r => r.State == CoopRoomState.Fighting) >= MostFights;
+
+    // The lead lent for one fight (LEAD THIS, design party §7), by party. In memory as the lobbies are: a restart can strand nobody without it.
+    private readonly ConcurrentDictionary<Guid, (string By, string To)> _lent = new();
+
+    /// <summary>Who takes the party to a fight: its leader, or whoever they lent the lead to. A loan ends when either is out of the party, or the lead passes on for good.</summary>
+    public string FightLeaderOf(SocialParty party) =>
+        _lent.TryGetValue(party.Id, out var lent) && lent.By == party.LeaderId && party.Members.Any(m => m.UserId == lent.To) ? lent.To : party.LeaderId;
+
+    public void Lend(SocialParty party, string to) => _lent[party.Id] = (party.LeaderId, to);
+
+    /// <summary>The lead goes back to the party's leader; false when it was theirs.</summary>
+    public bool TakeBack(Guid party) => _lent.TryRemove(party, out _);
 
     public CoopRoom? Find(Guid realm, Guid roomId, string userId) =>
         _rooms.TryGetValue(roomId, out var room) && room.Realm == realm && room.SeatOf(userId) is { Out: false } ? room : null;

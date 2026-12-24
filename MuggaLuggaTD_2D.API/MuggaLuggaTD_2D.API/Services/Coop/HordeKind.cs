@@ -34,7 +34,7 @@ public sealed class HordeKind : ICoopKind
     }
 
     /// <summary>The helper needs nothing of the land: the host's march is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<CoopNo?>(null);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)

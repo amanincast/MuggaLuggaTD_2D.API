@@ -476,14 +476,6 @@ public partial class WorldPveService
         if (run.FightLevel is int level) fight = fight with { Encounter = fight.Encounter with { Level = level } };
 
         int tier = RiftbornWorldRules.TierOf(data.Region);
-        if (WhyTooFast(run, userId, RiftbornWorldRules.MinimumRoadSeconds(tier), DateTime.UtcNow,
-                $"tier {tier} road place", "The Riftborn still hold it") is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
-
         var (rewards, materials, goldBalance) = await PayRoadWinAsync(gameInstanceId, userId, run, request, fight, tier, data.Step);
         _logger.LogInformation("Co-op helper {User} paid at road place {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s).",
             userId, run.LocationId, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count);

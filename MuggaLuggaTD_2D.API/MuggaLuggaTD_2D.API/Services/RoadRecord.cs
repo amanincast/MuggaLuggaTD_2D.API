@@ -219,7 +219,7 @@ public static class RoadRecord
     }
 
     /// <summary>The path's steps done by a row's own record, with the chapters learned before counted.</summary>
-    private static HashSet<string> PathOf(FirstStepsProgress row) =>
+    internal static HashSet<string> PathOf(FirstStepsProgress row) =>
         GuidedPathRules.Done(row.DoneSteps,
             new GuidedPathRules.Facts { UserId = row.UserId, ChestOpened = row.ChestOpenedAt != null, ChaptersBefore = row.ChaptersBefore });
 

@@ -29,11 +29,13 @@ public class SocialPartyService
     private readonly ILogger<SocialPartyService> _logger;
     private readonly TimeProvider _clock;
 
+    private readonly CoopRooms? _rooms;
+
     /// <summary>Whether a party can fight together here now (Coop:Enabled): without it a leader's GO IN goes straight in.</summary>
     private readonly bool _together;
 
     public SocialPartyService(ApplicationDbContext context, IHubContext<GameHub> hub, RealmPresence presence, ISessionLog log,
-        ILogger<SocialPartyService> logger, TimeProvider clock, CoopSettings? coop = null)
+        ILogger<SocialPartyService> logger, TimeProvider clock, CoopSettings? coop = null, CoopRooms? rooms = null)
     {
         _context = context;
         _hub = hub;
@@ -41,6 +43,7 @@ public class SocialPartyService
         _log = log;
         _logger = logger;
         _clock = clock;
+        _rooms = rooms;
         _together = coop?.Enabled == true;
     }
 
@@ -86,8 +89,12 @@ public class SocialPartyService
                 online ? _presence.PlaceOf(party.GameInstanceId, m.UserId) : null,
                 online || hidden ? null : _presence.LastSeenAt(party.GameInstanceId, m.UserId), m.JoinedAt,
                 since.TryGetValue(m.UserId, out var at) ? at : null);
-        }).ToList());
+        }).ToList(), _rooms?.FightLeaderOf(party) is { } leads && leads != party.LeaderId ? leads : null);
     }
+
+    /// <summary>Where the caller's party stands on THE ROAD, and the fight that helps the most of it; null in no party. Read when the party's page is, for it reads every member's road.</summary>
+    public async Task<SocialRoadDto?> RoadAsync(Guid realm, string userId) =>
+        await PartyOfAsync(realm, userId) is { } party ? await PartyRoad.OfAsync(_context, _logger, party, _rooms?.FightLeaderOf(party) ?? party.LeaderId) : null;
 
     /// <summary>Every friend of the caller, wherever they play: those here now first, then those elsewhere, then the rest by name.</summary>
     public async Task<List<SocialFriendDto>?> FriendsAsync(Guid realm, string userId)
@@ -227,6 +234,27 @@ public class SocialPartyService
         await DropSentAsync(realm, userId, told);
         told.Changed.UnionWith(party.Members.Select(m => m.UserId));
         _log.Log("PARTY-LEAD", $"realm={realm} party={party.Id} from={userId} to={memberId}");
+        return null;
+    });
+
+    /// <summary>LEAD THIS: a member takes the party to its next fight. Only that: who is in the party, and who leads it for good, stay the leader's to say.</summary>
+    public Task<SocialAnswer> LendAsync(Guid realm, string userId, string memberId) => ChangeAsync(realm, userId, async told =>
+    {
+        if (_rooms == null || !_together) return CoopService.ClosedNow;
+        if (await WhyNotLeadsAsync(realm, userId, memberId) is { } why) return why;
+        var party = (await PartyOfAsync(realm, userId))!;
+        _rooms.Lend(party, memberId);
+        told.Changed.UnionWith(party.Members.Select(m => m.UserId));
+        _log.Log("PARTY-LEND", $"realm={realm} party={party.Id} from={userId} to={memberId}");
+        return null;
+    });
+
+    /// <summary>A lent lead goes back early: whoever holds it gives it back, or its leader takes it. A lobby open under it closes.</summary>
+    public Task<SocialAnswer> TakeBackAsync(Guid realm, string userId) => ChangeAsync(realm, userId, async told =>
+    {
+        var party = await PartyOfAsync(realm, userId);
+        if (party == null || _rooms == null || (userId != party.LeaderId && userId != _rooms.FightLeaderOf(party))) return "Only the party's leader can do that.";
+        if (_rooms.TakeBack(party.Id)) told.Changed.UnionWith(party.Members.Select(m => m.UserId));
         return null;
     });
 

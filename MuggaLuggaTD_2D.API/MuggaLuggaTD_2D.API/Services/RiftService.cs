@@ -507,7 +507,8 @@ public partial class RiftService
     /// and the caller tells the realm with <see cref="AnnounceAsync"/> once the win is committed: everyone reads the rifts
     /// again at that word, and must not read them as they were.
     /// </summary>
-    public async Task<RiftWinResult> RecordWinAsync(Guid riftId, string userId, int index, int empower = 0)
+    /// <param name="seals">False for a guest's win in a fight together: the chest and its points are theirs, sealing the rift is the leader's.</param>
+    public async Task<RiftWinResult> RecordWinAsync(Guid riftId, string userId, int index, int empower = 0, bool seals = true)
     {
         bool sealedNow = false, firstChest = false;
         ItemRarityTypes? chest = null;
@@ -546,7 +547,7 @@ public partial class RiftService
                 firstChest = mine.ChestRarity == null;
                 if (firstChest || (mine.ChestOpenedAt == null && earned > mine.ChestRarity)) mine.ChestRarity = chest = earned;
 
-                if (open && rift.SealedAt == null)
+                if (seals && open && rift.SealedAt == null)
                 {
                     sealedNow = true;
                     rift.SealedAt = now;
@@ -649,6 +650,15 @@ public partial class RiftService
             if (RiftRules.TryParseSiteId(site, out var id, out int index) && Guid.TryParse(id, out var riftId) && counted.Contains(riftId))
                 won.Add(index);
         return won;
+    }
+
+    /// <summary>Whether a win at this rift is a place won for the road and the trial (<see cref="GreatPlacesWonAsync"/>).</summary>
+    public static async Task<bool> CountsAsync(ApplicationDbContext context, Rift rift)
+    {
+        if (rift.Kind != RiftKind.Great) return false;
+        var world = await context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == rift.GameInstanceId);
+        var region = world == null ? null : WorldRegionBlob.FindRegion(JsonNode.Parse(world.GameData), rift.RegionId);
+        return region != null && WorldRegionBlob.ReadRegion(region).Tier >= RiftRules.GreatLeastTier;
     }
 
     /// <summary>Opens this player's chest from a rift, as soon as they have it: rolled now, at their roster's level, as a quest chest is.</summary>

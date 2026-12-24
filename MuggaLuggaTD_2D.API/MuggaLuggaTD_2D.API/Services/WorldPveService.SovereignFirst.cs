@@ -135,12 +135,6 @@ public partial class WorldPveService
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
     {
-        if (WhySovereignTooFast(run, userId) is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
         var (rewards, goldBalance) = await PaySovereignFirstAsync(gameInstanceId, userId, run, request, new(), $"coop-helper-claim run={run.Id}");
         _logger.LogInformation("Co-op helper {User} paid at the Sovereign's first pass (run {RunId}): {Xp} XP, {Gold} gold.",
             userId, run.Id, rewards.Experience, rewards.Gold);

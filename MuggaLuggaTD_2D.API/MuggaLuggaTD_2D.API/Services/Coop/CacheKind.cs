@@ -26,8 +26,8 @@ public sealed class CacheKind : ICoopKind
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult("A buried cache");
 
     /// <summary>A cache pays each helper once (Gate B): a host who never opens it would otherwise dig it with them for ever.</summary>
-    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
-        await HelpedAsync(c, terms, userId) ? $"{name} has already helped dig this cache." : null;
+    public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
+        await HelpedAsync(c, terms, userId) ? new CoopNo($"{name} has already helped dig this cache.") : null;
 
     private static Task<bool> HelpedAsync(CoopCtx c, CoopTerms terms, string userId) =>
         c.Db.PveRuns.AnyAsync(r => r.GameInstanceId == c.Realm && r.UserId == userId && r.LocationId == terms.Target && r.CoopOutcome == CoopOutcome.Won);

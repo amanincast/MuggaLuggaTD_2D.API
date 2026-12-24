@@ -24,8 +24,13 @@ public sealed class SovereignKind : ICoopKind
 
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult(SovereignRules.Name);
 
-    /// <summary>The helper needs nothing of the road: the host's is enough.</summary>
-    public Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => Task.FromResult<string?>(null);
+    /// <summary>The leader's fall alone.</summary>
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(RoadRules.Fall, Shared: false));
+
+    public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => SovereignRules.FirstLeastSeconds;
+
+    /// <summary>The helper needs nothing of the road, but the world it is in must be open to them.</summary>
+    public Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) => RoadKind.WhyNotThroughAsync(c, userId, name);
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
         IReadOnlyCollection<string> heroIds)
