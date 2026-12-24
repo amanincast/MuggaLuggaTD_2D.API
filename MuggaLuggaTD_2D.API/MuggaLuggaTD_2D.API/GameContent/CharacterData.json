@@ -4373,7 +4373,7 @@
         "BaseValue": 2.4
       },
       "MaxHealth": {
-        "BaseValue": 110
+        "BaseValue": 75
       },
       "UnlockableAbilities": [
         {
@@ -4402,7 +4402,7 @@
         "BaseValue": 2.5
       },
       "MaxHealth": {
-        "BaseValue": 100
+        "BaseValue": 85
       },
       "UnlockableAbilities": [
         {
