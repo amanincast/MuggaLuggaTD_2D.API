@@ -59,7 +59,7 @@
       { "Id": "ScorchedEarth", "Name": "Scorched Earth", "Abilities": ["Fire_Bolt_1"], "Effect": "Leaves burning ground for {Seconds}s that sets alight whatever stands in it", "Numbers": { "Seconds": 2, "Radius": 1.4, "Share": 0.35 } },
       { "Id": "Splinter", "Name": "Splinter", "Abilities": ["Ice_Lance_1"], "Effect": "A kill shatters the lance into {Count} shards, at {Share} damage", "Numbers": { "Count": 3, "Share": 0.5 } },
       { "Id": "Upheaval", "Name": "Upheaval", "Abilities": ["Stone_Spike_1"], "Effect": "Hurls what it hits back, {Knock}× as hard", "Numbers": { "Knock": 3 } },
-      { "Id": "Dawnlight", "Name": "Dawnlight", "Abilities": ["Sunbeam_1"], "Effect": "Heals the hero nearest the target for {HealShare} of the damage", "Numbers": { "HealShare": 0.1 } },
+      { "Id": "Dawnlight", "Name": "Dawnlight", "Abilities": ["Sunbeam_1"], "Effect": "Heals every hero for {HealShare} of the damage", "Numbers": { "HealShare": 0.03 } },
       { "Id": "HungeringDark", "Name": "Hungering Dark", "Abilities": ["Shadow_Bolt_1"], "Effect": "A kill sends the bolt on to a new target, at {Share} damage, up to {Leaps} times", "Numbers": { "Share": 0.75, "Leaps": 3 } },
       { "Id": "LeyLine", "Name": "Ley Line", "Abilities": ["Arcane_Lance_1"], "Effect": "Pierces everything in its line", "Numbers": { "Pierce": 99 } },
       { "Id": "Echo", "Name": "Echo", "Abilities": ["Arcane_Detonation_1", "Impact_Strike_1", "Inferno_Blast_1", "Plasma_Burst_1", "Shadow_Explosion_1", "Volatile_Eruption_1"], "Effect": "Erupts again {Delay}s later, at {Share} damage", "Numbers": { "Delay": 0.6, "Share": 0.5 } },
