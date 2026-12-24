@@ -350,10 +350,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
             new TalentNode("litany", "Litany", TalentKind.Shape, TierII, 3, "Smite: −4% cooldown",
                 TalentEffect.Percent(B, "ActivationCooldown", -0.04)),
 
-            // Halo: +1 heal target for Mend; Sanctuary is a ward over an area with no targets, so its radius
+            // Circle of Mercy ("Halo" until 2026-12-24, when a reaction took the name; the id stays, saves hold it): +1 heal target for Mend; Sanctuary is a ward over an area with no targets, so its radius
             // grows by 35% instead (Claude Code's default, 2026-11-29; Cowork may change it).
-            new TalentNode("halo", "Halo", TalentKind.Oath, OathII, 1,
-                "Mend: +1 heal target and +20% radius. Sanctuary: +35% radius.", "The circle of mercy widens.",
+            new TalentNode("halo", "Circle of Mercy", TalentKind.Oath, OathII, 1,
+                "Mend: +1 heal target and +20% radius. Sanctuary: +35% radius.", "No one stands outside it.",
                 TalentEffect.More(S, "HealTargetCount", 1), TalentEffect.Percent(S, "SupportRadius", 0.20)),
             new TalentNode("judgment", "Judgment", TalentKind.Oath, OathII, 1,
                 "Smite jumps to 2 more foes (+2 chain).", "Judgment passes from one to the next.",
@@ -374,7 +374,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public static readonly IReadOnlyList<TalentTree> Trees = new[] { Warrior, Archer, Mage, Cleric };
 
-        /// <summary>Halo's extra radius for a ward signature (Sanctuary), instead of its heal target.</summary>
+        /// <summary>Circle of Mercy's extra radius for a ward signature (Sanctuary), instead of its heal target.</summary>
         public const double HaloWardRadius = 0.35;
 
         private static readonly Dictionary<string, TalentNode> ById = Trees
@@ -549,7 +549,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// The talents' changes to one of a hero's abilities, as upgrades (the same pipeline awakening and the
         /// in-run picks use). <paramref name="isSignature"/> picks which talents apply; <paramref name="isWard"/>
-        /// is a signature with no heal targets (Sanctuary), where Halo widens the ward instead.
+        /// is a signature with no heal targets (Sanctuary), where Circle of Mercy widens the ward instead.
         /// </summary>
         public static List<AbilityUpgrade> UpgradesFor(IReadOnlyDictionary<string, int> ranks, bool isSignature,
             AffinityTypes heroAffinity, bool isWard = false)

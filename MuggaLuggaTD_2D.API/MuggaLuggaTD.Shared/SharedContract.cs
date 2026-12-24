@@ -584,8 +584,9 @@ namespace MuggaLuggaTD.Shared
         //   RiftbornWorldRules.Strength. Two influences (risen-servant, soul-ring), SeasonDeed.UnderworldRegionFreed. OtherWorldInfo.LeastLevel:
         //   every hero needs level 25 there (OtherWorldRules.WhyTooLow, asked by WhyNotSend). Closed until the server's Underworld:Open is on.
         //   A level past 30 costs 10 wins at its level, not 6 (CharacterProgression.WinsPastFirstCap); still half a win more each.
-        // 2.80.0 - Parties (docs/design/party.md; 2.79.0 is combat-feel #8's). Up to four friends in a lasting party (SocialPartyRules, PlayerPlaces),
-        //   a lobby before every shared fight, and fights of up to four players with four heroes among them (CoopRules.Protocol 7). One run's
+        // 2.79.0 - CoopRules.Protocol 8 (combat-feel #8; 6 and 7 are the lobby's): reactions and the timed shield are told to the guest. No other rule changes.
+        // 2.80.0 - Parties (docs/design/party.md). Up to four friends in a lasting party (SocialPartyRules, PlayerPlaces),
+        //   a lobby before every shared fight, and fights of up to four players with four heroes among them (CoopRules.Protocol 9). One run's
         //   gold and drops split by player, its experience over the heroes who fought. The leader alone pays. A Great Rift's places and chest,
         //   the trial at the gate and the delve's checkpoints count for every player in the fight (PartyDeeds); land and roads are the leader's.
         public const string Version = "2.80.0";
