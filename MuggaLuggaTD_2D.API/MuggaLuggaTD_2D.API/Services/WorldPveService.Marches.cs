@@ -86,13 +86,15 @@ public partial class WorldPveService
     /// <summary>
     /// The Marches run, after <see cref="CheckMarchesAsync"/>. The host (<paramref name="leg"/>) counts a try, alone or with a friend;
     /// the helper (<paramref name="guest"/>) counts none and brings no company. In a fight of two both runs are at the host's
-    /// <paramref name="level"/>, each plan kept at its share; the host's plan from their tries alone is read, not taken, so it waits
-    /// for their next try alone.
+    /// <paramref name="level"/>, each paid its share of its plan; the host's plan is that of their last try, alone or leading, and their
+    /// tries alone stay.
     /// </summary>
     internal async Task<PveRun> OpenMarchesAsync(Guid gameInstanceId, string userId, string siteId, MarchesLeg? leg, List<string> fighters,
-        string? attemptKey = null, int? level = null, Guid? coopFight = null, bool guest = false)
+        string? attemptKey = null, int? level = null, CoopFightOf? coopFight = null, bool guest = false)
     {
-        var settled = guest ? null : await ReplaceMarchesRunsAsync(gameInstanceId, userId, remove: coopFight == null);
+        // A helper's own plan there is kept too, or leaving would be a free reroll.
+        var settled = guest ? (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, DateTime.UtcNow, coop: true)).Plan
+            : await ReplaceMarchesRunsAsync(gameInstanceId, userId, remove: coopFight == null);
         if (leg != null)
         {
             // It has gone in: what it was sent for is done.
@@ -111,14 +113,15 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow,
             AttemptKey = attemptKey,
             FightLevel = level ?? MarchesRules.LevelAt(leg?.Progress.MarchesTries ?? 0),
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         // At his full strength, whatever he has eased to.
         var plan = settled;
         if (plan != null) StoreDrops(run, plan);
-        else plan = await PlanDropsAsync(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
-        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
+        else await PlanDropsAsync(run, MarchesRules.BaseLevel, MarchesRules.Tier, MarchesRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -172,7 +175,7 @@ public partial class WorldPveService
         int level = run.FightLevel ?? MarchesRules.BaseLevel;
         var rewards = Price(level, MarchesRules.Tier, MarchesRules.SiteType);
         // A fight of two (coop-fights #6): the fight's pay at a pair's share; the piece and the crystal stay whole.
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
         var (items, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(MarchesRules.Tier, _content.RunTuning, MarchesRules.SiteType),
             level, MarchesRules.Tier, MarchesRules.SiteType);
@@ -223,7 +226,7 @@ public partial class WorldPveService
     {
         int level = run.FightLevel ?? MarchesRules.BaseLevel;
         var rewards = Price(level, MarchesRules.Tier, MarchesRules.SiteType);
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
         var (items, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(MarchesRules.Tier, _content.RunTuning, MarchesRules.SiteType),
             level, MarchesRules.Tier, MarchesRules.SiteType);

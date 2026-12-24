@@ -66,7 +66,7 @@ public sealed class BountyKind : ICoopKind
         return new CoopEncounter(Bounty: state == null ? throw new CoopRefused(gone?.Message ?? "That champion is gone.") : c.Pve.BountyEncounterOf(state));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.BountyLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var state = leg?.State ?? (await c.Pve.LiveBountyAsync(c.Realm, terms.Target)).State ?? throw new CoopRefused("That champion is gone.");

@@ -29,6 +29,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// other drop. The stored plan holds them all, so starting again at another level never re-rolls one.
         /// </summary>
         public int Empower { get; set; }
+
+        /// <summary>
+        /// This piece's one draw, from 0 to 1, taken as the plan is first stored: a player's share of a fight together keeps it when the draw
+        /// is under the share (<see cref="RunDropPlan.AtShare"/>). Kept with the plan, so going in again with more or fewer players never draws
+        /// again. 0 stays whole for everyone. The server's alone: never sent.
+        /// </summary>
+        public double? Draw { get; set; }
     }
 
     /// <summary>
@@ -112,6 +119,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The drops a fight at this empower level has: every one that asks for no more.</summary>
         public static List<RunDrop> AtEmpower(IEnumerable<RunDrop> plan, int empower) =>
             plan?.Where(d => d != null && d.Empower <= empower).ToList();
+
+        /// <summary>The drops one player of a fight together keeps at their share; all of them at 1. A piece never drawn for is kept.</summary>
+        public static List<RunDrop> AtShare(IEnumerable<RunDrop> plan, double share) =>
+            plan?.Where(d => d != null && (share >= 1.0 || !(d.Draw is double draw) || draw < share)).ToList();
 
         /// <summary>The gear among <paramref name="drops"/>.</summary>
         public static List<ItemSaveData> Items(IEnumerable<RunDrop> drops) =>

@@ -77,7 +77,7 @@ public sealed class RiftCoopKind : ICoopKind
         return new CoopEncounter(Rift: encounter ?? throw new CoopRefused("That rift is gone."));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host)
         {

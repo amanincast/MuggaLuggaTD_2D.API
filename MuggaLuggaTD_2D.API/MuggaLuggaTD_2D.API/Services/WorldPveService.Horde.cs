@@ -90,7 +90,7 @@ public partial class WorldPveService
     /// (their ease), only the host's try counted, and each run's plan kept at its share.
     /// </summary>
     internal async Task<(PveRun Run, HordeEncounterDto Encounter)> OpenHordeAsync(RealmLock realm, JsonNode world, Guid gameInstanceId,
-        string userId, string siteId, List<string> fighters, PlayerParty? company, int? level = null, Guid? coopFight = null, bool guest = false)
+        string userId, string siteId, List<string> fighters, PlayerParty? company, int? level = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         string? target = HordeRules.TargetOf(siteId);
         var resolved = WorldRegionBlob.ResolveSite(world, target)!;
@@ -108,7 +108,9 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow,
             FightLevel = coopFight == null ? null : level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         _context.PveRuns.Add(run);
@@ -128,7 +130,6 @@ public partial class WorldPveService
         if (level is int fought) encounter = encounter with { Level = fought };
         // What it drops, decided now (ClickUp 32), at the level it is fought at.
         await PlanDropsAsync(run, encounter.Level, encounter.Tier, HordeRules.SiteType);
-        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         await _context.SaveChangesAsync();
         int tries = HordeRules.IsWild(resolved.Region)
             ? HordeRules.StakeOf(resolved.Region, userId)?.LairTries ?? 0
@@ -207,7 +208,7 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
             encounter.Level, encounter.Tier, HordeRules.SiteType);
         rewards.Items = dropped;
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
 
         // Land a horde took back (phase 3, row P3-7, Mike: "the fights pay and any drops by the mobs"): no chest, no
         // reclaim gold, no worker. Defence is upkeep, not a windfall.
@@ -278,7 +279,7 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, HordeRules.SiteType),
             encounter.Level, encounter.Tier, HordeRules.SiteType);
         rewards.Items = dropped;
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
 
         // The chest is the warlord's full strength (row P2-7), whatever it eased to for whoever killed it.
         int chestLevel = Math.Max(1, resolved.Region.Horde!.BaseLevel) + HordeRules.LairLevelsAbove;

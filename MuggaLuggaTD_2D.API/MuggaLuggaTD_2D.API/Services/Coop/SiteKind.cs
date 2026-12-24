@@ -72,7 +72,7 @@ public sealed class SiteKind : ICoopKind
         return new CoopEncounter(SiteLevel: await c.Pve.FightLevelForAsync(c.Realm, hostUserId, resolved));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host)
         {

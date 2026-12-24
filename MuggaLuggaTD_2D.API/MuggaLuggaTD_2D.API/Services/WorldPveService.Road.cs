@@ -283,6 +283,7 @@ public partial class WorldPveService
         var top = !hit ? null : TopRarityRules.Roll(plan, Enums.ItemRarityTypes.Riftforged, fight.Encounter.Level,
             RunRewardCalculator.PlannedEnemies(fight.Encounter.Tier, _content.RunTuning, fight.Type), _content.DroppableItems, Random.Shared,
             RiftbornWorldRules.LowestGearTier(tier, step));
+        if (top != null) top.Draw = Random.Shared.NextDouble();   // settled with the roll, for a plan with no piece to take the place of
         rolled[key] = top;
         here.TopDropsJson = JsonSerializer.Serialize(rolled, DropJson);
         return top;
@@ -385,11 +386,11 @@ public partial class WorldPveService
     /// <summary>
     /// A road run of a fight of two, after <see cref="CheckRoadAsync"/>, both at the host's fight (<paramref name="hostFight"/>). The
     /// host's is begun on their region's row as alone (made if new, a refill settled), its plan settled there whole at the first begin
-    /// in the refill and taken at a pair's share. The helper's keeps the host's road, step and level for its claim's price, and
+    /// in the refill and paid at their share. The helper's keeps the host's road, step and level for its claim's price, and
     /// nothing of theirs: no row, no road given, no plan kept. <paramref name="guestOf"/> is the host they help; null for the host.
     /// </summary>
     internal async Task<PveRun> OpenRoadForTwoAsync(Guid gameInstanceId, string userId, string siteId, RoadFightOf hostFight,
-        List<string> fighters, PlayerParty? company, Guid coopFight, string? guestOf)
+        List<string> fighters, PlayerParty? company, CoopFightOf coopFight, string? guestOf)
     {
         bool guest = guestOf != null;
         RiftbornWorldRules.TryParseRoadPlace(siteId, out int road, out int region, out int place);
@@ -406,7 +407,9 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = now,
             FightLevel = encounter.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight.Id,
+            CoopPlayers = coopFight.Players,
+            CoopHeroes = coopFight.Heroes,
             CoopGuest = guest,
         };
 
@@ -418,7 +421,10 @@ public partial class WorldPveService
         {
             // Eased 0: the helper's claim prices at the run's own level (FightLevel), which is the host's, easing and all.
             run.RiftbornJson = new RoadRunData(RoadRunData.Version, road, region, place, 0, encounter.Step, 0).Write();
-            plan = await PlanRoadDropsAsync(run, hostFight, place);
+            // Their own plan is kept from their last try there together, while the host's fight is as strong: another host's place of the same
+            // name is another fight.
+            var (carried, carriedLevel) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, now, coop: true);
+            plan = carried != null && carriedLevel == encounter.Level ? carried : await PlanRoadDropsAsync(run, hostFight, place);
             // Their own roll for the world's rarity is kept with the place, on the host's row (another player can be on the same road).
             var owner = await _context.RiftbornTravellers.FirstOrDefaultAsync(t => t.GameInstanceId == gameInstanceId && t.SeasonNumber == season && t.UserId == guestOf);
             if (owner != null)
@@ -439,15 +445,15 @@ public partial class WorldPveService
             var plans = RoadPlansOf(here);
             if (!plans.TryGetValue(place, out var kept) || kept == null)
             {
-                kept = await PlanRoadDropsAsync(run, hostFight, place);
+                kept = Drawn(await PlanRoadDropsAsync(run, hostFight, place));
                 plans[place] = kept;
                 here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
             }
             plan = kept;
             top = await RoadTopAsync(here, run, hostFight, place, plan);
         }
-        // The world's own piece goes in after the split: a hit is never thinned away.
-        StoreDrops(run, TopRarityRules.With(RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared), top));
+        // The world's own piece is thinned as the piece it stands in for would be (Mike, 2026-12-23).
+        StoreDrops(run, TopRarityRules.With(plan, top));
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -614,8 +620,8 @@ public partial class WorldPveService
         rewards.Items = dropped;
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftbornWorldRules.Paid(grant.Quantity, tier, step);
-        // A fight of two, either player (coop-fights #6): split, not doubled. Its drops were kept at a pair's share; the prizes are the host's, whole.
-        HalveForTwo(run, rewards);
+        // A fight of two, either player (coop-fights #6): split, not doubled. The prizes are the host's, whole.
+        SplitPay(run, rewards);
 
         string source = run.CoopGuest == true ? $"coop-helper-claim run={run.Id}" : $"riftborn-road run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);

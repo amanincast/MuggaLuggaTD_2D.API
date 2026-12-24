@@ -9,7 +9,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// A core world's own rarity (docs/design/worlds-story.md §6.1, Unity repo): one roll a fight, not one a piece, as a cave drops
     /// three times what an outpost does. When it hits, one of the fight's pieces is of that rarity.
     /// <para>The server rolls it once for each place and refill and keeps the answer until the place is won, through losses and a
-    /// region's step down, so nobody can fish for it by losing. A fight of two never thins it away.</para>
+    /// region's step down, so nobody can fish for it by losing. A fight together thins it like other loot (Mike, 2026-12-23): it takes the draw
+    /// of the piece whose place it takes.</para>
     /// </summary>
     public static class TopRarityRules
     {
@@ -54,7 +55,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (top?.Item == null) return all;
             var replaced = all.Where(d => d.Item != null && d.Empower == 0).OrderBy(d => Math.Abs(d.Kill - top.Kill)).FirstOrDefault();
             if (replaced != null) all.Remove(replaced);
-            all.Add(top);
+            all.Add(new RunDrop { Kill = top.Kill, Item = top.Item, Quantity = top.Quantity, Empower = top.Empower, Draw = replaced?.Draw ?? top.Draw });
             return all;
         }
     }

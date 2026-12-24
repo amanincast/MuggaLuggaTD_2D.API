@@ -49,7 +49,7 @@ public sealed class SovereignKind : ICoopKind
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
         new(Rift: WorldPveService.SovereignFirstEncounter(c.Realm, await RiftbornWorldService.SeasonAsync(c.Db, c.Realm)));
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.SovereignLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var run = await c.Pve.OpenSovereignFirstAsync(c.Realm, userId, encounter.Rift!, leg?.Fighters ?? seat.Fighters ?? new List<string>(),

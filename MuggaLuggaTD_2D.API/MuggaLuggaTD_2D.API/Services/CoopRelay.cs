@@ -4,8 +4,8 @@ using System.Security.Claims;
 namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
-/// Carries a co-op fight between its two players (design co-op §4, Unity repo): whatever one sends goes to the other,
-/// unread. Its own WebSocket rather than the hub, for small binary messages 50 times a second. A player gets in with their
+/// Carries a co-op fight between its players (design co-op §4, party §6, Unity repo), unread but for the second byte, a seat. The host
+/// writes who a message is for, one seat or <see cref="Everyone"/>; a guest's goes to the host only. Each arrives with the sender's seat there, the server's word. Its own WebSocket rather than the hub, for small binary messages 50 times a second. A player gets in with their
 /// login and the single-use ticket of their own fight (<c>GET coop/rooms/{id}/run</c>). A connection that goes, or is
 /// silent too long, ends co-op for that player at once (<see cref="CoopService.DroppedAsync"/>).
 /// </summary>
@@ -16,6 +16,9 @@ public static class CoopRelay
     /// <summary>First bytes from here up are the server's own; one sent by a player is dropped.</summary>
     public const byte ServerBytes = 0xF0;
     public const byte Lost = 0xFD, Won = 0xFE, PartnerGone = 0xFF;
+
+    /// <summary>The second byte of a host's message that is for every guest.</summary>
+    public const byte Everyone = 0xFF;
 
     private const int MostBytes = 32 * 1024;
     private const double MessagesPerSecond = 120, BytesPerSecond = 128 * 1024, BurstSeconds = 2;
@@ -49,7 +52,7 @@ public static class CoopRelay
         finally
         {
             lock (seat) if (seat.Line == line) seat.Line = null;
-            // A server going down cuts every line itself: nobody dropped. The next one settles the fight, and both are paid back.
+            // A server going down cuts every line itself: nobody dropped. The next one settles the fight, and everyone is paid back.
             if (!server.ApplicationStopping.IsCancellationRequested) try
             {
                 using var scope = scopes.CreateScope();
@@ -90,7 +93,12 @@ public static class CoopRelay
             if (wait > 0) await Task.Delay(TimeSpan.FromSeconds(wait), over);
 
             if (length == 0 || buffer[0] >= ServerBytes || room.FightId != fight) continue;
-            room.Other(seat)?.Line?.Send(buffer.AsSpan(0, length).ToArray());
+            if (length < 2) continue;   // only a sign of life
+            byte to = buffer[1];
+            buffer[1] = room.NumberOf(seat);
+            var message = buffer.AsSpan(0, length).ToArray();
+            if (seat != room.Host) room.Host.Line?.Send(message);
+            else foreach (var guest in room.Guests) if (to == Everyone || to == room.NumberOf(guest)) guest.Line?.Send(message);
         }
     }
 

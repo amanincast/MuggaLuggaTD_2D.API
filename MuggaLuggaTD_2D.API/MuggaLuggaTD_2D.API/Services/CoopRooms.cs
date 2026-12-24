@@ -72,6 +72,11 @@ public sealed class CoopSeat(string userId, string name)
     public string Name { get; } = name;
     public Guid? CompanyId { get; set; }
     public string? CompanyName { get; set; }
+
+    /// <summary>
+    /// Who they bring, the one they move first. The leader's is their whole company in the order it goes in: how many of it go depends on what
+    /// the guests bring (<see cref="CoopRoom.LeaderBrings"/>), and is settled at the start.
+    /// </summary>
     public List<CoopHeroDto> Heroes { get; set; } = new();
 
     /// <summary>They agree to this fight with these heroes. It stands until they change them.</summary>
@@ -105,8 +110,13 @@ public sealed class CoopRoom(Guid realm, CoopSeat host)
     /// <summary>The players, the leader first.</summary>
     public CoopSeat[] Seats { get; internal set; } = { host };
 
-    /// <summary>The one beside the leader; null while they are alone in the lobby. A fight is of two for now (<see cref="CoopRules.MostPlayers"/>).</summary>
-    public CoopSeat? Guest => Seats.Length > 1 ? Seats[1] : null;
+    public IEnumerable<CoopSeat> Guests => Seats.Where(s => s != Host);
+
+    /// <summary>A seat's number in the fight, the leader's 0. The seats do not change once it has begun.</summary>
+    public byte NumberOf(CoopSeat seat) => (byte)Array.IndexOf(Seats, seat);
+
+    /// <summary>The leader's heroes beside these guests': what is left of the four, and always one.</summary>
+    public static int LeaderBrings(int guestHeroes) => Math.Max(1, CoopRules.HeroesInFight - guestHeroes);
 
     /// <summary>The party's others, called or not to be called; those who sat down too.</summary>
     public CoopCall[] Calls { get; set; } = Array.Empty<CoopCall>();
@@ -149,7 +159,6 @@ public sealed class CoopRoom(Guid realm, CoopSeat host)
     public DateTime BegunAt { get; set; }
 
     public CoopSeat? SeatOf(string userId) => Seats.FirstOrDefault(s => s.UserId == userId);
-    public CoopSeat? Other(CoopSeat seat) => Seats.FirstOrDefault(s => s != seat);
 }
 
 /// <summary>
@@ -197,6 +206,9 @@ public sealed class CoopRooms
         {
             if (room.State != CoopRoomState.Gathering || room.Seats.Length >= CoopRules.MostPlayers || Of(seat.UserId) != null) return false;
             room.Seats = room.Seats.Append(seat).ToArray();
+            // One more shares the four: whoever brought more than their part now brings the first they picked.
+            int most = SocialPartyRules.HeroesFor(room.Seats.Length, 1);
+            foreach (var guest in room.Guests) if (guest.Heroes.Count > most) guest.Heroes = guest.Heroes.Take(most).ToList();
             return true;
         }
     }

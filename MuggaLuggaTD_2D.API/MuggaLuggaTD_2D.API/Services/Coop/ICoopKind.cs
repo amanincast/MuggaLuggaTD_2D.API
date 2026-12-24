@@ -88,9 +88,9 @@ public interface ICoopKind
     Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId);
 
     /// <summary>Charges the player and opens their run, inside the begin's one transaction. Throws <see cref="CoopRefused"/>.</summary>
-    Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight);
+    Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight);
 
-    /// <summary>What a win would pay this player alone (the room halves it: <see cref="CoopRules.Share"/>).</summary>
+    /// <summary>What a win would pay this player alone (the room splits it: <see cref="CoopRules.Share"/>).</summary>
     Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId);
 
     /// <summary>A run stored as won, before its claim (a rift's lockout, for both).</summary>

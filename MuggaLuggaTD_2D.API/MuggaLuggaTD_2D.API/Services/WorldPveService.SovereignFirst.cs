@@ -8,7 +8,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
 /// The Sovereign Beyond itself (design worlds-story §4.4, Unity repo): one boss alone, for a player who has finished their road, won once
-/// a season, alone or with a friend. Unlike an attempt at its Echo it is a run like any other: begun, won or lost, claimed. A loss costs
+/// a season, alone or with a party. Unlike an attempt at its Echo it is a run like any other: begun, won or lost, claimed. A loss costs
 /// nothing. Both halves are in the realm's turn, in the season.
 /// </summary>
 public partial class WorldPveService
@@ -58,7 +58,7 @@ public partial class WorldPveService
     /// pays a chest, rolled at the claim, which comes once a season.
     /// </summary>
     internal async Task<PveRun> OpenSovereignFirstAsync(Guid gameInstanceId, string userId, RiftEncounterDto encounter, List<string> fighters,
-        PlayerParty? company, string? attemptKey = null, Guid? coopFight = null, bool guest = false)
+        PlayerParty? company, string? attemptKey = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         if (coopFight == null)
             _context.PveRuns.RemoveRange(await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
@@ -75,7 +75,9 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow,
             AttemptKey = attemptKey,
             FightLevel = encounter.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         StoreDrops(run, new List<RunDrop>());
@@ -127,7 +129,7 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of a first pass won together: the fight's experience and gold at a pair's share, and their kill. The Sovereign is
+    /// The helper's side of a first pass won together: the fight's experience and gold at their share, and their kill. The Sovereign is
     /// felled for the host only, and so is its chest. The run is already taken; a claim too soon gives it back.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
@@ -151,7 +153,7 @@ public partial class WorldPveService
     {
         var pay = SovereignFirstPay();
         var rewards = new RunRewards { Experience = pay.Experience, Gold = pay.Gold, Items = prizes };
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
         if (rewards.Items.Count > 0) await _items.GrantAsync(gameInstanceId, userId, rewards.Items, source);
         long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);
 

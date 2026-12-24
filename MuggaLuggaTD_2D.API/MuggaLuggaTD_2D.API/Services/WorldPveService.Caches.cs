@@ -79,7 +79,7 @@ public partial class WorldPveService
     /// helper (<paramref name="guest"/>) brings no company. The cache's level is stored on the run, for a helper who holds no map.
     /// </summary>
     internal async Task<PveRun> OpenCacheAsync(Guid gameInstanceId, string userId, string siteId, TreasureMapState state,
-        List<string> fighters, PlayerParty? company, Guid? coopFight = null, bool guest = false)
+        List<string> fighters, PlayerParty? company, CoopFightOf? coopFight = null, bool guest = false)
     {
         // One open run per cache, and digging again keeps what it was going to drop (ReplaceOpenRunsAsync). Before, every
         // dig opened another run with its own plan, and the best of them could be claimed (epic review, 2026-12-10).
@@ -99,7 +99,9 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = started,
             FightLevel = coopFight == null ? null : state.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         // What it drops, decided now (ClickUp 32, phase 2). The cache's chest is still the claim's.
@@ -107,8 +109,6 @@ public partial class WorldPveService
         else
         {
             await PlanDropsAsync(run, state.Level, state.Tier, TreasureMapRules.SiteType);
-            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
-            if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         }
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
@@ -131,8 +131,8 @@ public partial class WorldPveService
         var rewards = RunRewardCalculator.Calculate(level, state.Tier, _content.RunTuning, null, Random.Shared, site: TreasureMapRules.SiteType);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(state.Tier, _content.RunTuning, TreasureMapRules.SiteType), level, state.Tier, TreasureMapRules.SiteType);
-        long xp = CoopRules.ExperienceFor(rewards.Experience);
-        long gold = CoopRules.GoldFor(TreasureMapRules.CacheGold(rewards.Gold));
+        long xp = ExperienceOf(run, rewards.Experience);
+        long gold = GoldOf(run, TreasureMapRules.CacheGold(rewards.Gold));
 
         string reason = $"coop-helper-claim run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, reason);
@@ -178,11 +178,8 @@ public partial class WorldPveService
         rewards.Items = dropped;
         long gold = TreasureMapRules.CacheGold(rewards.Gold);
         // The host of a dig of two: as alone, at a pair's share. The chest is the cache's, and the cache is the host's.
-        if (run.CoopFightId != null)
-        {
-            rewards.Experience = CoopRules.ExperienceFor(rewards.Experience);
-            gold = CoopRules.GoldFor(gold);
-        }
+        rewards.Experience = ExperienceOf(run, rewards.Experience);
+        gold = GoldOf(run, gold);
 
         var rarity = TreasureMapRules.ChestRarity(Random.Shared);
         int rosterLevel = await RealmGoalService.RosterLevelAsync(_context, _logger, gameInstanceId, userId);

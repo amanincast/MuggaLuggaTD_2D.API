@@ -79,11 +79,11 @@ public partial class WorldPveService
     /// <summary>
     /// A gate fight's run, after <see cref="CheckGateAsync"/>. Alone, it closes the player's other open gate fight. The host's plan
     /// for the place is settled at their first try and kept on their record whole until they win it; a fight of two
-    /// (<paramref name="coopFight"/>) takes a pair's share of it. The helper (<paramref name="guest"/>) rolls a plan of their own and
-    /// keeps nothing on their record.
+    /// (<paramref name="coopFight"/>) is paid each player's share of it. The helper (<paramref name="guest"/>) has a plan of their own, kept
+    /// from their last try there together and never on their record.
     /// </summary>
     internal async Task<PveRun> OpenGateAsync(Guid gameInstanceId, string userId, string siteId, RiftEncounterDto encounter,
-        List<string> fighters, PlayerParty? company, string? attemptKey = null, Guid? coopFight = null, bool guest = false)
+        List<string> fighters, PlayerParty? company, string? attemptKey = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         RiftbornWorldRules.TryParseGateSiteId(siteId, out int place);
         int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
@@ -108,7 +108,9 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow,
             AttemptKey = attemptKey,
             FightLevel = encounter.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
 
@@ -120,13 +122,14 @@ public partial class WorldPveService
             var plans = GatePlansOf(traveller);
             if (!plans.TryGetValue(place, out plan) || plan == null)
             {
-                plan = await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
+                plan = Drawn(await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter));
                 plans[place] = plan;
                 traveller.GateDropsJson = JsonSerializer.Serialize(plans, DropJson);
             }
         }
+        else plan = (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, run.StartedAt, coop: true)).Plan;
         plan ??= await PlanRiftDropsAsync(run, RiftKind.Great, place, encounter);
-        StoreDrops(run, coopFight != null ? RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared) : plan);
+        StoreDrops(run, plan);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 

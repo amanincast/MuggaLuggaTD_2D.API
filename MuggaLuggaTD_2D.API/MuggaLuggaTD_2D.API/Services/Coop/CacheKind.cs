@@ -56,7 +56,7 @@ public sealed class CacheKind : ICoopKind
         return new CoopEncounter(Cache: WorldPveService.EncounterOf(state));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host)
         {

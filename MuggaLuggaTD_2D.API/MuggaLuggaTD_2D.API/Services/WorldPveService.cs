@@ -252,11 +252,11 @@ public partial class WorldPveService
 
     /// <summary>
     /// Opens a run at a site of the world. Alone, the company's run, at the site's level or its hunt's. In a fight of two
-    /// (<paramref name="coopFight"/>), each player's own, at the host's level (<paramref name="level"/>), its plan a pair's share
+    /// (<paramref name="coopFight"/>), each player's own, at the host's level (<paramref name="level"/>), paid its share
     /// (<see cref="CoopRules.Share"/>); the helper (<paramref name="guest"/>) brings no company and opens under no hunt.
     /// </summary>
     internal async Task<PveRun> OpenSiteAsync(Guid gameInstanceId, string userId, SiteResolution resolved, List<string> fighters,
-        PlayerParty? company, Opening? hunt, int? level = null, Guid? coopFight = null, bool guest = false)
+        PlayerParty? company, Opening? hunt, int? level = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         // One open run per player per site: re-entering replaces the previous attempt rather
         // than accumulating claimable runs, and keeps what it was going to drop.
@@ -282,7 +282,9 @@ public partial class WorldPveService
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = started,
             FightLevel = fightLevel,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         if (carried != null)
@@ -292,8 +294,6 @@ public partial class WorldPveService
         else
         {
             await PlanSiteDropsAsync(run, fightLevel, resolved.Site);
-            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
-            if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(DropsOf(run) ?? new List<RunDrop>(), CoopRules.Share, Random.Shared));
         }
 
         _context.PveRuns.Add(run);
@@ -674,7 +674,7 @@ public partial class WorldPveService
         bool realmBoon = await RealmGoalService.BoonOnAsync(_context, gameInstanceId, DateTime.UtcNow);
         // The same factors the fight was shown at its start (PayOfAsync).
         ApplySiteFactors(rewards, rats, realmBoon);
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"pve-claim run={run.Id}");
 
@@ -1150,7 +1150,7 @@ public partial class WorldPveService
         foreach (var grant in materials.Where(g => g.MaterialName != RiftLoot.ShardName))
             grant.Quantity = (int)RiftEmpowerRules.Paid(grant.Quantity, empower);
         // A fight of two, either player (coop-fights #4): split, not doubled. Its drops were kept at a pair's share.
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
 
         await _wallet.GrantAsync(gameInstanceId, userId, materials, $"{source} run={run.Id}");
         await _items.GrantAsync(gameInstanceId, userId, rewards.Items, $"{source} run={run.Id}");

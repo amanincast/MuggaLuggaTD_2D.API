@@ -19,10 +19,11 @@ public static class CoopCallState
 /// <summary>
 /// The lobby of one fight, and then the fight. <c>State</c>: gathering, fighting or closed, and then <c>End</c> says why (<c>CoopRoomEnd</c>).
 /// <c>Kind</c> (<see cref="CoopRules.Kinds"/>) and <c>Target</c> (its site id) say which fight; <c>Depth</c> is the delve's leg (0 otherwise).
-/// <c>Glimmer</c> and <c>Crystals</c> are what the leader pays: nobody else pays. The leader sits first in <c>Seats</c>.
+/// <c>Glimmer</c> and <c>Crystals</c> are what the leader pays: nobody else pays. The leader sits first in <c>Seats</c>, with the heroes that would
+/// go in now: whatever the guests leave of the four. <c>GuestHeroes</c> is how many a guest may bring, with everyone who can still come.
 /// </summary>
 public record CoopRoomDto(Guid Id, int Revision, string State, string? End, string Kind, string Target, string TargetName, int Depth, int Empower,
-    int Level, int Glimmer, int Crystals, List<CoopPlayerDto> Seats, List<CoopCallDto> Calls);
+    int Level, int Glimmer, int Crystals, List<CoopPlayerDto> Seats, List<CoopCallDto> Calls, int GuestHeroes = 1);
 
 /// <summary>What the caller's game runs: a fight is shared only between the same rules, content and language.</summary>
 public record CoopGame(string SharedContractVersion, string ContentVersion, int Protocol);
@@ -40,21 +41,24 @@ public record CoopStartRequest(int Glimmer, int Crystals, List<string>? Without 
 
 public record CoopResultRequest(Guid FightId, bool Won, int KillCount);
 
-/// <summary>One of the other player's heroes as the fight needs them: the hero from their save, and what they wear.</summary>
+/// <summary>One of another player's heroes as the fight needs them: the hero from their save, and what they wear.</summary>
 public record CoopFighterDto(CharacterSaveData Hero, List<ItemSaveData> Items, bool Bloodied);
 
+/// <summary>Another player in the fight: their seat (0 the leader's, whose PC runs it) and the heroes they bring, the one they move first.</summary>
+public record CoopPartnerDto(int Seat, string Name, List<CoopFighterDto> Heroes);
+
 /// <summary>
-/// The caller's own side of a fight, never the other player's run: what <c>pve/begin</c> would have sent for it
-/// (<c>RunId</c>, <c>Drops</c> and <c>Pay</c> are null while co-op pays nothing), the other player's heroes, and the way
-/// to the relay. Exactly one encounter is set, the host's, the same for both: the fields <c>pve/begin</c> sends (a gate or a road
-/// place comes as <c>Rift</c>; a site of the world sends only <c>FightLevel</c>, the host's, which both fight at). <c>Pay</c> is already the player's share (<see cref="CoopRules.Share"/>).
+/// The caller's own side of a fight, never another player's run: what <c>pve/begin</c> would have sent for it
+/// (<c>RunId</c>, <c>Drops</c> and <c>Pay</c> are null while co-op pays nothing), their own <c>Seat</c> and heroes (<c>HeroIds</c>: a leader's are settled as it begins), the other players and their heroes, and the way
+/// to the relay. Exactly one encounter is set, the host's, the same for all: the fields <c>pve/begin</c> sends (a gate or a road
+/// place comes as <c>Rift</c>; a site of the world sends only <c>FightLevel</c>, the host's, which all fight at). <c>Pay</c> is already the player's share (<see cref="CoopRules.Share"/>).
 /// </summary>
 public record CoopRunDto(Guid FightId, string Role, Guid? RunId, DelveEncounterDto? Delve, List<RunDrop>? Drops,
-    PvePayDto? Pay, List<CoopFighterDto> Partner, string PartnerName, string RelayPath, string Ticket,
+    PvePayDto? Pay, int Seat, List<string> HeroIds, List<CoopPartnerDto> Partners, string RelayPath, string Ticket,
     string Kind, string Target, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null, CacheEncounterDto? Cache = null,
     HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? FightLevel = null);
 
 public record CoopBegunNotification(Guid RoomId, Guid FightId);
 
-/// <summary><c>Outcome</c>: won, lost, partnerLeft, youLeft, dropped or hostGone.</summary>
-public record CoopEndedNotification(Guid RoomId, Guid FightId, string Outcome, int GlimmerReturned);
+/// <summary><c>Outcome</c>: won, lost, partnerLeft (a guest went, <c>Who</c>, and the fight goes on), youLeft, dropped or hostGone.</summary>
+public record CoopEndedNotification(Guid RoomId, Guid FightId, string Outcome, int GlimmerReturned, string? Who = null);

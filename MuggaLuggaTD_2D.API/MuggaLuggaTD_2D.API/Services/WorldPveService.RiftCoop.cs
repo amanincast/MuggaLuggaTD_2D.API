@@ -136,11 +136,11 @@ public partial class WorldPveService
 
     /// <summary>
     /// Opens a run at a rift site, its crystals already paid (<paramref name="paid"/>, the host's alone). In a fight of two
-    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, its plan a pair's share; the helper
+    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, paid its share; the helper
     /// (<paramref name="guest"/>) brings no company and never carries a record of crystals paid, so no refund can hand them any.
     /// </summary>
     internal async Task<PveRun> OpenRiftAsync(Guid gameInstanceId, string userId, RiftGo go, List<MaterialGrant>? paid,
-        Guid? coopFight = null, bool guest = false, string? attemptKey = null)
+        CoopFightOf? coopFight = null, bool guest = false, string? attemptKey = null)
     {
         var now = DateTime.UtcNow;
         // Starting again keeps the open attempt's drops, its boosted piece with them. A try of two carries only from tries of two.
@@ -161,25 +161,22 @@ public partial class WorldPveService
             AttemptKey = attemptKey,
             RiftEmpower = empower > 0 ? empower : null,
             RiftEmpowerPaidJson = paid == null || guest ? null : JsonSerializer.Serialize(paid, DropJson),
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         var plan = carried;
         if (plan == null)
-        {
             plan = await PlanRiftDropsAsync(run, go.Rift.Kind, go.Index, go.Encounter);
-            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
-            if (coopFight != null) plan = RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared);
-        }
         // What every empower level would add, each marked with the level it needs: stored whole, so the same drops wait whatever
-        // level the next try is at. A plan carried from before 2.19.0 has none yet; a pair's carried plan may have lost them all to
-        // the coin, and is not rolled again.
-        if (go.Rift.Kind == RiftKind.Great && (carried == null || (coopFight == null && plan.All(d => d.Empower == 0))))
+        // level the next try is at. A plan carried from before 2.19.0 has none yet.
+        if (go.Rift.Kind == RiftKind.Great && plan.All(d => d.Empower == 0))
         {
             var empowered = RiftLoot.RollEmpowered(go.Encounter.Level,
                 RunRewardCalculator.PlannedEnemies(go.Encounter.Tier, _content.RunTuning, RiftRules.SiteType),
                 _content.DroppableItems, Random.Shared, await RealmRarities.OddsAsync(_context, gameInstanceId));
-            plan.AddRange(coopFight != null ? RunDropPlan.Kept(empowered, CoopRules.Share, Random.Shared) : empowered);
+            plan.AddRange(empowered);
         }
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);

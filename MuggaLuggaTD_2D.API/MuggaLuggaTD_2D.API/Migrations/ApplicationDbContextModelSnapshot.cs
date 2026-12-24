@@ -2330,7 +2330,13 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<bool?>("CoopGuest")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("CoopHeroes")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("CoopOutcome")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CoopPlayers")
                         .HasColumnType("integer");
 
                     b.Property<string>("DropsJson")

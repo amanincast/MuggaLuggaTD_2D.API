@@ -48,7 +48,7 @@ public sealed class DelveKind : ICoopKind
     public async Task<CoopEncounter> EncounterAsync(CoopCtx c, CoopTerms terms, string hostUserId) =>
         new(Delve: await c.Pve.DelveEncounterAsync(c.Realm, terms.Depth));
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         if (host && await c.Pve.BurnGlimmerAsync(c.Realm, userId, terms.Depth) is { } tooLittle) throw new CoopRefused(tooLittle.Message ?? "Not enough Glimmer.");
         return (await c.Pve.OpenDelveAsync(c.Realm, userId, (WorldPveService.DelveLeg)seat.State!, fight, guest: !host)).Run.Id;
