@@ -1009,7 +1009,7 @@ public class CoopTests
     }
 
     [PostgresFact]
-    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce_ToTheLeaderWhoPaid()
+    public async Task ABossWonTwiceBeforeTheClaim_PaysItsFirstWinGlimmerOnce_ToEachPlayer()
     {
         await using var scratch = await ScratchPostgres.CreateAsync();
         var rig = await Rig.CreateAsync(scratch.Context);
@@ -1025,7 +1025,7 @@ public class CoopTests
         }
         Assert.Equal((3, 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
         foreach (var (id, run) in runs) Assert.True((await rig.ClaimAsync(id, run)).Outcome.Succeeded);
-        Assert.Equal((3 + GlimmerRules.ForLeg(10), 5), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
+        Assert.Equal((3 + GlimmerRules.ForLeg(10), 5 + GlimmerRules.ForLeg(10)), (await rig.GlimmerOf(Host), await rig.GlimmerOf(Guest)));
     }
 
     [PostgresFact]

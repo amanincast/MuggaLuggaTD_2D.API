@@ -134,8 +134,8 @@ public partial class WorldPveService
         // A boss chamber gives some Glimmer back the first time it is won, to carry the push on; an ordinary one none. A
         // boss already beaten (a leg at or above the deepest checkpoint) gives none back, so replaying one never pays for
         // itself: leg 10 burns 1 and its boss gave 2 (Mike, 2026-12-10).
-        // Of a pair, to the host alone, who burned for both (Mike, 2026-12-23).
-        if (depth > deepest && !guest)
+        // Whole for each player of a shared fight the first time they beat it, a guest too, though the leader alone burned (Mike, 2026-12-24).
+        if (depth > deepest)
             plan.AddRange(GlimmerRules.Drops(GlimmerRules.ForLeg(depth),
                 RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, DelveRules.SiteType)));
         // Every chamber holds a Geode; a boss's a Deep Geode, a stratum boss's both (§7). Halved for a pair like the rest. The
