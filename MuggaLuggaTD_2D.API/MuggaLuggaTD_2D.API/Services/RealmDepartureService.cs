@@ -158,6 +158,7 @@ public class RealmDepartureService
         bool hadRoad = await _context.RiftbornTravellers.AnyAsync(t => t.GameInstanceId == id && t.UserId == userId && t.Road > 0);
         _context.RiftbornRegions.RemoveRange(_context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == id && r.Traveller.UserId == userId));
         _context.RiftbornTravellers.RemoveRange(_context.RiftbornTravellers.Where(r => r.GameInstanceId == id && r.UserId == userId));
+        var bannerGone = await UnderworldService.LeaveAsync(_context, _hub, id, userId);
         _context.AutoFightReports.RemoveRange(_context.AutoFightReports.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.BloodiedCharacters.RemoveRange(_context.BloodiedCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerSiteClears.RemoveRange(_context.PlayerSiteClears.Where(r => r.GameInstanceId == id && r.UserId == userId));
@@ -192,6 +193,7 @@ public class RealmDepartureService
 
         await _context.SaveChangesAsync();
         if (poolShrank != null) await poolShrank();
+        if (bannerGone != null) await bannerGone();
         if (hadRoad) await RiftbornWorldService.TellStarAsync(_context, _hub, id, await RiftbornWorldService.SeasonAsync(_context, id));
 
         if (_gold != null)

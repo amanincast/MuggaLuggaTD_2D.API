@@ -107,6 +107,7 @@ public class BossFightRecordService
         : RiftbornWorldRules.IsGateSite(locationId) ? "gate"
         : DelveRules.IsSiteId(locationId) ? "delve"
         : RiftbornWorldRules.IsRoadPlace(locationId) ? "road"
+        : UnderworldRules.IsPlace(locationId) ? "underworld"
         : SovereignRules.IsSite(locationId) ? "sovereign"
         : SovereignRules.IsFirstSite(locationId) ? "sovereign-first"
         : OtherWorldRules.IsOtherWorld(locationId) ? null

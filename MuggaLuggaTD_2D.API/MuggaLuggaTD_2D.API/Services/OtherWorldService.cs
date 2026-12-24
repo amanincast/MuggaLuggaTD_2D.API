@@ -10,22 +10,25 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// <summary>
 /// The other worlds and who may go (design earth-kingdom §2, Unity repo). The Earth Kingdom's unlock is a record the server
 /// writes (the Deep Envoy's hand-in, queue item #2; the Combat Debug window in Development) and the client only reads.
-/// The Riftborn's world keeps none: its gate is read from the season (<see cref="RiftbornWorldService"/>).
+/// The Riftborn's world and the Underworld keep none: they are read from the season (<see cref="RiftbornWorldService"/>,
+/// <see cref="UnderworldService"/>).
 /// Sending and recalling companies is <see cref="PartyService.PortalAsync"/> / <see cref="PartyService.RecallAsync"/>.
 /// </summary>
 public class OtherWorldService
 {
     private readonly ApplicationDbContext _context;
     private readonly ISessionLog _sessionLog;
+    private readonly UnderworldSettings? _underworld;
 
-    public OtherWorldService(ApplicationDbContext context, ISessionLog sessionLog)
+    public OtherWorldService(ApplicationDbContext context, ISessionLog sessionLog, UnderworldSettings? underworld = null)
     {
+        _underworld = underworld;
         _context = context;
         _sessionLog = sessionLog;
     }
 
     /// <summary>
-    /// Every other world, and whether this player has opened it. <paramref name="envoyRegionId"/>: where the Deep Envoy waits
+    /// Every other world, and whether this player has opened it. The Underworld is left out until its release (<see cref="UnderworldSettings"/>). <paramref name="envoyRegionId"/>: where the Deep Envoy waits
     /// for the Earth Kingdom (<see cref="EnvoyService.CheckAsync"/>), so the map shows it sealed with her region named.
     /// </summary>
     public async Task<OtherWorldsResponse> ListAsync(Guid gameInstanceId, string userId, string? envoyRegionId = null)
@@ -34,9 +37,12 @@ public class OtherWorldService
             .Where(w => w.GameInstanceId == gameInstanceId && w.UserId == userId)
             .ToDictionaryAsync(w => w.World, w => w.UnlockedAt);
         var gate = await RiftbornWorldService.GateAsync(_context, gameInstanceId, userId);
+        bool graves = await UnderworldService.IsOpenAsync(_context, _underworld, gameInstanceId);
         return new OtherWorldsResponse(OtherWorldRules.All
+            .Where(info => info.World != OtherWorld.Underworld || _underworld is { Open: true })
             .Select(info => info.World == OtherWorld.Riftborn
                 ? new OtherWorldDto(info.Key, gate.Open && RiftbornWorldRules.GatePassed(gate.Won), null, Gate: gate)
+                : info.World == OtherWorld.Underworld ? new OtherWorldDto(info.Key, graves, null)
                 : open.TryGetValue(info.Key, out var at)
                 ? new OtherWorldDto(info.Key, true, DateTime.SpecifyKind(at, DateTimeKind.Utc))
                 : new OtherWorldDto(info.Key, false, null, info.World == OtherWorld.Earth ? envoyRegionId : null))
@@ -45,14 +51,16 @@ public class OtherWorldService
 
     /// <summary>Whether <paramref name="world"/> is open to this player.</summary>
     public Task<bool> IsUnlockedAsync(Guid gameInstanceId, string userId, OtherWorld world) =>
-        IsOpenAsync(_context, gameInstanceId, userId, world);
+        IsOpenAsync(_context, gameInstanceId, userId, world, underworld: _underworld);
 
     /// <summary>The one answer to "may this player go there", for every world.</summary>
     /// <param name="regions">The realm's regions, if the caller has the map in hand.</param>
+    /// <param name="underworld">Whether the Underworld may open at all; without it, it is shut.</param>
     public static Task<bool> IsOpenAsync(ApplicationDbContext context, Guid gameInstanceId, string userId, OtherWorld world,
-        IReadOnlyList<WorldRegionData>? regions = null)
+        IReadOnlyList<WorldRegionData>? regions = null, UnderworldSettings? underworld = null)
     {
         if (world == OtherWorld.Riftborn) return RiftbornWorldService.IsOpenAsync(context, gameInstanceId, userId, regions);
+        if (world == OtherWorld.Underworld) return UnderworldService.IsOpenAsync(context, underworld, gameInstanceId);
         string key = OtherWorldRules.Key(world);
         return context.PlayerOtherWorlds.AnyAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key);
     }

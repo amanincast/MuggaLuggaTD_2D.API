@@ -28,43 +28,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int WaveTier = RiftRules.HighestTier;
 
         /// <summary>How many steps stronger a region can come back. The Sovereign has none: it wakes stronger by a rule of its own.</summary>
-        public const int MaxStep = 10;
-
-        /// <summary>How hard one fight is.</summary>
-        public readonly struct Strength
-        {
-            public Strength(int level, int empower, int modifiers, int signatures)
-            {
-                Level = level;
-                Empower = empower;
-                Modifiers = modifiers;
-                Signatures = signatures;
-            }
-
-            /// <summary>The enemies' level.</summary>
-            public int Level { get; }
-
-            /// <summary>The empower level they stand at, the step's included.</summary>
-            public int Empower { get; }
-
-            /// <summary>How many rift modifiers the fight has.</summary>
-            public int Modifiers { get; }
-
-            /// <summary>How many signatures its lord takes turns with.</summary>
-            public int Signatures { get; }
-
-            public double HealthFactor => 1 + RiftEmpowerRules.HealthPerLevel * Empower;
-            public double DamageFactor => 1 + RiftEmpowerRules.DamagePerLevel * Empower;
-        }
+        public const int MaxStep = PathRules.MaxStep;
 
         /// <summary>A tier's strength at a step (design §7). A tier outside V to VIII, or a step outside 0 to 10, takes the nearest.</summary>
-        public static Strength StrengthOf(int tier, int step = 0)
+        public static FightStrength StrengthOf(int tier, int step = 0)
         {
             int at = tier >= SovereignTier ? 0 : Math.Max(0, Math.Min(MaxStep, step));
-            if (tier <= 5) return new Strength(30, 1 + at, 2, 1);
-            if (tier == 6) return new Strength(33, 4 + at, 3, 2);
-            if (tier == 7) return new Strength(36, 7 + at, 3, 2);
-            return new Strength(40, 10, 2, 2);
+            if (tier <= 5) return new FightStrength(30, 1 + at, 2, 1);
+            if (tier == 6) return new FightStrength(33, 4 + at, 3, 2);
+            if (tier == 7) return new FightStrength(36, 7 + at, 3, 2);
+            return new FightStrength(40, 10, 2, 2);
         }
 
         /// <summary>The modifiers of one fight: the first of <paramref name="key"/>'s own shuffle, as a rift draws its own.</summary>
@@ -153,7 +126,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int Roads = 6, RegionsPerRoad = 6;
 
         /// <summary>The lord's seat is a road region's first place; the rest are the Riftborn's held places.</summary>
-        public const int SeatIndex = 0, HeldPlaces = 3, Places = HeldPlaces + 1;
+        public const int SeatIndex = PathRules.SeatIndex, HeldPlaces = PathRules.HeldPlaces, Places = PathRules.Places;
 
         /// <summary>The kinds the held places are drawn from, no two alike in a region: open field, cave, ruin, gauntlet.</summary>
         private static readonly LocationType[] HeldKinds =
@@ -233,19 +206,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// Whether the Riftborn still hold a place. <paramref name="freed"/> is the region's record: bit n is set once place n
         /// is free.
         /// </summary>
-        public static bool IsHeld(int freed, int index) => index >= 0 && index < Places && (freed & (1 << index)) == 0;
+        public static bool IsHeld(int freed, int index) => PathRules.IsHeld(freed, index);
 
         /// <summary>How many of the region's places are free, the seat with them.</summary>
-        public static int FreedCount(int freed)
-        {
-            int free = 0;
-            for (int i = 0; i < Places; i++)
-                if (!IsHeld(freed, i)) free++;
-            return free;
-        }
+        public static int FreedCount(int freed) => PathRules.FreedCount(freed);
 
         /// <summary>How many places still stand before the lord's seat.</summary>
-        public static int LeftBeforeSeat(int freed) => Places - FreedCount(freed) - (IsHeld(freed, SeatIndex) ? 1 : 0);
+        public static int LeftBeforeSeat(int freed) => PathRules.LeftBeforeSeat(freed);
 
         /// <summary>The seat opens once every other place is free.</summary>
         public static bool SeatOpen(int freed) => LeftBeforeSeat(freed) == 0;
@@ -274,20 +241,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// for the first time. <paramref name="firstFreed"/>: bit n-1 is set once region n's lord first fell.
         /// </summary>
         public static bool IsRegionOpen(int region, int firstFreed) =>
-            region >= 1 && region <= RegionsPerRoad && (region == 1 || (firstFreed & (1 << (region - 2))) != 0);
+            PathRules.IsRegionOpen(region, firstFreed, RegionsPerRoad);
 
         /// <summary>
         /// The furthest region of a road a player has reached (§5, where their banner stands on the star map): the highest open one.
         /// <paramref name="firstFreed"/> as for <see cref="IsRegionOpen"/>. Region 1 for a road just given.
         /// </summary>
-        public static int ReachedRegion(int firstFreed)
-        {
-            int reached = 1;
-            for (int region = 2; region <= RegionsPerRoad; region++)
-                if (IsRegionOpen(region, firstFreed)) reached = region;
-                else break;
-            return reached;
-        }
+        public static int ReachedRegion(int firstFreed) => PathRules.ReachedRegion(firstFreed, RegionsPerRoad);
 
         /// <summary>
         /// Where a region stands on the star map (§5): the centre is (0, 0), road n runs straight out along hex direction n-1,
@@ -304,61 +264,47 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>How many held places a region has in a season this long (§6.1): three, two under 20 days, one under 10.</summary>
-        public static int HeldPlacesIn(int seasonLengthDays) => seasonLengthDays < 10 ? 1 : seasonLengthDays < 20 ? 2 : HeldPlaces;
+        public static int HeldPlacesIn(int seasonLengthDays) => PathRules.HeldPlacesIn(seasonLengthDays);
 
         /// <summary>
         /// What a region is freed of when it is (re)filled: in a short season the last held places stand free from the start, so
         /// the layout keeps its four places and the seat opens sooner.
         /// </summary>
-        public static int StartFreed(int seasonLengthDays)
-        {
-            int freed = 0;
-            for (int place = HeldPlacesIn(seasonLengthDays) + 1; place < Places; place++) freed |= 1 << place;
-            return freed;
-        }
+        public static int StartFreed(int seasonLengthDays) => PathRules.StartFreed(seasonLengthDays);
 
         /// <summary>How long after its lord falls a freed region fills again (§6.2; Mike 2026-12-18: an hour, so players farming it always have something to do).</summary>
-        public static readonly TimeSpan RefillAfter = TimeSpan.FromHours(1);
+        public static readonly TimeSpan RefillAfter = PathRules.RefillAfter;
 
         /// <summary>When a freed region fills again, or null while its lord stands.</summary>
-        public static DateTime? RefillsAt(DateTime? lordFellAt) => lordFellAt + RefillAfter;
+        public static DateTime? RefillsAt(DateTime? lordFellAt) => PathRules.RefillsAt(lordFellAt);
 
         /// <summary>Whether a region whose lord fell at <paramref name="lordFellAt"/> has filled again by <paramref name="now"/>.</summary>
-        public static bool RefillDue(DateTime? lordFellAt, DateTime now) => lordFellAt.HasValue && now >= lordFellAt.Value + RefillAfter;
+        public static bool RefillDue(DateTime? lordFellAt, DateTime now) => PathRules.RefillDue(lordFellAt, now);
 
         /// <summary>A refill comes back a step stronger, to <see cref="MaxStep"/>.</summary>
-        public static int StepAfterRefill(int step) => Math.Min(MaxStep, Math.Max(0, step) + 1);
+        public static int StepAfterRefill(int step) => PathRules.StepAfterRefill(step);
 
         /// <summary>A lost fight there drops the region a step, never below 0 (§6.2).</summary>
-        public static int StepAfterLoss(int step) => Math.Max(0, Math.Min(MaxStep, step) - 1);
-
-        /// <summary>The bits of one place's count of losses (§6.1): four places of four bits in one number.</summary>
-        private const int LossBits = 4, MostLosses = (1 << LossBits) - 1;
+        public static int StepAfterLoss(int step) => PathRules.StepAfterLoss(step);
 
         /// <summary>How many times a place was lost, while its region was never freed.</summary>
-        public static int LossesAt(int losses, int place) =>
-            place < 0 || place >= Places ? 0 : (losses >> (place * LossBits)) & MostLosses;
+        public static int LossesAt(int losses, int place) => PathRules.LossesAt(losses, place);
 
         /// <summary>One more loss at a place, counted to 15.</summary>
-        public static int WithLoss(int losses, int place)
-        {
-            if (place < 0 || place >= Places) return losses;
-            int now = Math.Min(MostLosses, LossesAt(losses, place) + 1);
-            return (losses & ~(MostLosses << (place * LossBits))) | (now << (place * LossBits));
-        }
+        public static int WithLoss(int losses, int place) => PathRules.WithLoss(losses, place);
 
         /// <summary>The warlord's rule for a player who is stuck (§6.1): a level lower a loss from the third, three at most.</summary>
-        public const int MostEased = 3, EaseFromLoss = 3;
+        public const int MostEased = PathRules.MostEased, EaseFromLoss = PathRules.EaseFromLoss;
 
         /// <summary>How many levels lower a place stands after this many losses there. Only until its region is first freed.</summary>
-        public static int EasedLevels(int lossesHere) => Math.Max(0, Math.Min(MostEased, lossesHere - (EaseFromLoss - 1)));
+        public static int EasedLevels(int lossesHere) => PathRules.EasedLevels(lossesHere);
 
         /// <summary>The level a road place is fought at: its tier's at the region's step, eased for a player who is stuck.</summary>
         public static int RoadLevel(int tier, int step, int eased) => Math.Max(1, StrengthOf(tier, step).Level - Math.Max(0, eased));
 
         /// <summary>What a step and a tier add to a road fight's experience, gold and materials (§8): 10% a tier above IV, 10% a step.</summary>
         public static double PayFactor(int tier, int step) =>
-            1 + 0.10 * Math.Max(0, Math.Min(HighestTier, tier) - WaveTier) + 0.10 * Math.Max(0, Math.Min(MaxStep, step));
+            1 + 0.10 * Math.Max(0, Math.Min(HighestTier, tier) - WaveTier) + PathRules.StepPay(step);
 
         public static long Paid(long amount, int tier, int step) => (long)Math.Round(amount * PayFactor(tier, step));
 
@@ -371,7 +317,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// and two from step 10, at most 9. The same difficulty pays the same in the deep delve (<see cref="DelveRules.LowestGearTier"/>).
         /// </summary>
         public static int LowestGearTier(int tier, int step) =>
-            Math.Min(9, Math.Max(LowestTier, Math.Min(HighestTier, tier)) + Math.Max(0, Math.Min(MaxStep, step)) / 5);
+            PathRules.LowestGearTier(Math.Max(LowestTier, Math.Min(HighestTier, tier)), step);
 
         /// <summary>Season points for freeing a region for the first time (§8): 20 at V, 40 at VI, 60 at VII; 240 for a whole road.</summary>
         public static double FirstFreedPoints(int tier) => 20 * (Math.Max(LowestTier, Math.Min(HighestTier, tier)) - LowestTier + 1);

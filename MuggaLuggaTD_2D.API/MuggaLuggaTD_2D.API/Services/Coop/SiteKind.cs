@@ -22,6 +22,7 @@ public sealed class SiteKind : ICoopKind
     public static bool IsOrdinary(string? siteId) =>
         !string.IsNullOrEmpty(siteId) && SiteSpec.RegionIdOf(siteId) != null
         && !RiftRules.IsSiteId(siteId) && !RiftbornWorldRules.IsGateSite(siteId) && !RiftbornWorldRules.IsRoadPlace(siteId)
+        && !UnderworldRules.IsPlace(siteId)
         && !SovereignRules.IsSite(siteId) && !SovereignRules.IsFirstSite(siteId) && !BountyRules.IsSiteId(siteId) && !TreasureMapRules.IsSiteId(siteId)
         && !HordeRules.IsSiteId(siteId) && !HordeRules.IsPackSiteId(siteId) && !DelveRules.IsSiteId(siteId)
         && !MarchesRules.IsSiteId(siteId) && !TroubleRoad.IsSiteId(siteId) && !UprisingRules.IsSiteId(siteId)

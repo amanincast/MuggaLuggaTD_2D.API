@@ -77,7 +77,13 @@ public enum WarLogKind
     SovereignFell,
 
     /// <summary>The actor felled the Sovereign Beyond itself (worlds-story §4.4). Detail: "first" for the realm's first this season, else empty.</summary>
-    SovereignFelled
+    SovereignFelled,
+
+    /// <summary>The actor was the realm's first this season to break a Great Gate of the Underworld (underworld §6). Detail: its region, 1 to 5.</summary>
+    UnderworldGateBroken,
+
+    /// <summary>The actor felled the Lord of Death (underworld §9). Detail: "first" for the realm's first this season, else empty.</summary>
+    LordOfDeathFelled
 }
 
 /// <summary>
