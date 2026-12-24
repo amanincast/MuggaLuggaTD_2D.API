@@ -244,7 +244,9 @@ public class QuestService
     }
 
     /// <summary>Counts a deed toward every quest it serves. Idempotent per deed, and never throws.</summary>
-    public async Task RecordAsync(Guid gameInstanceId, string userId, QuestDeed deed)
+    /// <param name="guest">A fight together, led by another: the realm's goal counts a party's kills once, by its leader's claim
+    /// (Mike, 2026-12-23); a guest's own share of the day still grows, or helping would cost them its chest.</param>
+    public async Task RecordAsync(Guid gameInstanceId, string userId, QuestDeed deed, bool guest = false)
     {
         if (string.IsNullOrEmpty(userId) || deed == null) return;
 
@@ -253,7 +255,7 @@ public class QuestService
             gameInstanceId, userId, deed.Kills, Clock());
 
         // The realm's goal of the day counts the same deeds (Active Content B). It throws only to have the whole claim run again.
-        if (_goals != null) await _goals.RecordAsync(gameInstanceId, userId, deed);
+        if (_goals != null) await _goals.RecordAsync(gameInstanceId, userId, deed, guest);
         try
         {
             var quests = await _context.PlayerQuests

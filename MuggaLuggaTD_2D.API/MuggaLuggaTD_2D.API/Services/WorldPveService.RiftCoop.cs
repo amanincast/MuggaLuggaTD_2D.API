@@ -12,7 +12,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 public partial class WorldPveService
 {
     // -----------------------------------------------------------------
-    // A rift's fight, split so a fight of two opens it the solo way (coop-fights #4)
+    // A rift's fight, split so a fight together opens it the solo way (coop-fights #4)
     // -----------------------------------------------------------------
 
     /// <summary>A rift fight a player may begin: everything checked, nothing written. <c>SiteId</c> is the site's one true id.</summary>
@@ -89,8 +89,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters);
@@ -104,26 +104,11 @@ public partial class WorldPveService
     /// <summary>Why this player's own lockout on a rift site still holds (<see cref="RiftRules.SiteLockout"/>), or null.</summary>
     internal async Task<PveOutcome?> WhyRiftLockedAsync(Guid gameInstanceId, string userId, string siteId, DateTime now)
     {
-        var until = RiftRules.LockedUntil(await LastRiftFightAsync(gameInstanceId, userId, siteId));
+        var until = RiftRules.LockedUntil((await ClearOfAsync(gameInstanceId, userId, siteId))?.LastClearedAt);
         if (now >= until) return null;
         var minutes = Math.Max(1, (int)Math.Ceiling((until - now).TotalMinutes));
         return new PveOutcome(PveError.SiteLocked,
             $"You fought here moments ago. Try another of the rift's sites; this one is open to you again in {minutes} min.");
-    }
-
-    /// <summary>
-    /// When this player last won at a rift site: their clear, or a win they helped with. A helper's win writes no clear, because a
-    /// clear of a Great Rift's place is also the place won (<see cref="RiftService.GreatPlacesWonAsync"/>, the Riftborn trial, the
-    /// long road), and helping wins nothing of the rift's (coop-fights #4).
-    /// </summary>
-    private async Task<DateTime?> LastRiftFightAsync(Guid gameInstanceId, string userId, string siteId)
-    {
-        var clear = await ClearOfAsync(gameInstanceId, userId, siteId);
-        var helped = await _context.PveRuns.AsNoTracking()
-            .Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.LocationId == siteId
-                        && r.CoopGuest == true && r.CoopOutcome == CoopOutcome.Won && r.CoopEndedAt != null)
-            .MaxAsync(r => r.CoopEndedAt);
-        return clear?.LastClearedAt > helped || helped == null ? clear?.LastClearedAt : helped;
     }
 
     /// <summary>The rift fight a site id names, as the world stands now, for a helper who brings nothing of their own; null when gone.</summary>
@@ -135,15 +120,15 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// Opens a run at a rift site, its crystals already paid (<paramref name="paid"/>, the host's alone). In a fight of two
-    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, its plan a pair's share; the helper
+    /// Opens a run at a rift site, its crystals already paid (<paramref name="paid"/>, the host's alone). In a fight together
+    /// (<paramref name="coopFight"/>) each player's own: priced at the host's empower level, paid its share; the helper
     /// (<paramref name="guest"/>) brings no company and never carries a record of crystals paid, so no refund can hand them any.
     /// </summary>
     internal async Task<PveRun> OpenRiftAsync(Guid gameInstanceId, string userId, RiftGo go, List<MaterialGrant>? paid,
-        Guid? coopFight = null, bool guest = false, string? attemptKey = null)
+        CoopFightOf? coopFight = null, bool guest = false, string? attemptKey = null)
     {
         var now = DateTime.UtcNow;
-        // Starting again keeps the open attempt's drops, its boosted piece with them. A try of two carries only from tries of two.
+        // Starting again keeps the open attempt's drops, its boosted piece with them. A try together carries only from tries together.
         var (carried, _) = await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, go.SiteId, now, coop: coopFight != null);
 
         // It has gone in: what it was sent for is done.
@@ -161,25 +146,22 @@ public partial class WorldPveService
             AttemptKey = attemptKey,
             RiftEmpower = empower > 0 ? empower : null,
             RiftEmpowerPaidJson = paid == null || guest ? null : JsonSerializer.Serialize(paid, DropJson),
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         var plan = carried;
         if (plan == null)
-        {
             plan = await PlanRiftDropsAsync(run, go.Rift.Kind, go.Index, go.Encounter);
-            // Two players earn what one run would: each planned piece is kept on a coin, once, as the run opens.
-            if (coopFight != null) plan = RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared);
-        }
         // What every empower level would add, each marked with the level it needs: stored whole, so the same drops wait whatever
-        // level the next try is at. A plan carried from before 2.19.0 has none yet; a pair's carried plan may have lost them all to
-        // the coin, and is not rolled again.
-        if (go.Rift.Kind == RiftKind.Great && (carried == null || (coopFight == null && plan.All(d => d.Empower == 0))))
+        // level the next try is at. A plan carried from before 2.19.0 has none yet.
+        if (go.Rift.Kind == RiftKind.Great && plan.All(d => d.Empower == 0))
         {
             var empowered = RiftLoot.RollEmpowered(go.Encounter.Level,
                 RunRewardCalculator.PlannedEnemies(go.Encounter.Tier, _content.RunTuning, RiftRules.SiteType),
                 _content.DroppableItems, Random.Shared, await RealmRarities.OddsAsync(_context, gameInstanceId));
-            plan.AddRange(coopFight != null ? RunDropPlan.Kept(empowered, CoopRules.Share, Random.Shared) : empowered);
+            plan.AddRange(empowered);
         }
         StoreDrops(run, plan);
         _context.PveRuns.Add(run);
@@ -187,7 +169,7 @@ public partial class WorldPveService
         return run;
     }
 
-    /// <summary>A rift site cleared by this player now: their lockout, and a Great Rift's place won. Never a helper's.</summary>
+    /// <summary>A rift site won by this player at <paramref name="at"/>, alone or in a fight together: their lockout, and a Great Rift's place won. Never moved back.</summary>
     internal async Task MarkRiftFoughtAsync(Guid gameInstanceId, string userId, string siteId, DateTime at)
     {
         var clear = await ClearOfAsync(gameInstanceId, userId, siteId);
@@ -196,7 +178,7 @@ public partial class WorldPveService
             clear = new PlayerSiteClear { GameInstanceId = gameInstanceId, UserId = userId, SiteId = siteId };
             _context.PlayerSiteClears.Add(clear);
         }
-        clear.LastClearedAt = at;
+        if (clear.LastClearedAt < at) clear.LastClearedAt = at;
         await _context.SaveChangesAsync();
     }
 
@@ -215,7 +197,7 @@ public partial class WorldPveService
         return (Of(RiftEmpowerRules.MinorCrystal), Of(RiftEmpowerRules.MajorCrystal), Of(RiftEmpowerRules.PerfectCrystal));
     }
 
-    /// <summary>Hands back the host's crystals for a fight of two that never ran (<see cref="ReturnEmpowerAsync"/>), once.</summary>
+    /// <summary>Hands back the host's crystals for a fight together that never ran (<see cref="ReturnEmpowerAsync"/>), once.</summary>
     internal async Task ReturnRiftCrystalsAsync(PveRun run)
     {
         if (string.IsNullOrEmpty(run.RiftEmpowerPaidJson)) return;
@@ -225,9 +207,9 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's won rift fight (coop-fights #4): their own run's pay at a pair's share, priced from the host's empower level, and
-    /// nothing of the rift's: no seal, chest, contribution, season points or place won. Their lockout is the win itself. The
-    /// run is already taken (<see cref="Coop.ICoopKind.ClaimGuestAsync"/>).
+    /// The helper's won rift fight: their own run's pay at its share, priced from the host's empower level, and of a Great Rift what it would
+    /// have given them alone but for sealing it: their part in it, their chest if they had none from it, and that win's season points (Mike,
+    /// 2026-12-23). The place and the lockout were theirs as the win was stored. The run is already taken (<see cref="Coop.ICoopKind.ClaimGuestAsync"/>).
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimRiftGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
@@ -238,21 +220,20 @@ public partial class WorldPveService
         if (rift == null || encounter == null) return (refusal ?? new PveOutcome(PveError.LocationNotFound, "That rift is gone."), null);
 
         var now = DateTime.UtcNow;
-        if (WhyTooFast(run, userId, encounter.Tier, now, "The rift is as it was") is { } tooFast)
-        {
-            // Given back, as the host's claim refuses before it takes the run: the win stands, to be claimed when it may.
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
+        // Theirs since the win was stored; written again for one stored by a server that gave guests none. It never moves back.
+        await MarkRiftFoughtAsync(gameInstanceId, userId, run.LocationId, run.CoopEndedAt ?? now);
+        // The chest before the pay, as the host's claim.
+        var did = rift.Kind == RiftKind.Great && _rifts != null
+            ? await _rifts.RecordWinAsync(rift.Id, userId, index, empower, seals: false) : new RiftWinResult();
 
         var (rewards, materials, goldBalance) = await PayRiftWinAsync(gameInstanceId, userId, run, request, encounter, empower,
             rift.RegionId, "coop-helper-claim");
-        var last = await LastRiftFightAsync(gameInstanceId, userId, run.LocationId);
         _logger.LogInformation("Co-op helper {User} paid at rift {Site} (run {RunId}): {Xp} XP, {Gold} gold, {Items} item(s), empower {Empower}.",
             userId, run.LocationId, run.Id, rewards.Experience, rewards.Gold, rewards.Items.Count, empower);
         return (new PveOutcome(PveError.None), new PveClaimResponse(run.LocationId, nameof(ConquestOutcome.None), rewards.Experience,
             rewards.Items, 0, materials, rewards.Gold, goldBalance, WorldRewards: false,
-            LockedUntil: RiftRules.LockedUntil(last ?? now), WorldRewardsBackAt: null));
+            LockedUntil: RiftRules.LockedUntil(run.CoopEndedAt ?? now), WorldRewardsBackAt: null,
+            Rift: rift.Kind != RiftKind.Great ? null
+                : new RiftWinDto(rift.Id, rift.Kind, index, rift.Stage, SealedByMe: false, did.Chest, !RiftRules.CanFight(rift.Stage) || now >= rift.ClosesAt, empower)));
     }
 }

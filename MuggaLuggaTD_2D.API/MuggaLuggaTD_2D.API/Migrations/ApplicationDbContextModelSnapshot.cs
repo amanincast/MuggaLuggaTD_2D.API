@@ -937,6 +937,27 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("FirstStepsProgress");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FriendCode", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("FriendCodes");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Friendship", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2309,7 +2330,13 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<bool?>("CoopGuest")
                         .HasColumnType("boolean");
 
+                    b.Property<int?>("CoopHeroes")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("CoopOutcome")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CoopPlayers")
                         .HasColumnType("integer");
 
                     b.Property<string>("DropsJson")
@@ -3512,6 +3539,90 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("SlayerTallies");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialParty", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LeaderId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LeaderId");
+
+                    b.HasIndex("GameInstanceId", "LeaderId")
+                        .IsUnique();
+
+                    b.ToTable("SocialParties");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialPartyInvite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FromUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ToUserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FromUserId");
+
+                    b.HasIndex("ToUserId", "GameInstanceId");
+
+                    b.HasIndex("GameInstanceId", "FromUserId", "ToUserId")
+                        .IsUnique();
+
+                    b.ToTable("SocialPartyInvites");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialPartyMember", b =>
+                {
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("GameInstanceId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("PartyId", "GameInstanceId");
+
+                    b.ToTable("SocialPartyMembers");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.TavernLure", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4198,6 +4309,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FriendCode", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("MuggaLuggaTD_2D.API.Models.FriendCode", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.Friendship", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "Addressee")
@@ -4717,6 +4839,70 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("GameInstance");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialParty", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "Leader")
+                        .WithMany()
+                        .HasForeignKey("LeaderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("Leader");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialPartyInvite", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "From")
+                        .WithMany()
+                        .HasForeignKey("FromUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "To")
+                        .WithMany()
+                        .HasForeignKey("ToUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("From");
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("To");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialPartyMember", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.SocialParty", null)
+                        .WithMany("Members")
+                        .HasForeignKey("PartyId", "GameInstanceId")
+                        .HasPrincipalKey("Id", "GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.TavernLure", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
@@ -4841,6 +5027,11 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("PlayerGameData");
 
                     b.Navigation("WorldViewGameData");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.SocialParty", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }

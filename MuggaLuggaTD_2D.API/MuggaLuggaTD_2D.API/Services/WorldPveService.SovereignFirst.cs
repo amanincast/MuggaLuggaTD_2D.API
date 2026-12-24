@@ -8,7 +8,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
 /// The Sovereign Beyond itself (design worlds-story §4.4, Unity repo): one boss alone, for a player who has finished their road, won once
-/// a season, alone or with a friend. Unlike an attempt at its Echo it is a run like any other: begun, won or lost, claimed. A loss costs
+/// a season, alone or with a party. Unlike an attempt at its Echo it is a run like any other: begun, won or lost, claimed. A loss costs
 /// nothing. Both halves are in the realm's turn, in the season.
 /// </summary>
 public partial class WorldPveService
@@ -43,7 +43,7 @@ public partial class WorldPveService
     /// <summary>The host's side of the fight, checked: the company beyond the gate and who fights.</summary>
     internal sealed record SovereignLeg(PlayerParty Company, List<string> Fighters);
 
-    /// <summary>Whether this player may fight the Sovereign now, with the two <paramref name="heroes"/> of a fight of two if named. Writes nothing.</summary>
+    /// <summary>Whether this player may fight the Sovereign now, with the <paramref name="heroes"/> of a fight together if named. Writes nothing.</summary>
     internal async Task<(PveOutcome Outcome, SovereignLeg? Leg)> CheckSovereignFirstAsync(Guid gameInstanceId, string userId, Guid? partyId,
         IReadOnlyCollection<string>? heroes = null)
     {
@@ -58,7 +58,7 @@ public partial class WorldPveService
     /// pays a chest, rolled at the claim, which comes once a season.
     /// </summary>
     internal async Task<PveRun> OpenSovereignFirstAsync(Guid gameInstanceId, string userId, RiftEncounterDto encounter, List<string> fighters,
-        PlayerParty? company, string? attemptKey = null, Guid? coopFight = null, bool guest = false)
+        PlayerParty? company, string? attemptKey = null, CoopFightOf? coopFight = null, bool guest = false)
     {
         if (coopFight == null)
             _context.PveRuns.RemoveRange(await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId
@@ -75,7 +75,9 @@ public partial class WorldPveService
             StartedAt = DateTime.UtcNow,
             AttemptKey = attemptKey,
             FightLevel = encounter.Level,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         StoreDrops(run, new List<RunDrop>());
@@ -127,18 +129,12 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of a first pass won together: the fight's experience and gold at a pair's share, and their kill. The Sovereign is
-    /// felled for the host only, and so is its chest. The run is already taken; a claim too soon gives it back.
+    /// The helper's side of a first pass won together: the fight's experience and gold at their share, and their kill. The Sovereign is
+    /// felled for the host only, and so is its chest. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimSovereignFirstGuestAsync(Guid gameInstanceId, string userId,
         PveRun run, PveClaimRequest request)
     {
-        if (WhySovereignTooFast(run, userId) is { } tooFast)
-        {
-            run.ClaimedAt = null;
-            await _context.SaveChangesAsync();
-            return (tooFast, null);
-        }
         var (rewards, goldBalance) = await PaySovereignFirstAsync(gameInstanceId, userId, run, request, new(), $"coop-helper-claim run={run.Id}");
         _logger.LogInformation("Co-op helper {User} paid at the Sovereign's first pass (run {RunId}): {Xp} XP, {Gold} gold.",
             userId, run.Id, rewards.Experience, rewards.Gold);
@@ -151,7 +147,7 @@ public partial class WorldPveService
     {
         var pay = SovereignFirstPay();
         var rewards = new RunRewards { Experience = pay.Experience, Gold = pay.Gold, Items = prizes };
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
         if (rewards.Items.Count > 0) await _items.GrantAsync(gameInstanceId, userId, rewards.Items, source);
         long goldBalance = await _gold.GrantAsync(gameInstanceId, userId, rewards.Gold, source);
 
@@ -162,7 +158,7 @@ public partial class WorldPveService
             {
                 RegionId = null,
                 Kills = new Dictionary<string, int>(_quests.ClampKillsOfOne(request.Kills, donor))
-            });
+            }, guest: run.CoopGuest == true);
         }
         return (rewards, goldBalance);
     }

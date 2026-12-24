@@ -5,11 +5,11 @@ using MuggaLuggaTD_2D.API.Models;
 namespace MuggaLuggaTD_2D.API.Services.Coop;
 
 /// <summary>
-/// A wanted champion with a friend (coop-fights #6, <c>bounty:{slot}</c>). The host needs what they need alone: the champion roaming
+/// A wanted champion with the party (coop-fights #6, <c>bounty:{slot}</c>). The host needs what they need alone: the champion roaming
 /// and unclaimed, their hour past, a company at rest where it stands; their hour is used. The helper's is not (no limit on helping).
-/// A win is the host's claim, as alone (its chest, the points, the announcement), but the bounty is split (Mike, 2026-12-22): the
-/// host half, the helper the consolation sum, which is the other half
-/// (what a hunter who came second gets), and their own run's pay.
+/// A win is the host's claim, as alone (its chest, the points, the announcement), but the bounty is split evenly (Mike, 2026-12-22 and 12-23): each
+/// player in the fight an even share of it,
+/// and their own run's pay.
 /// </summary>
 public sealed class BountyKind : ICoopKind
 {
@@ -18,7 +18,7 @@ public sealed class BountyKind : ICoopKind
     public bool IsSite(string siteId) => BountyRules.IsSiteId(siteId);
 
     /// <summary>As the solo begin: the realm is not held for a hunt.</summary>
-    public CoopRealmLock RealmLock => CoopRealmLock.None;
+    public CoopRealmLock RealmLock => CoopRealmLock.Queue;
 
     public bool GuestClaimsAsAlone => false;
 
@@ -34,9 +34,9 @@ public sealed class BountyKind : ICoopKind
     /// The helper's own hour is not used, but they are paid for a champion once (Gate B, #6): its consolation is a sum, not a fight's
     /// pay, and alone it is paid at most once.
     /// </summary>
-    public async Task<string?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
+    public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name) =>
         (await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: false)).Count > 0
-            ? $"{name} has helped bring this champion down already."
+            ? new CoopNo($"{name} has helped bring this champion down already.")
             : null;
 
     public async Task<CoopSeatCheck> CheckSeatAsync(CoopCtx c, CoopTerms terms, string userId, bool host, Guid companyId,
@@ -50,9 +50,9 @@ public sealed class BountyKind : ICoopKind
         // Won together this season and not claimed is the host's to claim, or to fight alone (Gate B, #6): led again, a win left
         // unclaimed would pay a helper over and over while the fight stays.
         if ((await c.Pve.WonTogetherThisSeasonAsync(c.Realm, userId, terms.Target, asHost: true)).Count > 0)
-            return CoopSeatCheck.No("You won here with a friend already. Claim it, or fight it alone.");
+            return CoopSeatCheck.No("You won here with your party already. Claim it, or fight it alone.");
         var (outcome, leg) = await c.Pve.CheckBountyAsync(c.Realm, userId, terms.Target, companyId, heroIds);
-        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, 0, leg);
+        return leg == null ? CoopSeatCheck.No(outcome.Message ?? "You cannot go in now.") : new CoopSeatCheck(null, leg.Company.Name, leg.Fighters, leg);
     }
 
     public (int Glimmer, int Crystals) CostOf(CoopCtx c, CoopTerms terms, bool host) => (0, 0);
@@ -66,7 +66,7 @@ public sealed class BountyKind : ICoopKind
         return new CoopEncounter(Bounty: state == null ? throw new CoopRefused(gone?.Message ?? "That champion is gone.") : c.Pve.BountyEncounterOf(state));
     }
 
-    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, Guid fight)
+    public async Task<Guid> OpenAsync(CoopCtx c, CoopTerms terms, string userId, bool host, CoopSeatCheck seat, CoopEncounter encounter, CoopFightOf fight)
     {
         var leg = host ? seat.State as WorldPveService.BountyLeg ?? throw new CoopRefused("Look again, then press READY.") : null;
         var state = leg?.State ?? (await c.Pve.LiveBountyAsync(c.Realm, terms.Target)).State ?? throw new CoopRefused("That champion is gone.");
@@ -76,7 +76,7 @@ public sealed class BountyKind : ICoopKind
     }
 
     /// <summary>
-    /// What the hunt pays alone: the room halves it, as the claims split the bounty (the helper's half is the consolation sum).
+    /// What the hunt pays alone: the room splits it, as the claims split the bounty.
     /// </summary>
     public Task<PvePayDto?> PayAsync(CoopCtx c, CoopTerms terms, CoopEncounter encounter, string userId) =>
         c.Pve.PayOfAsync(c.Realm, terms.Target, null, encounter.Bounty, null, null, null);

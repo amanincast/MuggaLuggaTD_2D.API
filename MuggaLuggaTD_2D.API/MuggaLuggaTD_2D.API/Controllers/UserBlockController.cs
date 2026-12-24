@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
+using MuggaLuggaTD_2D.API.Services;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
@@ -14,10 +15,12 @@ namespace MuggaLuggaTD_2D.API.Controllers;
 public class UserBlockController : ControllerBase
 {
     private readonly ApplicationDbContext _context;
+    private readonly SocialPartyService? _parties;
 
-    public UserBlockController(ApplicationDbContext context)
+    public UserBlockController(ApplicationDbContext context, SocialPartyService? parties = null)
     {
         _context = context;
+        _parties = parties;
     }
 
     [HttpPost]
@@ -36,7 +39,11 @@ public class UserBlockController : ControllerBase
         var existingBlock = await _context.UserBlocks
             .AnyAsync(b => b.BlockerId == userId && b.BlockedUserId == request.BlockedUserId);
         if (existingBlock)
+        {
+            // Again, in case a realm was too busy the first time.
+            if (_parties != null) await _parties.BlockedAsync(userId, request.BlockedUserId, again: true);
             return BadRequest(new { message = "You have already blocked this user." });
+        }
 
         // Remove any existing friendship between the two users
         var friendship = await _context.Friendships
@@ -56,6 +63,7 @@ public class UserBlockController : ControllerBase
 
         _context.UserBlocks.Add(block);
         await _context.SaveChangesAsync();
+        if (_parties != null) await _parties.BlockedAsync(userId, request.BlockedUserId);
 
         return CreatedAtAction(nameof(GetBlockedUsers), new UserBlockResponse(
             block.Id,

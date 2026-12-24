@@ -31,6 +31,9 @@ public class RealmPresence
     private readonly ConcurrentDictionary<(Guid Realm, string UserId), Seen> _lastSeen = new();
     private readonly object _writeLock = new();
 
+    /// <summary>What each connection last said of its screen. Apart from the connections, which are written to the file; this never is.</summary>
+    private readonly ConcurrentDictionary<string, (string Place, DateTime At)> _places = new();
+
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     /// <summary>Where the snapshot is written, or null to write none (tests).</summary>
@@ -58,9 +61,32 @@ public class RealmPresence
         Write();
     }
 
+    /// <summary>The kind of screen this connection is on (<see cref="MuggaLuggaTD.Shared.Gameplay.PlayerPlaces"/>). Anything else is not kept.</summary>
+    public void At(string connectionId, string? place)
+    {
+        if (place != null && MuggaLuggaTD.Shared.Gameplay.PlayerPlaces.IsKnown(place) && _connections.ContainsKey(connectionId))
+            _places[connectionId] = (place, Clock());
+    }
+
+    /// <summary>The screen a player is on in this realm, by the window that spoke last; null when none has said.</summary>
+    public string? PlaceOf(Guid realm, string userId) =>
+        _connections.Where(c => c.Value.Realm == realm && c.Value.UserId == userId && _places.ContainsKey(c.Key))
+            .Select(c => _places.TryGetValue(c.Key, out var at) ? at : default).OrderByDescending(p => p.At).Select(p => p.Place).FirstOrDefault();
+
+    public sealed record Realm(Guid Id, string? Name);
+
+    /// <summary>The realm this player is connected to, whichever they came to last; null when they are in none.</summary>
+    public Realm? RealmOf(string userId) =>
+        _connections.Values.Where(c => c.UserId == userId).OrderByDescending(c => c.Since).Select(c => new Realm(c.Realm, c.RealmName)).FirstOrDefault();
+
+    /// <summary>When a player was last here (null: in any realm), as far as this server remembers.</summary>
+    public DateTime? LastSeenAt(Guid? realm, string userId) =>
+        _lastSeen.Where(s => s.Key.UserId == userId && (realm == null || s.Key.Realm == realm)).Select(s => (DateTime?)s.Value.At).Max();
+
     /// <summary>The connection gone, or null when it had joined no realm.</summary>
     public Connection? Left(string connectionId)
     {
+        _places.TryRemove(connectionId, out _);
         if (!_connections.TryRemove(connectionId, out var who)) return null;
         _lastSeen[(who.Realm, who.UserId)] = new Seen(who.Realm, who.RealmName, who.UserId, who.Name, Clock());
         Write();

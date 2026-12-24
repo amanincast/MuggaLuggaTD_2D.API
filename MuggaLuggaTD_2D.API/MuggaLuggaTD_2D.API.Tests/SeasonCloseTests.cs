@@ -402,10 +402,11 @@ public class SeasonCloseTests
     {
         await using var db = TestDb.Create();
         var realm = await OverdueAsync(db);
-        var fighting = new CoopRoom(realm, new CoopSeat(Player, "Player"), new CoopSeat(TestIds.Owner, "Owner"))
-            { State = CoopRoomState.Fighting, FightId = Guid.NewGuid() };
-        var elsewhere = new CoopRoom(Guid.NewGuid(), new CoopSeat("x", "X"), new CoopSeat("y", "Y"));
+        var fighting = new CoopRoom(realm, new CoopSeat(Player, "Player"));
+        var elsewhere = new CoopRoom(Guid.NewGuid(), new CoopSeat("x", "X"));
         Assert.True(_rooms.TryAdd(fighting));
+        Assert.True(_rooms.TrySit(fighting, new CoopSeat(TestIds.Owner, "Owner")));
+        (fighting.State, fighting.FightId) = (CoopRoomState.Fighting, Guid.NewGuid());
         Assert.True(_rooms.TryAdd(elsewhere));
 
         await Seasons(db).EnsureSeasonCurrentAsync(realm);

@@ -36,7 +36,7 @@ public partial class WorldPveService
 
     /// <summary>
     /// Whether this player may go after a champion now: roaming, unclaimed, their hour past, a company at rest where it stands, its
-    /// fighters free. A fight of two names the two <paramref name="heroes"/> of the company that go in. Writes nothing.
+    /// fighters free. A fight together names the <paramref name="heroes"/> of the company that go in. Writes nothing.
     /// </summary>
     internal async Task<(PveOutcome Outcome, BountyLeg? Leg)> CheckBountyAsync(Guid gameInstanceId, string userId, string siteId, Guid? partyId,
         IReadOnlyCollection<string>? heroes = null)
@@ -67,8 +67,8 @@ public partial class WorldPveService
             .Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToList();
         if (heroes != null)
         {
-            var notTwo = CoopRules.WhyNotHeroes(heroes, fighters);
-            if (notTwo != null) return (new PveOutcome(PveError.FightersUnavailable, notTwo), null);
+            var notThese = CoopRules.WhyNotHeroes(heroes, fighters);
+            if (notThese != null) return (new PveOutcome(PveError.FightersUnavailable, notThese), null);
             fighters = heroes.ToList();
         }
         var why = await PartyService.WhyCannotFightAsync(_context, _logger, JsonNode.Parse(worldRow.GameData), gameInstanceId, userId, fighters);
@@ -100,11 +100,11 @@ public partial class WorldPveService
     internal BountyEncounterDto BountyEncounterOf(BountyState state) => EncounterOf(state);
 
     /// <summary>
-    /// The champion's run, after <see cref="CheckBountyAsync"/>. In a fight of two (<paramref name="coopFight"/>) each player's own,
-    /// its plan a pair's share; the helper's (<paramref name="guest"/>) uses no hour of theirs (<c>BountyService.LastAttemptsAsync</c>).
+    /// The champion's run, after <see cref="CheckBountyAsync"/>. In a fight together (<paramref name="coopFight"/>) each player's own,
+    /// paid its share; the helper's (<paramref name="guest"/>) uses no hour of theirs (<c>BountyService.LastAttemptsAsync</c>).
     /// </summary>
     internal async Task<PveRun> OpenBountyAsync(Guid gameInstanceId, string userId, string siteId, BountyState state, List<string> fighters,
-        PlayerParty? company, Guid? coopFight = null, bool guest = false)
+        PlayerParty? company, CoopFightOf? coopFight = null, bool guest = false)
     {
         // It has gone in: what it was sent for is done.
         if (company != null) PartyService.ClearPurpose(company);
@@ -117,13 +117,18 @@ public partial class WorldPveService
             LocationType = (int)BountyRules.SiteType,
             FighterIdsJson = MarchingArmy.WriteIds(fighters),
             StartedAt = DateTime.UtcNow,
-            CoopFightId = coopFight,
+            CoopFightId = coopFight?.Id,
+            CoopPlayers = coopFight?.Players,
+            CoopHeroes = coopFight?.Heroes,
             CoopGuest = coopFight == null ? null : guest,
         };
         var encounter = EncounterOf(state);
         // What it drops, decided now (ClickUp 32, phase 2). The champion's chest is still the claim's.
-        var plan = await PlanDropsAsync(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
-        if (coopFight != null) StoreDrops(run, RunDropPlan.Kept(plan, CoopRules.Share, Random.Shared));
+        // A try together keeps what the last one there was going to drop: a helper goes in as often as they like, and would reroll it.
+        var carried = coopFight == null ? null
+            : (await ReplaceOpenRunsCarryingAsync(gameInstanceId, userId, siteId, run.StartedAt, state.SeasonStart, coop: true)).Plan;
+        if (carried != null) StoreDrops(run, carried);
+        else await PlanDropsAsync(run, encounter.Level, encounter.Tier, BountyRules.SiteType);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
@@ -180,11 +185,11 @@ public partial class WorldPveService
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
             encounter.Level, encounter.Tier, BountyRules.SiteType);
         rewards.Items = dropped;
-        // A fight of two (coop-fights #6): the fight's experience and the bounty split (Mike, 2026-12-22): the helper is paid the other
-        // half (BountyRules.Consolation). The chest, the points and the claim stay the host's.
-        HalveForTwo(run, rewards);
+        // A fight together (coop-fights #6): the fight's experience and the bounty split evenly (Mike, 2026-12-22 and 12-23). The chest, the
+        // points and the claim stay the host's.
+        SplitPay(run, rewards);
         long gold = first ? encounter.Gold : BountyRules.Consolation(encounter.Gold);
-        if (run.CoopFightId != null) gold = CoopRules.GoldFor(gold);
+        gold = GoldOf(run, gold);
 
         Enums.ItemRarityTypes? chestRarity = null;
         var chest = new List<StateManagement.Models.ItemSaveData>();
@@ -206,7 +211,7 @@ public partial class WorldPveService
                 RegionId = state.RegionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, encounter.Biome, encounter.Tier, BountyRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation(
@@ -220,8 +225,8 @@ public partial class WorldPveService
     }
 
     /// <summary>
-    /// The helper's side of a champion brought down together (coop-fights #6): the fight's experience at a pair's share, their drops,
-    /// the consolation sum (what a hunter who came second gets), and their kills. No claim, chest, season points or announcement:
+    /// The helper's side of a champion brought down together (coop-fights #6): their share of the fight's experience, their drops,
+    /// their share of the bounty, and their kills. No claim, chest, season points or announcement:
     /// those are the host's. The run is already taken.
     /// </summary>
     internal async Task<(PveOutcome Outcome, PveClaimResponse? Response)> ClaimBountyGuestAsync(Guid gameInstanceId, string userId,
@@ -240,11 +245,14 @@ public partial class WorldPveService
         var encounter = EncounterOf(state);
         var rewards = RunRewardCalculator.Calculate(encounter.Level, encounter.Tier, _content.RunTuning,
             null, Random.Shared, site: BountyRules.SiteType);
-        HalveForTwo(run, rewards);
+        SplitPay(run, rewards);
         var (dropped, materials) = DropsForClaim(run, request.KillCount,
             RunRewardCalculator.PlannedEnemies(encounter.Tier, _content.RunTuning, BountyRules.SiteType),
             encounter.Level, encounter.Tier, BountyRules.SiteType);
-        long gold = BountyRules.Consolation(encounter.Gold);
+        // Another hunter had it first: the consolation is what there is to split, as it is for the host.
+        string? winner = (await _bounties!.StateAsync(gameInstanceId, encounter.Slot, DateTime.UtcNow))?.Row?.ClaimedByUserId;
+        bool lost = winner != null && !await _context.PveRuns.AnyAsync(r => r.CoopFightId == run.CoopFightId && r.UserId == winner);
+        long gold = GoldOf(run, lost ? BountyRules.Consolation(encounter.Gold) : encounter.Gold);
 
         string source = $"coop-helper-claim run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
@@ -258,7 +266,7 @@ public partial class WorldPveService
                 RegionId = state.RegionId,
                 Kills = new Dictionary<string, int>(_quests.ClampKills(
                     request.Kills, encounter.Biome, encounter.Tier, BountyRules.SiteType))
-            });
+            }, guest: run.CoopGuest == true);
         }
 
         _logger.LogInformation("Co-op helper {User} paid for {Champion} (run {RunId}): {Gold} gold, {Xp} XP, {Items} item(s).",

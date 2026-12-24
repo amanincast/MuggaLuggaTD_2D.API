@@ -191,6 +191,12 @@ public class RealmGoalTests : IDisposable
         await quests.RecordAsync(_realm, TestIds.Player, Slew(12));
 
         Assert.Equal(12, (await _db.RealmGoals.AsNoTracking().SingleAsync()).Count);
+
+        // A guest's claim of the same fight: the goal has these kills already, their own share has not.
+        await quests.RecordAsync(_realm, TestIds.Rival, Slew(12), guest: true);
+        Assert.Equal(12, (await _db.RealmGoals.AsNoTracking().SingleAsync()).Count);
+        Assert.All(await _db.RealmGoalShares.AsNoTracking().ToListAsync(), s => Assert.Equal(12, s.Count));
+        Assert.Equal(2, await _db.RealmGoalShares.CountAsync());
     }
     // -----------------------------------------------------------------
     // Phase 3: the boon and the season points

@@ -142,7 +142,7 @@ public class TreasureMapService
     }
 
     /// <summary>
-    /// What a map's cache is, whoever holds it and whether it is open (this season's only): for the helper of a dig of two, who holds
+    /// What a map's cache is, whoever holds it and whether it is open (this season's only): for the helper of a dig together, who holds
     /// no map, and whose claim may come after the host has opened it (coop-fights #8).
     /// </summary>
     public async Task<TreasureMapState?> TermsAsync(Guid gameInstanceId, Guid mapId)

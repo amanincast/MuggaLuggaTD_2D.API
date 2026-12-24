@@ -14,8 +14,8 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// <list type="bullet">
 /// <item><b>general:</b> <see cref="GeneralTokens"/> requests per <see cref="Period"/>. Entering a realm is
 /// the busiest moment, at about 24 requests in a few seconds, so this leaves about 5× headroom.</item>
-/// <item><b>trade:</b> <see cref="TradeTokens"/> per period, for writes to the Bazaar, quests and hiring, and to the
-/// Sovereign Beyond (a report every half minute). That's far beyond a person clicking.</item>
+/// <item><b>trade:</b> <see cref="TradeTokens"/> per period, for writes to the Bazaar, quests and hiring, to parties, their
+/// lobbies and blocks, and to the Sovereign Beyond (a report every half minute). That's far beyond a person clicking.</item>
 /// <item><b>build:</b> <see cref="BuildTokens"/> per period, for orders in a region's base. Placing pieces one by one is
 /// quick work, but every order holds the whole realm's lock (bases B4).</item>
 /// </list>
@@ -38,7 +38,7 @@ public static class RateLimits
 
     public const string Refused = "Slow down a moment.";
 
-    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/" };
+    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/", "/social-party", "/api/blocks", "/coop/rooms" };
 
     /// <summary>Routes never limited: content, login and register, saves, the hub, the version check, health.</summary>
     public static bool IsExempt(HttpRequest request)
@@ -50,11 +50,13 @@ public static class RateLimits
         return HttpMethods.IsPost(request.Method) && path.EndsWith("/playerdata/me");
     }
 
-    /// <summary>A write to the Bazaar, quests, hiring, the Forge, hunts or the Sovereign Beyond: it also spends from the trade bucket.</summary>
+    /// <summary>A write to the Bazaar, quests, hiring, the Forge, hunts, the Sovereign Beyond, a party's lobby (which calls the others), a party (a search for a friend too) or a block (which takes the turn of every realm both are in): it also spends from the trade bucket.</summary>
     public static bool IsTrade(HttpRequest request)
     {
-        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         string path = request.Path.Value?.ToLowerInvariant() ?? "";
+        // A party's road too, though it is a GET: it reads the world, and every member's save.
+        if (path.EndsWith("/social-party/road")) return true;
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         return TradeAreas.Any(a => path.Contains(a));
     }
 
