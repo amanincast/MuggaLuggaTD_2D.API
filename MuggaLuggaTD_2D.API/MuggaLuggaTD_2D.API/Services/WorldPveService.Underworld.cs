@@ -86,11 +86,8 @@ public partial class WorldPveService
         var (company, fighters, unready) = await UnderworldCompanyAsync(gameInstanceId, userId, request.PartyId);
         if (company == null) return (unready!, Guid.Empty);
 
-        var instance = await _context.GameInstances.AsNoTracking().FirstAsync(g => g.Id == gameInstanceId);
-        int season = instance.SeasonNumber, days = instance.SeasonLengthDays;
-        var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
         var now = DateTime.UtcNow;
-        foreach (var row in rows.Values) UnderworldService.Settle(row, days, now);
+        var (season, days, rows) = await SettledUnderworldAsync(gameInstanceId, userId, now, tracked: true);
 
         // One fight open here at a time: any left open was lost.
         var open = await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null

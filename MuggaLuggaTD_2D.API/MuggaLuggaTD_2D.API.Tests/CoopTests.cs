@@ -64,7 +64,9 @@ public partial class CoopTests
             var rig = new Rig(db ?? (() => TestDb.Create(store)));
             await using (var seed = rig.Db())
             {
-                rig.Realm = (await seed.AddInstanceAsync()).Id;
+                var realm = await seed.AddInstanceAsync();
+                realm.SeasonStartedAt = DateTime.UtcNow.AddDays(-1);   // before any fight a test sets back
+                rig.Realm = realm.Id;
                 var capitals = Players.Select((id, i) =>
                 {
                     var capital = TestWorld.OwnedBy(id, $"r{i}");

@@ -468,7 +468,10 @@ public class CoopService
         // A win here waiting for its claim is claimed first (Gate B, coop-fights #8): wins piled up unclaimed would each pay, and
         // a host who never claims would keep a cache unopened for their helper to be paid again and again. Not the delve, whose
         // every leg is paid for in Glimmer, and which may be won twice before a claim (as before kinds).
+        // Nor a win of a season that has closed, which nobody can claim.
         var since = Now - WorldPveService.RunExpiry;
+        var began = await _context.GameInstances.AsNoTracking().Where(g => g.Id == room.Realm).Select(g => g.SeasonStartedAt).FirstOrDefaultAsync();
+        if (began > since) since = began;
         string? anyOf = kind.ClaimFirstPrefix;
         if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId
                 && (r.LocationId == room.Target || (anyOf != null && r.LocationId.StartsWith(anyOf)))

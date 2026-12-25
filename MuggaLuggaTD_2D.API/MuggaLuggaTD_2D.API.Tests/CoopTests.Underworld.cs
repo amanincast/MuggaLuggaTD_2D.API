@@ -297,6 +297,22 @@ public partial class CoopTests
     }
 
     [Fact]
+    public async Task AWinLeftUnclaimedWhenTheSeasonClosed_StopsNobody()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        var (room, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        await rig.LongAgoAsync();
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        await using (var db = rig.Db())
+        {
+            (await db.GameInstances.SingleAsync()).SeasonStartedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Underworld, Graves(1, 2))));
+    }
+
+    [Fact]
     public async Task AGuestsWinFromASeasonThatIsOver_OrWithTheWayShut_PaysNothing_AndIsGivenBack()
     {
         var rig = await Rig.CreateAsync();
