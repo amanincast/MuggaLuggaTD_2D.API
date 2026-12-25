@@ -50,6 +50,9 @@ services:
       Season__FullResetFrom: ${SEASON_FULL_RESET_FROM:-}
       Coop__Enabled: ${COOP_ENABLED:-false}
       Coop__Pays: ${COOP_PAYS:-false}
+      # The Underworld and the level cap it lifts. Turn both on together: the opening letter waits for the cap.
+      Underworld__Open: ${UNDERWORLD_OPEN:-false}
+      LevelCap__Lifts: ${LEVEL_CAP_LIFTS:-false}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null 2>&1 || exit 1"]
       interval: 15s
