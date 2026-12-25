@@ -21,6 +21,8 @@ public sealed class RoadKind : ICoopKind
 
     public bool GuestClaimsAsAlone => false;
 
+    public string? ClaimFirstPrefix => WorldPveService.RoadPlacePrefix;
+
     /// <summary>Only a place's one true id.</summary>
     public string? WhyNotTerms(CoopTerms terms) =>
         RiftbornWorldRules.TryParseRoadPlace(terms.Target, out int road, out int region, out int place)

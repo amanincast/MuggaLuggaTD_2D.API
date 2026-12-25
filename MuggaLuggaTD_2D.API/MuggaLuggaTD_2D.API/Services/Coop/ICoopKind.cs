@@ -32,10 +32,11 @@ public sealed record CoopSeatCheck(string? Why, string? CompanyName = null, List
 /// as does <c>HostUserId</c>, whose road a road fight is at (six roads are shared by more players than six).
 /// </summary>
 public sealed record CoopEncounter(DelveEncounterDto? Delve = null, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null,
-    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null, string? HostUserId = null)
+    CacheEncounterDto? Cache = null, HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? SiteLevel = null, string? HostUserId = null,
+    UnderworldEncounterDto? Underworld = null)
 {
     /// <summary>The level it is fought at, which the lobby and the call say.</summary>
-    public int Level => Delve?.Level ?? Rift?.Level ?? Bounty?.Level ?? Cache?.Level ?? Horde?.Level ?? Marches?.Level ?? SiteLevel ?? 0;
+    public int Level => Delve?.Level ?? Rift?.Level ?? Bounty?.Level ?? Cache?.Level ?? Horde?.Level ?? Marches?.Level ?? Underworld?.Level ?? SiteLevel ?? 0;
 }
 
 /// <summary>
@@ -74,6 +75,12 @@ public interface ICoopKind
     /// checkpoint). Otherwise the guest is paid by <see cref="ClaimGuestAsync"/> and the claim returns before any world change.
     /// </summary>
     bool GuestClaimsAsAlone { get; }
+
+    /// <summary>
+    /// A won fight at any site id that begins so is claimed before the next together, not only one at the same site: the horde, the road and the
+    /// Underworld free a place only by the host's claim, so a host who never claims could take helpers from place to place, each paid.
+    /// </summary>
+    string? ClaimFirstPrefix => null;
 
     /// <summary>The terms as they arrive, read into this kind's (the delve's target is its leg's site id); why not, or null.</summary>
     string? WhyNotTerms(CoopTerms terms);
@@ -135,7 +142,7 @@ public static class CoopKinds
     public static readonly IReadOnlyList<ICoopKind> All = new ICoopKind[]
     {
         new DelveKind(), new RiftCoopKind(), new CacheKind(), new HordeKind(), new MarchesKind(), new BountyKind(), new GateKind(), new RoadKind(),
-        new SovereignKind(), new SiteKind(),
+        new SovereignKind(), new UnderworldKind(), new SiteKind(),
     };
 
     /// <summary>The kind by name: none named is the delve, as before kinds (an older client).</summary>

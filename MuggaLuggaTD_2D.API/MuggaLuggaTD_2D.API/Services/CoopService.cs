@@ -468,12 +468,8 @@ public class CoopService
         // A win here waiting for its claim is claimed first (Gate B, coop-fights #8): wins piled up unclaimed would each pay, and
         // a host who never claims would keep a cache unopened for their helper to be paid again and again. Not the delve, whose
         // every leg is paid for in Glimmer, and which may be won twice before a claim (as before kinds).
-        // For the horde, a win anywhere (Gate B, #5): its site is freed only by the host's claim, so a host who never claims could take
-        // helpers from held site to held site, each paid, the land never changing. Alone a held site pays once. The road's the same
-        // (#6): a place is freed only by the host's claim, and its region has several.
         var since = Now - WorldPveService.RunExpiry;
-        string? anyOf = kind.Kind == CoopRules.Kinds.Horde ? HordeRules.SitePrefix
-            : kind.Kind == CoopRules.Kinds.Road ? WorldPveService.RoadPlacePrefix : null;
+        string? anyOf = kind.ClaimFirstPrefix;
         if (!kind.GuestClaimsAsAlone && await _context.PveRuns.AnyAsync(r => r.GameInstanceId == room.Realm && r.UserId == seat.UserId
                 && (r.LocationId == room.Target || (anyOf != null && r.LocationId.StartsWith(anyOf)))
                 && r.CoopOutcome == CoopOutcome.Won && r.ClaimedAt == null && r.StartedAt >= since))
@@ -503,7 +499,7 @@ public class CoopService
                 seat.RunId is { } run ? await _pve.DropsOfAsync(run) : null, pay,
                 room.NumberOf(seat), seat.Heroes.Select(h => h.Id).ToList(), partners, CoopRelay.Path, CoopRooms.IssueTicket(seat, Now),
                 room.Kind, room.Target, encounter.Rift, encounter.Bounty, encounter.Cache, encounter.Horde, encounter.Marches,
-                encounter.SiteLevel));
+                encounter.SiteLevel, encounter.Underworld));
         });
 
     /// <summary>A player's heroes in the fight from their save: what the fight needs of them, and nothing else that player has.</summary>

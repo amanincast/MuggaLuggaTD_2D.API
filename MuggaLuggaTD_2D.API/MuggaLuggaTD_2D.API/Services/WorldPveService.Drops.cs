@@ -63,8 +63,9 @@ public partial class WorldPveService
     /// run stays, and a fight's runs are settled with its other players (CoopService). A try together ends its plan only when it is won;
     /// leaving it, losing it or the server going does not, or leaving would be a free reroll. The plan is whole, whatever the party's
     /// size was; one from before party sizes was cut to its half, and is not carried.</param>
+    /// <param name="same">Which earlier tries were at the fight begun now, where the level alone doesn't say: a plan of another is passed over.</param>
     private async Task<(List<RunDrop>? Plan, int? Level)> ReplaceOpenRunsCarryingAsync(Guid gameInstanceId, string userId,
-        string siteId, DateTime now, DateTime? startedFrom = null, bool coop = false)
+        string siteId, DateTime now, DateTime? startedFrom = null, bool coop = false, Func<PveRun, bool>? same = null)
     {
         // A solo try never reads a run of a fight together: that fight was the host's, at the host's level, and is settled by CoopService.
         var since = now - RunExpiry;
@@ -81,7 +82,7 @@ public partial class WorldPveService
             bool won = coop ? r.CoopOutcome == CoopOutcome.Won : r.ClaimedAt != null && r.GivenUpAt == null;
             if (won) break;   // that plan is spent
             if (now - r.StartedAt > RunExpiry || (startedFrom != null && r.StartedAt < startedFrom)) continue;
-            if (coop && r.CoopPlayers == null) continue;
+            if (coop && r.CoopPlayers == null || same != null && !same(r)) continue;
             if (DropsOf(r) is { } plan) return (plan, r.FightLevel);
         }
         return (null, null);

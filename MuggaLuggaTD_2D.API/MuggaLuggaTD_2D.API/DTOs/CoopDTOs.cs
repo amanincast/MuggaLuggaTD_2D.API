@@ -66,7 +66,7 @@ public record CoopPartnerDto(int Seat, string Name, List<CoopFighterDto> Heroes)
 public record CoopRunDto(Guid FightId, string Role, Guid? RunId, DelveEncounterDto? Delve, List<RunDrop>? Drops,
     PvePayDto? Pay, int Seat, List<string> HeroIds, List<CoopPartnerDto> Partners, string RelayPath, string Ticket,
     string Kind, string Target, RiftEncounterDto? Rift = null, BountyEncounterDto? Bounty = null, CacheEncounterDto? Cache = null,
-    HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? FightLevel = null);
+    HordeEncounterDto? Horde = null, MarchesEncounterDto? Marches = null, int? FightLevel = null, UnderworldEncounterDto? Underworld = null);
 
 public record CoopBegunNotification(Guid RoomId, Guid FightId);
 

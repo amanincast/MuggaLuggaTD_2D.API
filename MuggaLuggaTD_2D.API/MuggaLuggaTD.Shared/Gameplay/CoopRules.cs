@@ -11,8 +11,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static class CoopRules
     {
-        /// <summary>The fight's own language between the two PCs. Raised when a message changes: both must speak the same. 2: an enemy swing's wedge. 3: each hero's cooldowns, told to the guest. 4: the guest's fight report, told at the end. 5: any kind of fight (coop-fights), the host's arena and objective told to the guest. 6: the lobby (design party §5): a room of seats and calls, begun by its leader. 7: three and four players (design party §6): every message names a seat in its second byte. 8: reactions, and the heroes' timed shields. 9: 7 and 8 together.</summary>
-        public const int Protocol = 9;
+        /// <summary>The fight's own language between the two PCs. Raised when a message changes: both must speak the same. 2: an enemy swing's wedge. 3: each hero's cooldowns, told to the guest. 4: the guest's fight report, told at the end. 5: any kind of fight (coop-fights), the host's arena and objective told to the guest. 6: the lobby (design party §5): a room of seats and calls, begun by its leader. 7: three and four players (design party §6): every message names a seat in its second byte. 8: reactions, and the heroes' timed shields. 9: 7 and 8 together. 11: the grave gates of the Underworld, and what a body is and how it went (10 is the oaths').</summary>
+        public const int Protocol = 11;
 
         /// <summary>Players in one fight.</summary>
         public const int MostPlayers = SocialPartyRules.MostMembers;
@@ -50,9 +50,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static class Kinds
         {
             public const string Delve = "delve", Site = "site", Cache = "cache", Rift = "rift", Horde = "horde", Marches = "marches",
-                Bounty = "bounty", Gate = "gate", Road = "road", Sovereign = "sovereign";
+                Bounty = "bounty", Gate = "gate", Road = "road", Sovereign = "sovereign", Underworld = "underworld";
 
-            public static readonly IReadOnlyList<string> All = new[] { Delve, Site, Cache, Rift, Horde, Marches, Bounty, Gate, Road, Sovereign };
+            public static readonly IReadOnlyList<string> All = new[] { Delve, Site, Cache, Rift, Horde, Marches, Bounty, Gate, Road, Sovereign, Underworld };
 
             public static bool IsKnown(string kind) => kind != null && All.Contains(kind);
         }
