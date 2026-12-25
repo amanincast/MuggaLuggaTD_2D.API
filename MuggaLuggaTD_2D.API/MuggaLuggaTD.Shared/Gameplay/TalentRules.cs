@@ -539,8 +539,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>What a hero's fourth oath does in a fight, or None.</summary>
         public static OathDeed DeedOf(IReadOnlyDictionary<string, int> ranks)
-            => ranks == null || ranks.Count == 0 ? OathDeed.None
-                : SwornIn(ranks, OathIV)?.Effects.Select(e => e.Deed).FirstOrDefault(d => d != OathDeed.None) ?? OathDeed.None;
+        {
+            if (ranks == null || ranks.Count == 0) return OathDeed.None;
+            // Asked at every blow of a fight, so it looks no further than the eight.
+            _deeds ??= Trees.SelectMany(t => t.Row(OathIV)).Select(n => (n.Id, n.Effects.First(e => e.Deed != OathDeed.None).Deed)).ToArray();
+            foreach (var (id, deed) in _deeds)
+                if (ranks.TryGetValue(id, out int rank) && rank > 0) return deed;
+            return OathDeed.None;
+        }
+
+        private static (string Id, OathDeed Deed)[] _deeds;
 
         /// <summary>Points a character of <paramref name="level"/> has earned.</summary>
         public static int PointsFor(long level)

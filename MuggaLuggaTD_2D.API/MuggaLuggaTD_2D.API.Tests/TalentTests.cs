@@ -598,6 +598,47 @@ public class TalentTests : IDisposable
         Assert.Equal(used, TalentService.ReadFreeRespecUsed((JsonObject)incoming["Characters"]![0]!));
     }
 
+    /// <summary>A save whose roster is null leaves everyone out, and its own word for who is kept is not taken.</summary>
+    [Fact]
+    public void ASaveWithNoRoster_KeepsWhatTheStoredOneHeld()
+    {
+        var hero = TestSave.Character("hero-1", 40);
+        hero.FreeRespecUsed = true;
+        var empty = new JsonObject { ["Characters"] = null, [TalentService.Kept] = new JsonObject { ["hero-9"] = new JsonObject { ["Level"] = 45 } } };
+        TalentService.ReconcileTalents(empty, Newtonsoft.Json.JsonConvert.SerializeObject(TestSave.Roster(hero)));
+        Assert.Equal(new[] { "hero-1" }, ((JsonObject)empty[TalentService.Kept]!).Select(k => k.Key));
+
+        var back = TestSave.AsNode(TestSave.Roster(TestSave.Character("hero-1", 40)));
+        TalentService.ReconcileTalents(back, empty.ToJsonString());
+        Assert.True(TalentService.ReadFreeRespecUsed((JsonObject)back["Characters"]![0]!));
+    }
+
+    /// <summary>Left out of one save and back in the next, a hero has what they had: no free respec, and no second free one.</summary>
+    [Fact]
+    public void AHeroLeftOutOfASave_ComesBackAsTheyWere()
+    {
+        var hero = TestSave.Character("hero-1", 40);
+        hero.FreeRespecUsed = true;
+        hero.Talents = new Dictionary<string, int> { ["keen-edge"] = 3 };
+        var other = TestSave.Character("hero-2", 5);
+
+        var without = TestSave.AsNode(TestSave.Roster(other));
+        TalentService.ReconcileTalents(without, Newtonsoft.Json.JsonConvert.SerializeObject(TestSave.Roster(hero, other)));
+        var stillWithout = TestSave.AsNode(TestSave.Roster(other));
+        stillWithout[TalentService.Kept] = new System.Text.Json.Nodes.JsonObject();   // a save's own word for it counts for nothing
+        TalentService.ReconcileTalents(stillWithout, without.ToJsonString());
+
+        var claimed = TestSave.AsNode(TestSave.Roster(TestSave.Character("hero-1", 1), other));
+        Assert.Equal(1, HeroLevels.KeepLevels(claimed, stillWithout.ToJsonString(), null));
+        TalentService.ReconcileTalents(claimed, stillWithout.ToJsonString());
+
+        var back = (JsonObject)claimed["Characters"]![0]!;
+        Assert.Equal(40, (long)back["Level"]!);
+        Assert.True(TalentService.ReadFreeRespecUsed(back));
+        Assert.Equal(3, TalentService.ReadTalents(back)["keen-edge"]);
+        Assert.Null(claimed[TalentService.Kept]);
+    }
+
     /// <summary>
     /// At 39 a hero still has the points, so counting them is not enough: the fourth tier is shut, and without this the
     /// letter about redesigned trees would go out.

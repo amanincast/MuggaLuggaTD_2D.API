@@ -226,6 +226,16 @@ public class HeroLevelsTests : IDisposable
         Assert.Contains(_log.Lines, e => e.Category == "SAVE-LEVEL-UNPAID");
     }
 
+    /// <summary>Lowered and raised again, a hero would unlearn everything for nothing.</summary>
+    [Fact]
+    public async Task ASaveCannotLowerALevel()
+    {
+        var realm = await ResetRealmAsync(0);
+        await Gold.AddExperienceAsync(realm, Player, CharacterProgression.CumulativeExperienceFor(9));
+        Assert.Equal(9, await LevelAfterAsync(realm, "2", Save(Hero("a", 9L, 0L))));
+        Assert.Equal(9, await LevelAfterAsync(realm, "2", Save(Hero("a", 1L, 0L))));
+    }
+
     [Theory]
     [InlineData(LevelCheck.LogOnly, true)]
     [InlineData(LevelCheck.Off, false)]

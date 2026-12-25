@@ -47,6 +47,33 @@ public static class HeroLevels
     }
 
     /// <summary>
+    /// A hero's level only rises, but for the season's reset and what the server itself puts down (<see cref="HoldTo"/>, the realm's
+    /// cap). A save that has one lower than the stored save is put back to it: a level lowered and raised again would unlearn every
+    /// talent for nothing. Before those two, which still have the last word. Returns how many were put back.
+    /// </summary>
+    public static int KeepLevels(JsonNode? save, string? storedJson, IReadOnlyDictionary<string, HeroTemplate>? templates)
+    {
+        if (save is not JsonObject root || root["Characters"] is not JsonArray characters || string.IsNullOrWhiteSpace(storedJson)) return 0;
+        JsonObject? old;
+        try { old = JsonNode.Parse(storedJson) as JsonObject; }
+        catch (System.Text.Json.JsonException) { return 0; }
+        if (old == null) return 0;
+
+        var stored = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var (id, hero) in TalentService.StoredHeroes(old)) stored[id] = hero;
+        int put = 0;
+        foreach (var hero in characters.OfType<JsonObject>())
+        {
+            if (Text(hero["Id"]) is not { } id || !stored.TryGetValue(id, out var was)) continue;
+            long level = Number(was["Level"]) ?? 1;
+            if ((Number(hero["Level"]) ?? 1) >= level) continue;
+            SetLevel(hero, level, Math.Max(0, Number(was["CurrentExperience"]) ?? 0), templates);
+            put++;
+        }
+        return put;
+    }
+
+    /// <summary>
     /// Puts a saved hero at a level, with the health of it.
     /// </summary>
     public static void SetLevel(JsonObject hero, long level, long experience, IReadOnlyDictionary<string, HeroTemplate>? templates)

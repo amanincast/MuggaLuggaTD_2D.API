@@ -98,7 +98,7 @@ public class SeasonResetTests : IDisposable
         await db.AddWorldAsync(id, TestWorld.Blob(TestWorld.OwnedBy(Player, "r1"), TestWorld.OwnedBy(TestIds.Owner, "r2")));
         await db.AddPlayerSaveAsync(id, Player, save ?? new JsonObject
         {
-            ["Username"] = "Player", ["LastSaveTime"] = "2026-12-01T10:00:00", ["FieldGuide"] = new JsonArray("wolf"),
+            ["Username"] = "Player", ["LastSaveTime"] = "2026-12-01T10:00:00", [TalentService.Kept] = new JsonObject { ["gone"] = new JsonObject { ["FreeRespecUsed"] = true } }, ["FieldGuide"] = new JsonArray("wolf"),
             ["Characters"] = new JsonArray(Hero("w1", "Warrior_1", 25), Hero("m1", "Mage_1", 30), Hero("w2", "Warrior_1", 9), Hero("w9", "Warrior_1", 4), Hero("w3", "Warrior_1", 2)),
             ["ActiveCharacterIds"] = new JsonArray("w9"),
             ["InventoryItems"] = new JsonArray(new JsonObject { ["Id"] = "old-helm", ["ItemType"] = 1, ["EquippedByCharacterId"] = "w1" }),
@@ -123,6 +123,7 @@ public class SeasonResetTests : IDisposable
         var save = await SaveOfAsync(db);
         var heroes = save["Characters"]!.AsArray().Select(h => h!.AsObject()).ToDictionary(h => (string)h["Id"]!);
         Assert.Equal(5, heroes.Count);
+        Assert.Null(save[TalentService.Kept]);
         foreach (var (id, hero) in heroes)
         {
             Assert.Equal(1, (long)hero["Level"]!);
