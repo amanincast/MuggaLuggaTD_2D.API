@@ -23,6 +23,8 @@ public sealed class HordeKind : ICoopKind
 
     public bool GuestClaimsAsAlone => false;
 
+    public string? ClaimFirstPrefix => HordeRules.SitePrefix;
+
     public string? WhyNotTerms(CoopTerms terms) => HordeRules.IsSiteId(terms.Target) ? null : CoopService.NotShared;
 
     public async Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms)

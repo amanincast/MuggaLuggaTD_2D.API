@@ -21,8 +21,9 @@ public partial class WorldPveService
     /// The helper's two heroes: from any one of their companies, wherever it stands (the host's march is enough), if both may fight
     /// (not held, guarding, stationed or in a siege). The company stays where it is; only the two go in. Reads only.
     /// </summary>
+    /// <param name="world">A world whose least level the heroes must have, though their company is not there.</param>
     internal async Task<(PveOutcome Outcome, PlayerParty? Company, List<string>? Fighters)> CheckHelperAsync(Guid gameInstanceId,
-        string userId, Guid companyId, IReadOnlyCollection<string> heroes)
+        string userId, Guid companyId, IReadOnlyCollection<string> heroes, OtherWorld? world = null)
     {
         var company = await _context.PlayerParties.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == companyId && p.GameInstanceId == gameInstanceId && p.UserId == userId);
@@ -33,8 +34,9 @@ public partial class WorldPveService
         var fighters = heroes.ToList();
         // The world says who is garrisoned or held.
         var worldRow = await _context.WorldViewGameData.AsNoTracking().FirstOrDefaultAsync(w => w.GameInstanceId == gameInstanceId);
-        var world = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
-        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, world, gameInstanceId, userId, fighters, abroadMayFight: true);
+        var map = worldRow == null ? null : JsonNode.Parse(worldRow.GameData);
+        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, map, gameInstanceId, userId, fighters, abroadMayFight: true)
+                     ?? (world is { } to ? await PartyService.WhyTooLowAsync(_context, _logger, gameInstanceId, userId, OtherWorldRules.Info(to), fighters) : null);
         return cannot != null ? (new PveOutcome(PveError.FightersUnavailable, cannot), null, null) : (new PveOutcome(PveError.None), company, fighters);
     }
 

@@ -83,16 +83,11 @@ public partial class WorldPveService
         if (await SameAttemptAsync(gameInstanceId, userId, request) is { } resent && UnderworldRunData.Read(resent) != null)
             return (new PveOutcome(PveError.None), resent.Id);
 
-        if (_underworld == null || !await _underworld.IsOpenAsync(gameInstanceId))
-            return No(PveError.NotPveTarget, "The grave gates are shut. They open to a realm that has felled the Sovereign Beyond.");
-        var (company, fighters, unready) = await AbroadCompanyAsync(gameInstanceId, userId, request.PartyId, OtherWorld.Underworld, "the grave gates");
+        var (company, fighters, unready) = await UnderworldCompanyAsync(gameInstanceId, userId, request.PartyId);
         if (company == null) return (unready!, Guid.Empty);
 
-        var instance = await _context.GameInstances.AsNoTracking().FirstAsync(g => g.Id == gameInstanceId);
-        int season = instance.SeasonNumber, days = instance.SeasonLengthDays;
-        var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
         var now = DateTime.UtcNow;
-        foreach (var row in rows.Values) UnderworldService.Settle(row, days, now);
+        var (season, days, rows) = await SettledUnderworldAsync(gameInstanceId, userId, now, tracked: true);
 
         // One fight open here at a time: any left open was lost.
         var open = await _context.PveRuns.Where(r => r.GameInstanceId == gameInstanceId && r.UserId == userId && r.ClaimedAt == null
@@ -127,22 +122,41 @@ public partial class WorldPveService
             UnderworldJson = data.Write(),
         };
 
-        // What the place drops is settled at its first begin in this refill and kept until it is won.
-        var plans = PlansOf(here.DropsJson);
-        if (!plans.TryGetValue(place, out var plan) || plan == null)
-        {
-            int lowest = UnderworldRules.LowestGearTier(region, here.Step);
-            plan = await PlanDropsAsync(run, encounter.Level, encounter.Tier, UnderworldRules.TypeOf(place), lowestTier: _ => lowest);
-            plans[place] = plan;
-            here.DropsJson = JsonSerializer.Serialize(plans, DropJson);
-        }
-        StoreDrops(run, TopRarityRules.With(plan, await UnderworldTopAsync(here, gameInstanceId, encounter, plan)));
+        await PlanUnderworldAsync(run, here, encounter);
         _context.PveRuns.Add(run);
         await _context.SaveChangesAsync();
 
         _logger.LogInformation("Gate fight at {Site} opened by {User} with {Company} (run {RunId}, level {Level}, empower {Empower}, step {Step}, eased {Eased}, {Gates} gate(s), refill {Refill}).",
             request.SiteId, userId, company.Name, run.Id, encounter.Level, encounter.Empower, here.Step, data.Eased, encounter.Gates, here.Refill);
         return (new PveOutcome(PveError.None), run.Id);
+    }
+
+    /// <summary>The player's company beyond the grave gates and who of it fights, or why it can't: the realm has opened them, and its heroes are of the land's level.</summary>
+    private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> UnderworldCompanyAsync(Guid gameInstanceId, string userId,
+        Guid? partyId, IReadOnlyCollection<string>? heroes = null)
+    {
+        if (_underworld == null || !await _underworld.IsOpenAsync(gameInstanceId))
+            return (null, new List<string>(), new PveOutcome(PveError.NotPveTarget, "The grave gates are shut. They open to a realm that has felled the Sovereign Beyond."));
+        return await AbroadCompanyAsync(gameInstanceId, userId, partyId, OtherWorld.Underworld, "the grave gates", heroes);
+    }
+
+    /// <summary>
+    /// What a fight at a place of the player's own drops, onto its run: settled at the place's first begin in this refill and kept until it is won
+    /// or lost, with its draws, so more or fewer friends never draw again. Unsaved.
+    /// </summary>
+    private async Task PlanUnderworldAsync(PveRun run, UnderworldRegion here, UnderworldEncounterDto encounter)
+    {
+        var plans = PlansOf(here.DropsJson);
+        bool settled = plans.TryGetValue(encounter.Place, out var plan) && plan != null;
+        if (!settled) plan = await RollUnderworldPlanAsync(run, encounter);
+        if (!settled || Undrawn(plan!)) here.DropsJson = Keep(plans, encounter.Place, plan!);
+        StoreDrops(run, WithTop(plan!, await UnderworldTopAsync(here, run.GameInstanceId, encounter, plan!)));
+    }
+
+    private Task<List<RunDrop>> RollUnderworldPlanAsync(PveRun run, UnderworldEncounterDto encounter)
+    {
+        int lowest = UnderworldRules.LowestGearTier(encounter.Region, encounter.Step);
+        return PlanDropsAsync(run, encounter.Level, encounter.Tier, UnderworldRules.TypeOf(encounter.Place), lowestTier: _ => lowest);
     }
 
     /// <summary>
@@ -153,7 +167,7 @@ public partial class WorldPveService
     {
         if (await RealmRarities.OddsAsync(_context, gameInstanceId) != RarityOdds.Worlds) return null;
         var rolled = TopRollsOf(here.TopDropsJson);
-        string key = $"{here.Refill}:{encounter.Place}";
+        string key = TopKey(here.Refill, encounter.Place);
         if (rolled.TryGetValue(key, out var settled)) return settled;
 
         var top = UnderworldRules.TopRarity(encounter.Region, encounter.Step, Random.Shared.NextDouble()) is { } rarity
@@ -168,6 +182,7 @@ public partial class WorldPveService
     /// <summary>A gate fight lost: its region a step weaker, and its place a loss nearer easing while the region was never freed. Unsaved.</summary>
     private static void CountUnderworldLoss(PveRun run, Dictionary<int, UnderworldRegion> rows, int season, int days, DateTime endedAt)
     {
+        if (run.CoopGuest == true) return;   // the host's fight, never this player's land
         // Given up before it was fought is no loss, and a fight of another season or an earlier refill says nothing about this one.
         if ((endedAt - run.StartedAt).TotalSeconds < LeastLossSeconds) return;
         if (UnderworldRunData.Read(run) is not { } lost || lost.Season != season) return;
@@ -193,13 +208,12 @@ public partial class WorldPveService
         var run = await _context.PveRuns.FirstOrDefaultAsync(r => r.Id == runId && r.GameInstanceId == gameInstanceId && r.UserId == userId);
         if (run == null) return (new PveOutcome(PveError.RunNotFound, "No such run for this player."), null);
         if (run.ClaimedAt != null) return (new PveOutcome(PveError.RunAlreadyClaimed, "That run has already been settled."), null);
+        // A fight together ends with its other players (CoopService), which counts the host's loss.
+        if (run.CoopFightId != null) return (new PveOutcome(PveError.CoopFight, "That fight has other players: leave it instead."), null);
 
         var now = DateTime.UtcNow;
         run.ClaimedAt = now;
-        int season = await RiftbornWorldService.SeasonAsync(_context, gameInstanceId);
-        int days = await RiftbornWorldService.SeasonLengthAsync(_context, gameInstanceId);
-        var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
-        foreach (var row in rows.Values) UnderworldService.Settle(row, days, now);
+        var (season, days, rows) = await SettledUnderworldAsync(gameInstanceId, userId, now, tracked: true);
         CountUnderworldLoss(run, rows, season, days, now);
         await _context.SaveChangesAsync();
         _logger.LogInformation("Gate fight at {Site} lost by {User} (run {RunId}).", run.LocationId, userId, run.Id);
@@ -236,7 +250,7 @@ public partial class WorldPveService
         if (!await _underworld.IsOpenAsync(gameInstanceId)) return No(PveError.NotPveTarget, "The way to the Underworld is shut.");
 
         await TakeRunAsync(run, now);
-        double fought = (now - run.StartedAt).TotalSeconds, leastSeconds = UnderworldRules.LeastSeconds(data.Region, data.Place, encounter.Gates);
+        double fought = ((run.CoopEndedAt ?? now) - run.StartedAt).TotalSeconds, leastSeconds = UnderworldRules.LeastSeconds(data.Region, data.Place, encounter.Gates);
         bool quick = IsQuickWin(fought, leastSeconds);
         var rows = await UnderworldService.RegionsOfAsync(_context, gameInstanceId, season, userId, tracked: true);
         foreach (var r in rows.Values) UnderworldService.Settle(r, days, now);
@@ -250,6 +264,7 @@ public partial class WorldPveService
             return No(PveError.RunAlreadyClaimed, $"{why} This win pays nothing.");
         }
 
+        SpendTop(run, data, row, season);
         row.Freed |= 1 << data.Place;
         var plans = PlansOf(row.DropsJson);
         plans.Remove(data.Place);
@@ -325,6 +340,7 @@ public partial class WorldPveService
             lowestTier: UnderworldRules.LowestGearTier(encounter.Region, encounter.Step));
         foreach (var grant in materials) grant.Quantity = UnderworldRules.PaidMaterials(grant.Quantity, encounter.Step);
         var rewards = new RunRewards { Experience = pay.Experience, Gold = pay.Gold, Items = dropped };
+        SplitPay(run, rewards);
 
         string source = $"underworld run={run.Id}";
         await _wallet.GrantAsync(gameInstanceId, userId, materials, source);
@@ -337,7 +353,7 @@ public partial class WorldPveService
             {
                 RegionId = null,
                 Kills = new Dictionary<string, int>(QuestRules.ClampKills(request.Kills ?? new Dictionary<string, int>(), UnderworldRules.Peoples, pay.PlannedEnemies)),
-            });
+            }, guest: run.CoopGuest == true);
         return (rewards, materials, goldBalance);
     }
 }

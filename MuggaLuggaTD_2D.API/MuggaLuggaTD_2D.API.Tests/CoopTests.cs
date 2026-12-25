@@ -47,6 +47,7 @@ public partial class CoopTests
         public readonly RealmPresence Presence = new();
         public CoopRooms Rooms = new();
         public CoopSettings Settings = new(Enabled: true, Pays: true);
+        public UnderworldSettings Underworld = new(true);
         public Guid Realm;
         public WorldRegionData HostLand = null!;
         public readonly Dictionary<string, Guid> Companies = new();
@@ -63,7 +64,9 @@ public partial class CoopTests
             var rig = new Rig(db ?? (() => TestDb.Create(store)));
             await using (var seed = rig.Db())
             {
-                rig.Realm = (await seed.AddInstanceAsync()).Id;
+                var realm = await seed.AddInstanceAsync();
+                realm.SeasonStartedAt = DateTime.UtcNow.AddDays(-1);   // before any fight a test sets back
+                rig.Realm = realm.Id;
                 var capitals = Players.Select((id, i) =>
                 {
                     var capital = TestWorld.OwnedBy(id, $"r{i}");
@@ -137,6 +140,7 @@ public partial class CoopTests
                 bounties: new BountyService(db, _content, NullLogger<BountyService>.Instance), rifts: Rifts(db),
                 sovereign: new SovereignService(db, _content, new ItemLedgerService(db, new FakeSessionLog(), NullLogger<ItemLedgerService>.Instance),
                     Wallet(db), new FakeSessionLog()),
+                underworld: new UnderworldService(db, new FakeSessionLog(), Underworld),
                 quests: !_counts ? null : new QuestService(db, _content, Items(db), gold, Wallet(db), new FakeSessionLog(),
                     goals: new RealmGoalService(db, _content, Items(db), new FakeSessionLog(), NullLogger<RealmGoalService>.Instance)));
         }

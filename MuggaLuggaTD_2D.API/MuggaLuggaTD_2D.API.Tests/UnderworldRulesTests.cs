@@ -86,7 +86,7 @@ public class UnderworldRulesTests
                 Assert.Equal((region, place), (r, p));
                 Assert.Equal(UnderworldRules.RegionId(region), SiteSpec.RegionIdOf(id));
                 Assert.False(RiftbornWorldRules.IsRoadPlace(id) || RiftbornWorldRules.IsGateSite(id) || DelveRules.IsSiteId(id) || SovereignRules.IsSite(id));
-                Assert.False(MuggaLuggaTD_2D.API.Services.Coop.SiteKind.IsOrdinary(id));   // a friend's help there comes with underworld #11
+                Assert.False(MuggaLuggaTD_2D.API.Services.Coop.SiteKind.IsOrdinary(id));   // it has a kind of its own (UnderworldKind)
                 Assert.Equal("underworld", BossFightRecordService.FightKindOf(id));
             }
         foreach (var bad in new[] { null, "", "r1:0", "world:underworld", "world:underworld:r1", "world:underworld:r0:0", "world:underworld:r7:0", "world:underworld:r1:4",
