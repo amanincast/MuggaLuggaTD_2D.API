@@ -178,8 +178,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The kinds of a region's held places, for the land's generator: nothing to draw.</summary>
         internal static List<LocationType> KindsOf(ref DeterministicRandom random) => Enumerable.Range(1, PathRules.HeldPlaces).Select(TypeOf).ToList();
 
-        /// <summary>The fewest seconds a gate can take to break, and the Lord of Death's whole fight. Wins claimed sooner are refused. <i>(tune)</i></summary>
-        public const double LeastGateSeconds = 20, LeastLordSeconds = 240;
+        /// <summary>
+        /// The fewest seconds a gate can take to break, and the Lord of Death's whole fight. Wins claimed sooner are refused: both stand well under the
+        /// bench's fastest wins (29 s a gate; 227 s for him). <i>(tune)</i>
+        /// </summary>
+        public const double LeastGateSeconds = 20, LeastLordSeconds = 150;
 
         public static double LeastSeconds(int region, int place, int gates) =>
             IsLord(region, place) ? LeastLordSeconds : LeastGateSeconds * Math.Max(1, gates);
