@@ -8,7 +8,8 @@ namespace MuggaLuggaTD_2D.API.Services;
 
 /// <summary>
 /// The gate fights of the Underworld with a party (design underworld §9; <see cref="UnderworldKind"/>). The host fights their own place at their
-/// step and easing, and keeps what a win alone gives. A guest is paid their share of that fight and has their own Deathless roll.
+/// step and easing, and keeps what a win alone gives. A guest is paid their share of that fight and has their own Deathless roll, at the
+/// step of that fight.
 ///
 /// <para><b>One roll for each player, place and refill</b> (§2), alone or together: a guest's is kept on their own region's row, under the key
 /// their own fight there uses. Every claim that pays it spends it (<see cref="SpendTop"/>), so no order of fights and claims pays it twice.</para>
@@ -81,13 +82,13 @@ public partial class WorldPveService
                 same: r => UnderworldRunData.Read(r) is { } before && (before.Season, before.Step, before.Eased) == (season, fight.Step, fight.Eased));
             var plan = carried != null ? TopRarityRules.Without(carried) : await RollUnderworldPlanAsync(run, fight);
             // Their roll is theirs only where they could fight it themselves (§9): a region open to them, its place still held. It is the one their
-            // own fight there has, so it is rolled at their own step, whoever they help.
+            // own fight there has, read at the step of the fight they are in.
             RunDrop? top = null;
             if (UnderworldRules.WhyNotPlace(fight.Region, fight.Place, here?.Freed ?? PathRules.StartFreed(days), UnderworldService.FirstFreedMask(rows.Values)) == null)
             {
                 here ??= UnderworldService.RowOf(_context, rows, gameInstanceId, season, userId, fight.Region, days);
                 top = await UnderworldTopAsync(here, gameInstanceId,
-                    UnderworldEncounter(gameInstanceId, season, fight.Region, fight.Place, here.Step, UnderworldService.EasedAt(here, fight.Region, fight.Place)), plan);
+                    UnderworldEncounter(gameInstanceId, season, fight.Region, fight.Place, here.Step, UnderworldService.EasedAt(here, fight.Region, fight.Place)), plan, helpingAt: fight.Step);
             }
             StoreDrops(run, WithTop(plan, top));
         }
@@ -144,14 +145,15 @@ public partial class WorldPveService
         if (DropsOf(run) is not { } plan || plan.FirstOrDefault(d => d?.InPlaceOf != null) is not { Item: { } piece }) return;
         var rolled = TopRollsOf(row?.TopDropsJson);
         string key = TopKey(data.Refill, data.Place);
+        var kept = rolled.Keys.Where(k => k == key || k.StartsWith(key + ":", StringComparison.Ordinal)).ToList();   // the one roll, at every step
         bool held = row != null && data.Season == season && row.Refill == data.Refill && (row.Freed & (1 << data.Place)) == 0
-                    && rolled.TryGetValue(key, out var top) && top?.Item?.Id == piece.Id;
+                    && kept.Any(k => rolled[k]?.Item?.Id == piece.Id);
         if (!held)
         {
             StoreDrops(run, TopRarityRules.Without(plan));
             return;
         }
-        rolled[key] = null;   // rolled, and paid
+        foreach (var k in kept) rolled[k] = null;   // rolled, and paid
         row!.TopDropsJson = System.Text.Json.JsonSerializer.Serialize(rolled, DropJson);
     }
 

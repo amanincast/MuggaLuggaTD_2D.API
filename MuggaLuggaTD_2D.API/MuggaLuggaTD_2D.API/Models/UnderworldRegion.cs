@@ -45,7 +45,7 @@ public class UnderworldRegion : IRevisioned
     public string? DropsJson { get; set; }
 
     /// <summary>
-    /// Each fight's one roll for a rarity above Legendary: "refill:place" to the piece, or to null when it missed. Kept through losses, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
+    /// Each fight's one roll for a rarity above Legendary: "refill:place" to the piece, or to null when it missed; "refill:place:s5" is the same roll as a friend's fight from step 5 reads it. Kept through losses, which clear <see cref="DropsJson"/>: rolled again there, it could be fished for by losing.
     /// </summary>
     public string? TopDropsJson { get; set; }
 
