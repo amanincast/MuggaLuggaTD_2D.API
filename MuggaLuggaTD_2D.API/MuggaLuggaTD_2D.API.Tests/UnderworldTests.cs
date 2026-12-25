@@ -49,7 +49,9 @@ public class UnderworldTests : IDisposable
     private GoldService Gold => new(_db, _log, NullLogger<GoldService>.Instance);
     private MaterialWalletService Wallet => new(_db, _log, NullLogger<MaterialWalletService>.Instance);
     private TavernService Tavern => new(_db, _content, Wallet, Gold, _log, NullLogger<TavernService>.Instance);
-    private UnderworldService Underworld => new(_db, _log, _settings, _levelCap, new WarLogService(_db, _hub, NullLogger<WarLogService>.Instance, TimeProvider.System), _hub);
+    private UnderworldService Underworld => new(_db, _log, _settings, _levelCap, new WarLogService(_db, _hub, NullLogger<WarLogService>.Instance, TimeProvider.System), _hub,
+        new LetterService(_db, _hub, NullLogger<LetterService>.Instance, TimeProvider.System));
+    private FirstStepsService Steps => new(_db, _content, Items, _log, Wallet, Gold, _settings);
     private WorldPveService Pve => new(_db, _content, Wallet, Gold, Tavern, NullLogger<WorldPveService>.Instance, Items, hub: _hub, underworld: Underworld);
     private PartyService Parties => new(_db, Tavern, _content, Wallet, Gold, _log, NullLogger<PartyService>.Instance, Items, underworld: _settings);
     private OtherWorldService Worlds => new(_db, _log, _settings);
@@ -462,6 +464,121 @@ public class UnderworldTests : IDisposable
         Assert.Equal(PveError.NotPveTarget, (await ClaimAsync(run)).Outcome.Error);
         Assert.Single(_db.LordFalls);
         Assert.Equal(30, await RealmLevels.CapAsync(_db, _realm));
+    }
+
+    // -----------------------------------------------------------------
+    // Chapter XI, and what the realm is written (underworld #12)
+    // -----------------------------------------------------------------
+
+    /// <summary>The player's path walked, and their road to the end of a chapter, paid.</summary>
+    private async Task RoadAsync(int chapter)
+    {
+        _db.FirstStepsProgress.Add(new FirstStepsProgress
+        {
+            GameInstanceId = _realm, UserId = TestIds.Player, ChestOpenedAt = DateTime.UtcNow,
+            Done = string.Join(',', GuidedPathRules.Steps.Select(s => s.Key).Concat(GuidedPathRules.RewardedChapters.Select(GuidedPathRules.RewardKey))),
+            Road = string.Join(',', RoadRules.StepsIn(false).Where(s => s.Chapter <= chapter).Select(s => s.Key)
+                .Concat(RoadRules.RewardedChapters.Where(c => c <= chapter).Select(RoadRules.RewardKey))),
+        });
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+    }
+
+    private async Task<int> HeldAsync(string material) =>
+        await _db.PlayerMaterials.AsNoTracking().Where(m => m.UserId == TestIds.Player && m.MaterialName == material).SumAsync(m => m.Quantity);
+
+    [Fact]
+    public async Task TheChapter_FollowsTheWayDown_AndPaysOnce_AtHisFall()
+    {
+        await RealmAsync();
+        await RoadAsync(7);
+        var path = await Steps.PathAsync(_realm, TestIds.Player);
+        Assert.True(path.UnderworldOpen);
+        Assert.Equal((RoadRules.Threshold, true), (path.RoadCurrent, path.Road.Contains(RoadRules.Gates)));   // a company there is enough
+
+        for (int region = 1; region <= UnderworldRules.Regions; region++) await SetAsync(region, freed: (1 << UnderworldRules.Places) - 1);
+        _db.ChangeTracker.Clear();
+        Assert.Equal(RoadRules.Lord, (await Steps.PathAsync(_realm, TestIds.Player)).RoadCurrent);
+        Assert.Equal(0, await HeldAsync(RiftLoot.ShardName));
+
+        Fall("underworld", TestIds.Player);
+        await _db.SaveChangesAsync();
+        for (int i = 0; i < 2; i++)
+        {
+            _db.ChangeTracker.Clear();
+            Assert.Equal(RoadRules.Matriarch, (await Steps.PathAsync(_realm, TestIds.Player)).RoadCurrent);   // back to what was left
+            Assert.Equal((RoadRules.ChapterElevenShards, 1), (await HeldAsync(RiftLoot.ShardName), await HeldAsync(GemRules.DeepGeode)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]   // the switch off
+    [InlineData(true, false)]   // the Sovereign still standing
+    public async Task WhileItIsShut_TheRoadEndsAtChapterX_AndNobodyIsWritten(bool open, bool felled)
+    {
+        _settings = new UnderworldSettings(open);
+        await RealmAsync(felled, abroad: false);
+        await RoadAsync(10);
+        var path = await Steps.PathAsync(_realm, TestIds.Player);
+        Assert.Equal((null, false), (path.RoadCurrent, path.UnderworldOpen));
+        await Underworld.TellOpenAsync(_realm, TestIds.Player);
+        Assert.Empty(await _db.Letters.ToListAsync());
+        Assert.Equal(30, await RealmLevels.CapAsync(_db, _realm));
+    }
+
+    [Fact]
+    public async Task ARealmOpenBeforeItsRelease_GetsItsCap_AndEachPlayerOneLetter()
+    {
+        await RealmAsync(abroad: false);
+        Assert.Equal(30, await RealmLevels.CapAsync(_db, _realm));   // the Sovereign fell before the lift was on
+        for (int i = 0; i < 3; i++)
+        {
+            await Underworld.TellOpenAsync(_realm, TestIds.Player);
+            _db.ChangeTracker.Clear();
+            if (i != 1) continue;
+            _db.Letters.RemoveRange(_db.Letters);   // kept no longer, and still not sent again
+            await _db.SaveChangesAsync();
+        }
+        Assert.Empty(_db.Letters);
+        Assert.Equal(35, await RealmLevels.CapAsync(_db, _realm));
+
+        await Underworld.TellOpenAsync(_realm, TestIds.Rival);
+        var letter = await _db.Letters.SingleAsync();
+        Assert.Equal((nameof(LetterKind.UnderworldOpen), TestIds.Rival, TestIds.Rival, "35"), (letter.Kind, letter.UserId, letter.ActorName, letter.Detail));
+        Assert.Empty(RoadRecord.SeenIn(await _db.FirstStepsProgress.SingleAsync(p => p.UserId == TestIds.Player)));   // no crossing seen by it
+    }
+
+    [Fact]
+    public async Task HisFirstFall_IsWrittenToEveryone_AndALaterOneToNobody()
+    {
+        await RealmAsync();
+        await _db.AddPlayerSaveAsync(_realm, TestIds.Owner, "{}");
+        await SetAsync(6, freed: 0b1110);
+        Assert.True((await WinAsync(6, UnderworldRules.GreatGate)).Underworld != null);
+        var letters = await _db.Letters.AsNoTracking().Where(l => l.Kind == nameof(LetterKind.LordOfDeathFelled)).ToListAsync();
+        Assert.Equal(3, letters.Select(l => l.UserId).Distinct().Count());
+        Assert.All(letters, l => Assert.Equal((TestIds.Player, "40"), (l.ActorName, l.Detail)));
+
+        await Underworld.FellAsync(_realm, TestIds.Rival);
+        Assert.Equal(3, await _db.Letters.CountAsync(l => l.Kind == nameof(LetterKind.LordOfDeathFelled)));
+    }
+
+    [Fact]
+    public async Task TheChronicles_KeepTheWayDown_AndTheLordsFelledOrHelpedFall()
+    {
+        await RealmAsync(abroad: false);
+        await SetAsync(2, freed: (1 << UnderworldRules.Places) - 1);
+        Fall("underworld", TestIds.Player, givenUp: true);
+        _db.PveRuns.Add(new PveRun
+        {
+            GameInstanceId = _realm, UserId = TestIds.Player, LocationId = SovereignRules.FirstSiteId, StartedAt = DateTime.UtcNow.AddMinutes(1), CoopGuest = true,
+            CoopOutcome = CoopOutcome.Won, FighterIdsJson = "[]",
+        });
+        await _db.SaveChangesAsync();
+        var kept = await UnderworldService.ChronicleAsync(_db, _realm, 1);
+        Assert.Equal((2, "riftborn", "riftborn,underworld"), kept(TestIds.Player));   // helped one fall; gave the other up by leaving, but the realm's stands
+        Assert.Equal((null, "riftborn", "riftborn,underworld"), kept(TestIds.Rival));
+        Assert.Equal((null, "", "riftborn,underworld"), kept(TestIds.Owner));
     }
 
     // -----------------------------------------------------------------

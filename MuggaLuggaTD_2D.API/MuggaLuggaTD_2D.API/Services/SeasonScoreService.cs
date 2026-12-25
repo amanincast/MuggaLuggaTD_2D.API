@@ -64,6 +64,7 @@ public class SeasonScoreService
     /// <summary>The players' reset; optional so tests can build this without it, and then no season resets in full.</summary>
     private readonly SeasonResetService? _reset;
     private readonly SeasonSettings _settings;
+    private readonly UnderworldSettings _underworld;
 
     /// <summary>Debug: how the next close is done, whatever the date says. Null asks the settings.</summary>
     private bool? _inFull;
@@ -83,8 +84,10 @@ public class SeasonScoreService
         LetterService? letters = null,
         CoopRooms? coop = null,
         SeasonResetService? reset = null,
-        SeasonSettings? settings = null)
+        SeasonSettings? settings = null,
+        UnderworldSettings? underworld = null)
     {
+        _underworld = underworld ?? new UnderworldSettings();
         _reset = reset;
         _settings = settings ?? new SeasonSettings();
         _letters = letters;
@@ -632,7 +635,9 @@ public class SeasonScoreService
                 .ToDictionaryAsync(d => d.UserId, d => d.Deepest);
             // So are the roads beyond the gate and the Echo's falls (riftborn-world §10).
             var beyond = await RiftbornWorldService.ChronicleAsync(_context, instance.Id, closing);
-            var chapters = await RoadRecord.FinishedAsync(_context, instance.Id, closing, regions.ToList());
+            var below = await UnderworldService.ChronicleAsync(_context, instance.Id, closing);
+            var chapters = await RoadRecord.FinishedAsync(_context, instance.Id, closing, regions.ToList(),
+                await UnderworldService.IsOpenAsync(_context, _underworld, instance.Id));
             // Read first: nearly everyone's number was raised when they finished the chapter.
             var walkers = chapters.Keys.ToList();
             var walked = await _context.Users.AsNoTracking().Where(u => walkers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.RoadWalked);
@@ -695,6 +700,7 @@ public class SeasonScoreService
                 result.DelveDepth = depths.TryGetValue(score.UserId, out var depth) ? depth : 0;
                 result.RoadChapter = chapters.GetValueOrDefault(score.UserId).Finished;
                 (result.RiftbornRoad, result.SovereignFalls) = beyond(score.UserId);
+                (result.UnderworldRoad, result.LordsFelled, result.RealmLords) = below(score.UserId);
 
                 written.Add(result);
                 _context.SeasonResults.Add(result);
@@ -1145,5 +1151,8 @@ public class SeasonScoreService
         RoadChapter = result.RoadChapter,
         RiftbornRoad = result.RiftbornRoad,
         SovereignFalls = result.SovereignFalls,
+        UnderworldRoad = result.UnderworldRoad,
+        LordsFelled = result.LordsFelled,
+        RealmLords = result.RealmLords,
     };
 }

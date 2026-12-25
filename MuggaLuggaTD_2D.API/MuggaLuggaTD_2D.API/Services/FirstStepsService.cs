@@ -35,9 +35,13 @@ public class FirstStepsService
     private readonly MaterialWalletService? _wallet;
     private readonly GoldService? _gold;
 
+    /// <summary>Whether the Underworld opens at all: the road's last chapter is there only while it is open.</summary>
+    private readonly UnderworldSettings _underworld;
+
     public FirstStepsService(ApplicationDbContext context, IGameContentProvider content, ItemLedgerService items,
-        ISessionLog sessionLog, MaterialWalletService? wallet = null, GoldService? gold = null)
+        ISessionLog sessionLog, MaterialWalletService? wallet = null, GoldService? gold = null, UnderworldSettings? underworld = null)
     {
+        _underworld = underworld ?? new UnderworldSettings();
         _wallet = wallet;
         _gold = gold;
         _context = context;
@@ -58,12 +62,15 @@ public class FirstStepsService
     /// </summary>
     public record PathState(List<string> Done, string? Current, string? TargetRegionId, bool ChestOpened, bool Veteran,
         bool GiftTaken, List<string> Road, string? RoadCurrent, int RoadLand, int ChaptersBefore, bool KeepsAll,
-        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null, List<string>? Seen = null);
+        MarchesCampDto? Marches, bool Bases, List<string>? Marks = null, List<string>? Seen = null, bool UnderworldOpen = false);
 
     /// <summary>What a read of the path finds: the row as it is, and what the realm shows beyond it.</summary>
     private sealed record Found(FirstStepsProgress? Row, string? Target, HashSet<string> Path, HashSet<string> Road, int RoadLand,
-        int ChaptersBefore, int Walked, int Season, string? Camp, bool Bases)
+        int ChaptersBefore, int Walked, int Season, string? Camp, bool Bases, bool UnderworldOpen)
     {
+        /// <summary>The road's current step, which means nothing before the path is done.</summary>
+        public string? RoadCurrent => RoadRules.Current(Road, Bases, UnderworldOpen);
+
         public int Learned => RoadRules.Learned(Path, Road);
 
         public List<string> FreshPath => GuidedPathRules.Steps.Select(s => s.Key)
@@ -79,11 +86,11 @@ public class FirstStepsService
         public bool NamesAnotherTarget => Target != null && Row?.TargetRegionId != Target;
 
         /// <summary>The Warlord of the Marches is all that is left of his chapter, so he is camped on the player's land.</summary>
-        public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Marches;
+        public bool MarchesDue => GuidedPathRules.Current(Path) == null && RoadCurrent == RoadRules.Marches;
         public bool CampMoves => MarchesDue && Row?.MarchesRegionId != Camp;
 
         /// <summary>The tower is the player's current step, and the goods for it (<see cref="WallsGoods"/>) not yet given.</summary>
-        public bool WallsGoodsDue => Bases && GuidedPathRules.Current(Path) == null && RoadRules.Current(Road, Bases) == RoadRules.Walls
+        public bool WallsGoodsDue => Bases && GuidedPathRules.Current(Path) == null && RoadCurrent == RoadRules.Walls
                                      && Row?.RoadKeys.Contains(WallsGoodsKey) != true;
     }
 
@@ -125,7 +132,7 @@ public class FirstStepsService
             GuidedPathRules.Steps.Select(s => s.Key).Where(found.Path.Contains).ToList(), current, found.Target,
             found.Row?.ChestOpenedAt != null, veteran, found.Row?.DoneSteps.Contains(GuidedPathRules.GiftKey) == true,
             RoadRules.StepsIn(found.Bases).Select(s => s.Key).Where(found.Road.Contains).ToList(),
-            current != null ? null : RoadRules.Current(found.Road, found.Bases),
+            current != null ? null : found.RoadCurrent,
             found.RoadLand, found.ChaptersBefore, found.Row?.KeepsAll == true,
             // As it is written down, which is what a fight's begin goes by.
             found.MarchesDue && found.Row?.MarchesRegionId is { } camp && camp == found.Camp
@@ -134,7 +141,7 @@ public class FirstStepsService
             found.Bases,
             // The once-only gifts had (FirstStepsRules.IsMark), so BUILD shows which works still come free.
             (found.Row?.DoneSteps ?? Array.Empty<string>()).Where(FirstStepsRules.IsMark).ToList(),
-            RoadRecord.SeenIn(found.Row));
+            RoadRecord.SeenIn(found.Row), found.UnderworldOpen);
     }
 
     /// <summary>
@@ -166,14 +173,15 @@ public class FirstStepsService
         // The road begins at the path's end. What was recorded of it before then is kept, and counts when its turn comes.
         RoadRules.Facts? shown = null;
         int season = 0;
-        if (road && GuidedPathRules.Current(path) == null && RoadRules.Current(row?.RoadKeys.ToList(), bases) != null)
+        bool below = road && await UnderworldService.IsOpenAsync(_context, _underworld, gameInstanceId);
+        if (road && GuidedPathRules.Current(path) == null && RoadRules.Current(row?.RoadKeys.ToList(), bases, below) != null)
         {
             season = await _context.GameInstances.Where(g => g.Id == gameInstanceId).Select(g => g.SeasonNumber).FirstOrDefaultAsync();
-            shown = await RoadRecord.FactsAsync(_context, gameInstanceId, userId, season, row?.RoadKeys ?? Array.Empty<string>(), regions);
+            shown = await RoadRecord.FactsAsync(_context, gameInstanceId, userId, season, row?.RoadKeys ?? Array.Empty<string>(), regions, below);
         }
         var done = RoadRules.Done(row?.RoadKeys, shown);
         return new Found(row, facts.Target?.RegionId, path, done, done.Contains(RoadRules.Land) ? RoadRules.LandNeeded : shown?.Land.Count ?? 0,
-            before, walked, season, MarchesRules.PickRegion(regions, userId, row?.MarchesRegionId), bases);
+            before, walked, season, MarchesRules.PickRegion(regions, userId, row?.MarchesRegionId), bases, below);
     }
 
     /// <summary>
@@ -392,8 +400,11 @@ public class FirstStepsService
     /// <summary>
     /// Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump). A step of the long
     /// road takes the whole path with it, the chest opened and its piece not given. <paramref name="passOver"/>: for a step after the
-    /// chapter that may be passed over (<see cref="RoadRules.PassedOver"/>), leaves that one open.
+    /// chapter that may be passed over (<see cref="RoadRules.PassedOver"/>), leaves that one open; for one of the Underworld's, all of VIII to X.
     /// </summary>
+    private static bool LeftOpen(int chapter, int goal) =>
+        chapter == RoadRules.PassedOver || goal == RoadRules.UnderworldChapter && chapter > RoadRules.PassedOver && chapter < goal;
+
     public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step, bool passOver = false)
     {
         if (RoadRules.IsStep(step))
@@ -405,7 +416,7 @@ public class FirstStepsService
             row.Done = string.Join(',', row.DoneSteps.Concat(GuidedPathRules.Steps.Select(s => s.Key)).Distinct());
             row.ChestOpenedAt ??= DateTime.UtcNow;
             var road = steps.TakeWhile(k => k != step).Append(step)
-                .Where(k => !passOver || k == step || RoadRules.ChapterOf(k) != RoadRules.PassedOver).ToArray();
+                .Where(k => !passOver || k == step || !LeftOpen(RoadRules.ChapterOf(k), RoadRules.ChapterOf(step))).ToArray();
             await RoadRecord.NoteAsync(_context, gameInstanceId, userId, road);
             await _context.SaveChangesAsync();
             return road.Length;

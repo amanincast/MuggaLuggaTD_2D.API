@@ -22,10 +22,12 @@ public class LettersController : ControllerBase
     private readonly WorldSiegeService _sieges;
     private readonly PartyService _parties;
     private readonly SeasonScoreService _seasons;
+    private readonly UnderworldService _underworld;
 
     public LettersController(ApplicationDbContext context, LetterService letters, WorldSiegeService sieges,
-        PartyService parties, SeasonScoreService seasons)
+        PartyService parties, SeasonScoreService seasons, UnderworldService underworld)
     {
+        _underworld = underworld;
         _context = context;
         _letters = letters;
         _sieges = sieges;
@@ -43,6 +45,7 @@ public class LettersController : ControllerBase
         await _sieges.AdvanceAsync(gameInstanceId);
         await _parties.ListAsync(gameInstanceId, userId);
         await _letters.CatchUpAsync(gameInstanceId, userId);
+        await _underworld.TellOpenAsync(gameInstanceId, userId);
     }
 
     /// <summary>A page of letters, newest first, after the catch-up.</summary>

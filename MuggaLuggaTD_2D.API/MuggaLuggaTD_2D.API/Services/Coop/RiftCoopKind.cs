@@ -39,7 +39,7 @@ public sealed class RiftCoopKind : ICoopKind
     }
 
     /// <summary>A Great Rift's place is everyone's; a Lesser Rift, or a Great one in land too easy for the road, is no step.</summary>
-    public async Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms)
+    public async Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader)
     {
         var (rift, index, _) = await c.Pve.RiftSiteAsync(c.Realm, terms.Target);
         return rift != null && await RiftService.CountsAsync(c.Db, rift) ? new CoopDeed(PartyDeeds.StepOfPlace(index), Shared: true) : null;

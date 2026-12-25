@@ -18,26 +18,26 @@ public static class PartyRoad
     /// <summary>Where one player stands. <c>Step</c>: what their bar names, of the opening chapters or the road; null at the road's end. <c>Current</c>: the road's own, null while the opening is not done.</summary>
     internal sealed record Stand(string UserId, string? Step, string? Current, HashSet<string> Done, bool EarthOpen, int Deepest);
 
-    internal static async Task<Stand> StandAsync(ApplicationDbContext context, Guid realm, int season, string userId, IReadOnlyList<WorldRegionData> regions)
+    internal static async Task<Stand> StandAsync(ApplicationDbContext context, Guid realm, int season, string userId, IReadOnlyList<WorldRegionData> regions, bool underworldOpen)
     {
         var row = await context.FirstStepsProgress.AsNoTracking().FirstOrDefaultAsync(p => p.GameInstanceId == realm && p.UserId == userId);
         IReadOnlyCollection<string> recorded = row?.RoadKeys.ToList() ?? new List<string>();
-        var done = RoadRules.Done(recorded, await RoadRecord.FactsAsync(context, realm, userId, season, recorded, regions));
+        var done = RoadRules.Done(recorded, await RoadRecord.FactsAsync(context, realm, userId, season, recorded, regions, underworldOpen));
         // The opening by its record, which every read of a player's own path brings up to date.
         string? opening = row == null ? GuidedPathRules.Steps[0].Key : GuidedPathRules.Current(RoadRecord.PathOf(row));
-        string? current = opening != null ? null : RoadRules.Current(done, WorldRuleSets.IsBases(regions.FirstOrDefault()));
+        string? current = opening != null ? null : RoadRules.Current(done, WorldRuleSets.IsBases(regions.FirstOrDefault()), underworldOpen);
         return new Stand(userId, opening ?? current, current, done,
             await DelveService.IsUnlockedAsync(context, realm, userId), await DelveService.DeepestOfAsync(context, realm, userId));
     }
 
     /// <summary>What a win at these terms does for a player's road, for their seat in the lobby; null when there is nothing to say (the leader's own land).</summary>
-    internal static async Task<CoopWorthDto?> WorthAsync(ApplicationDbContext context, Guid realm, CoopTerms terms, CoopDeed? deed, string userId, bool leads)
+    internal static async Task<CoopWorthDto?> WorthAsync(ApplicationDbContext context, Guid realm, CoopTerms terms, CoopDeed? deed, string userId, bool leads, bool underworldOpen)
     {
         if (!leads && deed is not { Shared: true }) return new CoopWorthDto(PartyDeeds.Pay, Chest: await ChestLeftAsync(context, terms, userId));
         if (deed == null) return null;
-        // The leader's own, which nobody could begin who has it done: a place of their road, the Marches, the Sovereign.
+        // The leader's own, which nobody could begin who has it done: a place of their road, the Marches, the Sovereign, a gate of the Underworld.
         if (!deed.Shared) return new CoopWorthDto(PartyDeeds.Counts, deed.Step);
-        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RiftService.RegionsAsync(context, realm));
+        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RiftService.RegionsAsync(context, realm), underworldOpen);
         var worth = WorthOf(stand, terms.Depth, deed);
         return worth.Worth == PartyDeeds.Pay ? worth with { Chest = await ChestLeftAsync(context, terms, userId) } : worth;
     }
@@ -55,16 +55,18 @@ public static class PartyRoad
 
     /// <summary>Each member's next step and best company, in the party's order, and the party's next fight.</summary>
     /// <param name="blocked">Who has a block between them and whoever asks, for the moment before it takes them out of the party: nothing is told of them.</param>
-    internal static async Task<SocialRoadDto> OfAsync(ApplicationDbContext context, ILogger logger, SocialParty party, string leader, ICollection<string> blocked)
+    internal static async Task<SocialRoadDto> OfAsync(ApplicationDbContext context, ILogger logger, SocialParty party, string leader, ICollection<string> blocked,
+        UnderworldSettings underworld)
     {
         var realm = party.GameInstanceId;
         int season = await RiftbornWorldService.SeasonAsync(context, realm);
         var regions = await RiftService.RegionsAsync(context, realm);
+        bool open = await UnderworldService.IsOpenAsync(context, underworld, realm);
         var stands = new List<Stand>();
         var members = new List<SocialRoadMemberDto>();
         foreach (var id in party.Members.Where(m => !blocked.Contains(m.UserId)).OrderBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal).Select(m => m.UserId))
         {
-            var stand = await StandAsync(context, realm, season, id, regions);
+            var stand = await StandAsync(context, realm, season, id, regions, open);
             stands.Add(stand);
             members.Add(new SocialRoadMemberDto(id, stand.Step, await BestCompanyLevelAsync(context, logger, realm, id)));
         }

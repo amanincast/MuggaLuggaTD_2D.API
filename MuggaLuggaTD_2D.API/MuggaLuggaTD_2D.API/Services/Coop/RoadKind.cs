@@ -38,7 +38,7 @@ public sealed class RoadKind : ICoopKind
     }
 
     /// <summary>The leader's road alone: each player has their own.</summary>
-    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader) => Task.FromResult<CoopDeed?>(
         RiftbornWorldRules.TryParseRoadPlace(terms.Target, out _, out int region, out _) ? new CoopDeed(PartyDeeds.StepOfRoadRegion(region), Shared: false) : null);
 
     public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) =>

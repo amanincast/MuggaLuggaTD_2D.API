@@ -111,6 +111,17 @@ public class SeasonResult
     /// closed before it was kept.</summary>
     public int? SovereignFalls { get; set; }
 
+    /// <summary>The Underworld's regions they freed at least once that season, 0 to 6; null: never went down, or closed before it was kept.</summary>
+    public int? UnderworldRoad { get; set; }
+
+    /// <summary>The core worlds whose last lord they felled or helped a friend fell that season, as <c>OtherWorldRules.Key</c>s by comma; null: closed before it was kept.</summary>
+    [MaxLength(128)]
+    public string? LordsFelled { get; set; }
+
+    /// <summary>The core worlds whose last lord fell in the realm that season, whoever felled them; null: closed before it was kept.</summary>
+    [MaxLength(128)]
+    public string? RealmLords { get; set; }
+
     /// <summary>The season's close reset its players (season-reset.md): its page must not say their gear came with them.</summary>
     public bool FullReset { get; set; }
 

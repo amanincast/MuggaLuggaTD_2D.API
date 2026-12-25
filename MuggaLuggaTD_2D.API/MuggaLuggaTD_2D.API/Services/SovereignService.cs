@@ -264,8 +264,11 @@ public partial class SovereignService
         return waking;
     }
 
-    private async Task<List<string>> MembersAsync(Guid realm) =>
-        await _context.PlayerGameData.AsNoTracking().Where(p => p.GameInstanceId == realm).Select(p => p.UserId).Distinct().ToListAsync();
+    private Task<List<string>> MembersAsync(Guid realm) => MembersAsync(_context, realm);
+
+    /// <summary>Everyone in the realm, for what is told to all of them.</summary>
+    internal static async Task<List<string>> MembersAsync(ApplicationDbContext context, Guid realm) =>
+        await context.PlayerGameData.AsNoTracking().Where(p => p.GameInstanceId == realm).Select(p => p.UserId).Distinct().ToListAsync();
 
     private Task TellAsync(RiftbornWaking waking) => TellAsync(_context, _hub, waking);
 

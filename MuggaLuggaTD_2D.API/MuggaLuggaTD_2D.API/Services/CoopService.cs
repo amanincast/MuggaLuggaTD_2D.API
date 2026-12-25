@@ -157,8 +157,8 @@ public class CoopService
             room.Level = (await kind.EncounterAsync(Ctx(realm), terms!, userId)).Level;
         }
         catch (CoopRefused refused) { return CoopAnswer<CoopRoomDto>.No(refused.Message); }
-        room.Deed = await kind.DeedAsync(Ctx(realm), terms!);
-        room.HostWorth = await PartyRoad.WorthAsync(_context, realm, terms!, room.Deed, userId, leads: true);
+        room.Deed = await kind.DeedAsync(Ctx(realm), terms!, userId);
+        room.HostWorth = await PartyRoad.WorthAsync(_context, realm, terms!, room.Deed, userId, leads: true, await _pve.IsUnderworldOpenAsync(realm));
 
         // Whoever opens one leaves the room they were in, unless it is fighting. Not before the new one can be made.
         if (_rooms.Full) return CoopAnswer<CoopRoomDto>.No(Busy);
@@ -209,7 +209,7 @@ public class CoopService
         string name = await NameOfAsync(userId);
         var cannot = await CoopKinds.Find(room.Kind)!.WhyNotFriendAsync(Ctx(room.Realm), room.Terms, userId, name);
         return new CoopCall(userId, name, Now, WhyNot: cannot,
-            Worth: cannot != null ? null : await PartyRoad.WorthAsync(_context, room.Realm, room.Terms, room.Deed, userId, leads: false));
+            Worth: cannot != null ? null : await PartyRoad.WorthAsync(_context, room.Realm, room.Terms, room.Deed, userId, leads: false, await _pve.IsUnderworldOpenAsync(room.Realm)));
     }
 
     /// <summary>CALL AGAIN: everyone without a seat, whoever said no too. Pressed over and over, it calls once in a while.</summary>
@@ -247,7 +247,7 @@ public class CoopService
             if (await CoopKinds.Find(room.Kind)!.WhyNotFriendAsync(Ctx(realm), room.Terms, userId, name) is { } cannot) return CoopAnswer<CoopRoomDto>.No(cannot.Why);
             if (!_rooms.TrySit(room, new CoopSeat(userId, name))) return CoopAnswer<CoopRoomDto>.No("Every seat is taken.");
             // Called while they could not come, nobody had worked it out.
-            var worth = room.CallOf(userId)!.Worth ?? await PartyRoad.WorthAsync(_context, realm, room.Terms, room.Deed, userId, leads: false);
+            var worth = room.CallOf(userId)!.Worth ?? await PartyRoad.WorthAsync(_context, realm, room.Terms, room.Deed, userId, leads: false, await _pve.IsUnderworldOpenAsync(realm));
             room.Calls = room.Calls.Select(c => c.UserId == userId ? c with { Declined = false, WhyNot = null, Worth = worth } : c).ToArray();
             return await ChangedAsync(room);
         }, called: true);

@@ -589,6 +589,8 @@ namespace MuggaLuggaTD.Shared
         //   a lobby before every shared fight, and fights of up to four players with four heroes among them (CoopRules.Protocol 9). One run's
         //   gold and drops split by player, its experience over the heroes who fought. The leader alone pays. A Great Rift's places and chest,
         //   the trial at the gate and the delve's checkpoints count for every player in the fight (PartyDeeds); land and roads are the leader's.
-        public const string Version = "2.80.0";
+        // 2.82.0 - Chapter XI of the long road, The gates of the dead (underworld #12): RoadRules' steps, their order beside chapters VIII to X, which now
+        //   asks whether the Underworld is open, and its pay. LetterKind.UnderworldOpen and LordOfDeathFelled. (2.81.0 is underworld #13's.)
+        public const string Version = "2.82.0";
     }
 }
