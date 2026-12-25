@@ -162,22 +162,37 @@ public partial class WorldPveService
     /// <summary>
     /// The piece above Legendary this fight holds, or null: one roll a fight, made at the first begin here in this refill and written on the
     /// region, so a loss or a new start never rolls it again. The caller saves. None in a season from before the worlds' rarities.
+    /// <para>Helping a friend (<paramref name="helpingAt"/>, the step of their fight), the same roll is read at that step: a harder fight's chance
+    /// and gear tier, or an easier one's (Mike, 2026-12-25). It is one number, answered for every step at once, so going from fight to fight
+    /// finds nothing the hardest of them didn't hold, and a hard fight lost leaves nothing better for an easy one.</para>
     /// </summary>
-    private async Task<RunDrop?> UnderworldTopAsync(UnderworldRegion here, Guid gameInstanceId, UnderworldEncounterDto encounter, List<RunDrop> plan)
+    private async Task<RunDrop?> UnderworldTopAsync(UnderworldRegion here, Guid gameInstanceId, UnderworldEncounterDto encounter, List<RunDrop> plan, int? helpingAt = null)
     {
         if (await RealmRarities.OddsAsync(_context, gameInstanceId) != RarityOdds.Worlds) return null;
         var rolled = TopRollsOf(here.TopDropsJson);
         string key = TopKey(here.Refill, encounter.Place);
-        if (rolled.TryGetValue(key, out var settled)) return settled;
-
-        var top = UnderworldRules.TopRarity(encounter.Region, encounter.Step, Random.Shared.NextDouble()) is { } rarity
-            ? TopRarityRules.Roll(plan, rarity, encounter.Level, UnderworldRules.MostKills(_content.RunTuning, encounter.Place),
-                _content.DroppableItems, Random.Shared, UnderworldRules.LowestGearTier(encounter.Region, encounter.Step))
-            : null;
-        rolled[key] = top;
-        here.TopDropsJson = JsonSerializer.Serialize(rolled, DropJson);
-        return top;
+        if (!rolled.ContainsKey(key))
+        {
+            var readings = TopReadings(encounter, plan, UnderworldRules.MostKills(_content.RunTuning, encounter.Place), _content.DroppableItems,
+                Random.Shared.NextDouble(), Random.Shared.Next());
+            foreach (var (from, reading) in readings) rolled[TopKeyAt(key, from)] = reading;
+            rolled[key] = rolled[TopKeyAt(key, encounter.Step)];
+            here.TopDropsJson = JsonSerializer.Serialize(rolled, DropJson);
+        }
+        return helpingAt is int step && rolled.TryGetValue(TopKeyAt(key, step), out var theirs) ? theirs : rolled[key];
     }
+
+    /// <summary>What one roll gives at each of <see cref="TopSteps"/>, null for a miss. One <paramref name="seed"/>, so it is the same kind of piece at each.</summary>
+    public static Dictionary<int, RunDrop?> TopReadings(UnderworldEncounterDto encounter, List<RunDrop> plan, int kills, IReadOnlyList<ItemTemplate> templates, double roll, int seed) =>
+        TopSteps.ToDictionary(from => from, from => UnderworldRules.TopRarity(encounter.Region, from, roll) is { } rarity
+            ? TopRarityRules.Roll(plan, rarity, encounter.Level, kills, templates, new Random(seed), UnderworldRules.LowestGearTier(encounter.Region, from))
+            : null);
+
+    /// <summary>The steps from which a fight's one roll gives something else: its chance, or its piece's lowest gear tier.</summary>
+    public static readonly int[] TopSteps = { 0, TopRarityRules.HighStep, PathRules.MaxStep };
+
+    /// <summary>Where a place's roll is kept as a fight at <paramref name="step"/> reads it, beside the player's own (<see cref="TopKey"/>).</summary>
+    private static string TopKeyAt(string key, int step) => $"{key}:s{TopSteps.Last(from => from <= PathRules.Step(step))}";
 
     /// <summary>A gate fight lost: its region a step weaker, and its place a loss nearer easing while the region was never freed. Unsaved.</summary>
     private static void CountUnderworldLoss(PveRun run, Dictionary<int, UnderworldRegion> rows, int season, int days, DateTime endedAt)

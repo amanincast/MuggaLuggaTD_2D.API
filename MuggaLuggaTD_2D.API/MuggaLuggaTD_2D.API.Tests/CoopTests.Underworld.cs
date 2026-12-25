@@ -240,7 +240,7 @@ public partial class CoopTests
     }
 
     [Fact]
-    public async Task AGuestsRoll_IsMadeAtTheirOwnStep_AndKeptThoughTheyLeave()
+    public async Task AGuestsRoll_IsWrittenOnTheirOwnLand_AndKeptThoughTheyLeave()
     {
         var rig = await Rig.CreateAsync();
         await GravesAsync(rig);
@@ -248,7 +248,10 @@ public partial class CoopTests
         var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
         var row = (await LandOfAsync(rig, Guest, 1))!;   // region I is open to everyone: the roll is theirs, and written down
         Assert.Equal(0, row.Step);
-        Assert.Contains("\"0:1\":", row.TopDropsJson);
+        // One roll, answered for every step; their own is the answer at their own step, not at the host's.
+        var kept = JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>(row.TopDropsJson!, Web)!;
+        Assert.Equal(new[] { "0:1", "0:1:s0", "0:1:s10", "0:1:s5" }, kept.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        Assert.Equal(kept["0:1:s0"]?.Item.Id, kept["0:1"]?.Item.Id);
 
         // Left and tried again at the same fight: the same plan, piece for piece, and the same roll.
         var before = await PlanAsync(rig, guest.RunId);
@@ -262,6 +265,138 @@ public partial class CoopTests
         var (_, _, again) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
         Assert.Equal(before.Select(d => (d.Kill, d.Item?.Id, d.Draw)), (await PlanAsync(rig, again.RunId)).Select(d => (d.Kill, d.Item?.Id, d.Draw)));
         Assert.Equal(row.TopDropsJson, (await LandOfAsync(rig, Guest, 1))!.TopDropsJson);
+    }
+
+    /// <summary>A player's roll in region I as the server keeps it, one entry a key.</summary>
+    private static async Task RollAsync(Rig rig, string id, params (string Key, string? Hit)[] kept)
+    {
+        await LandAsync(rig, id, 1);
+        await using var db = rig.Db();
+        (await db.UnderworldRegions.SingleAsync(r => r.UserId == id && r.Region == 1)).TopDropsJson =
+            JsonSerializer.Serialize(kept.ToDictionary(k => k.Key, k => k.Hit == null ? null : Deathless(k.Hit)), Web);
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(4, null)]
+    [InlineData(5, "at-five")]
+    [InlineData(10, "at-ten")]
+    public async Task AGuestsRoll_IsReadAtTheStepOfTheFight(int step, string? hit)
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1, step: step);
+        await RollAsync(rig, Guest, ("0:1", null), ("0:1:s0", null), ("0:1:s5", "at-five"), ("0:1:s10", "at-ten"));
+
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        Assert.Equal(hit, (await PlanAsync(rig, guest.RunId)).SingleOrDefault(d => d.InPlaceOf != null)?.Item.Id);
+
+        await rig.LongAgoAsync();
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        var (_, paid) = await rig.ClaimAsync(Guest, guest.RunId);
+        if (hit == null) return;
+        Assert.True(Holds(paid, hit));
+        // Paid once: no step of it is left, for a friend's next fight or their own.
+        var left = JsonSerializer.Deserialize<Dictionary<string, RunDrop?>>((await LandOfAsync(rig, Guest, 1))!.TopDropsJson!, Web)!;
+        Assert.Equal(4, left.Count);
+        Assert.All(left.Values, Assert.Null);
+    }
+
+    [Fact]
+    public async Task AStrongerPlayersHit_InAnEasierFight_IsTheEasierFights()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await RollAsync(rig, Guest, ("0:1", "at-ten"), ("0:1:s0", "at-none"), ("0:1:s5", "at-five"), ("0:1:s10", "at-ten"));
+        var (_, _, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        Assert.Equal("at-none", (await PlanAsync(rig, guest.RunId)).Single(d => d.InPlaceOf != null).Item.Id);
+    }
+
+    [Fact]
+    public async Task AHardFightLost_LeavesNothingBetterForTheirOwnEasyOne()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1, step: 10);
+        await RollAsync(rig, Guest, ("0:1", null), ("0:1:s0", null), ("0:1:s5", "at-five"), ("0:1:s10", "at-ten"));
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        Assert.Contains(await PlanAsync(rig, guest.RunId), d => d.Item?.Id == "at-ten");
+        Good(await rig.ResultAsync(room, host.FightId, won: false));
+
+        var (began, alone) = await AloneAsync(rig, Guest, Graves(1));
+        Assert.True(began.Succeeded, began.Message);
+        Assert.DoesNotContain(await PlanAsync(rig, alone), d => d.InPlaceOf != null);
+    }
+
+    [Fact]
+    public async Task ARollFromBeforeItWasKeptByStep_IsStillPaidOnce()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1, step: 10);
+        await LandAsync(rig, Guest, 1, top: "the-old");
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        await rig.LongAgoAsync();
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        Assert.True(Holds((await rig.ClaimAsync(Guest, guest.RunId)).Response, "the-old"));
+        Assert.Contains("\"0:1\":null", (await LandOfAsync(rig, Guest, 1))!.TopDropsJson);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARollThatHitsAtTwoSteps_IsPaidAtOneOfThem(bool aloneFirst)
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1, step: 10);
+        await RollAsync(rig, Guest, ("0:1", "at-none"), ("0:1:s0", "at-none"), ("0:1:s5", "at-five"), ("0:1:s10", "at-ten"));
+        var (room, host, guest) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        await rig.LongAgoAsync();
+        Good(await rig.ResultAsync(room, host.FightId, won: true));
+        var (began, alone) = await AloneAsync(rig, Guest, Graves(1));
+        Assert.True(began.Succeeded, began.Message);
+
+        var (first, second) = aloneFirst ? ((Guid?)alone, guest.RunId) : (guest.RunId, (Guid?)alone);
+        Assert.True(Holds((await rig.ClaimAsync(Guest, first)).Response, aloneFirst ? "at-none" : "at-ten"));
+        var (outcome, again) = await rig.ClaimAsync(Guest, second);
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.DoesNotContain(again!.Items, i => i.Rarity == ItemRarityTypes.Deathless);
+    }
+
+    [Fact]
+    public async Task OneRoll_AnsweredForEveryStep_NeverGivesLessAtAHarderOne()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1);
+        var (_, host, _) = await rig.FightAtAsync(CoopRules.Kinds.Underworld, Graves(1));
+        var templates = new[] { new ItemTemplate { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon } };
+        int turned = 0;
+        for (int n = 0; n < 400; n++)
+        {
+            var read = WorldPveService.TopReadings(host.Underworld!, new List<RunDrop>(), 40, templates, n / 1000.0, n);
+            Assert.Equal(WorldPveService.TopSteps, read.Keys.OrderBy(k => k));
+            int Rank(int step) => read[step] == null ? -1 : ItemRarityRules.Rank(read[step]!.Item.Rarity);
+            Assert.True(Rank(0) <= Rank(5) && Rank(5) <= Rank(10), $"roll {n / 1000.0}: {Rank(0)}, {Rank(5)}, {Rank(10)}");
+            Assert.True(read[10] == null || (int)read[10]!.Item.PowerTier >= UnderworldRules.LowestGearTier(1, 10));
+            if (Rank(0) < Rank(5)) turned++;
+        }
+        Assert.True(turned > 0);   // some rolls are a hit only at the harder fight
+    }
+
+    /// <summary>The roll is kept for these steps only, so between them neither its chance nor its piece's tier may change.</summary>
+    [Fact]
+    public void ARollKeptForAStep_HoldsForEveryStepUpToTheNext()
+    {
+        for (int region = 1; region <= UnderworldRules.Regions; region++)
+            for (int step = 0; step <= PathRules.MaxStep; step++)
+            {
+                int from = WorldPveService.TopSteps.Last(s => s <= step);
+                Assert.Equal(UnderworldRules.DeathlessChance(region, from), UnderworldRules.DeathlessChance(region, step));
+                Assert.Equal(UnderworldRules.LowestGearTier(region, from), UnderworldRules.LowestGearTier(region, step));
+            }
     }
 
     [Fact]
