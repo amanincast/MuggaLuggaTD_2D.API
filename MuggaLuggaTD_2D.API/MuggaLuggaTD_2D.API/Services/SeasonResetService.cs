@@ -153,6 +153,7 @@ public class SeasonResetService
     {
         HeroLevels.SetLevel(hero, 1, 0, templates);
         hero["Talents"] = new JsonObject();
+        TalentService.WriteFreeRespecUsed(hero, false);
         hero["Equipment"] = new JsonObject();
         if (hero["Abilities"] is not JsonArray abilities) return;
         foreach (var ability in abilities.OfType<JsonObject>())

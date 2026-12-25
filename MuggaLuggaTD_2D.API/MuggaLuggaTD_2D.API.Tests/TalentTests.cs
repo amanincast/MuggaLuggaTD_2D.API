@@ -13,8 +13,8 @@ using StateManagement.Models;
 namespace MuggaLuggaTD_2D.API.Tests;
 
 /// <summary>
-/// The Trainer (design 19): a point a level plus one at 10, 20 and 30, spent in the hero's class tree with an
-/// oath (pick one of two) at 10, 20 and 30 spent; only the server writes what a character has learnt, and the
+/// The Trainer (design 19): a point a level plus one at 10, 20, 30 and 40, spent in the hero's class tree with an
+/// oath (pick one of two) at 10, 20, 30 and, from level 40, 40 spent; only the server writes what a character has learnt, and the
 /// old one-tree talents are given back.
 /// </summary>
 public class TalentTests : IDisposable
@@ -53,27 +53,35 @@ public class TalentTests : IDisposable
     [InlineData(10, 11)]
     [InlineData(28, 30)]
     [InlineData(30, 33)]
-    [InlineData(45, 48)]
-    [InlineData(99, 48)]
+    [InlineData(38, 41)]
+    [InlineData(39, 42)]
+    [InlineData(40, 44)]
+    [InlineData(45, 49)]
+    [InlineData(99, 49)]
     public void PointsAreALevelPlusTheBonuses(long level, int points)
         => Assert.Equal(points, TalentRules.PointsFor(level));
 
-    /// <summary>A full tree holds 41: from level 39 there are points it has no room for, and nobody is asked to spend them.</summary>
+    /// <summary>The rows open below level 40 hold 41: a level 39 hero has a point they have no room for, and nobody is asked to spend it.</summary>
     [Fact]
     public void PointsAFullTreeHasNoRoomFor_AreNotToSpend()
     {
         foreach (var tree in TalentRules.Trees)
         {
-            Assert.Equal(41, TalentRules.Holds(tree.Class));
+            Assert.Equal(54, TalentRules.Holds(tree.Class));
             Assert.Equal(41, TalentRules.Spendable(null!, 38, tree.Class));
-            Assert.Equal(41, TalentRules.Spendable(null!, 45, tree.Class));
+            Assert.Equal(41, TalentRules.Spendable(null!, 39, tree.Class));
+            Assert.Equal(44, TalentRules.Spendable(null!, 40, tree.Class));
+            Assert.Equal(49, TalentRules.Spendable(null!, 45, tree.Class));
             Assert.Equal(TalentRules.Unspent(null!, 12), TalentRules.Spendable(null!, 12, tree.Class));
 
-            var full = tree.Nodes.Where(n => !n.IsOath).ToDictionary(n => n.Id, n => n.MaxRank);
+            var full = tree.Nodes.Where(n => !n.IsOath && n.Row < TalentRules.TierIV).ToDictionary(n => n.Id, n => n.MaxRank);
             Assert.Equal(3, TalentRules.Spendable(full, 39, tree.Class));   // the oaths
             foreach (int row in new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII }) full[tree.Row(row).First().Id] = 1;
             Assert.Equal(1, TalentRules.Unspent(full, 39));
             Assert.Equal(0, TalentRules.Spendable(full, 39, tree.Class));
+            Assert.Equal(3, TalentRules.Spendable(full, 40, tree.Class));
+            Assert.Equal(TalentRules.OathIV, TalentRules.OathWaiting(full, 40, tree.Class));
+            Assert.Null(TalentRules.OathWaiting(full, 39, tree.Class));
         }
         Assert.Equal(0, TalentRules.Spendable(null!, 20, "Baker"));
     }
@@ -86,9 +94,14 @@ public class TalentTests : IDisposable
             Assert.Equal(5, tree.Row(TalentRules.TierI).Count());
             Assert.Equal(5, tree.Row(TalentRules.TierII).Count());
             Assert.Equal(4, tree.Row(TalentRules.TierIII).Count());
-            foreach (var oath in new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII })
+            Assert.Equal(new[] { 3, 3, 3, 3 }, tree.Row(TalentRules.TierIV).Select(n => n.MaxRank));
+            foreach (var oath in TalentRules.OathRows)
+            {
+                Assert.Equal(2, tree.Row(oath).Count());
                 Assert.All(tree.Row(oath), n => Assert.True(n.IsOath && n.MaxRank == 1));
-            Assert.Equal(41, tree.Nodes.Sum(n => n.IsOath ? 0 : n.MaxRank) + 3);
+            }
+            Assert.All(tree.Row(TalentRules.OathIV), n => Assert.NotEqual(OathDeed.None, TalentRules.DeedOf(Ranks((n.Id, 1)))));
+            Assert.Equal(54, tree.Nodes.Sum(n => n.IsOath ? 0 : n.MaxRank) + 4);
             Assert.Contains(tree.Nodes, n => n.Id == "iron-hide");
             Assert.Contains(tree.Nodes, n => n.Id == "hold-the-line");
         }
@@ -108,6 +121,35 @@ public class TalentTests : IDisposable
         var nine = Ranks(("iron-hide", 3), ("keen-edge", 3), ("long-draw", 3));
         Assert.NotNull(TalentRules.WhyNot(nine, 20, "heavy-draw", "Archer"));
         Assert.Null(TalentRules.WhyNot(Ranks(TierIFull), 20, "heavy-draw", "Archer"));
+    }
+
+    /// <summary>The fourth tier and oath ask for the level itself: 41 points are earned by 38.</summary>
+    [Fact]
+    public void TheFourthRows_OpenAtFortyAndNotBefore()
+    {
+        foreach (var tree in TalentRules.Trees)
+        {
+            var full = tree.Nodes.Where(n => !n.IsOath && n.Row < TalentRules.TierIV).ToDictionary(n => n.Id, n => n.MaxRank);
+            foreach (int row in new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII }) full[tree.Row(row).First().Id] = 1;
+            foreach (var node in tree.Row(TalentRules.TierIV).Concat(tree.Row(TalentRules.OathIV)))
+            {
+                Assert.Contains("level 40", TalentRules.WhyNot(full, 39, node.Id, tree.Class));
+                Assert.Null(TalentRules.WhyNot(full, 40, node.Id, tree.Class));
+                Assert.False(TalentRules.IsLegal(new Dictionary<string, int>(full) { [node.Id] = 1 }, 39, tree.Class));
+                Assert.True(TalentRules.IsLegal(new Dictionary<string, int>(full) { [node.Id] = 1 }, 40, tree.Class));
+            }
+            // Every tree that was full before the fourth rows came is still legal.
+            Assert.True(TalentRules.IsLegal(full, 38, tree.Class));
+        }
+    }
+
+    [Fact]
+    public void TheFourthOath_AsksForFortySpentAbove()
+    {
+        var ranks = Ranks(TalentDirectionRules.NextRanks(null, 30, "Archer", "archer-volley").GroupBy(id => id).Select(g => (g.Key, g.Count())).ToArray());
+        Assert.Equal(33, TalentRules.Spent(ranks));
+        Assert.Contains("40 points", TalentRules.WhyNot(ranks, 45, "heartseeker", "Archer"));
+        Assert.Null(TalentRules.WhyNot(ranks, 45, "broadheads", "Archer"));
     }
 
     [Fact]
@@ -505,6 +547,75 @@ public class TalentTests : IDisposable
 
         Assert.Equal(TalentError.NothingToUnlearn, (await Service.RespecAsync(Realm, Player, "hero-1")).Error);
         Assert.Equal(1000, await Gold.BalanceAsync(Realm, Player));
+    }
+
+    // -----------------------------------------------------------------
+    // One free respec a season, from level 40
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task TheFirstRespecAtForty_IsFree_AndTheNextIsPaid()
+    {
+        await SeedAsync(level: 40, Ranks(TierIFull));
+
+        Assert.Equal(0, (await Service.ReadAsync(Realm, Player, "hero-1")).RespecCost);
+        var free = await Service.RespecAsync(Realm, Player, "hero-1");
+
+        Assert.True(free.Succeeded, free.Message);
+        Assert.True(free.FreeRespecUsed);
+        Assert.Equal(40 * TalentRules.RespecGoldPerLevel, free.RespecCost);
+        Assert.Empty(await StoredTalentsAsync());
+
+        Assert.True((await Service.LearnAsync(Realm, Player, "hero-1", "keen-edge")).Succeeded);
+        Assert.Equal(TalentError.InsufficientGold, (await Service.RespecAsync(Realm, Player, "hero-1")).Error);
+        Assert.Equal(1, (await StoredTalentsAsync())["keen-edge"]);
+
+        await Gold.GrantAsync(Realm, Player, 5000, "test");
+        Assert.Equal(5000 - 40 * TalentRules.RespecGoldPerLevel, (await Service.RespecAsync(Realm, Player, "hero-1")).GoldBalance);
+    }
+
+    [Fact]
+    public async Task NothingToUnlearn_KeepsTheFreeRespec()
+    {
+        await SeedAsync(level: 40);
+        Assert.Equal(TalentError.NothingToUnlearn, (await Service.RespecAsync(Realm, Player, "hero-1")).Error);
+        Assert.False((await Service.ReadAsync(Realm, Player, "hero-1")).FreeRespecUsed);
+    }
+
+    /// <summary>A save can neither bring the free respec back nor lose it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASaveCannotWriteTheFreeRespecsMark(bool used)
+    {
+        var stored = TestSave.Character("hero-1", 40);
+        stored.FreeRespecUsed = used;
+        var claimed = TestSave.Character("hero-1", 40);
+        claimed.FreeRespecUsed = !used;
+        var incoming = TestSave.AsNode(TestSave.Roster(claimed));
+
+        Assert.Equal(1, TalentService.ReconcileTalents(incoming, Newtonsoft.Json.JsonConvert.SerializeObject(TestSave.Roster(stored))));
+        Assert.Equal(used, TalentService.ReadFreeRespecUsed((JsonObject)incoming["Characters"]![0]!));
+    }
+
+    /// <summary>
+    /// At 39 a hero still has the points, so counting them is not enough: the fourth tier is shut, and without this the
+    /// letter about redesigned trees would go out.
+    /// </summary>
+    [Fact]
+    public void AHeroPutFromFortyToThirtyNine_LosesTheTalents_WithoutTheLetter()
+    {
+        var hero = TestSave.Character("hero-1", 39);
+        hero.SignatureId = "archer_snipe";
+        hero.Talents = TalentDirectionRules.NextRanks(null, 40, "Archer", "archer-volley").Take(42).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+        Assert.True(TalentRules.IsLegal(hero.Talents, 40, "Archer"));
+        Assert.True(TalentRules.Spent(hero.Talents) <= TalentRules.PointsFor(39));
+        var save = TestSave.AsNode(TestSave.Roster(hero));
+
+        HeroLevels.DropUnpaidTalents(save, new[] { new LoweredHero("hero-1", 40, 0, 39, 0) }, Content.Signatures);
+
+        Assert.Empty(TalentService.ReadTalents((JsonObject)save["Characters"]![0]!));
+        Assert.Empty(TalentService.ResetIllegal(save, Content.Signatures));
     }
 
     // -----------------------------------------------------------------

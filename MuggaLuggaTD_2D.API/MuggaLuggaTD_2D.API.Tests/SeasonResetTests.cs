@@ -53,7 +53,7 @@ public class SeasonResetTests : IDisposable
     private static JsonObject Hero(string id, string sheet, long level) => new()
     {
         ["Id"] = id, ["CharacterName"] = $"Name of {id}", ["LinkName"] = sheet, ["SignatureId"] = "sig", ["Rarity"] = 3, ["Level"] = level,
-        ["CurrentExperience"] = 77, ["RequiredExperienceToLevel"] = 9, ["DamageTaken"] = 12, ["TalentDirection"] = "tank",
+        ["CurrentExperience"] = 77, ["RequiredExperienceToLevel"] = 9, ["DamageTaken"] = 12, ["TalentDirection"] = "tank", ["FreeRespecUsed"] = true,
         ["Talents"] = new JsonObject { ["thick-skin"] = 3 }, ["Equipment"] = new JsonObject { ["HeadSlotItemId"] = "old-helm" },
         ["MaxHealth"] = new JsonObject { ["BaseValue"] = 5000, ["AdjustedBaseValue"] = 5000 },
         ["Abilities"] = new JsonArray(new JsonObject { ["AbilityLinkName"] = "x", ["Level"] = 4, ["AppliedUpgrades"] = new JsonArray(new JsonObject()) }),
@@ -130,6 +130,7 @@ public class SeasonResetTests : IDisposable
             Assert.Equal(CharacterProgression.RequiredExperienceFor(1), (long)hero["RequiredExperienceToLevel"]!);
             Assert.Equal(id == "m1" ? 90 : 200, (long)hero["MaxHealth"]!["AdjustedBaseValue"]!);
             Assert.Empty(hero["Talents"]!.AsObject());
+            Assert.False(TalentService.ReadFreeRespecUsed(hero));
             Assert.Equal(1, (int)hero["Abilities"]![0]!["Level"]!);
             Assert.Empty(hero["Abilities"]![0]!["AppliedUpgrades"]!.AsArray());
             // Who they are stays.

@@ -72,16 +72,17 @@ public static class HeroLevels
     }
 
     /// <summary>
-    /// Unlearns the talents of lowered heroes that their level no longer pays for. After the stored talents are put back
+    /// Unlearns the talents of lowered heroes that their level no longer pays for or opens: at 39 the points of a level 40 hero's
+    /// fourth tier may still be earned, but the tier is shut. After the stored talents are put back
     /// and before <see cref="TalentService.ResetIllegal"/>, whose letter says the trees were redesigned.
     /// </summary>
-    public static void DropUnpaidTalents(JsonNode? save, IReadOnlyCollection<LoweredHero> lowered)
+    public static void DropUnpaidTalents(JsonNode? save, IReadOnlyCollection<LoweredHero> lowered, IEnumerable<SignatureDefinition>? signatures)
     {
         if (lowered.Count == 0 || save is not JsonObject root || root["Characters"] is not JsonArray characters) return;
         var ids = lowered.GroupBy(h => h.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Min(h => h.ToLevel), StringComparer.Ordinal);
         foreach (var node in characters)
             if (node is JsonObject hero && Text(hero["Id"]) is { } id && ids.TryGetValue(id, out long level)
-                && TalentRules.Spent(TalentService.ReadTalents(hero)) > TalentRules.PointsFor(level))
+                && !TalentRules.IsLegal(TalentService.ReadTalents(hero), level, TalentService.ClassOf(hero, signatures) ?? ""))
                 hero["Talents"] = new JsonObject();
     }
 

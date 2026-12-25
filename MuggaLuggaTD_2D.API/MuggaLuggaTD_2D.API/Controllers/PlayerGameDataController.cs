@@ -242,7 +242,7 @@ public class PlayerGameDataController : ControllerBase
         if (talents > 0)
             _sessionLog.Log("SAVE-TALENTS", $"user={userId} corrected={talents}");
 
-        HeroLevels.DropUnpaidTalents(saveNode, lowered);
+        HeroLevels.DropUnpaidTalents(saveNode, lowered, _content?.Signatures);
 
         // The redesigned trees (design 19): talents an old tree gave are unlearnt and their points handed
         // back, with one letter a realm saying so.
