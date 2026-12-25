@@ -57,7 +57,7 @@ public class TalentDirectionTests : IDisposable
             Assert.Equal(2, directions.Count);
             foreach (var d in directions)
             {
-                Assert.Equal(new[] { TalentRules.OathI, TalentRules.OathII, TalentRules.OathIII },
+                Assert.Equal(TalentRules.OathRows,
                     d.Oaths.Select(o => tree.Node(o)!.Row));
                 Assert.All(d.Priority, s => Assert.NotNull(tree.Node(s.Node)));
                 Assert.All(d.Priority, s => Assert.InRange(s.Rank, 1, tree.Node(s.Node)!.MaxRank));
@@ -68,15 +68,18 @@ public class TalentDirectionTests : IDisposable
         Assert.Equal(TalentDirectionRules.All.Count, TalentDirectionRules.All.Select(d => d.Id).Distinct().Count());
     }
 
-    [Fact]
-    public void AtLevel30_EveryDirectionSpendsAll33Points_Legally_WithItsOwnOaths()
+    [Theory]
+    [InlineData(30, 33, 3)]
+    [InlineData(40, 44, 4)]
+    [InlineData(45, 49, 4)]
+    public void EveryDirectionSpendsAllItsPoints_Legally_WithItsOwnOaths(long level, int points, int oaths)
     {
         foreach (var d in TalentDirectionRules.All)
         {
-            var ranks = Learn(TalentDirectionRules.NextRanks(null, 30, d.Class, d.Id));
-            Assert.Equal(TalentRules.PointsFor(30), TalentRules.Spent(ranks));
-            Assert.True(TalentRules.IsLegal(ranks, 30, d.Class), d.Id);
-            Assert.All(d.Oaths, o => Assert.Equal(1, TalentRules.RankOf(ranks, o)));
+            var ranks = Learn(TalentDirectionRules.NextRanks(null, level, d.Class, d.Id));
+            Assert.Equal(points, TalentRules.Spent(ranks));
+            Assert.True(TalentRules.IsLegal(ranks, level, d.Class), d.Id);
+            Assert.All(d.Oaths.Take(oaths), o => Assert.Equal(1, TalentRules.RankOf(ranks, o)));
         }
     }
 

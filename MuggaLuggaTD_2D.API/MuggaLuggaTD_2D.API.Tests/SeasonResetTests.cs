@@ -53,7 +53,7 @@ public class SeasonResetTests : IDisposable
     private static JsonObject Hero(string id, string sheet, long level) => new()
     {
         ["Id"] = id, ["CharacterName"] = $"Name of {id}", ["LinkName"] = sheet, ["SignatureId"] = "sig", ["Rarity"] = 3, ["Level"] = level,
-        ["CurrentExperience"] = 77, ["RequiredExperienceToLevel"] = 9, ["DamageTaken"] = 12, ["TalentDirection"] = "tank",
+        ["CurrentExperience"] = 77, ["RequiredExperienceToLevel"] = 9, ["DamageTaken"] = 12, ["TalentDirection"] = "tank", ["FreeRespecUsed"] = true,
         ["Talents"] = new JsonObject { ["thick-skin"] = 3 }, ["Equipment"] = new JsonObject { ["HeadSlotItemId"] = "old-helm" },
         ["MaxHealth"] = new JsonObject { ["BaseValue"] = 5000, ["AdjustedBaseValue"] = 5000 },
         ["Abilities"] = new JsonArray(new JsonObject { ["AbilityLinkName"] = "x", ["Level"] = 4, ["AppliedUpgrades"] = new JsonArray(new JsonObject()) }),
@@ -98,7 +98,7 @@ public class SeasonResetTests : IDisposable
         await db.AddWorldAsync(id, TestWorld.Blob(TestWorld.OwnedBy(Player, "r1"), TestWorld.OwnedBy(TestIds.Owner, "r2")));
         await db.AddPlayerSaveAsync(id, Player, save ?? new JsonObject
         {
-            ["Username"] = "Player", ["LastSaveTime"] = "2026-12-01T10:00:00", ["FieldGuide"] = new JsonArray("wolf"),
+            ["Username"] = "Player", ["LastSaveTime"] = "2026-12-01T10:00:00", [TalentService.Kept] = new JsonObject { ["gone"] = new JsonObject { ["FreeRespecUsed"] = true } }, ["FieldGuide"] = new JsonArray("wolf"),
             ["Characters"] = new JsonArray(Hero("w1", "Warrior_1", 25), Hero("m1", "Mage_1", 30), Hero("w2", "Warrior_1", 9), Hero("w9", "Warrior_1", 4), Hero("w3", "Warrior_1", 2)),
             ["ActiveCharacterIds"] = new JsonArray("w9"),
             ["InventoryItems"] = new JsonArray(new JsonObject { ["Id"] = "old-helm", ["ItemType"] = 1, ["EquippedByCharacterId"] = "w1" }),
@@ -123,6 +123,7 @@ public class SeasonResetTests : IDisposable
         var save = await SaveOfAsync(db);
         var heroes = save["Characters"]!.AsArray().Select(h => h!.AsObject()).ToDictionary(h => (string)h["Id"]!);
         Assert.Equal(5, heroes.Count);
+        Assert.Null(save[TalentService.Kept]);
         foreach (var (id, hero) in heroes)
         {
             Assert.Equal(1, (long)hero["Level"]!);
@@ -130,6 +131,7 @@ public class SeasonResetTests : IDisposable
             Assert.Equal(CharacterProgression.RequiredExperienceFor(1), (long)hero["RequiredExperienceToLevel"]!);
             Assert.Equal(id == "m1" ? 90 : 200, (long)hero["MaxHealth"]!["AdjustedBaseValue"]!);
             Assert.Empty(hero["Talents"]!.AsObject());
+            Assert.False(TalentService.ReadFreeRespecUsed(hero));
             Assert.Equal(1, (int)hero["Abilities"]![0]!["Level"]!);
             Assert.Empty(hero["Abilities"]![0]!["AppliedUpgrades"]!.AsArray());
             // Who they are stays.

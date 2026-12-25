@@ -25,7 +25,8 @@ public record TalentOutcome(
     int Unspent = 0,
     long RespecCost = 0,
     long? GoldBalance = null,
-    string? Direction = null)
+    string? Direction = null,
+    bool FreeRespecUsed = false)
 {
     public bool Succeeded => Error == TalentError.None;
 }
@@ -250,7 +251,10 @@ public class TalentService
     /// <summary>A guard on the plan's length: more ranks than any level gives points for is never a real plan.</summary>
     public const int MaxPlanRanks = 200;
 
-    /// <summary>Unlearns every talent, for <see cref="TalentRules.RespecCost"/> gold. All or nothing.</summary>
+    /// <summary>
+    /// Unlearns every talent, for <see cref="TalentRules.RespecCost(long, bool)"/> gold. All or nothing. The one free respec a season
+    /// from level 40 is marked on the hero instead of paid for.
+    /// </summary>
     public async Task<TalentOutcome> RespecAsync(Guid gameInstanceId, string userId, string characterId)
     {
         var found = await FindAsync(gameInstanceId, userId, characterId);
@@ -268,41 +272,57 @@ public class TalentService
         WriteTalents(character, new Dictionary<string, int>());
         // A hero following a direction spends again at once, its way: a change of direction and a respec rebuild it.
         var relearnt = Follow(character, level, className);
+        long cost = TalentRules.RespecCost(level, ReadFreeRespecUsed(character));
+        if (cost == 0) WriteFreeRespecUsed(character, true);
         row.GameData = root.ToJsonString();
         row.UpdatedAt = DateTime.UtcNow;
 
-        long cost = TalentRules.RespecCost(level);
+        if (cost == 0)
+        {
+            // The purse refuses a spend of nothing, and it is the spend that saves the hero below: this one saves itself.
+            await _context.SaveChangesAsync();
+            LogRespec(userId, characterId, character, ranks, cost, relearnt);
+            return Describe(characterId, character, ReadTalents(character), level, null);
+        }
+
         var spent = await _gold.SpendAsync(gameInstanceId, userId, cost, $"respec:{characterId}");
         if (!spent.Succeeded)
             return new TalentOutcome(TalentError.InsufficientGold, spent.Message);
 
-        _sessionLog.Log("TALENT-RESPEC", $"user={userId} char={characterId} refunded={TalentRules.Spent(ranks)} gold={cost}" +
-            (relearnt.Count > 0 ? $" direction={ReadDirection(character)} relearnt={string.Join(",", relearnt)}" : ""));
+        LogRespec(userId, characterId, character, ranks, cost, relearnt);
         return Describe(characterId, character, ReadTalents(character), level, spent.Balance);
     }
 
+    private void LogRespec(string userId, string characterId, JsonObject character, Dictionary<string, int> refunded, long cost, List<string> relearnt)
+        => _sessionLog.Log("TALENT-RESPEC", $"user={userId} char={characterId} refunded={TalentRules.Spent(refunded)} gold={cost}" +
+            (relearnt.Count > 0 ? $" direction={ReadDirection(character)} relearnt={string.Join(",", relearnt)}" : ""));
+
     /// <summary>
     /// Puts every character's talents in <paramref name="save"/> back to what <paramref name="storedJson"/>
-    /// (the save before this one) held. A character the stored save does not have learns nothing.
+    /// (the save before this one) held. A character the stored save does not have learns nothing. One this save leaves out is
+    /// remembered (<see cref="Kept"/>), so leaving a hero out and bringing them back is no free respec.
     /// Returns how many characters' talents had to be corrected.
     /// </summary>
     public static int ReconcileTalents(JsonNode? save, string? storedJson)
     {
-        if (save is not JsonObject root || root["Characters"] is not JsonArray characters) return 0;
+        if (save is not JsonObject root) return 0;
+        var characters = root["Characters"] as JsonArray ?? new JsonArray();   // a save with no roster leaves everyone out
 
         var stored = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         var directions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var freeUsed = new HashSet<string>(StringComparer.Ordinal);
+        var levels = new Dictionary<string, long>(StringComparer.Ordinal);
         try
         {
             if (!string.IsNullOrWhiteSpace(storedJson)
-                && JsonNode.Parse(storedJson) is JsonObject old
-                && old["Characters"] is JsonArray oldCharacters)
+                && JsonNode.Parse(storedJson) is JsonObject old)
             {
-                foreach (var c in oldCharacters)
-                    if (c is JsonObject o && ReadString(o["Id"]) is string id)
+                foreach (var (id, o) in StoredHeroes(old))
                     {
                         stored[id] = ReadTalents(o);
                         directions[id] = ReadDirection(o);
+                        if (ReadFreeRespecUsed(o)) freeUsed.Add(id); else freeUsed.Remove(id);
+                        levels[id] = HeroLevels.Number(o["Level"]) ?? 1;
                     }
             }
         }
@@ -318,12 +338,45 @@ public class TalentService
             var id = ReadString(character["Id"]) ?? string.Empty;
             var keep = stored.TryGetValue(id, out var ranks) ? ranks : new Dictionary<string, int>();
             var direction = directions.TryGetValue(id, out var d) ? d : null;
-            if (!SameRanks(ReadTalents(character), keep) || ReadDirection(character) != direction) corrected++;
+            if (!SameRanks(ReadTalents(character), keep) || ReadDirection(character) != direction
+                || ReadFreeRespecUsed(character) != freeUsed.Contains(id)) corrected++;
             WriteTalents(character, keep);
             // The direction too: it spends points, so only POST talents/direction sets it.
             WriteDirection(character, direction);
+            // And the free respec's mark: a save that dropped it would be given another.
+            WriteFreeRespecUsed(character, freeUsed.Contains(id));
         }
+
+        var here = characters.OfType<JsonObject>().Select(c => ReadString(c["Id"])).ToHashSet(StringComparer.Ordinal);
+        var kept = new JsonObject();
+        foreach (var (id, ranks) in stored)
+        {
+            if (here.Contains(id) || (ranks.Count == 0 && !freeUsed.Contains(id))) continue;
+            var one = new JsonObject { ["Level"] = levels[id] };
+            WriteTalents(one, ranks);
+            WriteDirection(one, directions[id]);
+            WriteFreeRespecUsed(one, freeUsed.Contains(id));
+            kept[id] = one;
+        }
+        if (kept.Count > 0) root[Kept] = kept; else root.Remove(Kept);
         return corrected;
+    }
+
+    /// <summary>
+    /// In the save, by hero: the level, talents, direction and free respec's mark of heroes a save left out. Written only from the
+    /// stored save (<see cref="ReconcileTalents"/>), and forgotten at the season's reset.
+    /// </summary>
+    public const string Kept = "TalentsKept";
+
+    /// <summary>Every hero a stored save knows: those left out of it first, so one who is in it counts as they are there.</summary>
+    internal static IEnumerable<(string Id, JsonObject Hero)> StoredHeroes(JsonObject save)
+    {
+        if (save[Kept] is JsonObject kept)
+            foreach (var (id, node) in kept)
+                if (node is JsonObject one) yield return (id, one);
+        if (save["Characters"] is JsonArray characters)
+            foreach (var hero in characters.OfType<JsonObject>())
+                if (ReadString(hero["Id"]) is string id) yield return (id, hero);
     }
 
     // -----------------------------------------------------------------
@@ -382,8 +435,8 @@ public class TalentService
 
     private TalentOutcome Describe(string characterId, JsonObject character, Dictionary<string, int> ranks, long level, long? gold)
         => new TalentOutcome(TalentError.None, null, characterId, ranks,
-            TalentRules.PointsFor(level), TalentRules.Spendable(ranks, level, ClassOf(character, _content?.Signatures) ?? ""), TalentRules.RespecCost(level), gold,
-            ReadDirection(character));
+            TalentRules.PointsFor(level), TalentRules.Spendable(ranks, level, ClassOf(character, _content?.Signatures) ?? ""), TalentRules.RespecCost(level, ReadFreeRespecUsed(character)), gold,
+            ReadDirection(character), ReadFreeRespecUsed(character));
 
     /// <summary>The direction the character follows (ClickUp 12), or null.</summary>
     public static string? ReadDirection(JsonObject character)
@@ -396,6 +449,16 @@ public class TalentService
     {
         if (directionId == null) character.Remove("TalentDirection");
         else character["TalentDirection"] = directionId;
+    }
+
+    /// <summary>Whether the character took this season's free respec (level-40-talents, D6).</summary>
+    public static bool ReadFreeRespecUsed(JsonObject character)
+        => character["FreeRespecUsed"] is JsonValue value && value.TryGetValue<bool>(out var used) && used;
+
+    internal static void WriteFreeRespecUsed(JsonObject character, bool used)
+    {
+        if (used) character["FreeRespecUsed"] = true;
+        else character.Remove("FreeRespecUsed");
     }
 
     public static Dictionary<string, int> ReadTalents(JsonObject character)

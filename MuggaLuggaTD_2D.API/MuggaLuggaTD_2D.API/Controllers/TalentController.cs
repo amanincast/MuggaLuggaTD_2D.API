@@ -89,7 +89,7 @@ public class TalentController : ControllerBase
         if (outcome.Succeeded)
         {
             return Ok(new TalentsResponse(outcome.CharacterId, outcome.Talents ?? new Dictionary<string, int>(),
-                outcome.Points, outcome.Unspent, outcome.RespecCost, outcome.GoldBalance, outcome.Direction));
+                outcome.Points, outcome.Unspent, outcome.RespecCost, outcome.GoldBalance, outcome.Direction, outcome.FreeRespecUsed));
         }
 
         return outcome.Error switch

@@ -589,6 +589,9 @@ namespace MuggaLuggaTD.Shared
         //   a lobby before every shared fight, and fights of up to four players with four heroes among them (CoopRules.Protocol 9). One run's
         //   gold and drops split by player, its experience over the heroes who fought. The leader alone pays. A Great Rift's places and chest,
         //   the trial at the gate and the delve's checkpoints count for every player in the fight (PartyDeeds); land and roads are the leader's.
-        public const string Version = "2.80.0";
+        // 2.81.0 - The fourth oath (underworld #13, docs/design/level-40-talents.md). Every class's tree has a fourth tier and a fourth oath, both
+        //   from level 40 (TalentRules.RowLevel) and by points spent; one more bonus point at 40. A tree holds 54. The fourth oath is a
+        //   deed (OathDeed), run by the client (CoopRules.Protocol 10). A hero has one free respec a season from level 40 (CharacterSaveData.FreeRespecUsed).
+        public const string Version = "2.81.0";
     }
 }

@@ -198,6 +198,9 @@ public class PlayerGameDataController : ControllerBase
                 $"[{string.Join(", ", items.Details.Take(20))}]");
         }
 
+        int raised = HeroLevels.KeepLevels(saveNode, existingData?.GameData, _content?.HeroTemplates);
+        if (raised > 0) _sessionLog.Log("SAVE-LEVEL-LOWER", $"user={userId} heroes={raised} put back to their stored level");
+
         // Level is worth power, and the realm has a cap to hold it to.
         long cap = CharacterProgression.CapFor(gameInstance.LevelLifts);
         var levels = _saveValidator.ClampLevels(saveNode, cap);
@@ -242,7 +245,7 @@ public class PlayerGameDataController : ControllerBase
         if (talents > 0)
             _sessionLog.Log("SAVE-TALENTS", $"user={userId} corrected={talents}");
 
-        HeroLevels.DropUnpaidTalents(saveNode, lowered);
+        HeroLevels.DropUnpaidTalents(saveNode, lowered, _content?.Signatures);
 
         // The redesigned trees (design 19): talents an old tree gave are unlearnt and their points handed
         // back, with one letter a realm saying so.
