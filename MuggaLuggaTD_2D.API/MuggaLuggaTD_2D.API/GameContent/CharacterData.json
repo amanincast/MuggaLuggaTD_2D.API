@@ -4494,6 +4494,78 @@
       ]
     },
     {
+      "TypeName": "The Weeping Queen",
+      "Roster": "Underworld",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Underworld/Enemy_Underworld_WeepingQueen",
+      "LinkName": "Enemy_Underworld_WeepingQueen",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 85
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Arcane_Detonation_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Lord of Death",
+      "Roster": "Underworld",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Underworld/Enemy_Underworld_LordOfDeath",
+      "LinkName": "Enemy_Underworld_LordOfDeath",
+      "MovementSpeed": {
+        "BaseValue": 2.4
+      },
+      "MaxHealth": {
+        "BaseValue": 90
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Melee_Slash_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Magic_Burst_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Arcane_Detonation_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
       "TypeName": "Lizard Warlord",
       "Biome": "Grassland",
       "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
