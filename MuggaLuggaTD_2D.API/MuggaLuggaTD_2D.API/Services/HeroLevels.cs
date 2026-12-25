@@ -47,6 +47,33 @@ public static class HeroLevels
     }
 
     /// <summary>
+    /// A hero's level only rises, but for the season's reset and what the server itself puts down (<see cref="HoldTo"/>, the realm's
+    /// cap). A save that has one lower than the stored save is put back to it: a level lowered and raised again would unlearn every
+    /// talent for nothing. Before those two, which still have the last word. Returns how many were put back.
+    /// </summary>
+    public static int KeepLevels(JsonNode? save, string? storedJson, IReadOnlyDictionary<string, HeroTemplate>? templates)
+    {
+        if (save is not JsonObject root || root["Characters"] is not JsonArray characters || string.IsNullOrWhiteSpace(storedJson)) return 0;
+        JsonObject? old;
+        try { old = JsonNode.Parse(storedJson) as JsonObject; }
+        catch (System.Text.Json.JsonException) { return 0; }
+        if (old == null) return 0;
+
+        var stored = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var (id, hero) in TalentService.StoredHeroes(old)) stored[id] = hero;
+        int put = 0;
+        foreach (var hero in characters.OfType<JsonObject>())
+        {
+            if (Text(hero["Id"]) is not { } id || !stored.TryGetValue(id, out var was)) continue;
+            long level = Number(was["Level"]) ?? 1;
+            if ((Number(hero["Level"]) ?? 1) >= level) continue;
+            SetLevel(hero, level, Math.Max(0, Number(was["CurrentExperience"]) ?? 0), templates);
+            put++;
+        }
+        return put;
+    }
+
+    /// <summary>
     /// Puts a saved hero at a level, with the health of it.
     /// </summary>
     public static void SetLevel(JsonObject hero, long level, long experience, IReadOnlyDictionary<string, HeroTemplate>? templates)
@@ -72,16 +99,17 @@ public static class HeroLevels
     }
 
     /// <summary>
-    /// Unlearns the talents of lowered heroes that their level no longer pays for. After the stored talents are put back
+    /// Unlearns the talents of lowered heroes that their level no longer pays for or opens: at 39 the points of a level 40 hero's
+    /// fourth tier may still be earned, but the tier is shut. After the stored talents are put back
     /// and before <see cref="TalentService.ResetIllegal"/>, whose letter says the trees were redesigned.
     /// </summary>
-    public static void DropUnpaidTalents(JsonNode? save, IReadOnlyCollection<LoweredHero> lowered)
+    public static void DropUnpaidTalents(JsonNode? save, IReadOnlyCollection<LoweredHero> lowered, IEnumerable<SignatureDefinition>? signatures)
     {
         if (lowered.Count == 0 || save is not JsonObject root || root["Characters"] is not JsonArray characters) return;
         var ids = lowered.GroupBy(h => h.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Min(h => h.ToLevel), StringComparer.Ordinal);
         foreach (var node in characters)
             if (node is JsonObject hero && Text(hero["Id"]) is { } id && ids.TryGetValue(id, out long level)
-                && TalentRules.Spent(TalentService.ReadTalents(hero)) > TalentRules.PointsFor(level))
+                && !TalentRules.IsLegal(TalentService.ReadTalents(hero), level, TalentService.ClassOf(hero, signatures) ?? ""))
                 hero["Talents"] = new JsonObject();
     }
 
