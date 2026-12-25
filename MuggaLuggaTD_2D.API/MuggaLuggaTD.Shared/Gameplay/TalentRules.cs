@@ -78,13 +78,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const float RampartRadius = 3f;
 
         public const int ReckoningEvery = 4;
-        public const double ReckoningDamage = 2.0;
+        public const double ReckoningDamage = 3.0;
 
         public const double HeartseekerPerHit = 0.05, HeartseekerMost = 0.30;
         public const float HeartseekerSeconds = 4f;
 
         public const int RainEvery = 6;
-        public const double RainShare = 0.60;
+        /// <summary>Of the whole shot, every arrow it looses: one arrow's worth went unnoticed on the bench.</summary>
+        public const double RainShare = 1.0;
         public const float RainRadius = 2.5f;
 
         public const float ConfluxSeconds = 2f, ConfluxRadius = 4f;
@@ -97,10 +98,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const double RaiseHealth = 0.60;
         public const float RaiseSafeSeconds = 3f;
 
-        public const int DaybreakEvery = 5;
-        /// <summary>The burst's share of the hit, and the healing's.</summary>
-        public const double DaybreakShare = 0.50, DaybreakHeal = 0.10;
-        public const float DaybreakRadius = 2.5f;
+        public const int DaybreakEvery = 4;
+        /// <summary>The burst's share of the whole Smite, every bolt of it, and the healing's.</summary>
+        public const double DaybreakShare = 1.0, DaybreakHeal = 0.20;
+        public const float DaybreakRadius = 3f;
     }
 
     /// <summary>One thing a talent rank does.</summary>
@@ -381,7 +382,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             FourthOath("heartseeker", "Heartseeker", OathDeed.Heartseeker,
                 $"Each arrow that hits a foe makes the next on it {Pct(OathDeedNumbers.HeartseekerPerHit)} stronger, up to {Pct(OathDeedNumbers.HeartseekerMost)}. {Sec(OathDeedNumbers.HeartseekerSeconds)} seconds without a hit on it and it is gone.", "Pick one, and don't look away."),
             FourthOath("rain-of-arrows", "Rain of Arrows", OathDeed.RainOfArrows,
-                $"Every {Nth(OathDeedNumbers.RainEvery)} shot, arrows also fall around the target for {Pct(OathDeedNumbers.RainShare)} of the hit.", "The crowd has nowhere to stand."));
+                $"Every {Nth(OathDeedNumbers.RainEvery)} shot, arrows also fall around the target, for {Pct(OathDeedNumbers.RainShare)} of what the whole shot does.", "The crowd has nowhere to stand."));
 
         public static readonly TalentTree Mage = new TalentTree("Mage", "The Spellwright's Road", "Magic Missile",
             IronHide(), KeenEdge(),
@@ -493,7 +494,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             FourthOath("raise-the-fallen", "Raise the Fallen", OathDeed.RaiseTheFallen,
                 $"Once a fight, when another hero falls and this one stands, they are called back at {Pct(OathDeedNumbers.RaiseHealth)} health, and nothing hurts them for {Sec(OathDeedNumbers.RaiseSafeSeconds)} seconds.", "The only magic that raises the dead."),
             FourthOath("daybreak", "Daybreak", OathDeed.Daybreak,
-                $"Every {Nth(OathDeedNumbers.DaybreakEvery)} Smite that lands bursts: foes around take {Pct(OathDeedNumbers.DaybreakShare)} of the hit, and heroes near are healed for {Pct(OathDeedNumbers.DaybreakHeal)} of it.", "Fight in the thick of your own."));
+                $"Every {Nth(OathDeedNumbers.DaybreakEvery)} Smite that lands bursts: foes around take {Pct(OathDeedNumbers.DaybreakShare)} of what the whole Smite does, and heroes near are healed for {Pct(OathDeedNumbers.DaybreakHeal)} of it.", "Fight in the thick of your own."));
 
         public static readonly IReadOnlyList<TalentTree> Trees = new[] { Warrior, Archer, Mage, Cleric };
 
