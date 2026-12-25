@@ -30,7 +30,7 @@ public sealed class GateKind : ICoopKind
     }
 
     /// <summary>A place of the trial, everyone's.</summary>
-    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader) => Task.FromResult<CoopDeed?>(
         RiftbornWorldRules.TryParseGateSiteId(terms.Target, out int place) ? new CoopDeed(PartyDeeds.StepOfPlace(place), Shared: true) : null);
 
     public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => c.Pve.LeastRiftSeconds(encounter.Rift?.Tier ?? 1);

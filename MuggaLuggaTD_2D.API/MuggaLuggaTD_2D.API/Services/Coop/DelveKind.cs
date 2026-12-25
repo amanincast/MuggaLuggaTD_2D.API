@@ -21,7 +21,7 @@ public sealed class DelveKind : ICoopKind
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult($"The Earth Kingdom, leg {terms.Depth}");
 
     /// <summary>Each player's own checkpoint, and the road's step where the leg is one.</summary>
-    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(PartyDeeds.StepOfDepth(terms.Depth), Shared: true));
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader) => Task.FromResult<CoopDeed?>(new CoopDeed(PartyDeeds.StepOfDepth(terms.Depth), Shared: true));
 
     public async Task<CoopNo?> WhyNotFriendAsync(CoopCtx c, CoopTerms terms, string userId, string name)
     {

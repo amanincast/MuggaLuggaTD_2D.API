@@ -34,9 +34,12 @@ public class SocialPartyService
     /// <summary>Whether a party can fight together here now (Coop:Enabled): without it a leader's GO IN goes straight in.</summary>
     private readonly bool _together;
 
+    private readonly UnderworldSettings _underworld;
+
     public SocialPartyService(ApplicationDbContext context, IHubContext<GameHub> hub, RealmPresence presence, ISessionLog log,
-        ILogger<SocialPartyService> logger, TimeProvider clock, CoopSettings? coop = null, CoopRooms? rooms = null)
+        ILogger<SocialPartyService> logger, TimeProvider clock, CoopSettings? coop = null, CoopRooms? rooms = null, UnderworldSettings? underworld = null)
     {
+        _underworld = underworld ?? new UnderworldSettings();
         _context = context;
         _hub = hub;
         _presence = presence;
@@ -95,7 +98,7 @@ public class SocialPartyService
     /// <summary>Where the caller's party stands on THE ROAD, and the fight that helps the most of it; null in no party. Read when the party's page is, for it reads every member's road.</summary>
     public async Task<SocialRoadDto?> RoadAsync(Guid realm, string userId) =>
         await PartyOfAsync(realm, userId) is { } party
-            ? await PartyRoad.OfAsync(_context, _logger, party, _rooms?.FightLeaderOf(party) ?? party.LeaderId, await BlockedWithAsync(userId)) : null;
+            ? await PartyRoad.OfAsync(_context, _logger, party, _rooms?.FightLeaderOf(party) ?? party.LeaderId, await BlockedWithAsync(userId), _underworld) : null;
 
     /// <summary>Every friend of the caller, wherever they play: those here now first, then those elsewhere, then the rest by name.</summary>
     public async Task<List<SocialFriendDto>?> FriendsAsync(Guid realm, string userId)

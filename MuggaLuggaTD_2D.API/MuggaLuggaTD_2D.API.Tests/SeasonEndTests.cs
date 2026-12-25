@@ -153,6 +153,24 @@ public class SeasonEndTests : IDisposable
     }
 
     [Fact]
+    public async Task TheClose_KeepsTheWayDown_AndTheLordsThatFell_BeforeTheyGoWithTheSeason()
+    {
+        var realm = await SeedAsync(TestWorld.OwnedBy(TestIds.Player, "p"));
+        await Seasons.SettleAllAsync(realm, at: SeasonStart);
+        foreach (int region in new[] { 1, 2 })
+            _db.UnderworldRegions.Add(new UnderworldRegion { GameInstanceId = realm, SeasonNumber = 1, UserId = TestIds.Player, Region = region, FirstFreedAt = SeasonStart });
+        foreach (var world in new[] { "riftborn", "underworld" })
+            _db.LordFalls.Add(new LordFall { GameInstanceId = realm, SeasonNumber = 1, World = world, UserId = TestIds.Player, FellAt = SeasonStart });
+        await _db.SaveChangesAsync();
+
+        await CloseAsync(realm);
+
+        var kept = await _db.SeasonResults.AsNoTracking().SingleAsync(r => r.UserId == TestIds.Player);
+        Assert.Equal((2, "riftborn,underworld", "riftborn,underworld"), (kept.UnderworldRoad, kept.LordsFelled, kept.RealmLords));
+        Assert.Empty(_db.UnderworldRegions);
+    }
+
+    [Fact]
     public async Task APlayerWhoOutscoresTheFactions_IsCrowned_AndEarnsAChest()
     {
         var realm = await SeedAsync(

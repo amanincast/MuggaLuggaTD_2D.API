@@ -592,6 +592,8 @@ namespace MuggaLuggaTD.Shared
         // 2.81.0 - The fourth oath (underworld #13, docs/design/level-40-talents.md). Every class's tree has a fourth tier and a fourth oath, both
         //   from level 40 (TalentRules.RowLevel) and by points spent; one more bonus point at 40. A tree holds 54. The fourth oath is a
         //   deed (OathDeed), run by the client (CoopRules.Protocol 10). A hero has one free respec a season from level 40 (CharacterSaveData.FreeRespecUsed).
-        public const string Version = "2.81.0";
+        // 2.82.0 - Chapter XI of the long road, The gates of the dead (underworld #12): RoadRules' steps, their order beside chapters VIII to X, which now
+        //   asks whether the Underworld is open, and its pay. LetterKind.UnderworldOpen and LordOfDeathFelled.
+        public const string Version = "2.82.0";
     }
 }

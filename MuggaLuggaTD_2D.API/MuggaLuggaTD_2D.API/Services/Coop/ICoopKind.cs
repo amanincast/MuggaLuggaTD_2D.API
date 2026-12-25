@@ -89,7 +89,7 @@ public interface ICoopKind
     Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms);
 
     /// <summary>What a win is on the road, or null when it is no step of it. Asked once, as the lobby opens.</summary>
-    Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(null);
+    Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader) => Task.FromResult<CoopDeed?>(null);
 
     /// <summary>
     /// The seconds a win takes at the very least, asked as the host reports one: it is stored for every player, and a rift's credits each of them

@@ -33,6 +33,8 @@ public partial class WorldPveService
         return (new PveOutcome(PveError.None), new UnderworldLeg(company, fighters, fight));
     }
 
+    internal async Task<bool> IsUnderworldOpenAsync(Guid gameInstanceId) => _underworld != null && await _underworld.IsOpenAsync(gameInstanceId);
+
     /// <summary>The fight a player would meet next at a place, their refills settled, or why it can't be fought. Reads only.</summary>
     internal async Task<(UnderworldEncounterDto? Fight, string? Why, int Refill)> NextUnderworldFightAsync(Guid gameInstanceId, string userId, string siteId)
     {

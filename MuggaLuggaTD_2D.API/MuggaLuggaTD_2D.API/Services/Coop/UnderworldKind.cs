@@ -33,6 +33,16 @@ public sealed class UnderworldKind : ICoopKind
         : UnderworldRules.IsLord(at.Region, at.Place) ? "the Lord of Death"
         : at.Place == UnderworldRules.GreatGate ? $"the Great Gate of {UnderworldRules.NameOf(at.Region)}" : $"the graves of {UnderworldRules.NameOf(at.Region)}");
 
+    /// <summary>The leader's way down alone: a Great Gate the road asks for that they have not broken yet, or the Lord of Death they have not felled.</summary>
+    public async Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader)
+    {
+        if (Read(terms) is not { } at || PartyDeeds.StepOfUnderworld(at.Region, at.Place) is not { } step) return null;
+        int season = await RiftbornWorldService.SeasonAsync(c.Db, c.Realm);
+        bool done = step == RoadRules.Lord ? await UnderworldService.FelledAsync(c.Db, c.Realm, season, leader)
+            : (UnderworldService.FirstFreedMask((await UnderworldService.RegionsOfAsync(c.Db, c.Realm, season, leader, tracked: false)).Values) & (1 << (at.Region - 1))) != 0;
+        return done ? null : new CoopDeed(step, Shared: false);
+    }
+
     public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) =>
         Read(terms) is { } at ? UnderworldRules.LeastSeconds(at.Region, at.Place, encounter.Underworld?.Gates ?? 1) : 0;
 

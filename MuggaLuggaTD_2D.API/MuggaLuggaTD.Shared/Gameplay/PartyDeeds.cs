@@ -7,7 +7,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// <summary>
     /// What a fight won together does for each player's road (design party §7, Unity repo; Mike, 2026-12-23: a fight counts for each player as
     /// if they had fought it alone). Some deeds are everyone's in the fight: a Great Rift's places, the trial at the Riftborn's gate and the delve's
-    /// checkpoints. Land, the Marches, each player's own Riftborn road and the Sovereign are the leader's. The lobby says it seat by seat before
+    /// checkpoints. Land, the Marches, each player's own Riftborn road, the Sovereign and the Underworld are the leader's. The lobby says it seat by seat before
     /// the fight, and the server credits by the same steps.
     /// </summary>
     public static class PartyDeeds
@@ -39,6 +39,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 default: return RoadRules.TierSeven;
             }
         }
+
+        /// <summary>The step a win at a place of the Underworld may be, its leader's alone: a Great Gate the road asks for, or the Lord of Death; else null.</summary>
+        public static string StepOfUnderworld(int region, int place) =>
+            place != UnderworldRules.GreatGate ? null
+            : UnderworldRules.IsLord(region, place) ? RoadRules.Lord
+            : RoadRules.UnderworldRegions.FirstOrDefault(r => r.Region == region).Step;
 
         /// <summary>
         /// What <paramref name="step"/> won now is worth to a player: <see cref="Pay"/> once it is done; <see cref="Counts"/> when it is their next, or

@@ -88,8 +88,8 @@ public class LongRoadTests
             Assert.False(GuidedPathRules.IsStep(key), key);
             Assert.False(GuidedPathRules.MayClientReport(key), key);
         }
-        Assert.Equal(new[] { 5, 6, 7, 8, 9, 10 }, RoadRules.Steps.Select(s => s.Chapter).Distinct());
-        Assert.Equal(RoadRules.HeraldChapter, RoadRules.LastChapter);
+        Assert.Equal(new[] { 5, 6, 7, 8, 9, 10, 11 }, RoadRules.Steps.Select(s => s.Chapter).Distinct());
+        Assert.Equal((10, 11), (RoadRules.HeraldChapter, RoadRules.LastChapter));
         Assert.Null(GuidedPathRules.Current(WholePath));
     }
 
@@ -100,7 +100,7 @@ public class LongRoadTests
         {
             Land = new HashSet<string> { "a", "b", "c" }, Fortified = true, Founded = true, Patrolled = true, EarthOpen = true, CompanyInEarth = true,
             Deepest = RoadRules.ChampionAt, GreatWins = new HashSet<int> { 0, 1, 2 }, GemSet = true,
-            WentBeyond = true, RoadFreed = 0b111111, FelledSovereign = true, StoodAgainstEcho = true,
+            WentBeyond = true, RoadFreed = 0b111111, FelledSovereign = true, StoodAgainstEcho = true, UnderworldFreed = 0b111111, FelledLord = true,
         });
         Assert.Equal(new[] { RoadRules.Walls, RoadRules.Marches, RoadRules.Geode }, RoadRules.Steps.Select(s => s.Key).Where(k => !all.Contains(k)));
         Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
@@ -129,8 +129,8 @@ public class LongRoadTests
         foreach (int chapter in new[] { 6, 7, 8, 9, 10 }) Assert.Equal(RoadRules.StepsOf(chapter, false), RoadRules.StepsOf(chapter, true));
 
         var done = new List<string> { RoadRules.Land };
-        Assert.Equal(RoadRules.Fortify, RoadRules.Current(done, bases: false));
-        Assert.Equal(RoadRules.Found, RoadRules.Current(done, bases: true));
+        Assert.Equal(RoadRules.Fortify, RoadRules.Current(done, bases: false, underworldOpen: false));
+        Assert.Equal(RoadRules.Found, RoadRules.Current(done, bases: true, underworldOpen: false));
     }
 
     [Fact]
@@ -179,19 +179,93 @@ public class LongRoadTests
     public void TheBar_GoesOnWithoutChapterVIII_OnlyOnceOneHasGoneBeyond_AndComesBackLast()
     {
         var done = RoadTo(7).Split(',').ToList();
-        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done, false));
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done, false, false));
 
         // Attempts at the Sovereign are no deed of chapter IX: they alone pass nothing over.
-        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done.Append(RoadRules.Stand).ToList(), false));
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(done.Append(RoadRules.Stand).ToList(), false, false));
 
         done.Add(RoadRules.Beyond);
-        Assert.Equal(RoadRules.TierFive, RoadRules.Current(done, false));
+        Assert.Equal(RoadRules.TierFive, RoadRules.Current(done, false, false));
         done = Skipping(9).Split(',').ToList();
-        Assert.Equal(RoadRules.Stand, RoadRules.Current(done, false));
+        Assert.Equal(RoadRules.Stand, RoadRules.Current(done, false, false));
         done = Skipping(10).Split(',').Append(RoadRules.Matriarch).ToList();
-        Assert.Equal(RoadRules.Gem, RoadRules.Current(done, false));
+        Assert.Equal(RoadRules.Gem, RoadRules.Current(done, false, false));
         done.AddRange(new[] { RoadRules.Gem, RoadRules.Champion });
-        Assert.Null(RoadRules.Current(done, false));
+        Assert.Null(RoadRules.Current(done, false, false));
+    }
+
+    /// <summary>Chapter XI begun while something is left of others: what holds the bar next, chapter by chapter (underworld #12).</summary>
+    [Theory]
+    [InlineData(4, false, "r-land")]        // nothing of the road done but its first deed below: V to VII come first
+    [InlineData(6, false, "r-breach")]
+    [InlineData(7, false, "r-threshold")]   // then XI, before VIII to X
+    [InlineData(8, false, "r-threshold")]
+    [InlineData(9, true, "r-threshold")]
+    public void ChapterXI_Begun_GoesBeforeWhatIsLeftOfVIIIToX(int walked, bool skipping, string next)
+    {
+        var done = (skipping ? Skipping(walked) : RoadTo(walked)).Split(',', StringSplitOptions.RemoveEmptyEntries).Append(RoadRules.Gates).ToList();
+        Assert.Equal(next, RoadRules.Current(done, false, underworldOpen: true));
+    }
+
+    [Fact]
+    public void WhatIsLeftBehindChapterXI_ComesBackInTheRoadsOrder_AndVIIILastOnceIXIsBegun()
+    {
+        var whole = RoadRules.StepsOf(11, false).ToList();
+        List<string> After(string done) => done.Split(',').Concat(whole).ToList();
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(After(RoadTo(7)), false, true));
+        Assert.Equal(RoadRules.TierFive, RoadRules.Current(After(Skipping(7) + "," + RoadRules.Beyond), false, true));
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(After(Skipping(10)), false, true));
+        Assert.Null(RoadRules.Current(After(RoadTo(10)), false, true));
+    }
+
+    [Fact]
+    public void OnceTheSovereignIsFelled_TheGatesOfTheDeadGoBeforeTheWaitForItsEcho()
+    {
+        var felled = Skipping(9).Split(',').Append(RoadRules.Stand).Append(RoadRules.Fall).ToList();
+        Assert.Equal(RoadRules.Gates, RoadRules.Current(felled, false, underworldOpen: true));
+        Assert.Equal(RoadRules.Echo, RoadRules.Current(felled, false, underworldOpen: false));
+        Assert.True(RoadRules.IsPassedOver(10, felled, true));
+        Assert.False(RoadRules.IsPassedOver(9, felled, true));
+        // Not begun, and the Sovereign standing: the road goes on as it did.
+        Assert.Equal(RoadRules.Stand, RoadRules.Current(Skipping(9).Split(','), false, underworldOpen: true));
+    }
+
+    [Fact]
+    public void WhileTheUnderworldIsShut_ItsChapterIsNoPartOfTheRoad()
+    {
+        Assert.Null(RoadRules.Current(RoadTo(10).Split(','), false, underworldOpen: false));
+        Assert.Equal(RoadRules.Gates, RoadRules.Current(RoadTo(10).Split(','), false, underworldOpen: true));
+        // Begun in a season it was open, and shut again: its deeds move nothing.
+        Assert.Equal(RoadRules.Matriarch, RoadRules.Current(RoadTo(7).Split(',').Append(RoadRules.Gates).ToList(), false, false));
+        Assert.False(RoadRules.IsPassedOver(8, RoadTo(7).Split(',').Append(RoadRules.Gates).ToList(), false));
+    }
+
+    [Fact]
+    public void ChapterXI_ClosesOnceVIIIsDone_AndMovesNobodysChapterByItself()
+    {
+        var eleven = RoadRules.StepsOf(11, false).ToList();
+        List<string> With(int chapter) => RoadTo(chapter).Split(',').Concat(eleven).ToList();
+        Assert.False(RoadRules.Closed(11, WholePath, With(6)));
+        Assert.True(RoadRules.Closed(11, WholePath, With(7)));
+        Assert.False(RoadRules.Closed(11, WholePath, With(7).Where(k => k != RoadRules.Lord).ToList()));
+        Assert.Equal((7, 7), (RoadRules.Finished(WholePath, With(7)), RoadRules.Learned(WholePath, With(7))));
+        Assert.Equal((11, 11), (RoadRules.Finished(WholePath, With(10)), RoadRules.Learned(WholePath, With(10))));
+        Assert.Equal(RoadRules.HeraldTitle, RoadRules.TitleFor(11, null));
+    }
+
+    [Fact]
+    public void ChapterXIsDeeds_AreTheFirstFreeingsOfThreeRegions_AndHisFall()
+    {
+        Assert.Empty(RoadRules.Derived(new RoadRules.Facts()));
+        Assert.Equal(new[] { RoadRules.Gates }, RoadRules.Derived(new RoadRules.Facts { WentBelow = true }));
+        Assert.Equal(new[] { RoadRules.Gates, RoadRules.Threshold, RoadRules.River }, RoadRules.Derived(new RoadRules.Facts { UnderworldFreed = 0b0111 }));
+        Assert.Equal(new[] { RoadRules.Gates, RoadRules.Lord }, RoadRules.Derived(new RoadRules.Facts { FelledLord = true }));
+        Assert.Equal(RoadRules.StepsOf(11, false).ToHashSet(), RoadRules.Derived(new RoadRules.Facts { UnderworldFreed = 0b11111, FelledLord = true }));
+
+        Assert.Equal(RoadRules.Threshold, PartyDeeds.StepOfUnderworld(1, UnderworldRules.GreatGate));
+        Assert.Equal(RoadRules.Lord, PartyDeeds.StepOfUnderworld(UnderworldRules.Regions, UnderworldRules.GreatGate));
+        Assert.Null(PartyDeeds.StepOfUnderworld(1, 1));
+        Assert.Null(PartyDeeds.StepOfUnderworld(2, UnderworldRules.GreatGate));
     }
 
     [Fact]
@@ -303,7 +377,7 @@ public class LongRoadTests
         await db.SaveChangesAsync();
         var path = await Steps(db).PathAsync(realm, Player);
         Assert.Null(path.RoadCurrent);
-        Assert.Equal(RoadRules.LastChapter, await RoadRecord.WalkedAsync(db, Player));
+        Assert.Equal(RoadRules.HeraldChapter, await RoadRecord.WalkedAsync(db, Player));
     }
 
     [Fact]
@@ -324,7 +398,7 @@ public class LongRoadTests
         Assert.Null((await Steps(db).PathAsync(realm, Player)).RoadCurrent);
         await Steps(db).PathAsync(realm, Player);
         Assert.Equal(1, await HeldAsync(db, GemRules.DeepGeode));
-        Assert.Equal(RoadRules.LastChapter, await RoadRecord.WalkedAsync(db, Player));
+        Assert.Equal(RoadRules.HeraldChapter, await RoadRecord.WalkedAsync(db, Player));
     }
 
     [Fact]
@@ -339,7 +413,7 @@ public class LongRoadTests
         db.AddRange(waking, Attempt(waking, 1000), Fall(realm, 1),
             new RiftbornShare { WakingId = waking.Id, UserId = Player, Amount = 1000, Attempts = 1 });
         await db.SaveChangesAsync();
-        Assert.Equal(RoadRules.StepsIn(false).Where(s => s.Chapter > 8).Select(s => s.Key), Beyond(await Steps(db).PathAsync(realm, Player)));
+        Assert.Equal(RoadRules.StepsIn(false).Where(s => s.Chapter is 9 or 10).Select(s => s.Key), Beyond(await Steps(db).PathAsync(realm, Player)));
 
         Assert.Equal(RealmLeaveOutcome.Left, await new RealmDepartureService(db, _log, Gold(db), new FakeHubContext()).LeaveAsync(realm, Player));
         Assert.Equal(JoinOutcome.Joined, await new RealmMembershipService(db).JoinAsync(realm, Player));

@@ -48,13 +48,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>An attempt at the Echo.</summary>
         public const string Echo = "r-echo";
 
+        // Chapter 11: The gates of the dead (design underworld §8). It opens with the Underworld, whatever chapter a player is in.
+        /// <summary>A company in the Underworld, or any of its regions begun.</summary>
+        public const string Gates = "r-gates";
+        /// <summary>A region freed for the first time this season (<see cref="UnderworldRules"/>): the first, the third and the fifth.</summary>
+        public const string Threshold = "r-threshold", River = "r-river", Mourning = "r-mourning";
+        /// <summary>The Lord of Death felled by the player.</summary>
+        public const string Lord = "r-lord";
+
         public const int FirstChapter = 5;
 
         /// <summary>The road's chapters' names, from <see cref="FirstChapter"/>.</summary>
         public static readonly IReadOnlyList<string> Chapters = new[]
         {
             "Hold your ground", "Into the deep", "The sky tears", "Down to the roots", "The world beyond",
-            "The Sovereign Beyond"
+            "The Sovereign Beyond", "The gates of the dead"
         };
 
         public static int LastChapter => FirstChapter + Chapters.Count - 1;
@@ -71,6 +79,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             (Matriarch, 8), (Gem, 8), (Champion, 8),
             (Beyond, 9), (TierFive, 9), (TierSix, 9), (TierSeven, 9),
             (Stand, 10), (Fall, 10), (Echo, 10),
+            (Gates, 11), (Threshold, 11), (River, 11), (Mourning, 11), (Lord, 11),
         };
 
         /// <summary>The regions <see cref="Land"/> asks for, the seat among them.</summary>
@@ -80,10 +89,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int DepthFiveAt = 5, ForemanAt = 10, MatriarchAt = 20, ChampionAt = 30;
 
         /// <summary>
-        /// The one chapter that may be passed over, as it locks nothing (§4.2): from the first deed of the next one the bar goes on there,
+        /// The one chapter that may be passed over on the way, as it locks nothing (§4.2): from the first deed of the next one the bar goes on there,
         /// and comes back to it when nothing else is left. It pays whenever it is done.
         /// </summary>
         public const int PassedOver = 8;
+
+        /// <summary>The Underworld's chapter. It stands beside the road: begun, it goes before whatever is left of VIII to X (<see cref="IsPassedOver"/>).</summary>
+        public const int UnderworldChapter = 11;
+
+        /// <summary>The last chapter that locks something by being current (BUILD, the Warlord's camp) or opens a world: never passed over.</summary>
+        private const int LastKept = 7;
 
         /// <summary>The road as a realm walks it: one of bases founds and builds where today's fortifies.</summary>
         public static IEnumerable<(string Key, int Chapter)> StepsIn(bool bases) =>
@@ -170,6 +185,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
             public bool FelledSovereign;
             /// <summary>An attempt made at its Echo this season.</summary>
             public bool StoodAgainstEcho;
+            /// <summary>A company in the Underworld, or any of its regions begun.</summary>
+            public bool WentBelow;
+            /// <summary>The Underworld's regions freed once this season: bit n-1 is region n.</summary>
+            public int UnderworldFreed;
+            /// <summary>The player has felled the Lord of Death this season.</summary>
+            public bool FelledLord;
         }
 
         /// <summary>The steps the realm shows done.</summary>
@@ -205,8 +226,16 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (TierFreed(f.RoadFreed, 7)) done.Add(TierSeven);
             if (f.FelledSovereign) { done.Add(Stand); done.Add(Fall); }
             if (f.StoodAgainstEcho) done.Add(Echo);
+
+            if (f.WentBelow || f.UnderworldFreed != 0 || f.FelledLord) done.Add(Gates);
+            foreach (var (region, step) in UnderworldRegions)
+                if ((f.UnderworldFreed & (1 << (region - 1))) != 0) done.Add(step);
+            if (f.FelledLord) done.Add(Lord);
             return done;
         }
+
+        /// <summary>The Underworld's regions whose first freeing is a step.</summary>
+        public static readonly IReadOnlyList<(int Region, string Step)> UnderworldRegions = new[] { (1, Threshold), (3, River), (5, Mourning) };
 
         /// <summary>Whether every region of a tier of the player's road has been freed once.</summary>
         public static bool TierFreed(int freedRegions, int tier) =>
@@ -223,17 +252,32 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>
-        /// The current step: the first not done, in order, but for a chapter passed over (<see cref="PassedOver"/>), which comes last; null
+        /// The current step: the first not done, in order, but for the chapters passed over (<see cref="IsPassedOver"/>), which come after; null
         /// when there is no more road.
         /// </summary>
         /// <param name="bases">Whether the realm is one of bases (<see cref="StepsIn"/>).</param>
-        public static string Current(ICollection<string> done, bool bases) =>
-            StepsIn(bases).Where(s => done == null || !done.Contains(s.Key))
-                .OrderBy(s => s.Chapter == PassedOver && IsPassedOver(done) ? 1 : 0).Select(s => s.Key).FirstOrDefault();
+        /// <param name="underworldOpen">Whether the Underworld is open in the realm: its chapter is no part of the road while it is shut.</param>
+        public static string Current(ICollection<string> done, bool bases, bool underworldOpen) =>
+            StepsIn(bases).Where(s => (underworldOpen || s.Chapter != UnderworldChapter) && (done == null || !done.Contains(s.Key)))
+                .OrderBy(s => Behind(s.Chapter, done, underworldOpen)).Select(s => s.Key).FirstOrDefault();
 
-        /// <summary>Whether a deed of the chapter after <see cref="PassedOver"/> is done, so that one no longer holds the bar.</summary>
-        public static bool IsPassedOver(ICollection<string> done) =>
-            done != null && Steps.Any(s => s.Chapter == PassedOver + 1 && done.Contains(s.Key));
+        /// <summary>Whether a chapter no longer holds the bar: the road goes on past it, and comes back to what is left of it.</summary>
+        public static bool IsPassedOver(int chapter, ICollection<string> done, bool underworldOpen) => Behind(chapter, done, underworldOpen) > 0;
+
+        /// <summary>
+        /// How far behind the rest a chapter waits. Chapter VIII comes last once IX is begun. The Underworld's goes before VIII to X once it is
+        /// begun, and before X's last step, the wait for the Echo, as soon as the player has felled the Sovereign.
+        /// </summary>
+        private static int Behind(int chapter, ICollection<string> done, bool underworldOpen)
+        {
+            if (chapter <= LastKept || chapter == UnderworldChapter || done == null) return 0;
+            if (chapter == PassedOver && Begun(PassedOver + 1, done)) return 2;
+            if (!underworldOpen) return 0;
+            return Begun(UnderworldChapter, done) || chapter == ChapterOf(Fall) && done.Contains(Fall) ? 1 : 0;
+        }
+
+        /// <summary>Whether any deed of a chapter is done.</summary>
+        public static bool Begun(int chapter, ICollection<string> done) => done != null && Steps.Any(s => s.Chapter == chapter && done.Contains(s.Key));
 
         /// <summary>
         /// Whether a chapter is done, by either kind of realm's steps. It need not be told which: chapter 5's last step, the Warlord, can
@@ -259,9 +303,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return finished;
         }
 
-        /// <summary>Whether a chapter is itself done, with none before it holding it back: when it pays, and is stamped.</summary>
+        /// <summary>
+        /// Whether a chapter is itself done, with none before it holding it back: when it pays, and is stamped. The Underworld's needs only those
+        /// that are never passed over.
+        /// </summary>
         public static bool Closed(int chapter, ICollection<string> pathDone, ICollection<string> roadDone) =>
-            chapter >= 1 && chapter <= Finished(pathDone, roadDone) && (chapter != PassedOver || ChapterDone(chapter, roadDone));
+            chapter == UnderworldChapter ? ChapterDone(chapter, roadDone) && Finished(pathDone, roadDone) >= LastKept
+            : chapter >= 1 && chapter <= Finished(pathDone, roadDone) && (chapter != PassedOver || ChapterDone(chapter, roadDone));
 
         /// <summary>
         /// The furthest chapter whose lessons were learned: <see cref="Finished"/>, but short of one passed over until it is done, so next
@@ -357,12 +405,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // -----------------------------------------------------------------
 
         /// <summary>The chapters paid on being finished. Chapter 5's is granted with the Marches' win.</summary>
-        public static readonly IReadOnlyList<int> RewardedChapters = new[] { 6, 7, 8 };
+        public static readonly IReadOnlyList<int> RewardedChapters = new[] { 6, 7, 8, UnderworldChapter };
 
         public const int ChapterSixGlimmer = 10;
         /// <summary>Chapter 7's Dark power: one Heart empowered to this level (<see cref="RiftEmpowerRules.Cost"/>).</summary>
         public const int ChapterSevenEmpower = 3;
         public const int ChapterEightShards = 3;
+        /// <summary>Chapter 11's Rift Shards, with a Deep Geode. Small: the Lord of Death's own chest holds the season's sure Deathless piece *(tune)*.</summary>
+        public const int ChapterElevenShards = 5;
 
         /// <summary>What a chapter of <see cref="RewardedChapters"/> pays; empty for any other.</summary>
         public static List<MaterialGrant> Reward(int chapter)
@@ -378,6 +428,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                         Grant(RiftEmpowerRules.MinorCrystal, power % RiftEmpowerRules.MajorPower),
                     };
                 case 8: return new List<MaterialGrant> { Grant(GemRules.DeepGeode, 1), Grant(RiftLoot.ShardName, ChapterEightShards) };
+                case UnderworldChapter: return new List<MaterialGrant> { Grant(GemRules.DeepGeode, 1), Grant(RiftLoot.ShardName, ChapterElevenShards) };
                 default: return new List<MaterialGrant>();
             }
         }

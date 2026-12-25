@@ -49,6 +49,9 @@ public static class RoadRecord
 
     private const string SeenPrefix = "saw:";
 
+    /// <summary>The key that this player has been written to about the Underworld's opening this season (<see cref="UnderworldService.TellOpenAsync"/>). Leaving drops it, as it does their letters.</summary>
+    public const string UnderworldToldKey = "told:underworld";
+
     /// <summary>The worlds whose crossing this row says was seen, by <see cref="OtherWorldRules.Key"/>.</summary>
     public static List<string> SeenIn(FirstStepsProgress? row) =>
         (row?.RoadKeys ?? Array.Empty<string>()).Where(k => k.StartsWith(SeenPrefix, StringComparison.Ordinal)).Select(k => k[SeenPrefix.Length..]).ToList();
@@ -79,8 +82,9 @@ public static class RoadRecord
     /// What the realm shows of the road, asked only for the steps <paramref name="recorded"/> lacks: the path is read on
     /// every screen, and a step once written down is never asked about again.
     /// </summary>
+    /// <param name="underworldOpen">Whether the Underworld is open in the realm (<see cref="UnderworldService.IsOpenAsync(Guid)"/>): nothing is asked of it while it is shut.</param>
     public static async Task<RoadRules.Facts> FactsAsync(ApplicationDbContext context, Guid realm, string userId, int season,
-        IReadOnlyCollection<string> recorded, IReadOnlyList<WorldRegionData> regions)
+        IReadOnlyCollection<string> recorded, IReadOnlyList<WorldRegionData> regions, bool underworldOpen)
     {
         var facts = new RoadRules.Facts();
         bool Missing(params string[] steps) => steps.Any(s => !recorded.Contains(s));
@@ -122,6 +126,8 @@ public static class RoadRecord
         // Chapter IX's turn comes after the Rift Lord's, and X's after IX's first step: before then nobody is asked about, as the path is read on every screen.
         if (recorded.Contains(RoadRules.Heart) || facts.GreatWins.Contains(RiftRules.HeartIndex))
             await AddBeyondAsync(context, facts, recorded, realm, userId, season);
+        // Chapter XI's deeds count from the day the Underworld opens, whatever chapter the player is in.
+        if (underworldOpen) await AddBelowAsync(context, facts, recorded, realm, userId, season);
         return facts;
     }
 
@@ -154,6 +160,28 @@ public static class RoadRecord
             a.GameInstanceId == realm && a.UserId == userId && a.Waking.SeasonNumber == season);
     }
 
+    /// <summary>Chapter XI, from the player's way down and their own win over the Lord of Death this season.</summary>
+    private static async Task AddBelowAsync(ApplicationDbContext context, RoadRules.Facts facts, IReadOnlyCollection<string> recorded, Guid realm,
+        string userId, int season)
+    {
+        bool Missing(params string[] steps) => steps.Any(s => !recorded.Contains(s));
+        if (Missing(RoadRules.Gates, RoadRules.Threshold, RoadRules.River, RoadRules.Mourning))
+        {
+            var rows = await UnderworldService.RegionsOfAsync(context, realm, season, userId, tracked: false);
+            facts.UnderworldFreed = UnderworldService.FirstFreedMask(rows.Values);
+            if (Missing(RoadRules.Gates) && rows.Count > 0)
+            {
+                int days = await context.GameInstances.Where(g => g.Id == realm).Select(g => g.SeasonLengthDays).FirstAsync();
+                facts.WentBelow = rows.Values.Any(r => UnderworldService.HasGone(r, days));
+            }
+        }
+        string underworld = OtherWorldRules.Key(OtherWorld.Underworld);
+        if (Missing(RoadRules.Gates) && !facts.WentBelow)
+            facts.WentBelow = await context.PlayerParties.AnyAsync(p => p.GameInstanceId == realm && p.UserId == userId && p.WorldId == underworld);
+        if (Missing(RoadRules.Lord))
+            facts.FelledLord = await UnderworldService.FelledAsync(context, realm, season, userId);
+    }
+
     /// <summary>
     /// Whether a tower stands on land the player holds (<see cref="RoadRules.Facts.Walled"/>): walls and towers are on no map, so from the
     /// rows of what is built. Asked only while <see cref="RoadRules.Walls"/> is not recorded.
@@ -183,7 +211,7 @@ public static class RoadRecord
             Land = Land(userId, row.RoadKeys, regions),
             Founded = RoadRules.HasFounded(userId, regions),
         };
-        var current = RoadRules.Current(RoadRules.Done(row.RoadKeys, facts), bases: true);
+        var current = RoadRules.Current(RoadRules.Done(row.RoadKeys, facts), bases: true, underworldOpen: false);   // chapter V is never passed over
         if (current == RoadRules.Walls && await TowerStandsAsync(context, realm, userId, regions)) return null;
         return RoadRules.BuildLock.For(current, RoadRules.MissingWorks(userId, regions));
     }
@@ -203,15 +231,15 @@ public static class RoadRecord
     /// for its close. From the record, and from what the realm still shows of the road: the last deeds may not have been read yet. Nobody is paid here.
     /// </summary>
     public static async Task<Dictionary<string, (int Finished, int Learned)>> FinishedAsync(ApplicationDbContext context, Guid realm, int season,
-        IReadOnlyList<WorldRegionData> regions)
+        IReadOnlyList<WorldRegionData> regions, bool underworldOpen)
     {
         var finished = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
         bool bases = WorldRuleSets.IsBases(regions.FirstOrDefault());
         foreach (var row in await context.FirstStepsProgress.AsNoTracking().Where(p => p.GameInstanceId == realm).ToListAsync())
         {
             var path = PathOf(row);
-            var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList(), bases) == null ? null
-                : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions);
+            var facts = GuidedPathRules.Current(path) != null || RoadRules.Current(row.RoadKeys.ToList(), bases, underworldOpen) == null ? null
+                : await FactsAsync(context, realm, row.UserId, season, row.RoadKeys, regions, underworldOpen);
             var road = RoadRules.Done(row.RoadKeys, facts);
             finished[row.UserId] = (RoadRules.Finished(path, road), RoadRules.Learned(path, road));
         }

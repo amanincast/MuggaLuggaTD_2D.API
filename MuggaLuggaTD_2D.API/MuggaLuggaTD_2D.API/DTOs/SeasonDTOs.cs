@@ -101,6 +101,13 @@ public record SeasonResultEntry(
     /// <summary>The Echo's falls they had a part in that season; null when it never woke there, or not known.</summary>
     public int? SovereignFalls { get; init; }
 
+    /// <summary>The Underworld's regions they freed that season, 0 to 6; null when they never went down, or not known.</summary>
+    public int? UnderworldRoad { get; init; }
+
+    /// <summary>The worlds whose last lord they felled or helped fell, and those whose lord fell in the realm, by <c>OtherWorldRules.Key</c>; null when not known.</summary>
+    public string? LordsFelled { get; init; }
+    public string? RealmLords { get; init; }
+
     /// <summary>The keepsake: the player's strongest hero at the close, in words. Only ever sent to that player.</summary>
     public string? BestHero { get; init; }
 

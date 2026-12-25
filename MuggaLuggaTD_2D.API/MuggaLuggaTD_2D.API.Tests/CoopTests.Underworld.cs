@@ -278,6 +278,20 @@ public partial class CoopTests
         Assert.DoesNotContain(await PlanAsync(rig, again.RunId), d => d.Item != null && strong.Contains(d.Item.Id));
     }
 
+    [Fact]
+    public async Task TheLobby_CallsAGreatGateTheRoadAsksFor_ItsLeadersDeedAlone()
+    {
+        var rig = await Rig.CreateAsync();
+        await GravesAsync(rig);
+        await LandAsync(rig, Host, 1, gravesFree: true);
+        var room = Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Underworld, Graves(1, 0))));
+        Assert.Equal(new CoopWorthDto(PartyDeeds.Counts, RoadRules.Threshold), room.Seats[0].Worth);
+        Assert.Equal(PartyDeeds.Pay, room.Calls.Single(c => c.UserId == Guest).Worth!.Worth);
+        // A grave on the way is no deed.
+        await LandAsync(rig, Host, 2);
+        Assert.Null(Good(await rig.OpenAsync(rig.Fight(CoopRules.Kinds.Underworld, Graves(2)))).Seats[0].Worth);
+    }
+
     // -----------------------------------------------------------------
     // A win left unclaimed
     // -----------------------------------------------------------------

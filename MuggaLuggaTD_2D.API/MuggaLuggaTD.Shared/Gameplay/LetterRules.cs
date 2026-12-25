@@ -202,6 +202,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The player you asked is now your friend. Sent in every realm the two share. Subject: their user id. Actor: their name.</summary>
         FriendAccepted,
+
+        /// <summary>
+        /// The Underworld is open in the realm (design underworld §6), to each member once a season, the first time their letters are read after it.
+        /// Actor: who felled the Sovereign. Detail: the realm's level cap.
+        /// </summary>
+        UnderworldOpen,
+
+        /// <summary>To everyone in the realm: someone felled the Lord of Death, the realm's first this season. Actor: who. Detail: the realm's level cap.</summary>
+        LordOfDeathFelled,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -278,6 +287,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.SovereignFelled:
                 case LetterKind.FriendAsked:
                 case LetterKind.FriendAccepted:
+                case LetterKind.UnderworldOpen:
+                case LetterKind.LordOfDeathFelled:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

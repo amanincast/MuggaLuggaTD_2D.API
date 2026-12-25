@@ -138,7 +138,7 @@ public class FirstStepsController : ControllerBase
     {
         var path = await _steps.PathAsync(gameInstanceId, userId);
         return new FirstStepsResponse(path.Done, path.ChestOpened, path.Current, path.TargetRegionId, path.Veteran, path.GiftTaken,
-            path.Road, path.RoadCurrent, path.RoadLand, path.ChaptersBefore, path.KeepsAll, path.Marches, path.Bases, path.Marks, path.Seen);
+            path.Road, path.RoadCurrent, path.RoadLand, path.ChaptersBefore, path.KeepsAll, path.Marches, path.Bases, path.Marks, path.Seen, path.UnderworldOpen);
     }
 
     private string? UserId() => User.FindFirstValue(ClaimTypes.NameIdentifier);

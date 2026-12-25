@@ -7,7 +7,7 @@ namespace MuggaLuggaTD_2D.API.Models;
 /// <summary>
 /// One region of the Underworld as one player has it this season (design underworld §6, Unity repo): what they have freed in this refill,
 /// how strong it stands, and when its Great Gate last broke. The land is the same for everyone; only this is theirs. Made by the first
-/// begin there, never by a read, and settled when someone looks (<see cref="Services.UnderworldService.Settle"/>).
+/// begin there, their own or beside a friend (<see cref="Services.UnderworldService.HasGone"/>), never by a read, and settled when someone looks (<see cref="Services.UnderworldService.Settle"/>).
 /// </summary>
 public class UnderworldRegion : IRevisioned
 {

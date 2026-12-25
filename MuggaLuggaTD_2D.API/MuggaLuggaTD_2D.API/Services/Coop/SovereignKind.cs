@@ -25,7 +25,7 @@ public sealed class SovereignKind : ICoopKind
     public Task<string> TargetNameAsync(CoopCtx c, CoopTerms terms) => Task.FromResult(SovereignRules.Name);
 
     /// <summary>The leader's fall alone.</summary>
-    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms) => Task.FromResult<CoopDeed?>(new CoopDeed(RoadRules.Fall, Shared: false));
+    public Task<CoopDeed?> DeedAsync(CoopCtx c, CoopTerms terms, string leader) => Task.FromResult<CoopDeed?>(new CoopDeed(RoadRules.Fall, Shared: false));
 
     public double LeastSeconds(CoopCtx c, CoopTerms terms, CoopEncounter encounter) => SovereignRules.FirstLeastSeconds;
 

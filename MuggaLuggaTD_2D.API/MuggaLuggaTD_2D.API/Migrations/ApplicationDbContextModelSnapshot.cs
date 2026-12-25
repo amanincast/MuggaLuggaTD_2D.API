@@ -3319,6 +3319,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Property<double>("HoursInSeason")
                         .HasColumnType("double precision");
 
+                    b.Property<string>("LordsFelled")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("PlayerName")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -3334,6 +3338,10 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<int>("Rank")
                         .HasColumnType("integer");
+
+                    b.Property<string>("RealmLords")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<string>("RealmName")
                         .HasMaxLength(64)
@@ -3368,6 +3376,9 @@ namespace MuggaLuggaTD_2D.API.Migrations
 
                     b.Property<double>("TotalPoints")
                         .HasColumnType("double precision");
+
+                    b.Property<int?>("UnderworldRoad")
+                        .HasColumnType("integer");
 
                     b.Property<string>("UserId")
                         .IsRequired()
