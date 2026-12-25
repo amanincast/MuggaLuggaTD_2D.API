@@ -6,7 +6,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 {
     /// <summary>
     /// A build a hero can follow at the Trainer (ClickUp 12: "a Tank direction will have the character spending toward
-    /// tank-like skills with their points as they level without being micro-managed"). Two a class, each with its three
+    /// tank-like skills with their points as they level without being micro-managed"). Two a class, each with its four
     /// oaths and the order its points go in. Mike, 2026-12-01: directions per class, oaths sworn by the direction, and
     /// the player turns it on and the points are spent for them.
     /// </summary>
@@ -19,10 +19,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>One line for the Trainer: what the direction spends on.</summary>
         public string Summary { get; }
 
-        /// <summary>The oath it swears in each oath row: Oath I, Oath II, Oath III.</summary>
+        /// <summary>The oath it swears in each oath row: Oath I to Oath IV.</summary>
         public IReadOnlyList<string> Oaths { get; }
 
-        /// <summary>Where its points go, in order: a node and the rank to take it to. Tier I first, then II, then III.</summary>
+        /// <summary>Where its points go, in order: a node and the rank to take it to. Tier I first, then II, III and IV,
+        /// and last what was left out of the lower tiers. A hero who grew up following it has those full by level 40, so only a respec
+        /// gives them the whole of Tier IV at once.</summary>
         public IReadOnlyList<(string Node, int Rank)> Priority { get; }
 
         public TalentDirection(string id, string className, string name, string summary, string[] oaths,
@@ -43,62 +45,70 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             new TalentDirection("warrior-tank", "Warrior", "Tank",
                 "Health, less damage taken and a wider swing to hold the crowd.",
-                new[] { "cleaving-arc", "juggernaut", "unbreakable" },
+                new[] { "cleaving-arc", "juggernaut", "unbreakable", "rampart" },
                 ("shield-wall", 3), ("iron-hide", 3), ("long-reach", 3), ("quick-feet", 1),
                 ("thick-skin", 3), ("heavy-hand", 3), ("relentless", 2), ("hold-the-line", 2),
                 ("iron-will", 2), ("footwork", 2), ("executioner", 2), ("deep-wounds", 2),
+                ("colossus", 3), ("unyielding", 3), ("master-at-arms", 3), ("aftershock", 3),
                 ("quick-feet", 3), ("keen-edge", 3), ("relentless", 3), ("hold-the-line", 3), ("rending", 3)),
             new TalentDirection("warrior-slayer", "Warrior", "Slayer",
                 "Damage, your element on every swing and a crushing signature.",
-                new[] { "elemental-edge", "flurry", "earthsplitter" },
+                new[] { "elemental-edge", "flurry", "earthsplitter", "reckoning" },
                 ("keen-edge", 3), ("long-reach", 3), ("iron-hide", 2), ("quick-feet", 2),
                 ("heavy-hand", 3), ("relentless", 3), ("rending", 3), ("thick-skin", 1),
                 ("executioner", 2), ("deep-wounds", 2), ("iron-will", 2), ("footwork", 2),
+                ("master-at-arms", 3), ("aftershock", 3), ("colossus", 3), ("unyielding", 3),
                 ("iron-hide", 3), ("thick-skin", 3), ("shield-wall", 3), ("quick-feet", 3), ("hold-the-line", 3)),
 
             new TalentDirection("archer-sharpshooter", "Archer", "Sharpshooter",
                 "Range and arrows that pierce a line of foes.",
-                new[] { "piercing-shot", "elemental-quiver", "deadeye" },
+                new[] { "piercing-shot", "elemental-quiver", "deadeye", "heartseeker" },
                 ("keen-edge", 3), ("long-draw", 3), ("steady-hands", 3), ("iron-hide", 1),
                 ("heavy-draw", 3), ("hunters-focus", 3), ("barbed-tips", 2), ("fleet", 2),
                 ("lethal", 2), ("venomcraft", 2), ("eagle-eye", 2), ("evasive", 2),
+                ("broadheads", 3), ("killing-ground", 3), ("trophy-hunter", 3), ("weathered", 3),
                 ("iron-hide", 3), ("quick-feet", 3), ("barbed-tips", 3), ("fleet", 3), ("hold-the-line", 3)),
             new TalentDirection("archer-volley", "Archer", "Volley",
                 "Fans of arrows that bounce through the crowd.",
-                new[] { "split-arrow", "ricochet", "arrowstorm" },
+                new[] { "split-arrow", "ricochet", "arrowstorm", "rain-of-arrows" },
                 ("steady-hands", 3), ("keen-edge", 3), ("quick-feet", 2), ("iron-hide", 2),
                 ("heavy-draw", 3), ("hunters-focus", 3), ("fleet", 3), ("barbed-tips", 1),
                 ("lethal", 2), ("evasive", 2), ("eagle-eye", 2), ("venomcraft", 2),
+                ("broadheads", 3), ("killing-ground", 3), ("weathered", 3), ("trophy-hunter", 3),
                 ("long-draw", 3), ("iron-hide", 3), ("quick-feet", 3), ("barbed-tips", 3), ("hold-the-line", 3)),
 
             new TalentDirection("mage-elementalist", "Mage", "Elementalist",
                 "Statuses: your element, then a second, spread by jumping sparks.",
-                new[] { "seeking-spark", "second-nature", "dual-casting" },
+                new[] { "seeking-spark", "second-nature", "dual-casting", "conflux" },
                 ("attunement", 3), ("focus", 3), ("keen-edge", 2), ("iron-hide", 2),
                 ("lingering", 3), ("overcharge", 3), ("mana-flow", 2), ("spellguard", 2),
                 ("mastery", 2), ("spellweave", 2), ("deep-focus", 2), ("blink", 2),
+                ("long-study", 3), ("runecraft", 3), ("warded-robes", 3), ("deep-well", 3),
                 ("far-sight", 3), ("keen-edge", 3), ("iron-hide", 3), ("mana-flow", 3), ("spellguard", 3)),
             new TalentDirection("mage-storm", "Mage", "Storm",
                 "More missiles and a heavier signature.",
-                new[] { "twin-missiles", "cataclysm", "missile-storm" },
+                new[] { "twin-missiles", "cataclysm", "missile-storm", "overload" },
                 ("keen-edge", 3), ("focus", 3), ("far-sight", 2), ("iron-hide", 2),
                 ("overcharge", 3), ("mana-flow", 3), ("spellguard", 2), ("lingering", 2),
                 ("spellweave", 2), ("deep-focus", 2), ("mastery", 2), ("blink", 2),
+                ("runecraft", 3), ("deep-well", 3), ("long-study", 3), ("warded-robes", 3),
                 ("far-sight", 3), ("iron-hide", 3), ("attunement", 3), ("spellguard", 3), ("hold-the-line", 3)),
 
             new TalentDirection("cleric-healer", "Cleric", "Healer",
                 "Healing, more of the party healed and a wider ward.",
-                new[] { "shepherd", "halo", "saints-grace" },
+                new[] { "shepherd", "halo", "saints-grace", "raise-the-fallen" },
                 ("mercy", 3), ("devotion", 3), ("iron-hide", 3), ("steady-light", 1),
                 ("sanctified", 3), ("faithful-ward", 3), ("litany", 3), ("hold-the-line", 1),
                 ("grace", 2), ("faith", 2), ("swift-step", 2), ("radiant", 2),
+                ("blessed-hands", 3), ("pilgrims-heart", 3), ("shelter", 3), ("bright-edge", 3),
                 ("steady-light", 3), ("keen-edge", 3), ("fervor", 3), ("hold-the-line", 3)),
             new TalentDirection("cleric-crusader", "Cleric", "Crusader",
                 "Smite as a weapon: your element, chains and a volley of bolts.",
-                new[] { "zealot", "judgment", "wrath" },
+                new[] { "zealot", "judgment", "wrath", "daybreak" },
                 ("keen-edge", 3), ("steady-light", 3), ("devotion", 2), ("iron-hide", 2),
                 ("fervor", 3), ("litany", 3), ("faithful-ward", 2), ("sanctified", 2),
                 ("radiant", 2), ("faith", 2), ("grace", 2), ("swift-step", 2),
+                ("bright-edge", 3), ("pilgrims-heart", 3), ("shelter", 3), ("blessed-hands", 3),
                 ("mercy", 3), ("iron-hide", 3), ("devotion", 3), ("faithful-ward", 3), ("hold-the-line", 3)),
         };
 

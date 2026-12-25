@@ -130,6 +130,7 @@ public class SeasonResetService
             SaveShape.Tidy(save);
             foreach (var hero in (save["Characters"] as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
                 ResetHero(hero, _content.HeroTemplates);
+            save.Remove(TalentService.Kept);
             foreach (var gone in new[] { "InventoryItems", "CapturedCharacters", "DiscoveredLocationIds" })
                 if (save.ContainsKey(gone)) save[gone] = new JsonArray();
             if (save["ItemInventory"] is JsonObject old && old.ContainsKey("Items")) old["Items"] = new JsonArray();
@@ -153,6 +154,7 @@ public class SeasonResetService
     {
         HeroLevels.SetLevel(hero, 1, 0, templates);
         hero["Talents"] = new JsonObject();
+        TalentService.WriteFreeRespecUsed(hero, false);
         hero["Equipment"] = new JsonObject();
         if (hero["Abilities"] is not JsonArray abilities) return;
         foreach (var ability in abilities.OfType<JsonObject>())

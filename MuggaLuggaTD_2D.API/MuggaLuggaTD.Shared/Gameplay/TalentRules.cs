@@ -45,6 +45,65 @@ namespace MuggaLuggaTD.Shared.Gameplay
         Both,
     }
 
+    /// <summary>
+    /// What a fourth oath adds to a fight (level-40-talents §6): something new to do, not a number raised. The client's
+    /// OathDeeds runs them; their numbers are <see cref="OathDeedNumbers"/>, which the oaths' words are made from too.
+    /// </summary>
+    public enum OathDeed
+    {
+        None,
+        /// <summary>Warrior: heroes standing close take less damage.</summary>
+        Rampart,
+        /// <summary>Warrior: every few swings, one goes the whole way round, harder.</summary>
+        Reckoning,
+        /// <summary>Archer: each hit on the same foe makes the next stronger.</summary>
+        Heartseeker,
+        /// <summary>Archer: every few shots, arrows also fall around the target.</summary>
+        RainOfArrows,
+        /// <summary>Mage: a reaction passes the struck foe's statuses on.</summary>
+        Conflux,
+        /// <summary>Mage: the basic comes faster after the signature.</summary>
+        Overload,
+        /// <summary>Cleric: calls a fallen hero back, once a fight.</summary>
+        RaiseTheFallen,
+        /// <summary>Cleric: every few Smites, one bursts: it burns foes and heals heroes.</summary>
+        Daybreak,
+    }
+
+    /// <summary>The fourth oaths' numbers, all to be tuned by the bench. The words at the Trainer and the fight read the same ones.</summary>
+    public static class OathDeedNumbers
+    {
+        public const double RampartLess = 0.15;
+        /// <summary>How near the Warrior a hero must stand, in the world's units.</summary>
+        public const float RampartRadius = 3f;
+
+        public const int ReckoningEvery = 4;
+        public const double ReckoningDamage = 3.0;
+
+        public const double HeartseekerPerHit = 0.05, HeartseekerMost = 0.30;
+        public const float HeartseekerSeconds = 4f;
+
+        public const int RainEvery = 6;
+        /// <summary>Of the whole shot, every arrow it looses: one arrow's worth went unnoticed on the bench.</summary>
+        public const double RainShare = 1.0;
+        public const float RainRadius = 2.5f;
+
+        public const float ConfluxSeconds = 2f, ConfluxRadius = 4f;
+        public const int ConfluxFoes = 2;
+
+        public const float OverloadSeconds = 4f;
+        /// <summary>How many times as fast the basic comes.</summary>
+        public const float OverloadHaste = 2f;
+
+        public const double RaiseHealth = 0.60;
+        public const float RaiseSafeSeconds = 3f;
+
+        public const int DaybreakEvery = 4;
+        /// <summary>The burst's share of the whole Smite, every bolt of it, and the healing's.</summary>
+        public const double DaybreakShare = 1.0, DaybreakHeal = 0.20;
+        public const float DaybreakRadius = 3f;
+    }
+
     /// <summary>One thing a talent rank does.</summary>
     public sealed class TalentEffect
     {
@@ -67,6 +126,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>Raises the damage of the hero's own affinity, by <see cref="Value"/> a rank, on the target.</summary>
         public bool OwnAffinityDamage { get; private set; }
+
+        /// <summary>What a fourth oath adds to a fight, or None.</summary>
+        public OathDeed Deed { get; private set; }
+
+        public static TalentEffect Does(OathDeed deed) => new TalentEffect { Deed = deed };
 
         public static TalentEffect Raise(TalentStat stat, double perRank) => new TalentEffect { Stat = stat, Value = perRank };
 
@@ -95,6 +159,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public bool IsStat => Stat != TalentStat.None;
         public bool IsAbilityChange => Modifier.HasValue || OwnAffinityDamage;
         public bool IsElement => ElementShare > 0;
+        public bool IsDeed => Deed != OathDeed.None;
     }
 
     /// <summary>One node of a class's tree.</summary>
@@ -105,7 +170,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public TalentKind Kind { get; }
         public int MaxRank { get; }
 
-        /// <summary>The row, 0 at the top: Tier I, Oath I, Tier II, Oath II, Tier III, Oath III.</summary>
+        /// <summary>The row, 0 at the top: Tier I, Oath I, Tier II, Oath II, Tier III, Oath III, Tier IV, Oath IV.</summary>
         public int Row { get; }
 
         /// <summary>What a rank does, in the Trainer's words (design nodes.md).</summary>
@@ -149,12 +214,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
     /// <summary>
     /// The Trainer (design 19a–19c, Mike 2026-11-29: "far better than what we had"): permanent talents, one
-    /// point per level and one more at 10, 20 and 30, spent in the hero's own class tree.
+    /// point per level and one more at 10, 20, 30 and 40, spent in the hero's own class tree.
     ///
     /// <para><b>Talents shape the class basic; awakening grows the signature.</b> Each class has one tree in
-    /// six rows: Tier I (open), Oath I (10 spent), Tier II (10), Oath II (20), Tier III (20) and Oath III
-    /// (30). An oath is pick one of two, one point, and it changes the basic attack: more arrows, chains, the
-    /// hero's element on every hit. A tree holds 41 points against the 33 a hero earns.</para>
+    /// eight rows: Tier I (open), Oath I (10 spent), Tier II (10), Oath II (20), Tier III (20), Oath III (30), and from
+    /// level 40 Tier IV (30) and Oath IV (40). An oath is pick one of two, one point. The first three change numbers:
+    /// more arrows, chains, the hero's element on every hit. The fourth gives the hero something new to do in a fight
+    /// (<see cref="OathDeed"/>). A tree holds 54 points against the 49 a level 45 hero has.</para>
     ///
     /// <para><b>Shared because power is priced from it.</b> Each point spent is worth
     /// <see cref="PowerPerPoint"/>, oaths included, and Hold the Line raises a garrison's worth, so the server
@@ -172,11 +238,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const long RespecGoldPerLevel = 50;
 
         /// <summary>Levels that grant a bonus point on top of the level's own.</summary>
-        public static readonly int[] BonusLevels = { 10, 20, 30 };
+        public static readonly int[] BonusLevels = { 10, 20, 30, 40 };
 
         /// <summary>The rows, top to bottom.</summary>
-        public const int TierI = 0, OathI = 1, TierII = 2, OathII = 3, TierIII = 4, OathIII = 5;
-        public const int RowCount = 6;
+        public const int TierI = 0, OathI = 1, TierII = 2, OathII = 3, TierIII = 4, OathIII = 5, TierIV = 6, OathIV = 7;
+        public const int RowCount = 8;
+
+        /// <summary>The rows that hold an oath, top to bottom: the one list of them.</summary>
+        public static readonly IReadOnlyList<int> OathRows = new[] { OathI, OathII, OathIII, OathIV };
+
+        /// <summary>The level the fourth tier and the fourth oath open at, whatever is spent; the free respec too.</summary>
+        public const long FourthRowLevel = 40;
 
         /// <summary>The share of a basic's hit an oath turns into an element (Claude Code, 2026-11-29).</summary>
         public const double ElementShare = 0.5;
@@ -194,6 +266,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         private static TalentNode StatNode(string id, string name, int row, int ranks, string effect, TalentStat stat, double perRank)
             => new TalentNode(id, name, TalentKind.Stat, row, ranks, effect, TalentEffect.Raise(stat, perRank));
+
+        private static TalentNode BasicDamage(string id, string name, string basic) => new TalentNode(id, name, TalentKind.Shape, TierIV, 3,
+            $"{basic}: +8% damage", TalentEffect.Percent(B, "Damage", 0.08));
+        private static TalentNode SignatureDamage(string id, string name) => new TalentNode(id, name, TalentKind.Signature, TierIV, 3,
+            "Signature: +8% damage", TalentEffect.Percent(S, "Damage", 0.08));
+        private static TalentNode FourthOath(string id, string name, OathDeed deed, string effect, string flavour)
+            => new TalentNode(id, name, TalentKind.Oath, OathIV, 1, effect, flavour, TalentEffect.Does(deed));
+
+        private static string Pct(double share) => Math.Round(share * 100).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
+        private static string Sec(float seconds) => seconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        private static string Nth(int n) => n == 4 ? "fourth" : n == 5 ? "fifth" : n == 6 ? "sixth" : n + "th";
 
         // ---- The four trees (design nodes.md) ------------------------------------------------------------
 
@@ -236,7 +319,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Raise(TalentStat.MaxHealth, 0.10), TalentEffect.Raise(TalentStat.DamageTaken, -0.08)),
             new TalentNode("earthsplitter", "Earthsplitter", TalentKind.Oath, OathIII, 1,
                 "Signature: +25% area and +15% damage.", "The signature lands like a falling wall.",
-                TalentEffect.Percent(S, "CollisionScale", 0.25), TalentEffect.Percent(S, "Damage", 0.15)));
+                TalentEffect.Percent(S, "CollisionScale", 0.25), TalentEffect.Percent(S, "Damage", 0.15)),
+
+            BasicDamage("master-at-arms", "Master at Arms", "Sweeping Slash"),
+            SignatureDamage("aftershock", "Aftershock"),
+            StatNode("colossus", "Colossus", TierIV, 3, "+5% health", TalentStat.MaxHealth, 0.05),
+            StatNode("unyielding", "Unyielding", TierIV, 3, "−2% damage taken", TalentStat.DamageTaken, -0.02),
+
+            FourthOath("rampart", "Rampart", OathDeed.Rampart,
+                $"Heroes standing close to this one, this one included, take {Pct(OathDeedNumbers.RampartLess)} less damage.", "Stay near, and stay standing."),
+            FourthOath("reckoning", "Reckoning", OathDeed.Reckoning,
+                $"Every {Nth(OathDeedNumbers.ReckoningEvery)} Sweeping Slash swings the whole way round for {OathDeedNumbers.ReckoningDamage:0.#} times the damage.", "Get surrounded on purpose."));
 
         public static readonly TalentTree Archer = new TalentTree("Archer", "Skirmisher's Road", "Bow Attack",
             IronHide(), KeenEdge(),
@@ -279,7 +372,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Percent(B, "Range", 0.30), TalentEffect.More(B, "PierceCount", 2)),
             new TalentNode("arrowstorm", "Arrowstorm", TalentKind.Oath, OathIII, 1,
                 "Bow Attack: +2 arrows more and −15% cooldown.", "The sky goes dark.",
-                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Percent(B, "ActivationCooldown", -0.15)));
+                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Percent(B, "ActivationCooldown", -0.15)),
+
+            BasicDamage("broadheads", "Broadheads", "Bow Attack"),
+            SignatureDamage("trophy-hunter", "Trophy Hunter"),
+            StatNode("weathered", "Weathered", TierIV, 3, "+5% health", TalentStat.MaxHealth, 0.05),
+            StatNode("killing-ground", "Killing Ground", TierIV, 3, "+4% damage", TalentStat.Damage, 0.04),
+
+            FourthOath("heartseeker", "Heartseeker", OathDeed.Heartseeker,
+                $"Each arrow that hits a foe makes the next on it {Pct(OathDeedNumbers.HeartseekerPerHit)} stronger, up to {Pct(OathDeedNumbers.HeartseekerMost)}. {Sec(OathDeedNumbers.HeartseekerSeconds)} seconds without a hit on it and it is gone.", "Pick one, and don't look away."),
+            FourthOath("rain-of-arrows", "Rain of Arrows", OathDeed.RainOfArrows,
+                $"Every {Nth(OathDeedNumbers.RainEvery)} shot, arrows also fall around the target, for {Pct(OathDeedNumbers.RainShare)} of what the whole shot does.", "The crowd has nowhere to stand."));
 
         public static readonly TalentTree Mage = new TalentTree("Mage", "The Spellwright's Road", "Magic Missile",
             IronHide(), KeenEdge(),
@@ -323,7 +426,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.Carry(B, ElementShare, secondElement: true)),
             new TalentNode("missile-storm", "Missile Storm", TalentKind.Oath, OathIII, 1,
                 "Magic Missile: +2 missiles more and +1 chain.", "A swarm.",
-                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Chains(B, 1)));
+                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Chains(B, 1)),
+
+            BasicDamage("runecraft", "Runecraft", "Magic Missile"),
+            SignatureDamage("deep-well", "Deep Well"),
+            StatNode("warded-robes", "Warded Robes", TierIV, 3, "+5% health", TalentStat.MaxHealth, 0.05),
+            StatNode("long-study", "Long Study", TierIV, 3, "+8% status potency", TalentStat.StatusPotency, 0.08),
+
+            FourthOath("conflux", "Conflux", OathDeed.Conflux,
+                $"Once every {Sec(OathDeedNumbers.ConfluxSeconds)} seconds, a reaction this hero sets off passes the struck foe's statuses to {OathDeedNumbers.ConfluxFoes} foes near it.", "One spark, three fires."),
+            FourthOath("overload", "Overload", OathDeed.Overload,
+                $"For {Sec(OathDeedNumbers.OverloadSeconds)} seconds after the signature, Magic Missile comes round {(OathDeedNumbers.OverloadHaste == 2f ? "twice" : Sec(OathDeedNumbers.OverloadHaste) + " times")} as fast.", "Cast big, then empty your hands."));
 
         public static readonly TalentTree Cleric = new TalentTree("Cleric", "The Pilgrim's Road", "Smite",
             IronHide(), KeenEdge(),
@@ -370,7 +483,18 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 TalentEffect.More(B, "HealTargetCount", 2), TalentEffect.Percent(S, "ActivationCooldown", -0.15)),
             new TalentNode("wrath", "Wrath", TalentKind.Oath, OathIII, 1,
                 "Smite looses 3 bolts (+2 projectiles) and deals +20% damage.", "Mercy can wait.",
-                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Percent(B, "Damage", 0.20)));
+                TalentEffect.More(B, "ProjectileCount", 2), TalentEffect.Percent(B, "Damage", 0.20)),
+
+            BasicDamage("bright-edge", "Bright Edge", "Smite"),
+            new TalentNode("blessed-hands", "Blessed Hands", TalentKind.Signature, TierIV, 3, "Signature: +8% healing",
+                TalentEffect.Percent(S, "Healing", 0.08)),
+            StatNode("pilgrims-heart", "Pilgrim's Heart", TierIV, 3, "+5% health", TalentStat.MaxHealth, 0.05),
+            StatNode("shelter", "Shelter", TierIV, 3, "−2% damage taken", TalentStat.DamageTaken, -0.02),
+
+            FourthOath("raise-the-fallen", "Raise the Fallen", OathDeed.RaiseTheFallen,
+                $"Once a fight, when another hero falls and this one stands, they are called back at {Pct(OathDeedNumbers.RaiseHealth)} health, and nothing hurts them for {Sec(OathDeedNumbers.RaiseSafeSeconds)} seconds.", "The only magic that raises the dead."),
+            FourthOath("daybreak", "Daybreak", OathDeed.Daybreak,
+                $"Every {Nth(OathDeedNumbers.DaybreakEvery)} Smite that lands bursts: foes around take {Pct(OathDeedNumbers.DaybreakShare)} of what the whole Smite does, and heroes near are healed for {Pct(OathDeedNumbers.DaybreakHeal)} of it.", "Fight in the thick of your own."));
 
         public static readonly IReadOnlyList<TalentTree> Trees = new[] { Warrior, Archer, Mage, Cleric };
 
@@ -388,7 +512,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Any tree's node by id (ids are unique across trees).</summary>
         public static TalentNode Node(string id) => id != null && ById.TryGetValue(id, out var node) ? node : null;
 
-        /// <summary>Points spent in the rows above a row before it opens (as today: 0, then 10, then 20, then 30).</summary>
+        /// <summary>Points spent in the rows above a row before it opens: 0, then 10, 20, 30 and, for the last oath, 40.</summary>
         public static int RowGate(int row)
         {
             switch (row)
@@ -398,11 +522,34 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case TierII: return 10;
                 case OathII:
                 case TierIII: return 20;
-                default: return 30;
+                case OathIII:
+                case TierIV: return 30;
+                case OathIV: return 40;
+                default: throw new ArgumentOutOfRangeException(nameof(row));
             }
         }
 
-        public static bool IsOathRow(int row) => row == OathI || row == OathII || row == OathIII;
+        /// <summary>The level a hero must be for a row, however much is spent: 40 for the last two, 1 for the rest.</summary>
+        public static long RowLevel(int row) => row == TierIV || row == OathIV ? FourthRowLevel : 1;
+
+        /// <summary>Whether a row is open to a hero of <paramref name="level"/> holding <paramref name="ranks"/>.</summary>
+        public static bool IsOpen(IReadOnlyDictionary<string, int> ranks, long level, int row)
+            => level >= RowLevel(row) && SpentAbove(ranks, row) >= RowGate(row);
+
+        public static bool IsOathRow(int row) => OathRows.Contains(row);
+
+        /// <summary>What a hero's fourth oath does in a fight, or None.</summary>
+        public static OathDeed DeedOf(IReadOnlyDictionary<string, int> ranks)
+        {
+            if (ranks == null || ranks.Count == 0) return OathDeed.None;
+            // Asked at every blow of a fight, so it looks no further than the eight.
+            _deeds ??= Trees.SelectMany(t => t.Row(OathIV)).Select(n => (n.Id, n.Effects.First(e => e.Deed != OathDeed.None).Deed)).ToArray();
+            foreach (var (id, deed) in _deeds)
+                if (ranks.TryGetValue(id, out int rank) && rank > 0) return deed;
+            return OathDeed.None;
+        }
+
+        private static (string Id, OathDeed Deed)[] _deeds;
 
         /// <summary>Points a character of <paramref name="level"/> has earned.</summary>
         public static int PointsFor(long level)
@@ -439,15 +586,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
             => Math.Max(0, PointsFor(level) - Spent(ranks));
 
         /// <summary>
-        /// The free points this tree still has room for. A tree is full at 41, so past level 38 a hero has points nothing can be
-        /// bought with yet: they are saved, not waiting to be spent, and nothing should ask the player to.
+        /// The free points this tree still has room for in the rows the hero's level has opened. Those are full at 41, so at level 39
+        /// a hero has a point nothing can be bought with yet: it is saved, not waiting to be spent, and nothing should ask the player to.
         /// </summary>
         public static int Spendable(IReadOnlyDictionary<string, int> ranks, long level, string className)
         {
             var tree = TreeFor(className);
             if (tree == null) return 0;
-            int room = tree.Nodes.Where(n => !n.IsOath).Sum(n => n.MaxRank - Math.Min(n.MaxRank, RankOf(ranks, n.Id)))
-                + Enumerable.Range(0, RowCount).Count(row => IsOathRow(row) && SwornIn(ranks, row) == null);
+            int room = tree.Nodes.Where(n => !n.IsOath && level >= RowLevel(n.Row)).Sum(n => n.MaxRank - Math.Min(n.MaxRank, RankOf(ranks, n.Id)))
+                + OathRows.Count(row => level >= RowLevel(row) && SwornIn(ranks, row) == null);
             return Math.Min(room, Unspent(ranks, level));
         }
 
@@ -455,7 +602,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int Holds(string className)
         {
             var tree = TreeFor(className);
-            return tree == null ? 0 : tree.Nodes.Where(n => !n.IsOath).Sum(n => n.MaxRank) + Enumerable.Range(0, RowCount).Count(IsOathRow);
+            return tree == null ? 0 : tree.Nodes.Where(n => !n.IsOath).Sum(n => n.MaxRank) + OathRows.Count;
         }
 
         /// <summary>The oath sworn in an oath row, or null.</summary>
@@ -469,8 +616,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int? OathWaiting(IReadOnlyDictionary<string, int> ranks, long level, string className)
         {
             if (TreeFor(className) == null || Unspent(ranks, level) <= 0) return null;
-            foreach (var row in new[] { OathI, OathII, OathIII })
-                if (SpentAbove(ranks, row) >= RowGate(row) && SwornIn(ranks, row) == null)
+            foreach (var row in OathRows)
+                if (IsOpen(ranks, level, row) && SwornIn(ranks, row) == null)
                     return row;
             return null;
         }
@@ -486,6 +633,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             var node = tree.Node(id);
             if (node == null) return Node(id) == null ? "There is no such talent." : $"{Node(id).Name} is not in a {tree.Class}'s tree.";
             if (RankOf(ranks, id) >= node.MaxRank) return node.IsOath ? $"{node.Name} is already sworn." : $"{node.Name} is already at its highest rank.";
+            if (level < RowLevel(node.Row)) return $"{node.Name} opens at level {RowLevel(node.Row)}.";
             if (Unspent(ranks, level) <= 0) return "No points left to spend. Each level brings one.";
             int gate = RowGate(node.Row);
             if (SpentAbove(ranks, node.Row) < gate)
@@ -498,7 +646,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>
         /// True if <paramref name="ranks"/> could have been learnt at <paramref name="level"/> by a hero of
         /// <paramref name="className"/>: only this tree's nodes, within their ranks and the points earned, every
-        /// row's gate met, and one oath a row. Old trees' ids fail it, which is what refunds them.
+        /// row's level and gate met, and one oath a row. Old trees' ids fail it, which is what refunds them.
         /// </summary>
         public static bool IsLegal(IReadOnlyDictionary<string, int> ranks, long level, string className)
         {
@@ -510,15 +658,21 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 if (entry.Value <= 0) continue;
                 var node = tree.Node(entry.Key);
                 if (node == null || entry.Value > node.MaxRank) return false;
-                if (SpentAbove(ranks, node.Row) < RowGate(node.Row)) return false;
+                if (!IsOpen(ranks, level, node.Row)) return false;
             }
-            foreach (var row in new[] { OathI, OathII, OathIII })
+            foreach (var row in OathRows)
                 if (Held(ranks).Count(h => h.node.Row == row) > 1) return false;
             return Spent(ranks) <= PointsFor(level);
         }
 
         /// <summary>Gold to unlearn every talent and oath.</summary>
         public static long RespecCost(long level) => Math.Max(1, level) * RespecGoldPerLevel;
+
+        /// <summary>
+        /// What a respec costs this hero now: nothing for the one free respec a season from level 40 (Mike, 2026-12-22),
+        /// until <paramref name="freeUsed"/>, the server's mark on the hero, says it was taken.
+        /// </summary>
+        public static long RespecCost(long level, bool freeUsed) => level >= FourthRowLevel && !freeUsed ? 0 : RespecCost(level);
 
         public static float PowerFor(IReadOnlyDictionary<string, int> ranks) => Spent(ranks) * PowerPerPoint;
 

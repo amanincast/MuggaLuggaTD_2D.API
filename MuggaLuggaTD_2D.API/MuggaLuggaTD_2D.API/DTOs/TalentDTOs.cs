@@ -35,4 +35,6 @@ public record TalentsResponse(
     /// <summary>The purse after a respec paid for itself; null after a learn, which costs no gold.</summary>
     long? GoldBalance,
     /// <summary>The build direction the character follows, or null (ClickUp 12).</summary>
-    string? Direction = null);
+    string? Direction = null,
+    /// <summary>The character took this season's free respec (from level 40), so the next costs gold.</summary>
+    bool FreeRespecUsed = false);

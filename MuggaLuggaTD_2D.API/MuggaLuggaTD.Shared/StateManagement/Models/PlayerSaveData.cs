@@ -102,6 +102,12 @@ namespace StateManagement.Models
         /// by the server, like <see cref="Talents"/>; a hero following one has its free points spent for it (ClickUp 12).
         /// </summary>
         public string TalentDirection { get; set; }
+
+        /// <summary>
+        /// The hero took this season's free respec (TalentRules.RespecCost). Written only by the server, like
+        /// <see cref="Talents"/>, and cleared by the season's reset.
+        /// </summary>
+        public bool FreeRespecUsed { get; set; }
     }
 
     /// <summary>
