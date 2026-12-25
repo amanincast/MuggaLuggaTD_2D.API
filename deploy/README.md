@@ -48,6 +48,9 @@ count>`), then `up -d`. Builds older than it are told to open the launcher.
 in `.env` (see `.env.example`), then `up -d`. All are off when left out. `WORLD_RULE_SET=2` also changes each running realm over at its
 next season bell, whether or not that bell is a full reset. A date the API can't read stops it from starting.
 
+**Opening the Underworld:** `UNDERWORLD_OPEN=true` and `LEVEL_CAP_LIFTS=true` in `.env`, always together, then `up -d`. A realm opens at its first
+win over the Sovereign.
+
 ## What lives where
 - `pgdata` volume: the database.
   - **Backed up nightly** by `backup.sh` (deploy's crontab, 02:30 UTC, after Club.Manager's at 02:00).
