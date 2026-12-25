@@ -31,13 +31,13 @@ public static class PartyRoad
     }
 
     /// <summary>What a win at these terms does for a player's road, for their seat in the lobby; null when there is nothing to say (the leader's own land).</summary>
-    internal static async Task<CoopWorthDto?> WorthAsync(ApplicationDbContext context, Guid realm, CoopTerms terms, CoopDeed? deed, string userId, bool leads, bool underworldOpen)
+    internal static async Task<CoopWorthDto?> WorthAsync(ApplicationDbContext context, Guid realm, CoopTerms terms, CoopDeed? deed, string userId, bool leads, Func<Task<bool>> underworldOpen)
     {
         if (!leads && deed is not { Shared: true }) return new CoopWorthDto(PartyDeeds.Pay, Chest: await ChestLeftAsync(context, terms, userId));
         if (deed == null) return null;
         // The leader's own, which nobody could begin who has it done: a place of their road, the Marches, the Sovereign, a gate of the Underworld.
         if (!deed.Shared) return new CoopWorthDto(PartyDeeds.Counts, deed.Step);
-        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RiftService.RegionsAsync(context, realm), underworldOpen);
+        var stand = await StandAsync(context, realm, await RiftbornWorldService.SeasonAsync(context, realm), userId, await RiftService.RegionsAsync(context, realm), await underworldOpen());
         var worth = WorthOf(stand, terms.Depth, deed);
         return worth.Worth == PartyDeeds.Pay ? worth with { Chest = await ChestLeftAsync(context, terms, userId) } : worth;
     }

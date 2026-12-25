@@ -549,6 +549,38 @@ public class UnderworldTests : IDisposable
     }
 
     [Fact]
+    public async Task WhileTheCapMayNotLift_NobodyIsTold_SoTheFirstLetterLiftsItLater()
+    {
+        _levelCap = new LevelCapSettings(false);
+        await RealmAsync(abroad: false);
+        await Underworld.TellOpenAsync(_realm, TestIds.Player);
+        Assert.Empty(await _db.Letters.ToListAsync());
+
+        _levelCap = new LevelCapSettings(true);
+        await Underworld.TellOpenAsync(_realm, TestIds.Player);
+        Assert.Equal("35", (await _db.Letters.SingleAsync()).Detail);
+        Assert.Equal(35, await RealmLevels.CapAsync(_db, _realm));
+    }
+
+    [Fact]
+    public async Task ARollKeptBesideAFriend_IsNotTheirWayDown_ButAFightOfTheirOwnIs()
+    {
+        await RealmAsync(abroad: false);
+        await RoadAsync(7);
+        int days = (await _db.GameInstances.SingleAsync(g => g.Id == _realm)).SeasonLengthDays;
+        var row = UnderworldService.RowOf(_db, new Dictionary<int, UnderworldRegion>(), _realm, 1, TestIds.Player, 1, days);
+        row.TopDropsJson = "{\"0:1\":null}";
+        await _db.SaveChangesAsync();
+        Assert.DoesNotContain(RoadRules.Gates, (await Steps.PathAsync(_realm, TestIds.Player)).Road);
+        Assert.Null((await UnderworldService.ChronicleAsync(_db, _realm, 1))(TestIds.Player).Road);
+
+        row.Losses = 1;
+        await _db.SaveChangesAsync();
+        Assert.Contains(RoadRules.Gates, (await Steps.PathAsync(_realm, TestIds.Player)).Road);
+        Assert.Equal(0, (await UnderworldService.ChronicleAsync(_db, _realm, 1))(TestIds.Player).Road);
+    }
+
+    [Fact]
     public async Task HisFirstFall_IsWrittenToEveryone_AndALaterOneToNobody()
     {
         await RealmAsync();

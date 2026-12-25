@@ -169,7 +169,11 @@ public static class RoadRecord
         {
             var rows = await UnderworldService.RegionsOfAsync(context, realm, season, userId, tracked: false);
             facts.UnderworldFreed = UnderworldService.FirstFreedMask(rows.Values);
-            facts.WentBelow = rows.Count > 0;
+            if (Missing(RoadRules.Gates) && rows.Count > 0)
+            {
+                int days = await context.GameInstances.Where(g => g.Id == realm).Select(g => g.SeasonLengthDays).FirstAsync();
+                facts.WentBelow = rows.Values.Any(r => UnderworldService.HasGone(r, days));
+            }
         }
         string underworld = OtherWorldRules.Key(OtherWorld.Underworld);
         if (Missing(RoadRules.Gates) && !facts.WentBelow)

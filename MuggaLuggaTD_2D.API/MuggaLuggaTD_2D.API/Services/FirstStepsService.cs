@@ -397,14 +397,14 @@ public class FirstStepsService
         }, ofThisSeason: true);
     }
 
+    private static bool LeftOpen(int chapter, int goal) =>
+        chapter == RoadRules.PassedOver || goal == RoadRules.UnderworldChapter && chapter > RoadRules.PassedOver && chapter < goal;
+
     /// <summary>
     /// Debug: records every step up to and including <paramref name="step"/> (the Combat Debug window's jump). A step of the long
     /// road takes the whole path with it, the chest opened and its piece not given. <paramref name="passOver"/>: for a step after the
     /// chapter that may be passed over (<see cref="RoadRules.PassedOver"/>), leaves that one open; for one of the Underworld's, all of VIII to X.
     /// </summary>
-    private static bool LeftOpen(int chapter, int goal) =>
-        chapter == RoadRules.PassedOver || goal == RoadRules.UnderworldChapter && chapter > RoadRules.PassedOver && chapter < goal;
-
     public async Task<int> DebugCompleteToAsync(Guid gameInstanceId, string userId, string step, bool passOver = false)
     {
         if (RoadRules.IsStep(step))

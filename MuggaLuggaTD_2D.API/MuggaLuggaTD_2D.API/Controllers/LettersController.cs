@@ -23,10 +23,12 @@ public class LettersController : ControllerBase
     private readonly PartyService _parties;
     private readonly SeasonScoreService _seasons;
     private readonly UnderworldService _underworld;
+    private readonly ILogger<LettersController> _logger;
 
     public LettersController(ApplicationDbContext context, LetterService letters, WorldSiegeService sieges,
-        PartyService parties, SeasonScoreService seasons, UnderworldService underworld)
+        PartyService parties, SeasonScoreService seasons, UnderworldService underworld, ILogger<LettersController> logger)
     {
+        _logger = logger;
         _underworld = underworld;
         _context = context;
         _letters = letters;
@@ -45,7 +47,13 @@ public class LettersController : ControllerBase
         await _sieges.AdvanceAsync(gameInstanceId);
         await _parties.ListAsync(gameInstanceId, userId);
         await _letters.CatchUpAsync(gameInstanceId, userId);
-        await _underworld.TellOpenAsync(gameInstanceId, userId);
+        try { await _underworld.TellOpenAsync(gameInstanceId, userId); }
+        catch (Exception ex) when (ex is not SeasonTurnedException)
+        {
+            // One letter, written at the next read instead: the others are still worth reading.
+            _context.ChangeTracker.Clear();
+            _logger.LogWarning(ex, "Could not tell {User} that the Underworld is open.", userId);
+        }
     }
 
     /// <summary>A page of letters, newest first, after the catch-up.</summary>

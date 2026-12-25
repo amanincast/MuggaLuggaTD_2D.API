@@ -56,30 +56,34 @@ public class UnderworldService
 
     /// <summary>Whether it is open. The same answer for everyone in the realm; a hero's level is asked at the send and at each fight.</summary>
     public static async Task<bool> IsOpenAsync(ApplicationDbContext context, UnderworldSettings? settings, Guid realm) =>
-        await OpenedByAsync(context, settings, realm, await RiftbornWorldService.SeasonAsync(context, realm)) != null;
+        settings is { Open: true } && await OpenedByAsync(context, settings, realm, await RiftbornWorldService.SeasonAsync(context, realm)) != null;
 
     public Task<bool> IsOpenAsync(Guid realm) => IsOpenAsync(_context, _settings, realm);
 
     /// <summary>
     /// Writes to this player that the Underworld is open, once a season, as their letters are read. The one place that does, whoever felled the
     /// Sovereign and whenever: a realm where it fell before the Underworld's release gets its lift of the level cap here too, with the first
-    /// letter. Dated now, as a letter dated by an old fall could be dropped as soon as it was sent, and sent again.
+    /// letter. Dated now, as a letter dated by an old fall could be dropped as soon as it was sent, and sent again. Nobody is told while the cap
+    /// may not lift (<see cref="LevelCapSettings"/>): the letter names it, and once everyone had theirs nothing would lift it.
     /// </summary>
     public async Task TellOpenAsync(Guid realm, string userId)
     {
-        if (!_settings.Open || _letters == null || await IsToldAsync(realm, userId) || !await IsOpenAsync(realm)) return;
+        if (!_settings.Open || !_levelCap.Lifts || _letters == null || await IsToldAsync(realm, userId) || !await IsOpenAsync(realm)) return;
+        Letter? letter = null;
         await RealmLock.QueueAsync(_context, realm, async () =>
         {
             int season = await RiftbornWorldService.SeasonAsync(_context, realm);
             if (await IsToldAsync(realm, userId) || await OpenedByAsync(_context, _settings, realm, season) is not { } opened) return false;
             bool lifted = await RealmLevels.LiftAsync(_context, _sessionLog, _levelCap, realm, RealmLevels.Sovereign, Clock());
             await RoadRecord.NoteAsync(_context, realm, userId, RoadRecord.UnderworldToldKey);
-            await _context.SaveChangesAsync();
-            await _letters.SendAsync(realm, userId, LetterKind.UnderworldOpen, Clock(), $"underworld:{season}:open",
+            await _context.SaveChangesAsync();   // the cap is read below
+            letter = await _letters.AddAsync(realm, userId, LetterKind.UnderworldOpen, Clock(), $"underworld:{season}:open",
                 actorName: (await PlayerNames.OfAsync(_context, new[] { opened.UserId })).GetValueOrDefault(opened.UserId), detail: await CapTextAsync(realm));
+            await _context.SaveChangesAsync();   // with its mark, or neither
             if (lifted) await TellAsync(realm, season);
             return true;
         }, ofThisSeason: true);
+        if (letter != null) await _letters.DeliverAsync(new[] { letter });
     }
 
     private Task<bool> IsToldAsync(Guid realm, string userId) => _context.FirstStepsProgress.AsNoTracking()
@@ -112,6 +116,13 @@ public class UnderworldService
         context.UnderworldRegions.Add(row);
         return rows[region] = row;
     }
+
+    /// <summary>
+    /// Whether the player has gone there themselves. A row can also be made by helping a friend, to keep the one roll they have there
+    /// (<see cref="UnderworldRegion.TopDropsJson"/>): that alone is not their way down. A fight begun leaves its plan, and won or lost the place freed or the loss.
+    /// </summary>
+    public static bool HasGone(UnderworldRegion row, int seasonLengthDays) =>
+        row.FirstFreedAt != null || row.DropsJson != null || row.Losses != 0 || row.Step != 0 || row.Freed != PathRules.StartFreed(seasonLengthDays);
 
     /// <summary>
     /// Fills a freed region again if it is time: held again, a step stronger, its drops to be rolled anew. Refills that came while the player
@@ -174,9 +185,8 @@ public class UnderworldService
         }
 
         var falls = await Falls(realm, season).AsNoTracking().OrderBy(f => f.FellAt).ThenBy(f => f.UserId).ToListAsync();
-        var freed = await _context.UnderworldRegions.AsNoTracking()
-            .Where(r => r.GameInstanceId == realm && r.SeasonNumber == season)
-            .Select(r => new { r.UserId, r.Region, r.FirstFreedAt }).ToListAsync();
+        var freed = (await _context.UnderworldRegions.AsNoTracking()
+            .Where(r => r.GameInstanceId == realm && r.SeasonNumber == season).ToListAsync()).Where(r => HasGone(r, days)).ToList();
         var names = await PlayerNames.OfAsync(_context,
             freed.Select(r => r.UserId).Concat(falls.Select(f => f.UserId)).Append(opened.UserId).Distinct().ToArray());
         var banners = freed.GroupBy(r => r.UserId).Select(g => new UnderworldBannerDto(g.Key, names.GetValueOrDefault(g.Key),
@@ -271,12 +281,13 @@ public class UnderworldService
     /// </summary>
     public static async Task<Func<string, (int? Road, string Lords, string Realm)>> ChronicleAsync(ApplicationDbContext context, Guid realm, int season)
     {
-        var roads = (await context.UnderworldRegions.AsNoTracking().Where(r => r.GameInstanceId == realm && r.SeasonNumber == season)
-                .Select(r => new { r.UserId, Freed = r.FirstFreedAt != null }).ToListAsync())
-            .GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Count(r => r.Freed));
+        var instance = await context.GameInstances.AsNoTracking().Where(g => g.Id == realm).Select(g => new { g.SeasonStartedAt, g.SeasonLengthDays }).FirstAsync();
+        var roads = (await context.UnderworldRegions.AsNoTracking().Where(r => r.GameInstanceId == realm && r.SeasonNumber == season).ToListAsync())
+            .Where(r => HasGone(r, instance.SeasonLengthDays))
+            .GroupBy(r => r.UserId).ToDictionary(g => g.Key, g => g.Count(r => r.FirstFreedAt != null));
         var falls = await context.LordFalls.AsNoTracking().Where(f => f.GameInstanceId == realm && f.SeasonNumber == season)
             .Select(f => new { f.World, f.UserId, f.GivenUp }).ToListAsync();
-        var began = await context.GameInstances.AsNoTracking().Where(g => g.Id == realm).Select(g => g.SeasonStartedAt).FirstOrDefaultAsync();
+        var began = instance.SeasonStartedAt;
         string lord = UnderworldRules.PlaceId(UnderworldRules.Regions, UnderworldRules.GreatGate);
         var helped = await context.PveRuns.AsNoTracking()
             .Where(r => r.GameInstanceId == realm && r.CoopGuest == true && r.CoopOutcome == CoopOutcome.Won && r.StartedAt >= began
@@ -291,7 +302,8 @@ public class UnderworldService
         string all = Keys(falls.Select(f => f.World));
         return user => (roads.TryGetValue(user, out int freed) ? freed : null,
             Keys(falls.Where(f => f.UserId == user && !f.GivenUp).Select(f => f.World)
-                .Concat(helped.Where(h => h.UserId == user).Select(h => h.LocationId == lord ? World : riftborn))), all);
+                .Concat(helped.Where(h => h.UserId == user).Select(h => h.LocationId == lord ? World : riftborn)
+                    .Where(w => falls.Any(f => f.World == w)))), all);   // a win its host never claimed felled nobody
     }
 
     /// <summary>The season's close: every way down begins at the top. The falls go with the Riftborn's (<see cref="RiftbornWorldService.ResetRealm"/>).</summary>
