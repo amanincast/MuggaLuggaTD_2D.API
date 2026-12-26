@@ -42,6 +42,14 @@ namespace Enums
         /// </summary>
         Geode = 6,
         /// <summary>Gems: set into a piece's one socket at the Forge (<see cref="Gameplay.GemRules"/>).</summary>
-        Gem = 7
+        Gem = 7,
+
+        // The Furnace's (docs/design/furnace.md §5, §7): only its waves give them, never an ordinary fight's material odds.
+        /// <summary>Cinders: raise towers in the Furnace's Workshop, and buy nothing else.</summary>
+        Cinder = 8,
+        /// <summary>Embers (Living, Bright, White by tier): overtemper a tier 10 piece (<see cref="Gameplay.FireTemperRules"/>).</summary>
+        Ember = 9,
+        /// <summary>Phoenix Ash: rekindles a piece that has used its reforges.</summary>
+        Ash = 10
     }
 }

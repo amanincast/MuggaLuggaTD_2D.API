@@ -33,6 +33,8 @@ public class BazaarTests : IDisposable
             new MaterialTemplate { MaterialName = "Lesser Essence", Category = MaterialCategory.Essence, Tier = MaterialTier.Tier1 },
             new MaterialTemplate { MaterialName = "Legendary Shard", Category = MaterialCategory.RarityShard, Tier = MaterialTier.Tier3 },
             new MaterialTemplate { MaterialName = "Timber", Category = MaterialCategory.Goods, Tier = MaterialTier.Tier1 },
+            new MaterialTemplate { MaterialName = "Cinder", Category = MaterialCategory.Cinder, Tier = MaterialTier.Tier1 },
+            new MaterialTemplate { MaterialName = "Living Ember", Category = MaterialCategory.Ember, Tier = MaterialTier.Tier1 },
         }
     };
 
@@ -121,6 +123,40 @@ public class BazaarTests : IDisposable
         Assert.Equal(100, BazaarAssay.FeeOn(1_000));
         Assert.Equal(900, BazaarAssay.NetOf(1_000));
         Assert.Equal(0, BazaarAssay.NetOf(0));
+    }
+
+    // -----------------------------------------------------------------
+    // The Furnace's materials (furnace.md §7.4)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task CindersAreNeverTraded_AndNothingIsTaken()
+    {
+        await Give(Emberhold, Seller, "Cinder", 50);
+        await Gold.GrantAsync(Frostmere, Buyer, 100_000, "test");
+        Assert.Equal(BazaarError.UnknownGoods, (await Bazaar.ListMaterialAsync(Emberhold, Seller, "Cinder", 10)).Outcome.Error);
+        Assert.Equal(BazaarError.UnknownGoods, (await Bazaar.BuyMaterialAsync(Frostmere, Buyer, "Cinder", 1, null)).Outcome.Error);
+        Assert.Equal(BazaarError.UnknownGoods, (await Bazaar.PostOrderAsync(Frostmere, Buyer, "Cinder", 1)).Outcome.Error);
+        Assert.Equal(50, await Held(Emberhold, Seller, "Cinder"));
+        Assert.Equal(100_000, await Gold.BalanceAsync(Frostmere, Buyer));
+    }
+
+    [Fact]
+    public async Task AnEmberIsSoldByAnyone_ButOnlyToAPlayerWithALevel27Hero()
+    {
+        await Give(Emberhold, Seller, "Living Ember", 5);
+        await Gold.GrantAsync(Frostmere, Buyer, 100_000, "test");
+        Assert.Equal(BazaarError.None, (await Bazaar.ListMaterialAsync(Emberhold, Seller, "Living Ember", 5)).Outcome.Error);
+
+        await Best(Frostmere, Buyer, 26);
+        Assert.Equal(BazaarError.TooStrong, (await Bazaar.BuyMaterialAsync(Frostmere, Buyer, "Living Ember", 1, null)).Outcome.Error);
+        Assert.Equal(BazaarError.TooStrong, (await Bazaar.PostOrderAsync(Frostmere, Buyer, "Living Ember", 1)).Outcome.Error);
+        Assert.Equal(100_000, await Gold.BalanceAsync(Frostmere, Buyer));
+
+        await Best(Frostmere, Buyer, 27);
+        Assert.Equal(BazaarError.None, (await Bazaar.BuyMaterialAsync(Frostmere, Buyer, "Living Ember", 2, 1_000)).Outcome.Error);
+        Assert.Equal(98_000, await Gold.BalanceAsync(Frostmere, Buyer));
+        Assert.Equal(2, await Held(Frostmere, Buyer, "Living Ember"));
     }
 
     // -----------------------------------------------------------------

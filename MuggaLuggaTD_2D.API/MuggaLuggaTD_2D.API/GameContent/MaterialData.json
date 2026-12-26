@@ -634,6 +634,71 @@
             "Tier": 2,
             "MaxStackSize": 999,
             "Description": "A flawless gem, found only in a Deep Geode. Set it in a piece's socket at the Forge: +16% defense. One gem a piece."
+        },
+        {
+            "ItemName": "Cinder",
+            "ItemLinkName": "Cinder",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_61",
+            "Category": 8,
+            "Tier": 1,
+            "MaxStackSize": 999999,
+            "Description": "What the fire leaves on the Ash Line. Cinders raise your towers in the Furnace's Workshop. They buy nothing else, and can't be sold."
+        },
+        {
+            "ItemName": "Living Ember",
+            "ItemLinkName": "LivingEmber",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_68",
+            "Category": 9,
+            "Tier": 1,
+            "MaxStackSize": 9999,
+            "Description": "An ember of the Furnace that will not go out. At the Forge it overtempers a tier 10 piece: the first step past the top."
+        },
+        {
+            "ItemName": "Bright Ember",
+            "ItemLinkName": "BrightEmber",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_48",
+            "Category": 9,
+            "Tier": 2,
+            "MaxStackSize": 9999,
+            "Description": "An ember from the Furnace's deeper waves. At the Forge it takes a fire-tempered piece to +2."
+        },
+        {
+            "ItemName": "White Ember",
+            "ItemLinkName": "WhiteEmber",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_38",
+            "Category": 9,
+            "Tier": 3,
+            "MaxStackSize": 9999,
+            "Description": "An ember burned white, from the deepest waves of the Furnace. At the Forge it takes a fire-tempered piece to +3, and past it."
+        },
+        {
+            "ItemName": "Phoenix Ash",
+            "ItemLinkName": "PhoenixAsh",
+            "IsDroppable": true,
+            "IsPurchasable": false,
+            "ItemType": 14,
+            "ItemSpriteSheet": "Sprites/Items/Gems/Item_Sheet_Gems",
+            "ItemIcon": "Item_Sheet_Gems_98",
+            "Category": 10,
+            "Tier": 3,
+            "MaxStackSize": 999,
+            "Description": "Ash that remembers the fire. At the Forge it rekindles a piece that has used its reforges: one more, once."
         }
     ]
 }

@@ -594,6 +594,10 @@ namespace MuggaLuggaTD.Shared
         //   deed (OathDeed), run by the client (CoopRules.Protocol 10). A hero has one free respec a season from level 40 (CharacterSaveData.FreeRespecUsed).
         // 2.82.0 - Chapter XI of the long road, The gates of the dead (underworld #12): RoadRules' steps, their order beside chapters VIII to X, which now
         //   asks whether the Underworld is open, and its pay. LetterKind.UnderworldOpen and LordOfDeathFelled.
-        public const string Version = "2.82.0";
+        // 2.83.0 - The Forge past its limits (furnace F2, docs/design/furnace.md §7): FireTemperRules. Overtemper steps on a tier 10 piece
+        //   (IItemData.FireTemper), 6% each on its lines, implicit and own base, applied when it is read and worth a tier of power each.
+        //   Rekindle: a third reforge, once. MaterialCategory.Cinder/Ember/Ash; BazaarAssay prices Embers and Ash, sells them to a
+        //   player with a level 27 hero, and trades no Cinders.
+        public const string Version = "2.83.0";
     }
 }

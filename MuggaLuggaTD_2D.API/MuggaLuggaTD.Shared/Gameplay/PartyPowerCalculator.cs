@@ -238,7 +238,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (item == null) return 0f;
 
-            float power = (int)item.PowerTier * POWER_PER_ITEM_TIER;
+            // An Overtemper step gives about what a tier does, and counts as one.
+            float power = ((int)item.PowerTier + FireTemperRules.StepsOf(item)) * POWER_PER_ITEM_TIER;
             power += GetRarityMultiplier(item.Rarity) * POWER_PER_RARITY_POINT;
 
             if (item.ExplicitAttributes != null)

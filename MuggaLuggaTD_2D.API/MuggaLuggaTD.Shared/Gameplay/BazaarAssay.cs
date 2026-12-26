@@ -50,6 +50,29 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
+        // The Furnace's materials (docs/design/furnace.md §7.4, D15; tune: they are to be reviewed against how fast gold comes in).
+        private static readonly long[] EmberPrice = { 1_000, 4_000, 15_000 };
+        private const long AshPrice = 25_000;
+
+        /// <summary>
+        /// Why the Bazaar takes no listing, purchase or order of this material, or null if it trades it. Cinders buy only the
+        /// Furnace's Workshop, and that loop and the realm's never mix.
+        /// </summary>
+        public static string NotTraded(MaterialCategory category) =>
+            category == MaterialCategory.Cinder ? "Cinders can't be bought or sold: they are only for the Furnace's Workshop." : null;
+
+        /// <summary>The level one of the buyer's heroes must have for the Bazaar to sell them this material: Embers and Ash wait for tier 10.</summary>
+        public static int HeroLevelFor(MaterialCategory category) =>
+            category == MaterialCategory.Ember || category == MaterialCategory.Ash ? ForgeRules.LevelForTier(FireTemperRules.Tier) : 1;
+
+        /// <summary>Why this material is not sold to a player whose best hero is at <paramref name="highestHeroLevel"/>, or null if it is.</summary>
+        public static string TooStrongFor(MaterialCategory category, int highestHeroLevel)
+        {
+            int best = Math.Max(1, highestHeroLevel), needed = HeroLevelFor(category);
+            return best >= needed ? null
+                : $"The Bazaar sells {(category == MaterialCategory.Ash ? "Phoenix Ash" : "Embers")} once one of your heroes is level {needed}. Your best is level {best}.";
+        }
+
         // Who may buy gear (season-reset.md §6, Mike 2026-12-16): realms end their seasons on different days and share one
         // Bazaar, so without this a fresh player saves for one piece of last season's best from next door.
 
@@ -99,7 +122,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static long PriceOf(MaterialCategory category, MaterialTier tier)
         {
             if (category == MaterialCategory.Goods) return GoodsUnitPrice;
+            if (category == MaterialCategory.Ash) return AshPrice;
             int index = Math.Max(1, Math.Min(MaterialTierPrice.Length, (int)tier)) - 1;
+            if (category == MaterialCategory.Ember) return EmberPrice[index];
             return Tidy(MaterialTierPrice[index] * CategoryFactor(category));
         }
 

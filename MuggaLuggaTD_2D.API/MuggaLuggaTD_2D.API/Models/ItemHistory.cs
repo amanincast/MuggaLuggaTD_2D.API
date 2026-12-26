@@ -61,6 +61,8 @@ public static class ItemHistoryKinds
     public const string Ascended = "ascended";
     public const string Imbued = "imbued";
     public const string Reforged = "reforged";
+    public const string Overtempered = "overtempered";   // tried, whether it took or not: the detail has the steps before and after
+    public const string Rekindled = "rekindled";
     public const string Held = "held";           // only known to be held since (adopted, or older than the history)
     public const string Granted = "granted";     // anything else (debug stock)
 }

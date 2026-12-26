@@ -21,11 +21,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Common 0.25, green 0.5, blue 0.75, purple 1, legendary 1.3, riftforged 1.6, godlike 2 (<see cref="ItemRarityRules.WeaponFactor"/>).</summary>
         public static float RarityFactor(ItemRarityTypes rarity) => ItemRarityRules.WeaponFactor(rarity);
 
-        public static long Damage(int baseDamage, ItemPowerTier tier, ItemRarityTypes rarity)
+        /// <summary>The base grown by tier and rarity, and by the piece's Overtemper steps (<see cref="FireTemperRules"/>).</summary>
+        public static long Damage(int baseDamage, ItemPowerTier tier, ItemRarityTypes rarity, int fireTemper = 0)
         {
             if (baseDamage <= 0) return 0;
             int t = (int)tier < 1 ? 1 : (int)tier;
-            return (long)System.Math.Round(baseDamage * (1f + DamagePerTier * (t - 1)) * RarityFactor(rarity));
+            return (long)System.Math.Round(baseDamage * (1f + DamagePerTier * (t - 1)) * RarityFactor(rarity) * FireTemperRules.Factor(fireTemper));
         }
     }
 }

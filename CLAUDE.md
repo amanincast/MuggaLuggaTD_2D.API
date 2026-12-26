@@ -340,6 +340,13 @@ faction per realm, and `FactionRaid` rows for what they do.
   `FirstDefeatPoints` (40/60/80/100 +80 a pass) as `SeasonDeed.DelveBossDefeated` (clearing), awarded by `PveController`.
   Trophies and titles are derived from the season's deepest (nothing stored). Debug: `POST worlds/earth/delve/debug/influence`
   `{ deepest }` grants the piece of the stratum boss at that depth.
+- **Overtemper and Rekindle** (furnace.md §7, shared 2.83.0; `FireTemperRules`). Nothing grants their materials yet:
+  - `POST forge/overtemper` `{ itemId, step, embers }`: the next step of a tier 10 piece. `IItemData.FireTemper` counts steps, 6% each,
+    **applied when read** (`LinesOf` / `ImplicitOf`); the saved lines never move. Refused unless `step` is the next one and
+    `embers` is in its range. A failed roll is a 200 with the price paid and the piece a step lower (untouched at +0).
+  - `POST forge/rekindle` `{ itemId }`: at 2 of 2 only, a Phoenix Ash and the reforge price for a third, once.
+  - Materials: `MaterialCategory` Cinder (never traded), Ember, Ash (sold only to a player with a level 27 hero, by purchase or
+    order: `BazaarService.RefusedToAsync`). `MaterialRewardCalculator` never rolls them.
 - **Rolls keep their quality** (where in its range each value sat), `±Drift` (5%), so a perfect roll
   stays near-perfect but never exactly. A step that opens slots rolls the new ones from the piece's
   content pool; the implicit is re-valued for the tier.
@@ -349,8 +356,8 @@ faction per realm, and `FactionRaid` rows for what they do.
   (which also rewrites the stored save, so a worn piece's hero is stronger everywhere at once) or taken with
   `RevokeAsync`. One transaction under `BazaarService.TradeLock`: a piece can't be listed and forged at
   once. Materials are spent before gold, and refunded if the gold fails.
-- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, geodes, gems, 5,000 gold) and
-  `forge/debug/pieces` (two Common tier-1 pieces of one kind).
+- **Debug routes** (Development): `forge/debug/stock` (essences, shards, crystals of every grade, geodes, gems, Embers, Ash, 5,000 gold) and
+  `forge/debug/pieces` (two Common tier-1 pieces of one kind; `?top=true`: a Legendary tier 10 weapon, both reforges used, 50,000 gold).
 
 ## Leaderboards (`LeaderboardService`, `LeaderboardController`, `LeaderboardRules`; spec: Leaderboards, revised)
 

@@ -410,6 +410,8 @@ public class BazaarService
         var material = MaterialNamed(materialName);
         if (material == null)
             return new BazaarListed(new BazaarOutcome(BazaarError.UnknownGoods, "The Bazaar does not trade in that."));
+        if (BazaarAssay.NotTraded(material.Category) is { } notTraded)
+            return new BazaarListed(new BazaarOutcome(BazaarError.UnknownGoods, notTraded));
         if (quantity <= 0)
             return new BazaarListed(new BazaarOutcome(BazaarError.NothingNamed, "List at least one."));
 
@@ -587,6 +589,7 @@ public class BazaarService
             return new BazaarPurchase(new BazaarOutcome(BazaarError.UnknownGoods, "The Bazaar does not trade in that."));
         if (quantity <= 0)
             return new BazaarPurchase(new BazaarOutcome(BazaarError.NothingNamed, "Buy at least one."));
+        if (await RefusedToAsync(buyerRealm, buyerId, material) is { } refused) return new BazaarPurchase(refused);
 
         long unit = BazaarAssay.PriceOf(material);
         if (quotedUnitPrice.HasValue && quotedUnitPrice.Value != unit)
@@ -662,6 +665,18 @@ public class BazaarService
         return new BazaarPurchase(BazaarOutcome.Ok, total, quantity);
     }
 
+    /// <summary>
+    /// Why this material is not sold to this buyer, by purchase or by order, or null: one the Bazaar never trades, or one that
+    /// waits for a stronger hero (<see cref="BazaarAssay.TooStrongFor(MaterialCategory, int)"/>).
+    /// </summary>
+    private async Task<BazaarOutcome?> RefusedToAsync(Guid buyerRealm, string buyerId, MaterialTemplate material)
+    {
+        if (BazaarAssay.NotTraded(material.Category) is { } notTraded) return new BazaarOutcome(BazaarError.UnknownGoods, notTraded);
+        if (BazaarAssay.HeroLevelFor(material.Category) <= 1) return null;   // nearly all of them: no save to read
+        int best = await MarchingArmy.HighestHeroLevelAsync(_context, buyerRealm, buyerId);
+        return BazaarAssay.TooStrongFor(material.Category, best) is { } tooStrong ? new BazaarOutcome(BazaarError.TooStrong, tooStrong) : null;
+    }
+
     // -----------------------------------------------------------------
     // Buy orders (Marketplace row 2)
     // -----------------------------------------------------------------
@@ -682,6 +697,7 @@ public class BazaarService
         if (quantity <= 0 || quantity > BazaarAssay.MaxOrderQuantity)
             return new BazaarOrdered(new BazaarOutcome(BazaarError.NothingNamed,
                 $"An order asks for 1 to {BazaarAssay.MaxOrderQuantity}."));
+        if (await RefusedToAsync(buyerRealm, buyerId, material) is { } refused) return new BazaarOrdered(refused);
 
         if (await OpenOrderCountAsync(buyerRealm, buyerId) >= BazaarAssay.MaxOrders)
             return new BazaarOrdered(new BazaarOutcome(BazaarError.TooMany,

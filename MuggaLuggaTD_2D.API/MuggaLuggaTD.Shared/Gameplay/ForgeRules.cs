@@ -271,6 +271,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public const int MostReforges = 2;
 
+        /// <summary>Whether a Phoenix Ash has given the piece its one reforge past <see cref="MostReforges"/> (<see cref="FireTemperRules.CantRekindle"/>).</summary>
+        public static bool IsRekindled(IItemData item) => (item?.Reforges ?? 0) > MostReforges;
+
+        /// <summary>The reforges this piece's life holds: <see cref="MostReforges"/>, and one more once it is rekindled ("3 of 3").</summary>
+        public static int ReforgesInLife(IItemData item) => IsRekindled(item) ? MostReforges + 1 : MostReforges;
+
+        /// <summary>Whether the piece has an ordinary line for a reforge to re-roll.</summary>
+        public static bool HasRolledLines(IItemData item) => item?.ExplicitAttributes?.Any(IsOrdinary) == true;
+
         /// <summary>How many reforges the piece has left; never below 0, should <see cref="MostReforges"/> be lowered.</summary>
         public static int ReforgesLeft(IItemData item) => Math.Max(0, MostReforges - (item?.Reforges ?? 0));
 
@@ -278,8 +287,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string CantReforge(IItemData item)
         {
             if (!IsForgeable(item)) return "Only gear can be forged.";
-            if (ReforgesLeft(item) == 0) return $"No reforges left: a piece takes {MostReforges} in its life.";
-            if ((item.ExplicitAttributes?.Count(IsOrdinary) ?? 0) == 0) return "It has no attributes to re-roll.";
+            if (ReforgesLeft(item) == 0) return $"No reforges left: a piece takes {ReforgesInLife(item)} in its life.";
+            if (!HasRolledLines(item)) return "It has no attributes to re-roll.";
             return null;
         }
 
@@ -418,6 +427,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     return "Cracked for crystals (mostly Earth), shards and a chance at a gem";
                 case MaterialCategory.Gem:
                     return "Set into a piece's socket: one gem a piece";
+                case MaterialCategory.Ember:
+                    return $"Overtempers a tier {FireTemperRules.Tier} piece: step " +
+                           (tier == MaterialTier.Tier1 ? "+1" : tier == MaterialTier.Tier2 ? "+2" : "+3 and on");
+                case MaterialCategory.Ash:
+                    return "Rekindles a piece out of reforges: one more, once";
                 default:
                     return null;
             }
@@ -576,6 +590,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                     ?? new List<ItemExplicitAttribute>(),
                 BossInfluence = item.BossInfluence,
                 Reforges = item.Reforges,
+                FireTemper = item.FireTemper,
             };
         }
 

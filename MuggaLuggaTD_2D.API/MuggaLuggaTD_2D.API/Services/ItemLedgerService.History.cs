@@ -39,6 +39,8 @@ public partial class ItemLedgerService
         if (s.StartsWith("forge ascend", StringComparison.Ordinal)) return ItemHistoryKinds.Ascended;
         if (s.StartsWith("forge imbue", StringComparison.Ordinal)) return ItemHistoryKinds.Imbued;
         if (s.StartsWith("forge reforge", StringComparison.Ordinal)) return ItemHistoryKinds.Reforged;
+        if (s.StartsWith("forge overtemper", StringComparison.Ordinal)) return ItemHistoryKinds.Overtempered;
+        if (s.StartsWith("forge rekindle", StringComparison.Ordinal)) return ItemHistoryKinds.Rekindled;
         return ItemHistoryKinds.Granted;
     }
 
