@@ -31,7 +31,7 @@ public record BaseSiegeQuoteDto(string RegionId, string? Refusal, long Strength,
 
 /// <summary>A piece as the fight stands it.</summary>
 /// <param name="Focus">A mage tower's element (bases B13), as on <see cref="BuiltPieceView"/>.</param>
-public record SiegePieceDto(int Id, BuildKind Kind, int X, int Y, bool Turned, int Level, int Focus = 0)
+public record SiegePieceDto(int Id, BuildKind Kind, int X, int Y, bool Turned, int Level, int Focus)
 {
     public static SiegePieceDto Of(BuiltPiece p, DateTime at) => new(p.Id, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, at), p.Focus);
 }
