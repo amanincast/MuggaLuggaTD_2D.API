@@ -5,13 +5,14 @@ using MuggaLuggaTD_2D.API.Services;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
-/// <summary>A Forge action's body: the piece, the piece Ascend eats, and the affinity Imbue adds.</summary>
-public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes? Affinity = null, string? Material = null);
+/// <summary>A Forge action's body: the piece, the piece Ascend eats, the affinity Imbue adds, and the step and Embers of an Overtemper.</summary>
+public record ForgeRequest(string? ItemId, string? SecondId, Enums.AffinityTypes? Affinity = null, string? Material = null,
+    int Step = 0, int Embers = 0);
 
 /// <summary>A bulk action's body (design 18e): the pieces.</summary>
 public record ForgeManyRequest(List<string>? ItemIds);
 
-/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Rift-touch, Set a gem, Crack a geode, Reforge and Salvage, and the debug hooks.</summary>
+/// <summary>The Forge (Forge spec): Temper, Ascend, Imbue, Rift-touch, Set a gem, Crack a geode, Reforge, Overtemper, Rekindle and Salvage, and the debug hooks.</summary>
 [ApiController]
 [Route("api/gameinstance/{gameInstanceId:guid}/forge")]
 [Authorize]
@@ -80,6 +81,22 @@ public class ForgeController : ControllerBase
         return userId == null ? Forbid() : Answer(await _forge.ReforgeAsync(gameInstanceId, userId, request.ItemId));
     }
 
+    /// <summary>Tries the next Overtemper step of a tier 10 piece: <c>step</c> names it, <c>embers</c> is how many go in.</summary>
+    [HttpPost("overtemper")]
+    public async Task<ActionResult<ForgeResponse>> Overtemper(Guid gameInstanceId, [FromBody] ForgeRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        return userId == null ? Forbid() : Answer(await _forge.OvertemperAsync(gameInstanceId, userId, request.ItemId, request.Step, request.Embers));
+    }
+
+    /// <summary>One reforge past the limit, for a Phoenix Ash, once a piece.</summary>
+    [HttpPost("rekindle")]
+    public async Task<ActionResult<ForgeResponse>> Rekindle(Guid gameInstanceId, [FromBody] ForgeRequest request)
+    {
+        var userId = await MemberAsync(gameInstanceId);
+        return userId == null ? Forbid() : Answer(await _forge.RekindleAsync(gameInstanceId, userId, request.ItemId));
+    }
+
     [HttpPost("salvage")]
     public async Task<ActionResult<ForgeResponse>> Salvage(Guid gameInstanceId, [FromBody] ForgeRequest request)
     {
@@ -107,14 +124,14 @@ public class ForgeController : ControllerBase
         return Ok(new { message = "The forge is stocked." });
     }
 
-    /// <summary>Development only (Combat Debug): two Common tier-1 pieces of one kind.</summary>
+    /// <summary>Development only (Combat Debug): two Common tier-1 pieces of one kind, or with <c>top</c> one Legendary tier 10 piece out of reforges.</summary>
     [HttpPost("debug/pieces")]
-    public async Task<IActionResult> DebugPieces(Guid gameInstanceId)
+    public async Task<IActionResult> DebugPieces(Guid gameInstanceId, [FromQuery] bool top = false)
     {
         if (!_environment.IsDevelopment()) return NotFound();
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
-        return Ok(await _forge.DebugPiecesAsync(gameInstanceId, userId));
+        return Ok(top ? await _forge.DebugTopPieceAsync(gameInstanceId, userId) : await _forge.DebugPiecesAsync(gameInstanceId, userId));
     }
 
     private ActionResult<ForgeResponse> Answer(ForgeOutcome outcome) => outcome.Error switch

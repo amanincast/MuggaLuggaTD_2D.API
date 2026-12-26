@@ -28,5 +28,11 @@ namespace Items.Models
         /// (<see cref="MuggaLuggaTD.Shared.Gameplay.ForgeRules.MostReforges"/>). Nothing sets it back, a sale included.
         /// </summary>
         int Reforges { get; set; }
+
+        /// <summary>
+        /// Overtemper steps on the piece, 0 for nearly every one. They are not in the lines above: read those through
+        /// <see cref="MuggaLuggaTD.Shared.Gameplay.FireTemperRules.LinesOf"/> to get what the piece really gives.
+        /// </summary>
+        int FireTemper { get; set; }
     }
 }

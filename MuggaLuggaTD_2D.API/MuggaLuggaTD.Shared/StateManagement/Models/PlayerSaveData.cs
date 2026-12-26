@@ -226,5 +226,6 @@ namespace StateManagement.Models
         public List<ItemExplicitAttribute> ExplicitAttributes { get; set; } = new List<ItemExplicitAttribute>();
         public string BossInfluence { get; set; }
         public int Reforges { get; set; }
+        public int FireTemper { get; set; }
     }
 }

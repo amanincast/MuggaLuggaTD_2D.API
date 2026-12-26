@@ -232,6 +232,45 @@ public class ForgeService
                 $"Reforged: {item.ItemName} has new attributes.");
         });
 
+    /// <summary>
+    /// Overtempers a tier 10 piece (furnace.md §7.1): spends <paramref name="embers"/> and the gold, then rolls. The answer is a
+    /// success either way, since the price is paid: the piece's steps say whether it took. The request names the step, so a
+    /// second press never rolls another one.
+    /// </summary>
+    public Task<ForgeOutcome> OvertemperAsync(Guid realm, string userId, string? itemId, int step, int embers) =>
+        RunAsync(realm, userId, itemId, async item =>
+        {
+            if (FireTemperRules.CantOvertemper(item, step, embers) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
+
+            var cost = FireTemperRules.OvertemperCost(item, embers);
+            if (await PayAsync(realm, userId, cost, $"forge-overtemper {item.Id}") is { } unpaid) return unpaid;
+
+            int was = item.FireTemper;
+            bool took = FireTemperRules.Overtemper(item, embers, Dice);
+            await _items.ReplaceAsync(realm, userId, item, $"forge overtemper +{was}->+{item.FireTemper} embers={embers}");
+            await _context.SaveChangesAsync();
+            string message = took ? $"Overtempered: {item.ItemName} is fire-tempered +{item.FireTemper}."
+                : item.FireTemper == was ? $"The fire did not take. The Embers are lost; {item.ItemName} is untouched."
+                : $"The fire did not take. The Embers are lost, and {item.ItemName} drops to +{item.FireTemper}.";
+            return await DoneAsync(realm, userId, item, null, cost, new List<MaterialGrant>(), message);
+        });
+
+    /// <summary>Rekindles a piece that has used its reforges (furnace.md §7.2): a Phoenix Ash and the usual price for one more, once.</summary>
+    public Task<ForgeOutcome> RekindleAsync(Guid realm, string userId, string? itemId) =>
+        RunAsync(realm, userId, itemId, async item =>
+        {
+            if (FireTemperRules.CantRekindle(item) is { } why) return new ForgeOutcome(ForgeError.Refused, why);
+
+            var cost = FireTemperRules.RekindleCost(item);
+            if (await PayAsync(realm, userId, cost, $"forge-rekindle {item.Id}") is { } unpaid) return unpaid;
+
+            ForgeRules.Reforge(item, PoolOf(item));
+            await _items.ReplaceAsync(realm, userId, item, "forge rekindle");
+            await _context.SaveChangesAsync();
+            return await DoneAsync(realm, userId, item, null, cost, new List<MaterialGrant>(),
+                $"Rekindled: {item.ItemName} has new attributes, for the last time.");
+        });
+
     /// <summary>Breaks a piece down into materials.</summary>
     public Task<ForgeOutcome> SalvageAsync(Guid realm, string userId, string? itemId) =>
         RunAsync(realm, userId, itemId, async item =>
@@ -367,13 +406,14 @@ public class ForgeService
     // -----------------------------------------------------------------
 
     /// <summary>Fills the wallet for trying the Forge: every essence and shard, crystals of every grade (3 Minor,
-    /// 2 Major, 1 Perfect of each affinity), two rift-touches' Rift Shards, 3 of each geode, one of every gem, and gold.</summary>
+    /// 2 Major, 1 Perfect of each affinity), two rift-touches' Rift Shards, 3 of each geode, one of every gem, Embers and Phoenix Ash, and gold.</summary>
     public async Task DebugStockAsync(Guid realm, string userId)
     {
         var grants = _content.Materials
             .Where(m => m.Category == MaterialCategory.Essence || m.Category == MaterialCategory.RarityShard ||
                         m.Category == MaterialCategory.AffinityCrystal || m.Category == MaterialCategory.RiftShard ||
-                        m.Category == MaterialCategory.Geode || m.Category == MaterialCategory.Gem)
+                        m.Category == MaterialCategory.Geode || m.Category == MaterialCategory.Gem ||
+                        m.Category == MaterialCategory.Ember || m.Category == MaterialCategory.Ash)
             .Select(m => new MaterialGrant
             {
                 MaterialName = m.MaterialName,
@@ -381,6 +421,8 @@ public class ForgeService
                     : m.Category == MaterialCategory.RiftShard ? 2 * ForgeRules.RiftTouchShards
                     : m.Category == MaterialCategory.Geode ? 3
                     : m.Category == MaterialCategory.Gem ? 1
+                    : m.Category == MaterialCategory.Ember ? 100
+                    : m.Category == MaterialCategory.Ash ? 3
                     : m.Tier == MaterialTier.Tier1 ? 3 : m.Tier == MaterialTier.Tier2 ? 2 : 1,
             })
             .ToList();
@@ -401,5 +443,18 @@ public class ForgeService
         }).ToList();
         await _items.GrantAsync(realm, userId, pieces, "debug forge pieces");
         return pieces;
+    }
+
+    /// <summary>One Legendary tier 10 weapon with its reforges used up, for Overtemper and Rekindle, and the gold to try them.</summary>
+    public async Task<List<ItemSaveData>> DebugTopPieceAsync(Guid realm, string userId)
+    {
+        var template = _content.DroppableItems.FirstOrDefault(t => t.ItemType == ItemTypes.Weapon) ?? _content.DroppableItems.First();
+        var item = new ItemSaveData { Id = Guid.NewGuid().ToString(), ItemName = template.ItemName, ItemType = template.ItemType, ItemCount = 1 };
+        Items.Utilities.ItemDropCalculator.ApplyDropProperties(item, 30, template.ImplicitPool, template.ExplicitPool, ItemRarityTypes.Legendary);
+        ForgeRules.Raise(item, ItemPowerTier.Tier10, ItemRarityTypes.Legendary, Dice, template.ExplicitPool);
+        item.Reforges = ForgeRules.MostReforges;
+        await _items.GrantAsync(realm, userId, new[] { item }, "debug forge top piece");
+        await _gold.GrantAsync(realm, userId, 50_000, "debug forge top piece");
+        return new List<ItemSaveData> { item };
     }
 }

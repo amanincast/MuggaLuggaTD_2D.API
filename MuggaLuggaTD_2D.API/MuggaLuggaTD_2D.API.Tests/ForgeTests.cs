@@ -567,6 +567,93 @@ public class ForgeTests : IDisposable
         Assert.Equal(ForgeError.Refused, (await Forge.ReforgeAsync(_realm, Me, "blade")).Error);
     }
 
+    // -----------------------------------------------------------------
+    // Overtemper and Rekindle (furnace.md §7)
+    // -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AFullPriceFirstStep_Takes_IsPaid_AndReachesTheStoredSave()
+    {
+        var blade = Blade("blade", ItemRarityTypes.Legendary, tier: 10);
+        await RealmAsync(27, blade);
+        await Give(FireTemperRules.LivingEmber, 65);
+        await Gold.GrantAsync(_realm, Me, 50_000, "test");
+        var cost = FireTemperRules.OvertemperCost(blade, 30);
+
+        var outcome = await Forge.OvertemperAsync(_realm, Me, "blade", 1, 30);   // 30 Embers are certain
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(1, outcome.Response!.Item!.FireTemper);
+        Assert.Equal(blade.ExplicitAttributes[0].Value, outcome.Response.Item.ExplicitAttributes[0].Value);
+        Assert.Equal(35, await Held(FireTemperRules.LivingEmber));
+        Assert.Equal(50_000 - cost.Gold, await Gold.BalanceAsync(_realm, Me));
+        Assert.Equal(1, (int)(await StoredItemAsync("blade"))!["FireTemper"]!);
+
+        // The same press again names a step that is behind it: refused, and nothing is paid.
+        var again = await Forge.OvertemperAsync(_realm, Me, "blade", 1, 30);
+        Assert.Equal(ForgeError.Refused, again.Error);
+        Assert.Equal(35, await Held(FireTemperRules.LivingEmber));
+    }
+
+    [Fact]
+    public async Task WhateverTheRoll_ATryIsPaid_AndThePieceIsOneStepUpOrOneDown()
+    {
+        await RealmAsync(27, Blade("blade", ItemRarityTypes.Legendary, tier: 10));
+        await Give(FireTemperRules.LivingEmber, 5000);
+        await Give(FireTemperRules.BrightEmber, 5000);
+        await Gold.GrantAsync(_realm, Me, 5_000_000, "test");
+
+        int steps = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            if (steps == 2) break;
+            var takes = FireTemperRules.StepTo(steps + 1);
+            int held = await Held(takes.Ember);
+            var outcome = await Forge.OvertemperAsync(_realm, Me, "blade", steps + 1, takes.Least);
+            Assert.True(outcome.Succeeded, outcome.Message);
+            int now = outcome.Response!.Item!.FireTemper;
+            Assert.Contains(now, new[] { steps + 1, FireTemperRules.AfterFailing(steps) });
+            Assert.Equal(held - takes.Least, await Held(takes.Ember));
+            if (now <= steps) Assert.Contains("did not take", outcome.Message);
+            steps = now;
+        }
+    }
+
+    [Fact]
+    public async Task OvertemperIsRefused_BelowTierTen_AndWithoutTheEmbers()
+    {
+        await RealmAsync(27, Blade("nine", ItemRarityTypes.Legendary, tier: 9), Blade("ten", ItemRarityTypes.Legendary, tier: 10));
+        await Give(FireTemperRules.LivingEmber, 9);
+        await Gold.GrantAsync(_realm, Me, 50_000, "test");
+        Assert.Equal(ForgeError.Refused, (await Forge.OvertemperAsync(_realm, Me, "nine", 1, 10)).Error);
+        Assert.Equal(ForgeError.Refused, (await Forge.OvertemperAsync(_realm, Me, "ten", 1, 9)).Error);
+        Assert.Equal(ForgeError.NotEnough, (await Forge.OvertemperAsync(_realm, Me, "ten", 1, 10)).Error);
+        Assert.Equal(9, await Held(FireTemperRules.LivingEmber));
+        Assert.Equal(50_000, await Gold.BalanceAsync(_realm, Me));
+    }
+
+    [Fact]
+    public async Task Rekindling_GivesOneReforgeMore_ForAnAsh_AndOnlyOnce()
+    {
+        var blade = Blade("blade", tier: 2);
+        blade.Reforges = 1;
+        await RealmAsync(12, blade);
+        await Give("Lesser Essence", 10);
+        await Give(FireTemperRules.PhoenixAsh, 2);
+        await Gold.GrantAsync(_realm, Me, 5000, "test");
+
+        Assert.Equal(ForgeError.Refused, (await Forge.RekindleAsync(_realm, Me, "blade")).Error);
+        Assert.True((await Forge.ReforgeAsync(_realm, Me, "blade")).Succeeded);
+        var outcome = await Forge.RekindleAsync(_realm, Me, "blade");
+        Assert.True(outcome.Succeeded, outcome.Message);
+        Assert.Equal(3, outcome.Response!.Item!.Reforges);
+        Assert.Equal(1, await Held(FireTemperRules.PhoenixAsh));
+        Assert.Equal(8, await Held("Lesser Essence"));
+
+        Assert.Equal(ForgeError.Refused, (await Forge.RekindleAsync(_realm, Me, "blade")).Error);
+        Assert.Equal(ForgeError.Refused, (await Forge.ReforgeAsync(_realm, Me, "blade")).Error);
+        Assert.Equal(1, await Held(FireTemperRules.PhoenixAsh));
+    }
+
     [Fact]
     public void ReforgesLeft_CountsDown_AndNeverGoesBelowNone()
     {
