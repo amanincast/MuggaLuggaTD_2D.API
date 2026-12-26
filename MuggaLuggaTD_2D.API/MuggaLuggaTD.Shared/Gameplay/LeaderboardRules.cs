@@ -19,6 +19,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         Trial,
         /// <summary>The Earth Kingdom's delve (earth-kingdom #6): each player's deepest checkpoint this season, any realm, live.</summary>
         Delvers,
+        /// <summary>The Furnace's THE ASH LINE: each player's deepest wave held, any realm, live.</summary>
+        AshLine,
     }
 
     /// <summary>How long a realm's seasons run, so a 7-day realm's heroes are not ranked against a 90-day one's.</summary>

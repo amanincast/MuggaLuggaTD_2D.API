@@ -6,7 +6,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// callers copy before changing them (<c>PageAsync</c> builds new records). Unlike the hourly living boards this one is
 /// meant to look live, hence seconds.
 /// </summary>
-public sealed class DelversBoardCache
+public class DelversBoardCache
 {
     public static readonly TimeSpan MaxAge = TimeSpan.FromSeconds(30);
 
@@ -27,3 +27,6 @@ public sealed class DelversBoardCache
         finally { _building.Release(); }
     }
 }
+
+/// <summary>The same for THE ASH LINE (furnace §8).</summary>
+public sealed class AshLineBoardCache : DelversBoardCache;

@@ -55,6 +55,7 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", Realm + "/quests/accept", true)]
     [InlineData("POST", Realm + "/hiring/hire", true)]
     [InlineData("POST", Realm + "/forge/temper", true)]
+    [InlineData("POST", Realm + "/worlds/furnace/runs", true)]
     [InlineData("POST", Realm + "/other-worlds/debug/forget", false)]
     [InlineData("POST", Realm + "/social-party/invites", true)]
     [InlineData("POST", "/api/blocks", true)]

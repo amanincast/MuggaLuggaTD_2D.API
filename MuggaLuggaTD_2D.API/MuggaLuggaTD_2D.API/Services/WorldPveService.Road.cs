@@ -3,6 +3,7 @@ using StateManagement.Models;
 using Microsoft.EntityFrameworkCore;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 
@@ -179,11 +180,15 @@ public partial class WorldPveService
         AbroadCompanyAsync(gameInstanceId, userId, partyId, OtherWorld.Riftborn, "the Riftborn's gate", heroes);
 
     /// <summary>The same for any world behind a gate: <paramref name="gate"/> is what a company goes through. Its heroes are of the world's level.</summary>
-    private async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> AbroadCompanyAsync(Guid gameInstanceId,
-        string userId, Guid? partyId, OtherWorld world, string gate, IReadOnlyCollection<string>? heroes = null)
+    private Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> AbroadCompanyAsync(Guid gameInstanceId,
+        string userId, Guid? partyId, OtherWorld world, string gate, IReadOnlyCollection<string>? heroes = null) =>
+        AbroadCompanyAsync(_context, _logger, gameInstanceId, userId, partyId, world, gate, heroes);
+
+    internal static async Task<(PlayerParty? Company, List<string> Fighters, PveOutcome? Refusal)> AbroadCompanyAsync(ApplicationDbContext context,
+        ILogger logger, Guid gameInstanceId, string userId, Guid? partyId, OtherWorld world, string gate, IReadOnlyCollection<string>? heroes = null)
     {
         var none = new List<string>();
-        var company = partyId == null ? null : await _context.PlayerParties.FirstOrDefaultAsync(p =>
+        var company = partyId == null ? null : await context.PlayerParties.FirstOrDefaultAsync(p =>
             p.Id == partyId.Value && p.GameInstanceId == gameInstanceId && p.UserId == userId);
         if (company == null)
             return (null, none, new PveOutcome(PveError.NoCompanyThere, $"Send a company through {gate} first."));
@@ -199,8 +204,8 @@ public partial class WorldPveService
             if (notThese != null) return (null, none, new PveOutcome(PveError.FightersUnavailable, notThese));
             fighters = heroes.ToList();
         }
-        var cannot = await PartyService.WhyCannotFightAsync(_context, _logger, null, gameInstanceId, userId, fighters, abroadMayFight: true)
-                     ?? await PartyService.WhyTooLowAsync(_context, _logger, gameInstanceId, userId, OtherWorldRules.Info(world), fighters);
+        var cannot = await PartyService.WhyCannotFightAsync(context, logger, null, gameInstanceId, userId, fighters, abroadMayFight: true)
+                     ?? await PartyService.WhyTooLowAsync(context, logger, gameInstanceId, userId, OtherWorldRules.Info(world), fighters);
         return cannot == null ? (company, fighters, null) : (null, none, new PveOutcome(PveError.FightersUnavailable, cannot));
     }
 

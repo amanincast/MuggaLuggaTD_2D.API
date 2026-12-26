@@ -41,6 +41,16 @@ public class LeaderboardController : ControllerBase
         return Ok(await _boards.DelversAsync(Me, allTime));
     }
 
+    /// <summary>THE ASH LINE (furnace §8): the deepest wave of the Furnace held this season, any realm; <c>?view=alltime</c> for every season's.</summary>
+    [HttpGet("ashline")]
+    public async Task<ActionResult<LeaderboardPage>> AshLine([FromQuery] string? view = null)
+    {
+        bool allTime = string.Equals(view, "alltime", StringComparison.OrdinalIgnoreCase);
+        if (!allTime && !string.IsNullOrEmpty(view) && !string.Equals(view, "season", StringComparison.OrdinalIgnoreCase))
+            return NotFound(new { message = "No such view." });
+        return Ok(await _boards.AshLineAsync(Me, allTime));
+    }
+
     /// <summary>Every running season's rate so far.</summary>
     [HttpGet("now")]
     public async Task<ActionResult<LeaderboardPage>> Now() => Ok(await _boards.NowAsync(Me));
@@ -57,7 +67,8 @@ public class LeaderboardController : ControllerBase
     [HttpGet("living/{board}/{bracket}")]
     public async Task<ActionResult<LeaderboardPage>> Living(string board, string bracket)
     {
-        if (!Enum.TryParse<LeaderboardBoard>(board, true, out var which) || which == LeaderboardBoard.Rate || which == LeaderboardBoard.Trial || which == LeaderboardBoard.Delvers)
+        if (!Enum.TryParse<LeaderboardBoard>(board, true, out var which) || which == LeaderboardBoard.Rate || which == LeaderboardBoard.Trial || which == LeaderboardBoard.Delvers
+            || which == LeaderboardBoard.AshLine)
             return NotFound(new { message = "No such board." });
         bool known = which == LeaderboardBoard.Slayers
             ? Enum.TryParse<SlayerWindow>(bracket, true, out _)

@@ -159,6 +159,7 @@ public class RealmDepartureService
         _context.RiftbornRegions.RemoveRange(_context.RiftbornRegions.Where(r => r.Traveller!.GameInstanceId == id && r.Traveller.UserId == userId));
         _context.RiftbornTravellers.RemoveRange(_context.RiftbornTravellers.Where(r => r.GameInstanceId == id && r.UserId == userId));
         var bannerGone = await UnderworldService.LeaveAsync(_context, _hub, id, userId);
+        await FurnaceService.LeaveAsync(_context, id, userId);
         _context.AutoFightReports.RemoveRange(_context.AutoFightReports.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.BloodiedCharacters.RemoveRange(_context.BloodiedCharacters.Where(r => r.GameInstanceId == id && r.UserId == userId));
         _context.PlayerSiteClears.RemoveRange(_context.PlayerSiteClears.Where(r => r.GameInstanceId == id && r.UserId == userId));

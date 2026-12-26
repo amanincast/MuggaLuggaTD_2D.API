@@ -11,7 +11,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// The other worlds and who may go (design earth-kingdom §2, Unity repo). The Earth Kingdom's unlock is a record the server
 /// writes (the Deep Envoy's hand-in, queue item #2; the Combat Debug window in Development) and the client only reads.
 /// The Riftborn's world and the Underworld keep none: they are read from the season (<see cref="RiftbornWorldService"/>,
-/// <see cref="UnderworldService"/>).
+/// <see cref="UnderworldService"/>). The Furnace keeps one too, and is shut whatever it says while its switch is off (<see cref="FurnaceSettings"/>).
 /// Sending and recalling companies is <see cref="PartyService.PortalAsync"/> / <see cref="PartyService.RecallAsync"/>.
 /// </summary>
 public class OtherWorldService
@@ -19,16 +19,18 @@ public class OtherWorldService
     private readonly ApplicationDbContext _context;
     private readonly ISessionLog _sessionLog;
     private readonly UnderworldSettings? _underworld;
+    private readonly FurnaceSettings? _furnace;
 
-    public OtherWorldService(ApplicationDbContext context, ISessionLog sessionLog, UnderworldSettings? underworld = null)
+    public OtherWorldService(ApplicationDbContext context, ISessionLog sessionLog, UnderworldSettings? underworld = null, FurnaceSettings? furnace = null)
     {
+        _furnace = furnace;
         _underworld = underworld;
         _context = context;
         _sessionLog = sessionLog;
     }
 
     /// <summary>
-    /// Every other world, and whether this player has opened it. The Underworld is left out until its release (<see cref="UnderworldSettings"/>). <paramref name="envoyRegionId"/>: where the Deep Envoy waits
+    /// Every other world, and whether this player has opened it. The Underworld and the Furnace are left out until their release (<see cref="UnderworldSettings"/>, <see cref="FurnaceSettings"/>). <paramref name="envoyRegionId"/>: where the Deep Envoy waits
     /// for the Earth Kingdom (<see cref="EnvoyService.CheckAsync"/>), so the map shows it sealed with her region named.
     /// </summary>
     public async Task<OtherWorldsResponse> ListAsync(Guid gameInstanceId, string userId, string? envoyRegionId = null)
@@ -40,6 +42,7 @@ public class OtherWorldService
         bool graves = await UnderworldService.IsOpenAsync(_context, _underworld, gameInstanceId);
         return new OtherWorldsResponse(OtherWorldRules.All
             .Where(info => info.World != OtherWorld.Underworld || _underworld is { Open: true })
+            .Where(info => info.World != OtherWorld.Furnace || _furnace is { Open: true })
             .Select(info => info.World == OtherWorld.Riftborn
                 ? new OtherWorldDto(info.Key, gate.Open && RiftbornWorldRules.GatePassed(gate.Won), null, Gate: gate)
                 : info.World == OtherWorld.Underworld ? new OtherWorldDto(info.Key, graves, null)
@@ -51,16 +54,24 @@ public class OtherWorldService
 
     /// <summary>Whether <paramref name="world"/> is open to this player.</summary>
     public Task<bool> IsUnlockedAsync(Guid gameInstanceId, string userId, OtherWorld world) =>
-        IsOpenAsync(_context, gameInstanceId, userId, world, underworld: _underworld);
+        IsOpenAsync(_context, gameInstanceId, userId, world, underworld: _underworld, furnace: _furnace);
 
     /// <summary>The one answer to "may this player go there", for every world.</summary>
     /// <param name="regions">The realm's regions, if the caller has the map in hand.</param>
     /// <param name="underworld">Whether the Underworld may open at all; without it, it is shut.</param>
+    /// <param name="furnace">The same for the Furnace.</param>
     public static Task<bool> IsOpenAsync(ApplicationDbContext context, Guid gameInstanceId, string userId, OtherWorld world,
-        IReadOnlyList<WorldRegionData>? regions = null, UnderworldSettings? underworld = null)
+        IReadOnlyList<WorldRegionData>? regions = null, UnderworldSettings? underworld = null, FurnaceSettings? furnace = null)
     {
         if (world == OtherWorld.Riftborn) return RiftbornWorldService.IsOpenAsync(context, gameInstanceId, userId, regions);
         if (world == OtherWorld.Underworld) return UnderworldService.IsOpenAsync(context, underworld, gameInstanceId);
+        if (world == OtherWorld.Furnace && furnace is not { Open: true }) return Task.FromResult(false);
+        return IsKeptAsync(context, gameInstanceId, userId, world);
+    }
+
+    /// <summary>Whether this player's way in is written down, for a world that keeps one.</summary>
+    private static Task<bool> IsKeptAsync(ApplicationDbContext context, Guid gameInstanceId, string userId, OtherWorld world)
+    {
         string key = OtherWorldRules.Key(world);
         return context.PlayerOtherWorlds.AnyAsync(w => w.GameInstanceId == gameInstanceId && w.UserId == userId && w.World == key);
     }
@@ -75,7 +86,7 @@ public class OtherWorldService
     public async Task<bool> UnlockAsync(Guid gameInstanceId, string userId, OtherWorld world, string why)
     {
         string key = KeptKey(world);
-        if (await IsUnlockedAsync(gameInstanceId, userId, world)) return false;
+        if (await IsKeptAsync(_context, gameInstanceId, userId, world)) return false;
         var row = new PlayerOtherWorld { GameInstanceId = gameInstanceId, UserId = userId, World = key };
         _context.PlayerOtherWorlds.Add(row);
         try

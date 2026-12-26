@@ -17,6 +17,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>The land of the dead (design underworld, Unity repo), behind the grave gates that open once the Sovereign has fallen.</summary>
         Underworld = 2,
+
+        /// <summary>One field in a sea of ash, held against waves without end (design furnace, Unity repo). Shut until the server's Furnace:Open is on.</summary>
+        Furnace = 3,
     }
 
     /// <summary>What a player does in an other world. Each world has one.</summary>
@@ -30,6 +33,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>One way down, the same for everyone in the realm, each player's own progress on it (<see cref="UnderworldRules"/>).</summary>
         Descent = 2,
+
+        /// <summary>One ward to hold for as long as you can, with what you build round it (<see cref="FurnaceRules"/>).</summary>
+        Defense = 3,
     }
 
     /// <summary>One other world as both sides describe it.</summary>
@@ -115,6 +121,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             new OtherWorldInfo(OtherWorld.Underworld, "underworld", "The Underworld", Enums.AffinityTypes.Dark, OtherWorldStyle.Descent,
                 BiomeType.Swamp, "One road down through six lands of the dead, to the throne at the end of it.", keepsUnlock: false,
                 leastLevel: UnderworldRules.LeastLevel, keepers: "THE DEAD"),
+            new OtherWorldInfo(OtherWorld.Furnace, "furnace", "The Furnace", Enums.AffinityTypes.Fire, OtherWorldStyle.Defense,
+                BiomeType.Volcanic, "One ward in a sea of ash. Hold the line for as long as you can."),
         };
 
         /// <summary>Every other world a player can be shown or sent to, in order.</summary>

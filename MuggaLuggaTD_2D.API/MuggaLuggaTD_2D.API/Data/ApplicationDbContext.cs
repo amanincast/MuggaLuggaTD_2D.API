@@ -66,6 +66,9 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
     public DbSet<RiftbornRegion> RiftbornRegions => Set<RiftbornRegion>();
     public DbSet<UnderworldRegion> UnderworldRegions => Set<UnderworldRegion>();
     public DbSet<LordFall> LordFalls => Set<LordFall>();
+    public DbSet<FurnaceRun> FurnaceRuns => Set<FurnaceRun>();
+    public DbSet<FurnaceBest> FurnaceBests => Set<FurnaceBest>();
+    public DbSet<WorkshopRank> WorkshopRanks => Set<WorkshopRank>();
     public DbSet<RiftbornWaking> RiftbornWakings => Set<RiftbornWaking>();
     public DbSet<RiftbornShare> RiftbornShares => Set<RiftbornShare>();
     public DbSet<RiftbornAttempt> RiftbornAttempts => Set<RiftbornAttempt>();
@@ -563,6 +566,27 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
             entity.Property(e => e.Freed).HasDefaultValue(0);
             entity.Property(e => e.Step).HasDefaultValue(0);
             entity.Property(e => e.Losses).HasDefaultValue(0);
+        });
+
+        // The Furnace: one open run a player a realm, whatever its season, as an older clone's close would leave last season's open. The other
+        // index counts a day's paid runs. The realm cascades.
+        builder.Entity<FurnaceRun>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId }).IsUnique().HasFilter("\"EndedAt\" IS NULL");
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.Day });
+        });
+
+        // One row a player a season. It outlives its realm, as a season's result does; the boards read every season by depth.
+        builder.Entity<FurnaceBest>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.SeasonNumber }).IsUnique();
+            entity.HasOne(e => e.GameInstance).WithMany().HasForeignKey(e => e.GameInstanceId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.User).WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<WorkshopRank>(entity =>
+        {
+            entity.HasIndex(e => new { e.GameInstanceId, e.UserId, e.Piece }).IsUnique();
         });
 
         // A world's last lord felled, once a player a season (worlds-story §4.4).

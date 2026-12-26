@@ -102,13 +102,15 @@ public partial class PartyService
     /// <summary>As <see cref="_auto"/>, for companies that guard: their days are settled with their land (bases B3d).</summary>
     private readonly RegionTendingService? _tending;
     private readonly UnderworldSettings? _underworld;
+    private readonly FurnaceSettings? _furnace;
 
     public PartyService(ApplicationDbContext context, TavernService tavern, IGameContentProvider content,
         MaterialWalletService wallet, GoldService gold, ISessionLog sessionLog, ILogger<PartyService> logger,
         ItemLedgerService items, FirstStepsService? firstSteps = null, AutoFightService? auto = null,
         QuestService? quests = null, LetterService? letters = null, RegionTendingService? tending = null,
-        UnderworldSettings? underworld = null)
+        UnderworldSettings? underworld = null, FurnaceSettings? furnace = null)
     {
+        _furnace = furnace;
         _underworld = underworld;
         _tending = tending;
         _letters = letters;
@@ -420,7 +422,8 @@ public partial class PartyService
         var party = parties.FirstOrDefault(p => p.Id == partyId);
         if (party == null) return (new PartyOutcome(PartyError.PartyNotFound, "No such company."), null);
 
-        bool unlocked = await OtherWorldService.IsOpenAsync(_context, gameInstanceId, userId, target, WorldRegionBlob.ReadAllRegions(world), _underworld);
+        bool unlocked = await OtherWorldService.IsOpenAsync(_context, gameInstanceId, userId, target, WorldRegionBlob.ReadAllRegions(world),
+            _underworld, _furnace);
         var capital = CapitalOf(world, userId);
         var members = MarchingArmy.ReadIds(party.CharacterIdsJson);
         bool inCapital = capital != null && party.WorldId == null
@@ -461,8 +464,15 @@ public partial class PartyService
         return (new PartyOutcome(PartyError.None), await ResponseAsync(gameInstanceId, userId, world));
     }
 
-    /// <summary>Brings a company home from another world: it stands at its capital's keep again, at once (§3).</summary>
-    public async Task<(PartyOutcome Outcome, PartiesResponse? Response)> RecallAsync(
+    /// <summary>
+    /// Brings a company home from another world: it stands at its capital's keep again, at once (§3). Its run of the Furnace ends, so it
+    /// takes the realm's turn, as a run's pay does.
+    /// </summary>
+    public Task<(PartyOutcome Outcome, PartiesResponse? Response)> RecallAsync(
+        Guid gameInstanceId, string userId, Guid partyId, PartyRecallRequest request) =>
+        RealmLock.QueueAsync(_context, gameInstanceId, () => RecallCoreAsync(gameInstanceId, userId, partyId, request));
+
+    private async Task<(PartyOutcome Outcome, PartiesResponse? Response)> RecallCoreAsync(
         Guid gameInstanceId, string userId, Guid partyId, PartyRecallRequest request)
     {
         if (request.SharedContractVersion != SharedContract.Version)
@@ -487,6 +497,7 @@ public partial class PartyService
         party.WorldId = null;
         ClearPurpose(party);
         party.UpdatedAt = DateTime.UtcNow;
+        await FurnaceService.EndOpenAsync(_context, gameInstanceId, userId, DateTime.UtcNow, party.Id);
         await _context.SaveChangesAsync();
 
         _sessionLog.Log("PARTY-RECALL", $"user={userId} party={party.Id} from={from} to={party.SiteId}");

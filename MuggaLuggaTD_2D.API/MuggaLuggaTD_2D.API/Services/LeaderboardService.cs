@@ -61,6 +61,7 @@ public class LeaderboardService
     private readonly IGameContentProvider _content;
     private readonly ILogger<LeaderboardService> _logger;
     private readonly DelversBoardCache? _delvers;
+    private readonly AshLineBoardCache? _ashLine;
 
     /// <summary>One rebuild at a time: two viewers arriving together build the board once.</summary>
     private static readonly SemaphoreSlim Building = new(1, 1);
@@ -69,8 +70,9 @@ public class LeaderboardService
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public LeaderboardService(ApplicationDbContext context, IGameContentProvider content, ILogger<LeaderboardService> logger,
-        DelversBoardCache? delvers = null)
+        DelversBoardCache? delvers = null, AshLineBoardCache? ashLine = null)
     {
+        _ashLine = ashLine;
         _context = context;
         _content = content;
         _logger = logger;
@@ -521,9 +523,12 @@ public class LeaderboardService
         var rows = _delvers == null
             ? await DelverRowsAsync(allTime)
             : await _delvers.GetAsync(allTime, Clock(), () => DelverRowsAsync(allTime));
-        return await PageAsync(rows, me, Clock(), alreadyOrdered: true,
-            sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
+        return await DeepestPageAsync(rows, me);
     }
+
+    /// <summary>A board of depths: the same depth reached at another time is another rank.</summary>
+    private Task<LeaderboardPage> DeepestPageAsync(List<LeaderboardRow> rows, string me) => PageAsync(rows, me, Clock(), alreadyOrdered: true,
+        sameRank: (a, b) => Math.Abs(a.Value - b.Value) < 0.0001 && a.EndedAt == b.EndedAt);
 
     /// <summary>Each delver's best depth (this season, or ever with <paramref name="allTime"/>), deepest first.</summary>
     private async Task<List<LeaderboardRow>> DelverRowsAsync(bool allTime)
@@ -537,7 +542,12 @@ public class LeaderboardService
                 .Where(r => r.DelveDepth > 0)
                 .Select(r => new DelveMark(r.UserId, r.DelveDepth, r.SeasonEndedAt, r.RealmName, true))
                 .ToListAsync());
-        var rows = all.GroupBy(d => d.UserId)
+        return Deepest(all);
+    }
+
+    /// <summary>One row a player, their deepest, the earlier first on a tie.</summary>
+    private static List<LeaderboardRow> Deepest(List<DelveMark> all) =>
+        all.GroupBy(d => d.UserId)
             .Select(g => g.OrderByDescending(d => d.Deepest).ThenBy(d => d.At).First())
             .OrderByDescending(d => d.Deepest).ThenBy(d => d.At)
             .Select(d => new LeaderboardRow
@@ -546,7 +556,18 @@ public class LeaderboardService
                 Detail = d.Past ? DelversPastSeason : null,
             })
             .ToList();
-        return rows;
+
+    /// <summary>
+    /// THE ASH LINE (furnace §8): the deepest wave of the Furnace each player has held, this season or ever, as DELVERS. Every season's best
+    /// is kept with its own date, a deleted realm's too, so a past season's needs no <c>Detail</c>.
+    /// </summary>
+    public async Task<LeaderboardPage> AshLineAsync(string me, bool allTime = false)
+    {
+        async Task<List<LeaderboardRow>> Build() => Deepest(await _context.FurnaceBests.AsNoTracking()
+            .Where(b => b.Deepest > 0 && (allTime || (b.GameInstance != null && b.SeasonNumber == b.GameInstance.SeasonNumber)))
+            .Select(b => new DelveMark(b.UserId, b.Deepest, b.DeepestAt, b.GameInstance != null ? b.GameInstance.Name : b.RealmName, false))
+            .ToListAsync());
+        return await DeepestPageAsync(_ashLine == null ? await Build() : await _ashLine.GetAsync(allTime, Clock(), Build), me);
     }
 
     /// <summary>A Delvers row's <c>Detail</c> when its depth is a finished season's (the ALL-TIME view).</summary>
