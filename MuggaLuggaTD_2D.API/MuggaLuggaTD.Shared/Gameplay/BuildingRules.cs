@@ -112,7 +112,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The gold its holder really paid to found it (a work): 0 when it came free.</summary>
         public int PaidGold;
 
-        /// <summary>A study's subject (B9a), and its class or affinity where the subject has one; 0 on everything else.</summary>
+        /// <summary>
+        /// A study's subject (B9a), and its class or affinity where the subject has one. A mage tower's <see cref="Focus"/> is its element
+        /// (<see cref="TowerElementRules.ElementOf"/>, which also reads the 0 of an older one). 0 on everything else.
+        /// </summary>
         public StudySubject Subject;
         public int Focus;
     }
@@ -250,6 +253,24 @@ namespace MuggaLuggaTD.Shared.Gameplay
             if (piece.IsBroken) return "Mend it first.";
             if (LevelAt(piece, now) == 0) return "It is still going up.";
             return piece.Subject == subject && piece.Focus == HallRules.FocusOf(subject, focus) ? "It teaches that already." : null;
+        }
+
+        /// <summary>The focus a new piece keeps of what its order asked: a study's class or affinity, a mage tower's element, 0 for anything else.</summary>
+        public static int FocusKept(BuildKind kind, StudySubject subject, int focus) =>
+            kind == BuildKind.Study ? HallRules.FocusOf(subject, focus)
+            : TowerElementRules.Takes(kind) ? (int)TowerElementRules.ElementOf(focus) : 0;
+
+        /// <summary>What giving a mage tower another element costs: the same share of its level's worth as teaching a study another subject.</summary>
+        public static Dictionary<string, int> CostToAttune(BuiltPiece piece, DateTime now, double discount = 0) =>
+            ShareOfWorth(piece, now, HallRules.TeachShare, discount);
+
+        /// <summary>Why a tower can't take an element now, in words; null when it may.</summary>
+        public static string AttuneRefuses(BuiltPiece piece, int element)
+        {
+            if (piece == null || !TowerElementRules.Takes(piece.Kind)) return "Only a mage tower takes an element.";
+            if (element == 0 || !TowerElementRules.IsElement(element)) return "A mage tower can't take that element.";
+            if (piece.IsBroken) return "Mend it first.";
+            return (int)TowerElementRules.ElementOf(piece.Focus) == element ? "It has that element already." : null;
         }
 
         private static double Clamp(double discount) => Math.Max(0, Math.Min(HallRules.MostDiscount, discount));
