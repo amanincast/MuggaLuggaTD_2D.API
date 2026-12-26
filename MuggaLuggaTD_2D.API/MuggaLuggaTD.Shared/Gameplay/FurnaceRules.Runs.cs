@@ -32,6 +32,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>How many runs of a UTC day are paid. Later ones still count for the best and the checkpoints.</summary>
         public const int PaidRunsADay = 3;
 
+        /// <summary>
+        /// The deepest wave that pays, and the deepest that counts at all. The server doesn't see the fight, so without an end one paid run
+        /// could report waves for hours; no company gets near the second (its husks are 430 times as strong as wave 45's).
+        /// </summary>
+        public const int PaidTo = 100, DeepestCounted = 200;
+
         /// <summary>A run without a word for this long is over, and keeps what it was paid.</summary>
         public static readonly TimeSpan OpenFor = TimeSpan.FromMinutes(90);
 
@@ -67,7 +73,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
             long foes = 0;
             for (int wave = start + 1; wave <= paid; wave++) foes += FoesIn(wave);
 
-            int last = Math.Min(held, NextCheckpoint(paid)), taken = paid;
+            int last = Math.Min(DeepestCounted, Math.Min(held, NextCheckpoint(paid))), taken = paid;
             for (int wave = paid + 1; wave <= last; wave++)
             {
                 foes += FoesIn(wave);
@@ -107,7 +113,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         {
             if (tuning == null) return 0;
             int level = LevelOf(wave);
-            long health = Math.Max(1, EnemyStatScaling.ScaledHealth(tuning.BaseEnemyHealth, level, tuning.EnemyHealthMultiplierPerLevel));
+            long health = RunRewardCalculator.ScaledEnemyHealth(tuning, level);
             int elites = ElitesIn(wave);
             double one = RunRewardCalculator.ExperienceForEnemy(level, health);
             double elite = EliteRules.EliteExperience(RunRewardCalculator.ExperienceForEnemy(level, EliteRules.EliteHealth(health)));
@@ -116,14 +122,14 @@ namespace MuggaLuggaTD.Shared.Gameplay
             return (long)Math.Round(all * ExperienceShare);
         }
 
-        /// <summary>What waves <paramref name="first"/> to <paramref name="last"/> pay. The caller owns the dice.</summary>
+        /// <summary>What waves <paramref name="first"/> to <paramref name="last"/> pay, none past <see cref="PaidTo"/>. The caller owns the dice.</summary>
         public static FurnacePay PayFor(RunTuning tuning, int first, int last, Random dice)
         {
             var pay = new FurnacePay();
             var goods = new SortedDictionary<string, int>(StringComparer.Ordinal);
             void Add(string name, int count) { if (count > 0) goods[name] = (goods.TryGetValue(name, out int had) ? had : 0) + count; }
 
-            for (int wave = Math.Max(1, first); wave <= last; wave++)
+            for (int wave = Math.Max(1, first); wave <= Math.Min(last, PaidTo); wave++)
             {
                 pay.Experience += ExperienceOf(tuning, wave);
                 Add(FireTemperRules.Cinder, CindersOf(wave));

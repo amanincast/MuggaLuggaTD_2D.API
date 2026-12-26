@@ -73,8 +73,8 @@ public class FurnaceService
         if (!_settings.Open) return null;
         int season = await RiftbornWorldService.SeasonAsync(_context, realm);
         var best = await BestAsync(realm, userId, season, tracked: false);
-        return new FurnaceDto(await IsOpenAsync(realm, userId), season, best?.Deepest ?? 0, Utc(best?.DeepestAt), best?.Checkpoint ?? 0,
-            Utc(best?.SecondLookAt), await PaidRunsLeftAsync(realm, userId, Clock().Date), await RanksAsync(realm, userId, season));
+        return new FurnaceDto(await IsOpenAsync(realm, userId), season, best?.Deepest ?? 0, UnderworldService.Utc(best?.DeepestAt), best?.Checkpoint ?? 0,
+            UnderworldService.Utc(best?.SecondLookAt), await PaidRunsLeftAsync(realm, userId, Clock().Date), await RanksAsync(realm, userId, season));
     }
 
     private Task<bool> IsOpenAsync(Guid realm, string userId) =>
@@ -92,8 +92,6 @@ public class FurnaceService
         _context.WorkshopRanks.AsNoTracking()
             .Where(w => w.GameInstanceId == realm && w.UserId == userId && w.SeasonNumber == season && w.Rank > 0)
             .OrderBy(w => w.Piece).Select(w => new FurnaceRankDto(w.Piece, w.Rank)).ToListAsync();
-
-    private static DateTime? Utc(DateTime? at) => at is { } t ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null;
 
     // -----------------------------------------------------------------
     // A run
@@ -118,6 +116,8 @@ public class FurnaceService
             var now = Clock();
             // Saved apart: the index allows one open run, and which of two writes in one save goes first is not ours to say.
             if (await EndOpenAsync(_context, realm, userId, now)) await _context.SaveChangesAsync();
+            // Runs that held nothing are not kept, or beginning again and again would fill the table.
+            _context.FurnaceRuns.RemoveRange(_context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId && !r.Paid && r.HeldWave == r.StartWave));
 
             var run = new FurnaceRun
             {
@@ -166,6 +166,8 @@ public class FurnaceService
                 request.Kills, (now - since).TotalSeconds, out double wait);
             if (!finish)
             {
+                if (run.HeldWave >= FurnaceRules.DeepestCounted)
+                    return No<FurnaceHeldDto>(FurnaceError.NotBelieved, $"No wave past {FurnaceRules.DeepestCounted} is counted.");
                 if (request.Wave != FurnaceRules.NextCheckpoint(run.HeldWave))
                     return No<FurnaceHeldDto>(FurnaceError.NotBelieved, "That is not this run's next checkpoint.");
                 if (believed < request.Wave)
@@ -181,7 +183,7 @@ public class FurnaceService
             var pay = new FurnacePay();
             if (believed >= first)
             {
-                if (!run.Paid) run.Paid = await PaidRunsLeftAsync(realm, userId, run.Day) > 0;
+                if (!run.Paid && first <= FurnaceRules.PaidTo) run.Paid = await PaidRunsLeftAsync(realm, userId, run.Day) > 0;
                 if (run.Paid) pay = FurnaceRules.PayFor(_content.RunTuning, first, believed, Dice);
                 run.HeldWave = believed;
                 run.LastHeldAt = now;

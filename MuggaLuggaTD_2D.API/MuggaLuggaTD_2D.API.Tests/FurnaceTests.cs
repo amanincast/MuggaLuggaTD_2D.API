@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using MuggaLuggaTD.Shared;
 using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD.Shared.World;
+using MuggaLuggaTD_2D.API.Controllers;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
@@ -211,7 +213,7 @@ public class FurnaceTests : IDisposable
         await RealmAsync();
         var first = await BeginAsync();
         var second = await BeginAsync();
-        Assert.Equal(FurnaceError.Over, (await HeldAsync(first, 10)).Error);
+        Assert.Equal(FurnaceError.NoSuchRun, (await HeldAsync(first, 10)).Error);   // it held nothing, so it is not kept
         Assert.Equal(FurnaceError.Over, (await HeldAsync(second, 10, after: 91 * 60)).Error);
         Assert.Equal(0, await _db.FurnaceRuns.CountAsync(r => r.EndedAt == null));
 
@@ -219,6 +221,61 @@ public class FurnaceTests : IDisposable
         Assert.True((await Parties(_db).RecallAsync(_realm, TestIds.Player, _company, new(Contract))).Outcome.Succeeded);
         Assert.Equal(FurnaceError.Over, (await HeldAsync(third, 10)).Error);
         Assert.Equal(0, await OwnedAsync(FireTemperRules.Cinder));
+    }
+
+    [Fact]
+    public async Task ARunHasAnEnd_PayStopsFirst_AndThenNothingIsCounted()
+    {
+        await RealmAsync();
+        _db.FurnaceBests.Add(new FurnaceBest { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 1, Deepest = 190, Checkpoint = 190 });
+        await _db.SaveChangesAsync();
+
+        var past = await TakenAsync(await BeginAsync(100), 110, from: 100);
+        Assert.Equal((110, false, 0L, 0, 3), (past.Wave, past.Paid, past.Experience, past.Materials.Count, past.PaidRunsLeft));
+
+        var run = await BeginAsync(190);
+        Assert.Equal(200, (await TakenAsync(run, 200, from: 190)).Wave);
+        Assert.Equal(FurnaceError.NotBelieved, (await HeldAsync(run, 210, from: 190)).Error);
+        Assert.Equal((200, 200), ((await TakenAsync(run, 230, finish: true, from: 190)).Wave, (await _db.FurnaceBests.AsNoTracking().SingleAsync()).Deepest));
+    }
+
+    private FurnaceController Asked(string by = TestIds.Player, string where = "Production") =>
+        new(Furnace(_db), new RealmMembershipService(_db), new RealmMembershipTests.Env(where), _settings) { ControllerContext = RealmMembershipTests.As(by) };
+
+    [Fact]
+    public async Task WhileItIsShut_EveryRequestIsNotFound()
+    {
+        await RealmAsync();
+        _settings = new(false);
+        var shut = Asked(where: "Development");
+        Assert.IsType<NotFoundResult>((await shut.State(_realm)).Result);
+        Assert.IsType<NotFoundResult>((await shut.Begin(_realm, new(_company, Contract, 0))).Result);
+        Assert.IsType<NotFoundResult>((await shut.Checkpoint(_realm, Guid.NewGuid(), new(10, 90, Contract))).Result);
+        Assert.IsType<NotFoundResult>((await shut.Finish(_realm, Guid.NewGuid(), new(10, 90, Contract))).Result);
+        Assert.IsType<NotFoundResult>((await shut.Raise(_realm, null!)).Result);
+        Assert.IsType<NotFoundResult>((await shut.DebugBest(_realm, new(20))).Result);
+        Assert.Equal(0, await _db.FurnaceRuns.CountAsync());
+    }
+
+    [Fact]
+    public async Task OnlyAMemberIsAnswered_AndTheBestIsSetOnlyInDevelopment()
+    {
+        await RealmAsync();
+        Assert.IsType<ForbidResult>((await Asked(by: "a-stranger").State(_realm)).Result);
+        Assert.IsType<OkObjectResult>((await Asked().State(_realm)).Result);
+        Assert.IsType<NotFoundResult>((await Asked().DebugBest(_realm, new(20))).Result);
+        Assert.Equal(0, await _db.FurnaceBests.CountAsync());
+        Assert.IsType<OkObjectResult>((await Asked(where: "Development").DebugBest(_realm, new(20))).Result);
+    }
+
+    [Fact]
+    public async Task RunsThatHeldNothing_AreNotKept()
+    {
+        await RealmAsync();
+        for (int i = 0; i < 5; i++) await BeginAsync();
+        await TakenAsync(await BeginAsync(), 0, finish: true);
+        await BeginAsync();
+        Assert.Equal(1, await _db.FurnaceRuns.CountAsync());
     }
 
     [Fact]
@@ -355,7 +412,7 @@ public class FurnaceTests : IDisposable
         Assert.Equal(1, raised.Count(r => r.Error == FurnaceError.None));
 
         await using var check = scratch.Context();
-        Assert.Equal((4, 1), (await check.FurnaceRuns.CountAsync(), await check.FurnaceRuns.CountAsync(r => r.EndedAt == null)));
+        Assert.Equal((1, 1), (await check.FurnaceRuns.CountAsync(), await check.FurnaceRuns.CountAsync(r => r.EndedAt == null)));
         Assert.Equal(5000 - 450, (await check.PlayerMaterials.SingleAsync()).Quantity);
         // The realm deleted: its runs and ranks go, the best stays.
         check.FurnaceBests.Add(new FurnaceBest { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 1, Deepest = 12 });

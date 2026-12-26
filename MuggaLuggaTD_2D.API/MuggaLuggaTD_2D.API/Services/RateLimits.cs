@@ -69,7 +69,7 @@ public static class RateLimits
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         return (path.Contains("/regions/") && path.Contains("/base/"))
             || path.Contains("/base-sieges")
-            || (path.Contains("/parties/") && (path.EndsWith("/auto") || path.EndsWith("/auto/order")));
+            || (path.Contains("/parties/") && (path.EndsWith("/auto") || path.EndsWith("/auto/order") || path.EndsWith("/recall")));
     }
 
     /// <summary>The bucket a refused request most likely ran out of, for the tally.</summary>

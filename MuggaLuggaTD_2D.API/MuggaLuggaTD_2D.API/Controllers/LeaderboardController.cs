@@ -33,22 +33,18 @@ public class LeaderboardController : ControllerBase
     /// ever, past seasons included (#17).
     /// </summary>
     [HttpGet("delvers")]
-    public async Task<ActionResult<LeaderboardPage>> Delvers([FromQuery] string? view = null)
-    {
-        bool allTime = string.Equals(view, "alltime", StringComparison.OrdinalIgnoreCase);
-        if (!allTime && !string.IsNullOrEmpty(view) && !string.Equals(view, "season", StringComparison.OrdinalIgnoreCase))
-            return NotFound(new { message = "No such view." });
-        return Ok(await _boards.DelversAsync(Me, allTime));
-    }
+    public Task<ActionResult<LeaderboardPage>> Delvers([FromQuery] string? view = null) => SeasonOrAllTimeAsync(view, allTime => _boards.DelversAsync(Me, allTime));
 
     /// <summary>THE ASH LINE (furnace §8): the deepest wave of the Furnace held this season, any realm; <c>?view=alltime</c> for every season's.</summary>
     [HttpGet("ashline")]
-    public async Task<ActionResult<LeaderboardPage>> AshLine([FromQuery] string? view = null)
+    public Task<ActionResult<LeaderboardPage>> AshLine([FromQuery] string? view = null) => SeasonOrAllTimeAsync(view, allTime => _boards.AshLineAsync(Me, allTime));
+
+    private async Task<ActionResult<LeaderboardPage>> SeasonOrAllTimeAsync(string? view, Func<bool, Task<LeaderboardPage>> page)
     {
         bool allTime = string.Equals(view, "alltime", StringComparison.OrdinalIgnoreCase);
         if (!allTime && !string.IsNullOrEmpty(view) && !string.Equals(view, "season", StringComparison.OrdinalIgnoreCase))
             return NotFound(new { message = "No such view." });
-        return Ok(await _boards.AshLineAsync(Me, allTime));
+        return Ok(await page(allTime));
     }
 
     /// <summary>Every running season's rate so far.</summary>
