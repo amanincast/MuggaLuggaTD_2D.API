@@ -177,7 +177,7 @@ public class BaseSiegeEndings
         // A trap that never touched them stays the holder's secret (D17).
         var known = fell.Concat(report.Blows.Select(b => b.Id)).ToHashSet();
         var pieces = frozen.Pieces.Where(p => !attacked || !BaseSiegeRules.IsTrap(p.Kind) || known.Contains(p.Id))
-            .Select(p => new SiegePieceDto(p.Id, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, siege.BeganAt))).ToList();
+            .Select(p => SiegePieceDto.Of(p, siege.BeganAt)).ToList();
         return new BaseSiegeReportDto(siege.Id, siege.RegionId, siege.State.ToString(), attacked, await NameOfAsync(siege.AttackerUserId),
             await NameOfAsync(siege.DefenderUserId), frozen.Side, frozen.KeepLevel, siege.BeganAt, siege.ResolvedAt ?? siege.HoldEndsAt, pieces, fell, report.Blows,
             // What its holder was given back is between them and the realm.

@@ -184,6 +184,7 @@ public class RegionBuildService
                 bool hall = BuildingRules.Of(place.Kind)?.IsHall == true;
                 // A study is put up to teach something (§5.2); nothing else has a subject.
                 if (place.Kind == BuildKind.Study && !HallRules.IsTaught(place.Subject, place.Focus)) return "Choose what the study teaches.";
+                if (TowerElementRules.Takes(place.Kind) && !TowerElementRules.IsElement(place.Focus)) return "A mage tower can't take that element.";
                 bool turned = place.Turned && BuildingRules.Of(place.Kind)!.IsGate;
                 if (BuildingRules.Refuses(site.Grid, standing, place.Kind, place.X, place.Y, turned, out var givesWay) is { } refusal) return refusal;
 
@@ -212,7 +213,7 @@ public class RegionBuildService
                     // A hall stands only once it is up (HallRules.PutUp): until then it is level 0 and does nothing.
                     LevelFromUtcTicks = hall ? (site.Now + BuildingRules.TimeToPutUp(place.Kind)).Ticks : 0,
                     Subject = place.Kind == BuildKind.Study ? place.Subject : StudySubject.None,
-                    Focus = place.Kind == BuildKind.Study ? HallRules.FocusOf(place.Subject, place.Focus) : 0,
+                    Focus = BuildingRules.FocusKept(place.Kind, place.Subject, place.Focus),
                 };
                 order.Gold += gold;
                 // The first of a trade's works in the order may bring its worker.
@@ -282,6 +283,18 @@ public class RegionBuildService
             BuildingRules.Add(order.Spent, BuildingRules.CostToTeach(piece, site.Now, site.Discount));
             piece.Subject = subject;
             piece.Focus = HallRules.FocusOf(subject, focus);
+            return null;
+        });
+
+    /// <summary>A mage tower takes another element (bases B13), for half of what its level is worth. As with teaching, that is not counted as paid for it.</summary>
+    public Task<RegionBuildOutcome> AttuneAsync(Guid gameInstanceId, string userId, string regionId, int pieceId, int element) =>
+        OrderAsync(gameInstanceId, userId, regionId, "ATTUNE", (site, order) =>
+        {
+            if (site.Find(pieceId) is not { } piece) return Gone;
+            if (site.Lock != null) return site.Lock.Waits;
+            if (BuildingRules.AttuneRefuses(piece, element) is { } refusal) return refusal;
+            BuildingRules.Add(order.Spent, BuildingRules.CostToAttune(piece, site.Now, site.Discount));
+            piece.Focus = element;
             return null;
         });
 

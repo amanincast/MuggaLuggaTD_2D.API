@@ -53,6 +53,11 @@ public class RegionBaseController : ControllerBase
         OrderAsync(gameInstanceId, regionId, request.SharedContractVersion,
             user => _builds.TeachAsync(gameInstanceId, user, regionId, request.PieceId, request.Subject, request.Focus));
 
+    [HttpPost("attune")]
+    public Task<ActionResult<RegionBaseResponse>> Attune(Guid gameInstanceId, string regionId, [FromBody] AttuneTowerRequest request) =>
+        OrderAsync(gameInstanceId, regionId, request.SharedContractVersion,
+            user => _builds.AttuneAsync(gameInstanceId, user, regionId, request.PieceId, request.Element));
+
     [HttpPost("mend")]
     public Task<ActionResult<RegionBaseResponse>> Mend(Guid gameInstanceId, string regionId, [FromBody] MendPiecesRequest request) =>
         OrderAsync(gameInstanceId, regionId, request.SharedContractVersion, user => _builds.MendAsync(gameInstanceId, user, regionId, request.PieceIds));
