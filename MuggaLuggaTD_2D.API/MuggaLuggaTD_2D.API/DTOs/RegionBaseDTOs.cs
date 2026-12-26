@@ -4,10 +4,14 @@ namespace MuggaLuggaTD_2D.API.DTOs;
 
 /// <summary>Where one new piece goes: its bottom-left square, and whether a gate stands in a wall that runs up and down.</summary>
 /// <param name="Subject">What a study teaches (B9a): chosen when it is put up. 0 on every other piece.</param>
+/// <param name="Focus">What it teaches that of (B9b), or a mage tower's element (B13; 0 is Fire).</param>
 public record PlacePiece(BuildKind Kind, int X, int Y, bool Turned = false, StudySubject Subject = StudySubject.None, int Focus = 0);
 
 /// <summary>A study takes up another subject, for half of what its level is worth (bases §5.2).</summary>
 public record TeachStudyRequest(int PieceId, StudySubject Subject, int Focus, string SharedContractVersion);
+
+/// <summary>A mage tower takes another element, for half of what its level is worth (bases B13).</summary>
+public record AttuneTowerRequest(int PieceId, int Element, string SharedContractVersion);
 
 /// <summary>Everything in one order is built, or nothing: a dragged wall is one order.</summary>
 public record PlacePiecesRequest(List<PlacePiece> Pieces, string SharedContractVersion);

@@ -30,7 +30,11 @@ public record BaseSiegeQuoteDto(string RegionId, string? Refusal, long Strength,
     RegionSide? Side, List<RestingHeroDto> Resting);
 
 /// <summary>A piece as the fight stands it.</summary>
-public record SiegePieceDto(int Id, BuildKind Kind, int X, int Y, bool Turned, int Level);
+/// <param name="Focus">A mage tower's element (bases B13), as on <see cref="BuiltPieceView"/>.</param>
+public record SiegePieceDto(int Id, BuildKind Kind, int X, int Y, bool Turned, int Level, int Focus)
+{
+    public static SiegePieceDto Of(BuiltPiece p, DateTime at) => new(p.Id, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, at), p.Focus);
+}
 
 /// <summary>The fight, as the server froze it: the attacker's game builds it from this and from nothing it knows itself.</summary>
 public record BaseSiegeRunDto(Guid SiegeId, string RegionId, string? OwnerName, RegionSide Side, int Level, int KeepLevel, int StrengthPercent,

@@ -163,6 +163,25 @@ public partial class BaseSiegeTests : IDisposable
     // ------------------------------------------------ begun
 
     [Fact]
+    public async Task ATowersElement_IsFrozenWithIt()
+    {
+        await SetUpAsync();
+        var row = await _db.RegionBuilds.SingleAsync();
+        var document = RegionBuildDocument.Read(row.Document);
+        var dark = Piece(5, BuildKind.MageTower);
+        dark.Focus = (int)Enums.AffinityTypes.Dark;
+        document.Pieces.AddRange(new[] { dark, Piece(6, BuildKind.MageTower) });
+        row.Document = document.Write();
+        await _db.SaveChangesAsync();
+
+        var run = await BegunAsync();
+        Assert.Equal(new[] { (int)Enums.AffinityTypes.Dark, 0 }, run.Pieces.Where(p => p.Kind == BuildKind.MageTower).Select(p => p.Focus));
+        // One begun before there were elements has none written: Fire, which it threw.
+        var old = FrozenBase.Read((await _db.BaseSieges.AsNoTracking().SingleAsync()).Frozen.Replace("\"Focus\"", "\"Unknown\""));
+        Assert.All(old.Pieces, p => Assert.Equal(Enums.AffinityTypes.Fire, TowerElementRules.ElementOf(p.Focus)));
+    }
+
+    [Fact]
     public async Task ItIsPaidForAsQuoted_FrozenWithItsGuard_AndEveryoneIsTold()
     {
         await SetUpAsync();

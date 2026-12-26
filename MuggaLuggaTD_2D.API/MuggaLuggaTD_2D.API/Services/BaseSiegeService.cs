@@ -331,7 +331,8 @@ public class BaseSiegeService
         {
             Pieces = weighed.Pieces.Where(p => !p.IsBroken && BuildingRules.Of(p.Kind)?.Fights == true).Select(p => new BuiltPiece
             {
-                Id = p.Id, Kind = p.Kind, X = p.X, Y = p.Y, Turned = p.Turned, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks, PlacedAtUtcTicks = p.PlacedAtUtcTicks
+                Id = p.Id, Kind = p.Kind, X = p.X, Y = p.Y, Turned = p.Turned, Level = p.Level, LevelFromUtcTicks = p.LevelFromUtcTicks, PlacedAtUtcTicks = p.PlacedAtUtcTicks,
+                Focus = p.Focus
             }).ToList(),
             KeepLevel = FactionBaseRules.KeepLevelOf(land),
             StrengthPercent = HallRules.StrengthPercent(land.OwnerUserId, weighed.Regions, now),
@@ -380,7 +381,7 @@ public class BaseSiegeService
     {
         var frozen = FrozenBase.Read(siege.Frozen);
         return new BaseSiegeRunDto(siege.Id, siege.RegionId, await NameOfAsync(siege.DefenderUserId), frozen.Side, frozen.Level, frozen.KeepLevel, frozen.StrengthPercent,
-            frozen.Pieces.Select(p => new SiegePieceDto(p.Id, p.Kind, p.X, p.Y, p.Turned, BuildingRules.LevelAt(p, siege.BeganAt))).ToList(),
+            frozen.Pieces.Select(p => SiegePieceDto.Of(p, siege.BeganAt)).ToList(),
             frozen.GuardName, frozen.Guards, frozen.SoldierCount, frozen.SoldierStrength, frozen.SoldierCaptain, frozen.Studies,
             siege.BeganAt, siege.HoldEndsAt, siege.BeganAt + BaseSiegeRules.LeastWin(siege.Strength, siege.Power));
     }

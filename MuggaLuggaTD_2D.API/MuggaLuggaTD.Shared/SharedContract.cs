@@ -598,6 +598,8 @@ namespace MuggaLuggaTD.Shared
         //   (IItemData.FireTemper), 6% each on its lines, implicit and own base, applied when it is read and worth a tier of power each.
         //   Rekindle: a third reforge, once. MaterialCategory.Cinder/Ember/Ash; BazaarAssay prices Embers and Ash, sells them to a
         //   player with a level 27 hero, and trades no Cinders.
-        public const string Version = "2.83.0";
+        // 2.85.0 - Elemental towers (bases B13): a mage tower is built with an element (TowerElementRules: Fire, Air, Dark, Arcane, Light), kept as its
+        //   BuiltPiece.Focus, and may be given another for half its worth (CostToAttune). One without (0) throws Fire, as all did.
+        public const string Version = "2.85.0";
     }
 }
