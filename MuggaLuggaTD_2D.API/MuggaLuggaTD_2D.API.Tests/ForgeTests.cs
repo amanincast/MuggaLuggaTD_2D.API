@@ -588,6 +588,9 @@ public class ForgeTests : IDisposable
         Assert.Equal(50_000 - cost.Gold, await Gold.BalanceAsync(_realm, Me));
         Assert.Equal(1, (int)(await StoredItemAsync("blade"))!["FireTemper"]!);
 
+        Assert.Equal(ItemHistoryKinds.Overtempered, ItemLedgerService.KindOfForge("forge overtemper +0->+1 embers=30"));
+        Assert.Equal(ItemHistoryKinds.Rekindled, ItemLedgerService.KindOfForge("forge rekindle"));
+
         // The same press again names a step that is behind it: refused, and nothing is paid.
         var again = await Forge.OvertemperAsync(_realm, Me, "blade", 1, 30);
         Assert.Equal(ForgeError.Refused, again.Error);

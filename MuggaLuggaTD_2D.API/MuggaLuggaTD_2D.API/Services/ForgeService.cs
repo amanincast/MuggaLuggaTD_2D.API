@@ -235,7 +235,8 @@ public class ForgeService
     /// <summary>
     /// Overtempers a tier 10 piece (furnace.md §7.1): spends <paramref name="embers"/> and the gold, then rolls. The answer is a
     /// success either way, since the price is paid: the piece's steps say whether it took. The request names the step, so a
-    /// second press never rolls another one.
+    /// press repeated after a step gained or lost is refused. A failed first step leaves the piece at +0, where the same request is
+    /// a fair new try: the client keeps the button shut while one is under way.
     /// </summary>
     public Task<ForgeOutcome> OvertemperAsync(Guid realm, string userId, string? itemId, int step, int embers) =>
         RunAsync(realm, userId, itemId, async item =>
