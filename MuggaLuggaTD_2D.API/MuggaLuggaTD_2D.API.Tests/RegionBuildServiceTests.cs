@@ -169,6 +169,26 @@ public class RegionBuildServiceTests : IDisposable
         Assert.Contains("army at the gate", outcome.Message);
     }
 
+    /// <summary>Dressing (B12): paid for, worth nothing in a fight, never raised, and in nobody's way.</summary>
+    [Fact]
+    public async Task Dressing_IsPaidFor_AddsNoDefence_AndGivesWayToWhatIsBuiltOnIt()
+    {
+        await RealmAsync();
+        var placed = await PlaceAsync(At(BuildKind.Statue, 0), At(BuildKind.Path, 1), At(BuildKind.Bench, 2));
+        Assert.Equal(new Dictionary<string, int> { ["Stone"] = 62, ["Timber"] = 8 }, placed.Spent);
+        Assert.Equal(0, placed.Built);
+        Assert.False((await Builds.RaiseAsync(_realm, Player, "r1", placed.Pieces[0].Id)).Succeeded);
+        Assert.False((await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Garden, 1) })).Succeeded);
+
+        // A tower on the path: the path goes, and half its price comes back.
+        var over = await PlaceAsync(At(BuildKind.ArcherTower, 1));
+        Assert.Equal(new Dictionary<string, int> { ["Stone"] = 1 }, over.Returned);
+        Assert.DoesNotContain(over.Pieces, p => p.Kind == BuildKind.Path);
+        Assert.Equal(3, over.Pieces.Count);
+        // And no dressing where something else stands.
+        Assert.False((await Builds.PlaceAsync(_realm, Player, "r1", new[] { At(BuildKind.Banner, 1) })).Succeeded);
+    }
+
     [Fact]
     public async Task StoneWaitsForTheKeep()
     {

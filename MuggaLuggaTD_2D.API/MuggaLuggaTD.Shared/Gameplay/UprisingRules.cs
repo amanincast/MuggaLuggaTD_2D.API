@@ -101,12 +101,13 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int LevelOf(WorldRegionData region) => HordeRules.WildBaseLevel(region?.Tier ?? 1) + HordeRules.GuardLevelsAbove;
 
         /// <summary>
-        /// The horde has won: <see cref="SackShare"/> of everything whole, whatever it is, is broken on the pieces given at <paramref name="at"/>. Seeded by the
+        /// The horde has won: <see cref="SackShare"/> of everything whole is broken on the pieces given at <paramref name="at"/>, whatever it is but dressing, which
+        /// is not counted either: benches would take the blows meant for towers (B12). Seeded by the
         /// realm, the land and the gathering, so it is the same however often it is worked out. Returns what broke.
         /// </summary>
         public static List<BuiltPiece> Sack(string realmId, WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime at)
         {
-            var whole = (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => !p.IsBroken).OrderBy(p => p.Id).ToList();
+            var whole = (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => !p.IsBroken && BuildingRules.Of(p.Kind)?.IsDressing != true).OrderBy(p => p.Id).ToList();
             var dice = DeterministicRandom.ForSubject(Naming.Hash("uprising-sack:" + realmId),
                 Naming.Hash(region.RegionId + ":" + region.Seed + ":" + (region.Gathering?.StartedAtUtcTicks ?? 0)));
             var broken = new List<BuiltPiece>();
