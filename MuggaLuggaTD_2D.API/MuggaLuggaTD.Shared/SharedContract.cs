@@ -604,6 +604,8 @@ namespace MuggaLuggaTD.Shared
         //   FurnaceRules moved here from the client, its waves unchanged, with the checkpoints, what a run is believed and paid, and the
         //   Workshop's prices. LeaderboardBoard.AshLine. Shut until the server's Furnace:Open is on.
         // 2.87.0 - The way into the Furnace (furnace F10): LetterKind.FurnaceCalls, FurnaceRules.OpensAtDepth.
-        public const string Version = "2.87.0";
+        // 2.89.0 - The Furnace's husks are tougher (furnace F5): FurnaceRules.HuskHealthIn(wave) in place of HuskHealth, 0.6 of a foe's health in wave 1
+        //   as before, climbing to 3 times it from wave 10. The waves' sizes, levels and pay are unchanged.
+        public const string Version = "2.89.0";
     }
 }
