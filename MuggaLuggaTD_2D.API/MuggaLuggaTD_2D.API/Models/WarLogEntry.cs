@@ -83,7 +83,10 @@ public enum WarLogKind
     UnderworldGateBroken,
 
     /// <summary>The actor felled the Lord of Death (underworld §9). Detail: "first" for the realm's first this season, else empty.</summary>
-    LordOfDeathFelled
+    LordOfDeathFelled,
+
+    /// <summary>The Furnace opened to the actor, the realm's first this season (furnace §8).</summary>
+    FurnaceOpened
 }
 
 /// <summary>

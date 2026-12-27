@@ -211,6 +211,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>To everyone in the realm: someone felled the Lord of Death, the realm's first this season. Actor: who. Detail: the realm's level cap.</summary>
         LordOfDeathFelled,
+
+        /// <summary>
+        /// Cael of the Last Ward, the Furnace's herald: your delve is deep enough, and the way in is open to you (design furnace §8). Written with
+        /// the unlock. Once a season. Actor: the herald's name. Detail: the checkpoint that called them.
+        /// </summary>
+        FurnaceCalls,
     }
 
     /// <summary>The Letters book's filter chips.</summary>
@@ -289,6 +295,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 case LetterKind.FriendAccepted:
                 case LetterKind.UnderworldOpen:
                 case LetterKind.LordOfDeathFelled:
+                case LetterKind.FurnaceCalls:
                     return LetterCategory.Realm;
                 default:
                     return LetterCategory.War;

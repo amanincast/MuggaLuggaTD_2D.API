@@ -27,11 +27,13 @@ public class OtherWorldController : ControllerBase
     private readonly RiftbornWorldService _riftborn;
     private readonly SovereignService _sovereign;
     private readonly UnderworldService _underworld;
+    private readonly FurnaceService _furnace;
 
     public OtherWorldController(OtherWorldService worlds, RealmMembershipService membership, IWebHostEnvironment environment, EnvoyService envoy,
         DelveService delve, ItemLedgerService items, IGameContentProvider content, RiftbornWorldService riftborn, SovereignService sovereign,
-        UnderworldService underworld)
+        UnderworldService underworld, FurnaceService furnace)
     {
+        _furnace = furnace;
         _underworld = underworld;
         _sovereign = sovereign;
         _riftborn = riftborn;
@@ -49,6 +51,7 @@ public class OtherWorldController : ControllerBase
     {
         var userId = await MemberAsync(gameInstanceId);
         if (userId == null) return Forbid();
+        await _furnace.CallAsync(gameInstanceId, userId);   // the Furnace's herald, once their delve is deep enough
         // The Deep Envoy writes once she is due (earth-kingdom #2), so the map's first read shows the land sealed.
         return Ok(await _worlds.ListAsync(gameInstanceId, userId, await _envoy.CheckAsync(gameInstanceId, userId)));
     }

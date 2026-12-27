@@ -23,11 +23,13 @@ public class LettersController : ControllerBase
     private readonly PartyService _parties;
     private readonly SeasonScoreService _seasons;
     private readonly UnderworldService _underworld;
+    private readonly FurnaceService _furnace;
     private readonly ILogger<LettersController> _logger;
 
     public LettersController(ApplicationDbContext context, LetterService letters, WorldSiegeService sieges,
-        PartyService parties, SeasonScoreService seasons, UnderworldService underworld, ILogger<LettersController> logger)
+        PartyService parties, SeasonScoreService seasons, UnderworldService underworld, FurnaceService furnace, ILogger<LettersController> logger)
     {
+        _furnace = furnace;
         _logger = logger;
         _underworld = underworld;
         _context = context;
@@ -54,6 +56,7 @@ public class LettersController : ControllerBase
             _context.ChangeTracker.Clear();
             _logger.LogWarning(ex, "Could not tell {User} that the Underworld is open.", userId);
         }
+        await _furnace.CallAsync(gameInstanceId, userId);
     }
 
     /// <summary>A page of letters, newest first, after the catch-up.</summary>

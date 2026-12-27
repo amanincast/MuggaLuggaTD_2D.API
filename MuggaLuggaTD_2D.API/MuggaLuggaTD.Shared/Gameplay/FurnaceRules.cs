@@ -160,6 +160,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public const double SetupSeconds = 45, CheckpointSetupSeconds = 90;
 
+        /// <summary>How long a run whose first wave is this one has to set up.</summary>
+        public static double SetupFor(int firstWave) => firstWave > 1 ? CheckpointSetupSeconds : SetupSeconds;
+
         /// <summary>The next wave comes this long after the field is clear, or this long after the last one began.</summary>
         public const double LullSeconds = 6, MostWaveSeconds = 35;
 

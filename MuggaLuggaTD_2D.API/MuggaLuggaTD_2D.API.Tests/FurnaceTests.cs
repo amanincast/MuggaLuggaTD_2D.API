@@ -30,8 +30,12 @@ public class FurnaceTests : IDisposable
 
     private GoldService Gold(ApplicationDbContext db) => new(db, _log, NullLogger<GoldService>.Instance);
     private MaterialWalletService Wallet(ApplicationDbContext db) => new(db, _log, NullLogger<MaterialWalletService>.Instance);
-    private FurnaceService Furnace(ApplicationDbContext db) =>
-        new(db, _content, Wallet(db), Gold(db), _log, NullLogger<FurnaceService>.Instance, _settings) { Clock = () => _now };
+    private FurnaceService Furnace(ApplicationDbContext db)
+    {
+        var letters = new LetterService(db, null, NullLogger<LetterService>.Instance, new FakeClock(_now));
+        return new(db, _content, Wallet(db), Gold(db), _log, NullLogger<FurnaceService>.Instance, _settings, letters,
+            new WarLogService(db, new FakeHubContext(), NullLogger<WarLogService>.Instance, new FakeClock(_now), letters)) { Clock = () => _now };
+    }
     private PartyService Parties(ApplicationDbContext db) => new(db, new TavernService(db, _content, Wallet(db), Gold(db), _log, NullLogger<TavernService>.Instance),
         _content, Wallet(db), Gold(db), _log, NullLogger<PartyService>.Instance, new ItemLedgerService(db, _log, NullLogger<ItemLedgerService>.Instance), furnace: _settings);
     private OtherWorldService Worlds => new(_db, _log, null, _settings);
@@ -124,6 +128,56 @@ public class FurnaceTests : IDisposable
     }
 
     // What a run is paid -----------------------------------------------
+
+    /// <summary>A realm whose player's Furnace is still sealed, their delve <paramref name="deepest"/> deep.</summary>
+    private async Task SealedAsync(int deepest, ApplicationDbContext? into = null)
+    {
+        var db = into ?? _db;
+        await RealmAsync(abroad: false, into: db);
+        db.PlayerOtherWorlds.RemoveRange(db.PlayerOtherWorlds);
+        db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = _realm, UserId = TestIds.Player, Deepest = deepest });
+        await db.SaveChangesAsync();
+    }
+
+    [Theory]
+    [InlineData(false, 20)]   // the switch off
+    [InlineData(true, 19)]    // the Matriarch still standing
+    public async Task UntilTheMatriarchFalls_NobodyIsCalled(bool open, int deepest)
+    {
+        _settings = new FurnaceSettings(open);
+        await SealedAsync(deepest);
+        await Furnace(_db).CallAsync(_realm, TestIds.Player);
+        Assert.Equal((0, 0, 0), (await _db.Letters.CountAsync(), await _db.PlayerOtherWorlds.CountAsync(), await _db.WarLog.CountAsync()));
+    }
+
+    [Fact]
+    public async Task TheMatriarchsFall_BringsTheHeraldsLetterAndTheWayIn_OnceASeason()
+    {
+        await SealedAsync(23);
+        for (int i = 0; i < 2; i++) await Furnace(_db).CallAsync(_realm, TestIds.Player);
+        var letter = await _db.Letters.SingleAsync();
+        Assert.Equal((nameof(LetterKind.FurnaceCalls), TestIds.Player, FurnaceRules.Herald, "20"), (letter.Kind, letter.UserId, letter.ActorName, letter.Detail));
+        Assert.True((await Worlds.ListAsync(_realm, TestIds.Player)).Worlds.Single(w => w.World == "furnace").Unlocked);
+        Assert.Equal((nameof(WarLogKind.FurnaceOpened), "Mara"), (await _db.WarLog.SingleAsync()) is var line ? (line.Kind, line.ActorName) : default);
+
+        // Another player's way in is their own, and the news tells only of the realm's first.
+        _db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = _realm, UserId = TestIds.Rival, Deepest = 40 });
+        await _db.SaveChangesAsync();
+        await Furnace(_db).CallAsync(_realm, TestIds.Rival);
+        Assert.Equal((2, 1), (await _db.Letters.CountAsync(), await _db.WarLog.CountAsync()));
+
+        // The next season it is shut again until they are that deep once more, and then he writes again.
+        await OtherWorldService.ResetRealmAsync(_db, _realm);
+        await DelveService.ResetRealmAsync(_db, _realm);
+        (await _db.GameInstances.SingleAsync()).SeasonNumber++;
+        await _db.SaveChangesAsync();
+        await Furnace(_db).CallAsync(_realm, TestIds.Player);
+        Assert.Equal(2, await _db.Letters.CountAsync());
+        _db.PlayerDelves.Add(new PlayerDelve { GameInstanceId = _realm, UserId = TestIds.Player, Deepest = 20 });
+        await _db.SaveChangesAsync();
+        await Furnace(_db).CallAsync(_realm, TestIds.Player);
+        Assert.Equal((3, 2), (await _db.Letters.CountAsync(), await _db.WarLog.CountAsync()));
+    }
 
     [Fact]
     public async Task ACheckpointPaysItsTenWavesOnce_AndTheEndPaysTheRest()
@@ -255,6 +309,15 @@ public class FurnaceTests : IDisposable
         Assert.IsType<NotFoundResult>((await shut.Raise(_realm, null!)).Result);
         Assert.IsType<NotFoundResult>((await shut.DebugBest(_realm, new(20))).Result);
         Assert.Equal(0, await _db.FurnaceRuns.CountAsync());
+    }
+
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public async Task ItsBoardIsFound_OnlyOnceItIsOpen(bool open)
+    {
+        var controller = new LeaderboardController(new LeaderboardService(_db, _content, NullLogger<LeaderboardService>.Instance),
+            new RealmMembershipTests.Env("Production"), new FurnaceSettings(open)) { ControllerContext = RealmMembershipTests.As(TestIds.Player) };
+        Assert.Equal(open, (await controller.AshLine()).Result is OkObjectResult);
     }
 
     [Fact]
@@ -394,6 +457,16 @@ public class FurnaceTests : IDisposable
         await using var check = scratch.Context();
         Assert.Equal(155, (await check.PlayerMaterials.SingleAsync(m => m.MaterialName == FireTemperRules.Cinder)).Quantity);
         Assert.Equal(answers[0].Answer!.Experience, (await check.PlayerGold.SingleAsync()).ExperienceEarned);
+    }
+
+    [PostgresFact]
+    public async Task TheMapAndTheHallReadAtOnce_BringOneLetterAndOneWayIn()
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        await using (var seed = scratch.Context()) await SealedAsync(20, into: seed);
+        await AtOnceAsync(scratch, 4, async db => { await Furnace(db).CallAsync(_realm, TestIds.Player); return true; });
+        await using var check = scratch.Context();
+        Assert.Equal((1, 1, 1), (await check.Letters.CountAsync(), await check.PlayerOtherWorlds.CountAsync(), await check.WarLog.CountAsync()));
     }
 
     [PostgresFact]
