@@ -179,7 +179,7 @@ public class RealmMembershipTests : IDisposable
         // A refused save returns before validation, the Tavern or the ledger are asked.
         new(_db, null!, null!, log, null!) { ControllerContext = As(userId) };
 
-    private static ControllerContext As(string userId) => new()
+    internal static ControllerContext As(string userId) => new()
     {
         HttpContext = new DefaultHttpContext
         {
@@ -187,7 +187,7 @@ public class RealmMembershipTests : IDisposable
         }
     };
 
-    private sealed class Env : IWebHostEnvironment
+    internal sealed class Env : IWebHostEnvironment
     {
         public Env(string name) => EnvironmentName = name;
         public string EnvironmentName { get; set; }

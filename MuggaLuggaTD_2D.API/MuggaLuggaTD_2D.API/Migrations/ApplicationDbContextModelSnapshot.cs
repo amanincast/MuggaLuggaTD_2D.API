@@ -995,6 +995,118 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("Friendships");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FurnaceBest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Checkpoint")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Deepest")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("DeepestAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FirstUniqueAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RealmName")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("SecondLookAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("GameInstanceId", "UserId", "SeasonNumber")
+                        .IsUnique();
+
+                    b.ToTable("FurnaceBests");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FurnaceRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("HeldWave")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("HeroesJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastAnswerJson")
+                        .HasColumnType("text");
+
+                    b.Property<string>("LastAsked")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime?>("LastHeldAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Paid")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StartWave")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "UserId")
+                        .IsUnique()
+                        .HasFilter("\"EndedAt\" IS NULL");
+
+                    b.HasIndex("GameInstanceId", "UserId", "Day");
+
+                    b.ToTable("FurnaceRuns");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.GameInstance", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4077,6 +4189,41 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("WarLog");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.WorkshopRank", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Piece")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId", "UserId", "Piece")
+                        .IsUnique();
+
+                    b.ToTable("WorkshopRanks");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.WorldViewGameData", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4348,6 +4495,35 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.Navigation("Addressee");
 
                     b.Navigation("Requester");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FurnaceBest", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FurnaceRun", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.GameInstance", b =>
@@ -4987,6 +5163,17 @@ namespace MuggaLuggaTD_2D.API.Migrations
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.WarLogEntry", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.WorkshopRank", b =>
                 {
                     b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
                         .WithMany()

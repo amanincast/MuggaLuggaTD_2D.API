@@ -38,7 +38,7 @@ public static class RateLimits
 
     public const string Refused = "Slow down a moment.";
 
-    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/", "/social-party", "/api/blocks", "/coop/rooms" };
+    private static readonly string[] TradeAreas = { "/bazaar", "/quests", "/hiring", "/forge/", "/hunts/", "/riftborn/sovereign/", "/worlds/furnace/", "/social-party", "/api/blocks", "/coop/rooms" };
 
     /// <summary>Routes never limited: content, login and register, saves, the hub, the version check, health.</summary>
     public static bool IsExempt(HttpRequest request)
@@ -69,7 +69,7 @@ public static class RateLimits
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) return false;
         return (path.Contains("/regions/") && path.Contains("/base/"))
             || path.Contains("/base-sieges")
-            || (path.Contains("/parties/") && (path.EndsWith("/auto") || path.EndsWith("/auto/order")));
+            || (path.Contains("/parties/") && (path.EndsWith("/auto") || path.EndsWith("/auto/order") || path.EndsWith("/recall")));
     }
 
     /// <summary>The bucket a refused request most likely ran out of, for the tally.</summary>

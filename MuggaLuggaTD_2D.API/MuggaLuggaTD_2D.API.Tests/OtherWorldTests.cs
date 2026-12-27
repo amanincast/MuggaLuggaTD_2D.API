@@ -296,8 +296,8 @@ public class OtherWorldTests : IDisposable
     {
         Assert.True(OtherWorldRules.TryParseKey("riftborn", out var world));
         Assert.Equal(OtherWorldStyle.Road, OtherWorldRules.Info(world).Style);
-        Assert.Equal(new[] { OtherWorld.Earth, OtherWorld.Riftborn, OtherWorld.Underworld }, OtherWorldRules.All.Select(w => w.World));
-        Assert.Equal(new[] { OtherWorld.Earth }, OtherWorldRules.All.Where(w => w.KeepsUnlock).Select(w => w.World));
+        Assert.Equal(new[] { OtherWorld.Earth, OtherWorld.Riftborn, OtherWorld.Underworld, OtherWorld.Furnace }, OtherWorldRules.All.Select(w => w.World));
+        Assert.Equal(new[] { OtherWorld.Earth, OtherWorld.Furnace }, OtherWorldRules.All.Where(w => w.KeepsUnlock).Select(w => w.World));
     }
 
     [Fact]

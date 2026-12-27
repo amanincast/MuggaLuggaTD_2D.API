@@ -55,6 +55,7 @@ public class RateLimitTests : IDisposable
     [InlineData("POST", Realm + "/quests/accept", true)]
     [InlineData("POST", Realm + "/hiring/hire", true)]
     [InlineData("POST", Realm + "/forge/temper", true)]
+    [InlineData("POST", Realm + "/worlds/furnace/runs", true)]
     [InlineData("POST", Realm + "/other-worlds/debug/forget", false)]
     [InlineData("POST", Realm + "/social-party/invites", true)]
     [InlineData("POST", "/api/blocks", true)]
@@ -104,6 +105,7 @@ public class RateLimitTests : IDisposable
         Assert.Equal(10, Admitted(limiter, () => Request("GET", Realm + "/regions/r1/base"), 10));
         Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/regions/r1/base/move").Request));
         Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/parties/p1/auto/order").Request));
+        Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/parties/p1/recall").Request));
         Assert.Equal("build", RateLimits.PolicyOf(Request("GET", Realm + "/base-sieges/quote").Request));
         Assert.Equal("build", RateLimits.PolicyOf(Request("POST", Realm + "/base-sieges").Request));
         Assert.Equal("general", RateLimits.PolicyOf(Request("GET", Realm + "/base-sieges").Request));

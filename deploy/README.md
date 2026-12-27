@@ -51,6 +51,8 @@ next season bell, whether or not that bell is a full reset. A date the API can't
 **Opening the Underworld:** `UNDERWORLD_OPEN=true` and `LEVEL_CAP_LIFTS=true` in `.env`, always together, then `up -d`. A realm opens at its first
 win over the Sovereign.
 
+**Opening the Furnace:** `FURNACE_OPEN=true` in `.env`, then `up -d`. Until then it is left out of the list of worlds and every request to it is refused.
+
 ## What lives where
 - `pgdata` volume: the database.
   - **Backed up nightly** by `backup.sh` (deploy's crontab, 02:30 UTC, after Club.Manager's at 02:00).

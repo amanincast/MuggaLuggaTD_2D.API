@@ -759,6 +759,7 @@ public class SeasonScoreService
         await OtherWorldService.ResetRealmAsync(_context, instance.Id);
         RiftbornWorldService.ResetRealm(_context, instance.Id);
         UnderworldService.ResetRealm(_context, instance.Id);
+        FurnaceService.ResetRealm(_context, instance.Id);
 
         // A request that read a save before this can no longer write it (Data/Seasons.cs); the map's is raised with the map.
         foreach (var save in await _context.PlayerGameData.Where(p => p.GameInstanceId == instance.Id).ToListAsync())

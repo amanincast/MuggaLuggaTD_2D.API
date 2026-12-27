@@ -1,0 +1,302 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using MuggaLuggaTD.Shared;
+using MuggaLuggaTD.Shared.Gameplay;
+using MuggaLuggaTD_2D.API.Data;
+using MuggaLuggaTD_2D.API.DTOs;
+using MuggaLuggaTD_2D.API.Models;
+
+namespace MuggaLuggaTD_2D.API.Services;
+
+/// <summary>Whether the Furnace opens at all (<c>Furnace:Open</c>). Off until its release: shut to everyone, and not listed.</summary>
+public sealed record FurnaceSettings(bool Open = false)
+{
+    public static FurnaceSettings From(IConfiguration configuration) => new(configuration.GetValue("Furnace:Open", false));
+}
+
+public enum FurnaceError
+{
+    None, ContractMismatch, Shut,
+
+    /// <summary>The company or its heroes can't fight there now.</summary>
+    NoCompany,
+    NotReached, NoSuchRun, Over,
+
+    /// <summary>The waves could not have come that fast: the same may be asked again in a while.</summary>
+    TooSoon,
+    NotBelieved, Refused, NotEnough
+}
+
+/// <param name="RetryAfterSeconds">With <see cref="FurnaceError.TooSoon"/>: when to ask again.</param>
+public record FurnaceOutcome<T>(FurnaceError Error, string? Message = null, T? Answer = null, int? RetryAfterSeconds = null) where T : class;
+
+/// <summary>
+/// The Furnace (design furnace §5, §6, §8, §10, Unity repo): its runs, what they pay, each player's best and their Workshop. A run is paid
+/// a stretch of ten waves at a time, so a crash costs little. The server doesn't see the fight: <see cref="FurnaceRules.Believed"/> holds
+/// a report to what could have happened. Every write is in the realm's turn, in the season. Nothing ticks: a run left open is found to be
+/// over by whoever asks next.
+/// </summary>
+public class FurnaceService
+{
+    private static readonly string World = OtherWorldRules.Key(OtherWorld.Furnace);
+    private static readonly Random Dice = Random.Shared;
+
+    private readonly ApplicationDbContext _context;
+    private readonly IGameContentProvider _content;
+    private readonly MaterialWalletService _wallet;
+    private readonly GoldService _gold;
+    private readonly ISessionLog _sessionLog;
+    private readonly ILogger<FurnaceService> _logger;
+    private readonly FurnaceSettings _settings;
+
+    public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
+
+    public FurnaceService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet, GoldService gold,
+        ISessionLog sessionLog, ILogger<FurnaceService> logger, FurnaceSettings? settings = null)
+    {
+        _context = context;
+        _content = content;
+        _wallet = wallet;
+        _gold = gold;
+        _sessionLog = sessionLog;
+        _logger = logger;
+        _settings = settings ?? new FurnaceSettings();
+    }
+
+    // -----------------------------------------------------------------
+    // What a player sees
+    // -----------------------------------------------------------------
+
+    /// <summary>The player's Furnace, or null while it is shut to everyone.</summary>
+    public async Task<FurnaceDto?> StateAsync(Guid realm, string userId)
+    {
+        if (!_settings.Open) return null;
+        int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+        var best = await BestAsync(realm, userId, season, tracked: false);
+        return new FurnaceDto(await IsOpenAsync(realm, userId), season, best?.Deepest ?? 0, UnderworldService.Utc(best?.DeepestAt), best?.Checkpoint ?? 0,
+            UnderworldService.Utc(best?.SecondLookAt), await PaidRunsLeftAsync(realm, userId, Clock().Date), await RanksAsync(realm, userId, season));
+    }
+
+    private Task<bool> IsOpenAsync(Guid realm, string userId) =>
+        OtherWorldService.IsOpenAsync(_context, realm, userId, OtherWorld.Furnace, furnace: _settings);
+
+    private async Task<FurnaceBest?> BestAsync(Guid realm, string userId, int season, bool tracked = true) =>
+        await (tracked ? _context.FurnaceBests : _context.FurnaceBests.AsNoTracking())
+            .FirstOrDefaultAsync(b => b.GameInstanceId == realm && b.UserId == userId && b.SeasonNumber == season);
+
+    private async Task<int> PaidRunsLeftAsync(Guid realm, string userId, DateTime day) =>
+        Math.Max(0, FurnaceRules.PaidRunsADay - await _context.FurnaceRuns.CountAsync(r =>
+            r.GameInstanceId == realm && r.UserId == userId && r.Day == day && r.Paid));
+
+    private Task<List<FurnaceRankDto>> RanksAsync(Guid realm, string userId, int season) =>
+        _context.WorkshopRanks.AsNoTracking()
+            .Where(w => w.GameInstanceId == realm && w.UserId == userId && w.SeasonNumber == season && w.Rank > 0)
+            .OrderBy(w => w.Piece).Select(w => new FurnaceRankDto(w.Piece, w.Rank)).ToListAsync();
+
+    // -----------------------------------------------------------------
+    // A run
+    // -----------------------------------------------------------------
+
+    /// <summary>Opens a run, and ends any the player still had open here. The start, the season and the heroes are settled now.</summary>
+    public Task<FurnaceOutcome<FurnaceRunDto>> BeginAsync(Guid realm, string userId, FurnaceBeginRequest request) =>
+        InTurnAsync(realm, async () =>
+        {
+            if (request.SharedContractVersion != SharedContract.Version) return No<FurnaceRunDto>(FurnaceError.ContractMismatch, OldRules);
+            if (!await IsOpenAsync(realm, userId)) return No<FurnaceRunDto>(FurnaceError.Shut, "The way into the Furnace is sealed.");
+
+            var (company, fighters, refusal) = await WorldPveService.AbroadCompanyAsync(_context, _logger, realm, userId, request.PartyId,
+                OtherWorld.Furnace, "the ash");
+            if (company == null) return No<FurnaceRunDto>(FurnaceError.NoCompany, refusal?.Message);
+
+            int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+            var best = await BestAsync(realm, userId, season, tracked: false);
+            if (request.From != 0 && (!FurnaceRules.IsCheckpoint(request.From) || request.From > (best?.Checkpoint ?? 0)))
+                return No<FurnaceRunDto>(FurnaceError.NotReached, "You have not reached that checkpoint this season.");
+
+            var now = Clock();
+            // Saved apart: the index allows one open run, and which of two writes in one save goes first is not ours to say.
+            if (await EndOpenAsync(_context, realm, userId, now)) await _context.SaveChangesAsync();
+            // Runs that held nothing are not kept, or beginning again and again would fill the table.
+            _context.FurnaceRuns.RemoveRange(_context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId && !r.Paid && r.HeldWave == r.StartWave));
+
+            var run = new FurnaceRun
+            {
+                GameInstanceId = realm, UserId = userId, PartyId = company.Id, HeroesJson = MarchingArmy.WriteIds(fighters),
+                SeasonNumber = season, Day = now.Date, StartWave = request.From, HeldWave = request.From, StartedAt = now,
+            };
+            _context.FurnaceRuns.Add(run);
+            await _context.SaveChangesAsync();
+            _sessionLog.Log("FURNACE-BEGIN", $"user={userId} realm={realm} run={run.Id} party={company.Id} from={run.StartWave}");
+            return new FurnaceOutcome<FurnaceRunDto>(FurnaceError.None, Answer: new FurnaceRunDto(run.Id, run.StartWave,
+                FurnaceRules.FieldSeed(realm.ToString(), season), season, await PaidRunsLeftAsync(realm, userId, run.Day) > 0,
+                await RanksAsync(realm, userId, season)));
+        });
+
+    /// <summary>
+    /// A checkpoint reached, or the run's end: the next stretch is taken and paid, in one transaction. A checkpoint is all or nothing; an
+    /// end takes what it can believe. Asked again for the same wave, it gives the same answer and pays nothing.
+    /// </summary>
+    public Task<FurnaceOutcome<FurnaceHeldDto>> HeldAsync(Guid realm, string userId, Guid runId, FurnaceHeldRequest request, bool finish) =>
+        InTurnAsync(realm, async () =>
+        {
+            if (request.SharedContractVersion != SharedContract.Version) return No<FurnaceHeldDto>(FurnaceError.ContractMismatch, OldRules);
+            var run = await _context.FurnaceRuns.FirstOrDefaultAsync(r => r.Id == runId && r.GameInstanceId == realm && r.UserId == userId);
+            if (run == null) return No<FurnaceHeldDto>(FurnaceError.NoSuchRun, "There is no such run.");
+
+            string asked = $"{(finish ? "finish" : "checkpoint")}:{request.Wave}";
+            if (run.LastAsked == asked && run.LastAnswerJson != null)
+                return new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.None, Answer: JsonSerializer.Deserialize<FurnaceHeldDto>(run.LastAnswerJson));
+
+            var now = Clock();
+            if (run.EndedAt != null) return No<FurnaceHeldDto>(FurnaceError.Over, "That run is over.");
+            var since = run.LastHeldAt ?? run.StartedAt;
+            int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+            string? over = run.SeasonNumber != season ? "The season that run began in is over."
+                : now - since > FurnaceRules.OpenFor ? "That run was left too long, and is over."
+                : !await _context.PlayerParties.AnyAsync(p => p.Id == run.PartyId && p.GameInstanceId == realm && p.UserId == userId && p.WorldId == World)
+                    ? "The company has left the Furnace." : null;
+            if (over != null)
+            {
+                run.EndedAt = now;
+                await _context.SaveChangesAsync();
+                return No<FurnaceHeldDto>(FurnaceError.Over, over);
+            }
+
+            int believed = FurnaceRules.Believed(FurnaceRules.FieldSeed(realm.ToString(), season), run.StartWave, run.HeldWave, request.Wave,
+                request.Kills, (now - since).TotalSeconds, out double wait);
+            if (!finish)
+            {
+                if (run.HeldWave >= FurnaceRules.DeepestCounted)
+                    return No<FurnaceHeldDto>(FurnaceError.NotBelieved, $"No wave past {FurnaceRules.DeepestCounted} is counted.");
+                if (request.Wave != FurnaceRules.NextCheckpoint(run.HeldWave))
+                    return No<FurnaceHeldDto>(FurnaceError.NotBelieved, "That is not this run's next checkpoint.");
+                if (believed < request.Wave)
+                {
+                    _sessionLog.Log("FURNACE-DOUBT", $"user={userId} run={run.Id} said={request.Wave} kills={request.Kills} after={(now - since).TotalSeconds:0}s taken={believed} wait={wait:0}");
+                    return wait > 0
+                        ? new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.TooSoon, "Those waves could not have come so soon.", RetryAfterSeconds: (int)Math.Ceiling(wait))
+                        : No<FurnaceHeldDto>(FurnaceError.NotBelieved, "Those waves hold more than that.");
+                }
+            }
+
+            int first = run.HeldWave + 1;
+            var pay = new FurnacePay();
+            if (believed >= first)
+            {
+                if (!run.Paid && first <= FurnaceRules.PaidTo) run.Paid = await PaidRunsLeftAsync(realm, userId, run.Day) > 0;
+                if (run.Paid) pay = FurnaceRules.PayFor(_content.RunTuning, first, believed, Dice);
+                run.HeldWave = believed;
+                run.LastHeldAt = now;
+            }
+            if (finish) run.EndedAt = now;
+
+            var (best, isBest) = await ReachAsync(realm, userId, season, run.StartWave, run.HeldWave, now);
+            await _context.SaveChangesAsync();
+            await _gold.AddExperienceAsync(realm, userId, pay.Experience);
+            await _wallet.GrantAsync(realm, userId, pay.Materials, $"furnace {first}-{believed}");
+
+            var answer = new FurnaceHeldDto(run.Id, run.HeldWave, finish, run.Paid, pay.Experience, pay.Materials, best?.Deepest ?? 0, isBest,
+                best?.Checkpoint ?? 0, await PaidRunsLeftAsync(realm, userId, now.Date), await RealmLevels.CapAsync(_context, realm));
+            run.LastAsked = asked;
+            run.LastAnswerJson = JsonSerializer.Serialize(answer);
+            await _context.SaveChangesAsync();
+            _sessionLog.Log(finish ? "FURNACE-END" : "FURNACE-CHECKPOINT",
+                $"user={userId} run={run.Id} said={request.Wave} held={run.HeldWave} kills={request.Kills} paid={run.Paid} xp={pay.Experience} " +
+                $"goods={string.Join(",", pay.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}"))}");
+            return new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.None, Answer: answer);
+        });
+
+    /// <summary>The season's best, now that <paramref name="held"/> is held. Only waves fought count: a run that held none makes no row.</summary>
+    private async Task<(FurnaceBest? Best, bool IsBest)> ReachAsync(Guid realm, string userId, int season, int start, int held, DateTime now)
+    {
+        var best = await BestAsync(realm, userId, season);
+        if (held <= start) return (best, false);
+        if (best == null)
+        {
+            string? name = await _context.GameInstances.AsNoTracking().Where(g => g.Id == realm).Select(g => g.Name).FirstOrDefaultAsync();
+            best = new FurnaceBest { GameInstanceId = realm, UserId = userId, SeasonNumber = season, RealmName = name?[..Math.Min(64, name.Length)] };
+            _context.FurnaceBests.Add(best);
+        }
+        best.Checkpoint = Math.Max(best.Checkpoint, FurnaceRules.CheckpointIn(held));
+        if (held >= FurnaceRules.SecondLookWave) best.SecondLookAt ??= now;
+        if (held <= best.Deepest) return (best, false);
+        (best.Deepest, best.DeepestAt) = (held, now);
+        return (best, true);
+    }
+
+    /// <summary>Ends the player's open run here, or only <paramref name="partyId"/>'s; it keeps what it was paid. The caller saves.</summary>
+    public static async Task<bool> EndOpenAsync(ApplicationDbContext context, Guid realm, string userId, DateTime now, Guid? partyId = null)
+    {
+        var open = await context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId && r.EndedAt == null
+                                                        && (partyId == null || r.PartyId == partyId)).ToListAsync();
+        foreach (var run in open) run.EndedAt = now;
+        return open.Count > 0;
+    }
+
+    // -----------------------------------------------------------------
+    // The Workshop
+    // -----------------------------------------------------------------
+
+    /// <summary>Raises one piece to the rank named, for Cinders. The charge and the rank are one transaction.</summary>
+    public Task<FurnaceOutcome<FurnaceDto>> RaiseAsync(Guid realm, string userId, WorkshopRaiseRequest request) =>
+        InTurnAsync(realm, async () =>
+        {
+            if (request.SharedContractVersion != SharedContract.Version) return No<FurnaceDto>(FurnaceError.ContractMismatch, OldRules);
+            if (!await IsOpenAsync(realm, userId)) return No<FurnaceDto>(FurnaceError.Shut, "The way into the Furnace is sealed.");
+
+            int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+            var row = await _context.WorkshopRanks.FirstOrDefaultAsync(w => w.GameInstanceId == realm && w.UserId == userId && w.Piece == request.Piece);
+            int has = row != null && row.SeasonNumber == season ? row.Rank : 0;
+            if (FurnaceRules.WhyNotRaise(request.Piece, has, request.Rank) is { } why) return No<FurnaceDto>(FurnaceError.Refused, why);
+
+            int cost = FurnaceRules.RankCost(request.Piece, request.Rank);
+            var spent = await _wallet.SpendAsync(realm, userId,
+                new[] { new MaterialGrant { MaterialName = FireTemperRules.Cinder, Quantity = cost } }, $"workshop {request.Piece} {request.Rank}");
+            if (!spent.Succeeded) return No<FurnaceDto>(FurnaceError.NotEnough, $"That takes {cost:N0} Cinders.");
+
+            if (row == null) _context.WorkshopRanks.Add(row = new WorkshopRank { GameInstanceId = realm, UserId = userId, Piece = request.Piece });
+            (row.Rank, row.SeasonNumber) = (request.Rank, season);
+            await _context.SaveChangesAsync();
+            _sessionLog.Log("FURNACE-RAISE", $"user={userId} realm={realm} piece={request.Piece} rank={request.Rank} cinders={cost}");
+            return new FurnaceOutcome<FurnaceDto>(FurnaceError.None, Answer: await StateAsync(realm, userId));
+        });
+
+    // -----------------------------------------------------------------
+    // The season's end, leaving, and Combat Debug
+    // -----------------------------------------------------------------
+
+    /// <summary>The season's end: runs, ranks and the Cinders that buy them go. The bests stay, for the all-time board. The caller saves.</summary>
+    public static void ResetRealm(ApplicationDbContext context, Guid realm)
+    {
+        context.FurnaceRuns.RemoveRange(context.FurnaceRuns.Where(r => r.GameInstanceId == realm));
+        context.WorkshopRanks.RemoveRange(context.WorkshopRanks.Where(r => r.GameInstanceId == realm));
+        context.PlayerMaterials.RemoveRange(context.PlayerMaterials.Where(m => m.GameInstanceId == realm && m.MaterialName == FireTemperRules.Cinder));
+    }
+
+    /// <summary>A player leaves the realm: this season's best goes too, or they would come back to its checkpoints. The caller saves.</summary>
+    public static async Task LeaveAsync(ApplicationDbContext context, Guid realm, string userId)
+    {
+        int season = await RiftbornWorldService.SeasonAsync(context, realm);
+        context.FurnaceRuns.RemoveRange(context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId));
+        context.WorkshopRanks.RemoveRange(context.WorkshopRanks.Where(r => r.GameInstanceId == realm && r.UserId == userId));
+        context.FurnaceBests.RemoveRange(context.FurnaceBests.Where(b => b.GameInstanceId == realm && b.UserId == userId && b.SeasonNumber == season));
+    }
+
+    /// <summary>Combat Debug: this season's deepest wave (0 forgets it), and none of today's paid runs used.</summary>
+    public Task<FurnaceDto?> DebugSetAsync(Guid realm, string userId, int deepest) => InTurnAsync(realm, async () =>
+    {
+        int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+        _context.FurnaceRuns.RemoveRange(_context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId));
+        if (await BestAsync(realm, userId, season) is { } old) _context.FurnaceBests.Remove(old);
+        await _context.SaveChangesAsync();
+        await ReachAsync(realm, userId, season, 0, Math.Clamp(deepest, 0, 1000), Clock());
+        await _context.SaveChangesAsync();
+        return await StateAsync(realm, userId);
+    });
+
+    private const string OldRules = "Your game is running different rules from the server.";
+
+    private static FurnaceOutcome<T> No<T>(FurnaceError error, string? why) where T : class => new(error, why);
+
+    private Task<T> InTurnAsync<T>(Guid realm, Func<Task<T>> work) => RealmLock.QueueAsync(_context, realm, work, ofThisSeason: true);
+}

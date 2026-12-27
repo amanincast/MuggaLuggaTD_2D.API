@@ -600,6 +600,9 @@ namespace MuggaLuggaTD.Shared
         //   player with a level 27 hero, and trades no Cinders.
         // 2.85.0 - Elemental towers (bases B13): a mage tower is built with an element (TowerElementRules: Fire, Air, Dark, Arcane, Light), kept as its
         //   BuiltPiece.Focus, and may be given another for half its worth (CostToAttune). One without (0) throws Fire, as all did.
-        public const string Version = "2.85.0";
+        // 2.86.0 - The Furnace on the server (furnace F6, docs/design/furnace.md §6, §10): OtherWorld.Furnace (3), OtherWorldStyle.Defense.
+        //   FurnaceRules moved here from the client, its waves unchanged, with the checkpoints, what a run is believed and paid, and the
+        //   Workshop's prices. LeaderboardBoard.AshLine. Shut until the server's Furnace:Open is on.
+        public const string Version = "2.86.0";
     }
 }
