@@ -609,6 +609,8 @@ namespace MuggaLuggaTD.Shared
         // 2.90.0 - The Furnace's uniques (furnace F9, docs/design/furnace.md §7.3): three influences (searing, kindling, ashen-hide) left by boss waves
         //   from 40 (FurnaceRules.UniquesFor), on slots that had one: a piece still holds one. CoopRules.Protocol 13: our burning ground is told
         //   to the guest.
-        public const string Version = "2.90.0";
+        // 2.92.0 - The Furnace's creatures and bosses (furnace F8): FurnaceRules.FoesOf, the Ash Caller, the Slag Brute and the Sparkling in husks' places
+        //   (a wave's size, lanes, least time and pay are unchanged), and BossOf, four bosses in turn.
+        public const string Version = "2.92.0";
     }
 }

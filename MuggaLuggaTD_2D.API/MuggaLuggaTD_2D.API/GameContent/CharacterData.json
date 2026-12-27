@@ -3333,6 +3333,72 @@
           ]
         }
       ]
+    },
+    {
+      "TypeName": "Ash Caller",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_AshCaller",
+      "LinkName": "Enemy_Furnace_AshCaller",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 78
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Cinder_Spit_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Slag Brute",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_SlagBrute",
+      "LinkName": "Enemy_Furnace_SlagBrute",
+      "MovementSpeed": {
+        "BaseValue": 1.8
+      },
+      "MaxHealth": {
+        "BaseValue": 255
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Obsidian_Slam_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "Sparkling",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_Sparkling",
+      "LinkName": "Enemy_Furnace_Sparkling",
+      "MovementSpeed": {
+        "BaseValue": 4
+      },
+      "MaxHealth": {
+        "BaseValue": 34
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Ember_Swipe_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
     }
   ],
   "Allies": [
@@ -5422,6 +5488,129 @@
         },
         {
           "AbilityLinkName": "Arcane_Detonation_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Kiln Lord",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_KilnLord",
+      "LinkName": "Enemy_Furnace_KilnLord",
+      "MovementSpeed": {
+        "BaseValue": 2.3
+      },
+      "MaxHealth": {
+        "BaseValue": 125
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Magma_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Wyrm_Eruption_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Ash Mother",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_AshMother",
+      "LinkName": "Enemy_Furnace_AshMother",
+      "MovementSpeed": {
+        "BaseValue": 2.6
+      },
+      "MaxHealth": {
+        "BaseValue": 100
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Magma_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Inferno_Blast_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Pale Flame",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_PaleFlame",
+      "LinkName": "Enemy_Furnace_PaleFlame",
+      "MovementSpeed": {
+        "BaseValue": 3.1
+      },
+      "MaxHealth": {
+        "BaseValue": 105
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Magma_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Wyrm_Eruption_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        }
+      ]
+    },
+    {
+      "TypeName": "The Cinder Oracle",
+      "Roster": "Furnace",
+      "PrefabAssetLocation": "Prefabs/Characters/Enemies/EnemyCharacter",
+      "SpriteLibraryAssetLocation": "Animation/Characters/Enemies/Furnace/Enemy_Furnace_CinderOracle",
+      "LinkName": "Enemy_Furnace_CinderOracle",
+      "MovementSpeed": {
+        "BaseValue": 2.5
+      },
+      "MaxHealth": {
+        "BaseValue": 95
+      },
+      "UnlockableAbilities": [
+        {
+          "AbilityLinkName": "Magma_Fist_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Molten_Breath_1",
+          "ValidTargetTags": [
+            "Player",
+            "Ally"
+          ]
+        },
+        {
+          "AbilityLinkName": "Inferno_Blast_1",
           "ValidTargetTags": [
             "Player",
             "Ally"

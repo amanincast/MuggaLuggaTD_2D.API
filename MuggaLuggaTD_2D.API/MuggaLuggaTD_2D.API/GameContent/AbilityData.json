@@ -134,6 +134,33 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Ember Swipe",
+      "Description": "A Sparkling's little burning hand: quick and small, but they come in packs.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Ember_Swipe_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.1
+      },
+      "Range": {
+        "BaseValue": 1.2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 28
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
       "AbilityName": "Rock Throw",
       "Description": "A Rock Imp's thrown stone, from a few strides off.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
