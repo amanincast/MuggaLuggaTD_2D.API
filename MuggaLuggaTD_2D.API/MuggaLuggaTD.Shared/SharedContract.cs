@@ -610,7 +610,8 @@ namespace MuggaLuggaTD.Shared
         //   from 40 (FurnaceRules.UniquesFor), on slots that had one: a piece still holds one. CoopRules.Protocol 13: our burning ground is told
         //   to the guest.
         // 2.92.0 - The Furnace's creatures and bosses (furnace F8): FurnaceRules.FoesOf, the Ash Caller, the Slag Brute and the Sparkling in husks' places
-        //   (a wave's size, lanes, least time and pay are unchanged), and BossOf, four bosses in turn.
+        //   (a wave's size, lanes, least time and pay are unchanged), and BossOf, four bosses in turn;
+        //   ModifierOf, what makes one Hasted or Warded from wave 40.
         public const string Version = "2.92.0";
     }
 }
