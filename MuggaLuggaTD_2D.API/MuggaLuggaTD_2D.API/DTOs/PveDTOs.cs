@@ -292,6 +292,34 @@ public record BossFightReportRequest(
     int FormatVersion = 1
 );
 
+/// <summary>
+/// How a whole fight went (<see cref="Models.FightRecord"/>), sent once as it ends: for our tuning only, it grants nothing.
+/// The heroes are the sender's own; in a fight together each player sends theirs.
+/// </summary>
+public record FightReportRequest(
+    [Required] Guid RunId,
+    /// <summary>"won", "lost" or "gaveup".</summary>
+    [Required, MaxLength(16)] string Outcome,
+    int Tier,
+    int Level,
+    double Seconds,
+    int WavesCleared,
+    int WavesNeeded,
+    [Required] List<FightHeroLine> Heroes,
+    int FormatVersion = 1
+);
+
+/// <summary>One hero's fight. Also the shape kept in <see cref="Models.FightRecord.HeroesJson"/>.</summary>
+public record FightHeroLine(
+    string? Class, string? Signature, int Level, long MaxHealth,
+    long Dealt, long Taken, long Healed, long Overheal, long Mitigated, long Absorbed, long Biggest,
+    int Downs, int Dodges, int Kills, double AliveSeconds,
+    /// <summary>What hurt it most, largest first.</summary>
+    List<FightDamageSource>? TakenFrom = null
+);
+
+public record FightDamageSource(string? What, long Amount);
+
 public record PveClaimResponse(
     string SiteId,
     /// <summary>"CaptureForPlayer" or "RemoveLocation", as decided by the server.</summary>

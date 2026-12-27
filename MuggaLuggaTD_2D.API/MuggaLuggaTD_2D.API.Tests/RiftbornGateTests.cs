@@ -524,7 +524,7 @@ public class RiftbornGateTests : IDisposable
     {
         var seasons = new SeasonScoreService(db, Gold(db), new WorldProvisioningService(db, NullLogger<WorldProvisioningService>.Instance), _hub, _log,
             NullLogger<SeasonScoreService>.Instance);
-        return new PveController(db, _hub, PveOn(db), seasons, _log, null!, null!)
+        return new PveController(db, _hub, PveOn(db), seasons, _log, null!, null!, null!)
         {
             ControllerContext = new ControllerContext
             {

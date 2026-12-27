@@ -99,6 +99,13 @@ public class BossFightRecordService
 
     /// <summary>What a run was, from where it was fought; null for a kind that has no boss (a road ambush, a warband, trouble on the road, a horde or an army at the walls).</summary>
     public static string? FightKindOf(string locationId) =>
+        PlaceKindOf(locationId) is var kind && Bossless.Contains(kind) ? null : kind;
+
+    public const string Warband = "warband";
+    private static readonly HashSet<string> Bossless = new() { "other", Warband, "trouble", "uprising", "faction-siege", "ambush" };
+
+    /// <summary>A name for every place a run is fought at, whether or not it has a boss.</summary>
+    public static string PlaceKindOf(string locationId) =>
         RiftRules.IsSiteId(locationId) ? "rift"
         : BountyRules.IsSiteId(locationId) ? "bounty"
         : TreasureMapRules.IsSiteId(locationId) ? "cache"
@@ -110,8 +117,12 @@ public class BossFightRecordService
         : UnderworldRules.IsPlace(locationId) ? "underworld"
         : SovereignRules.IsSite(locationId) ? "sovereign"
         : SovereignRules.IsFirstSite(locationId) ? "sovereign-first"
-        : OtherWorldRules.IsOtherWorld(locationId) ? null
-        : HordeRules.IsPackSiteId(locationId) || TroubleRoad.IsSiteId(locationId) || UprisingRules.IsSiteId(locationId) || FactionSiegeRules.IsSiteId(locationId) || locationId.StartsWith("ambush:", StringComparison.Ordinal) ? null
+        : OtherWorldRules.IsOtherWorld(locationId) ? "other"
+        : HordeRules.IsPackSiteId(locationId) ? Warband
+        : TroubleRoad.IsSiteId(locationId) ? "trouble"
+        : UprisingRules.IsSiteId(locationId) ? "uprising"
+        : FactionSiegeRules.IsSiteId(locationId) ? "faction-siege"
+        : locationId.StartsWith("ambush:", StringComparison.Ordinal) ? "ambush"
         : "site";
 
     /// <summary>A kind is a plain name; anything else is dropped rather than refused.</summary>
@@ -119,7 +130,7 @@ public class BossFightRecordService
         !string.IsNullOrEmpty(kind) && kind.Length <= 32 && kind.All(char.IsAsciiLetterOrDigit) ? kind : null;
 
     /// <summary>The header is whatever the caller sent (<see cref="ClientVersionGate"/> lets odd ones through): a version, or nothing.</summary>
-    private static string? VersionOf(string? version) =>
+    public static string? VersionOf(string? version) =>
         !string.IsNullOrEmpty(version) && version.Length <= 32 && version.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '+')
             ? version : null;
 }

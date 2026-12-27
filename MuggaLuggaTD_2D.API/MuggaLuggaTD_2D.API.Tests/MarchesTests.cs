@@ -43,7 +43,7 @@ public class MarchesTests
     private WorldPveService Service(ApplicationDbContext db) =>
         new(db, _content, Wallet(db), Gold(db), Tavern(db), NullLogger<WorldPveService>.Instance, Items(db));
 
-    private PveController Pve(ApplicationDbContext db) => new(db, _hub, Service(db), Seasons(db), _log, null!, null!)
+    private PveController Pve(ApplicationDbContext db) => new(db, _hub, Service(db), Seasons(db), _log, null!, null!, null!)
     {
         ControllerContext = new ControllerContext
         {
