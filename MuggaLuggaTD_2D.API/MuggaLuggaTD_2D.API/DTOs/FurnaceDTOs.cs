@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using MuggaLuggaTD.Shared.Gameplay;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.DTOs;
 
@@ -23,12 +24,16 @@ public record FurnaceHeldRequest(int Wave, int Kills, [Required] string SharedCo
 
 /// <summary>
 /// What a stretch paid. <paramref name="Wave"/>: the last one the server takes, which may be less than was reported.
+/// <paramref name="Uniques"/>: the pieces its boss waves left, already the player's.
 /// <paramref name="Paid"/>: this is one of the day's paid runs. <paramref name="LevelCap"/>: the realm's, for the experience.
 /// </summary>
 public record FurnaceHeldDto(Guid RunId, int Wave, bool Finished, bool Paid, long Experience, List<MaterialGrant> Materials,
-    int Deepest, bool IsBest, int Checkpoint, int PaidRunsLeft, long LevelCap);
+    int Deepest, bool IsBest, int Checkpoint, int PaidRunsLeft, long LevelCap, List<ItemSaveData> Uniques);
 
 public record WorkshopRaiseRequest(FurnacePiece Piece, int Rank, [Required] string SharedContractVersion);
 
 /// <summary>Combat Debug: sets this season's deepest wave (and its checkpoints), and gives today's paid runs back.</summary>
 public record FurnaceDebugRequest(int Deepest);
+
+/// <summary>Combat Debug: a Furnace unique as boss wave <paramref name="Wave"/> would leave it; <paramref name="Id"/> names one, or any.</summary>
+public record FurnaceUniqueDebugRequest(int Wave, string? Id = null);

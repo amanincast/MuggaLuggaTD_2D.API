@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Services;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Controllers;
 
@@ -53,6 +54,12 @@ public class FurnaceController : ControllerBase
     public Task<ActionResult<FurnaceDto>> DebugBest(Guid gameInstanceId, [FromBody] FurnaceDebugRequest request) =>
         ForMemberAsync<FurnaceDto>(gameInstanceId, async userId => !_environment.IsDevelopment() ? NotFound()
             : await _furnace.DebugSetAsync(gameInstanceId, userId, request.Deepest) is { } state ? Ok(state) : NotFound());
+
+    /// <summary>Development only (Combat Debug): a Furnace unique, as a boss wave would leave it.</summary>
+    [HttpPost("debug/unique")]
+    public Task<ActionResult<ItemSaveData>> DebugUnique(Guid gameInstanceId, [FromBody] FurnaceUniqueDebugRequest request) =>
+        ForMemberAsync<ItemSaveData>(gameInstanceId, async userId => !_environment.IsDevelopment() ? NotFound()
+            : await _furnace.DebugUniqueAsync(gameInstanceId, userId, request.Wave, request.Id) is { } piece ? Ok(piece) : NotFound());
 
     private ActionResult<T> Answer<T>(FurnaceOutcome<T> outcome) where T : class
     {

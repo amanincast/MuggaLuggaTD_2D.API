@@ -16,7 +16,10 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>The stratum look whose boss drops it: 0 Foreman, 1 Crystal Matriarch, 2 Champion, 3 Heart Wyrm.</summary>
         public int Look { get; }
 
-        /// <summary>The only slot this influence comes on (Mike, 2026-12-08: one slot per influence, so it cannot stack).</summary>
+        /// <summary>
+        /// The only slot this influence comes on (Mike, 2026-12-08: one slot per influence, so it cannot stack). The Furnace's three are
+        /// another choice for slots that have one already: a piece holds one.
+        /// </summary>
         public ItemTypes Slot { get; }
 
         /// <summary>"Influence of the Foreman".</summary>
@@ -140,6 +143,32 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Soul Ring: each foe that falls near the wearer leaves a soul, and at this many they burst. <i>(tune)</i></summary>
         public const int SoulsToBurst = 30;
 
+        // The Furnace's uniques (furnace §7.3): what a boss wave leaves, whichever boss it was. All six numbers (tune).
+        public const string Searing = "searing";
+        public const string Kindling = "kindling";
+        public const string AshenHide = "ashen-hide";
+
+        /// <summary>Searing: a landed hit leaves the ground alight for this long (seconds)...</summary>
+        public const float SearSeconds = 2f;
+        /// <summary>...this wide (world units)...</summary>
+        public const float SearRadius = 1.2f;
+        /// <summary>...and a foe that stands in it to the end takes this share of the hit.</summary>
+        public const float SearShare = 0.30f;
+
+        /// <summary>Kindling: each foe the wearer fells quickens their attacks by this much...</summary>
+        public const float KindleStep = 0.03f;
+        /// <summary>...up to this many times...</summary>
+        public const int KindleMost = 10;
+        /// <summary>...all of it kept for this long (seconds) after the last, then lost one at a time, each after this long.</summary>
+        public const float KindleKeeps = 5f, KindleFades = 1f;
+
+        /// <summary>How many of <paramref name="kindled"/> are left this long (seconds) after the last foe fell.</summary>
+        public static int KindledAfter(int kindled, float idle) =>
+            Math.Max(0, kindled - (int)Math.Min(Math.Max(0f, idle - KindleKeeps) / KindleFades, KindleMost));
+
+        /// <summary>Ashen Hide: whoever strikes the wearer burns for this share of the wearer's last landed hit, over this long (seconds).</summary>
+        public const float HideShare = 0.50f, HideSeconds = 3f;
+
         /// <summary>Tremor Step: a dodge leaves a ring this wide (world units)...</summary>
         public const float TremorRadius = 2.5f;
         /// <summary>...slowing foes in it by this share...</summary>
@@ -169,7 +198,15 @@ namespace MuggaLuggaTD.Shared.Gameplay
                 $"Foes you fell have a {Percent(RiseChance)} chance to rise and fight for you for {RisenSeconds:0} s."),
             new BossInfluence(SoulRing, ItemTypes.Offhand, OtherWorld.Underworld, "Influence of the Lord of Death",
                 $"Foes that fall near you leave a soul. At {SoulsToBurst} they burst from you in a ring of green fire."),
+            new BossInfluence(Searing, ItemTypes.Weapon, OtherWorld.Furnace, "Searing",
+                $"Your hits leave the ground burning for {SearSeconds:0} s. It burns foes only."),
+            new BossInfluence(Kindling, ItemTypes.Gloves, OtherWorld.Furnace, "Kindling",
+                $"Each foe you fell quickens your attacks by {Percent(KindleStep)}, up to {KindleMost} times. It fades when you stop."),
+            new BossInfluence(AshenHide, ItemTypes.BodyArmor, OtherWorld.Furnace, "Ashen Hide", "Whoever strikes you burns."),
         };
+
+        /// <summary>The influences a world's own bosses leave, whichever of them fell.</summary>
+        public static IReadOnlyList<BossInfluence> Of(OtherWorld world) => All.Where(i => i.World == world).ToList();
 
         /// <summary>The influence the Riftborn's lords of this road tier leave (5 to 7), or the Sovereign (8); or null.</summary>
         public static BossInfluence OfRiftbornTier(int tier) => All.FirstOrDefault(i => i.World == OtherWorld.Riftborn && i.RiftbornTier == tier);

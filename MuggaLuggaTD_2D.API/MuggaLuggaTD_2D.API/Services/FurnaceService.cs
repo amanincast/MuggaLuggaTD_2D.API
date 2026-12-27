@@ -5,6 +5,7 @@ using MuggaLuggaTD.Shared.Gameplay;
 using MuggaLuggaTD_2D.API.Data;
 using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Services;
 
@@ -45,6 +46,7 @@ public class FurnaceService
     private readonly IGameContentProvider _content;
     private readonly MaterialWalletService _wallet;
     private readonly GoldService _gold;
+    private readonly ItemLedgerService _items;
     private readonly ISessionLog _sessionLog;
     private readonly ILogger<FurnaceService> _logger;
     private readonly FurnaceSettings _settings;
@@ -54,7 +56,7 @@ public class FurnaceService
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public FurnaceService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet, GoldService gold,
-        ISessionLog sessionLog, ILogger<FurnaceService> logger, FurnaceSettings? settings = null,
+        ItemLedgerService items, ISessionLog sessionLog, ILogger<FurnaceService> logger, FurnaceSettings? settings = null,
         LetterService? letters = null, WarLogService? warLog = null)
     {
         _letters = letters;
@@ -63,6 +65,7 @@ public class FurnaceService
         _content = content;
         _wallet = wallet;
         _gold = gold;
+        _items = items;
         _sessionLog = sessionLog;
         _logger = logger;
         _settings = settings ?? new FurnaceSettings();
@@ -223,36 +226,45 @@ public class FurnaceService
                 if (believed < request.Wave)
                 {
                     _sessionLog.Log("FURNACE-DOUBT", $"user={userId} run={run.Id} said={request.Wave} kills={request.Kills} after={(now - since).TotalSeconds:0}s taken={believed} wait={wait:0}");
+                    // A hair over, or a wait of whole seconds is refused again for its rounding.
                     return wait > 0
-                        ? new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.TooSoon, "Those waves could not have come so soon.", RetryAfterSeconds: (int)Math.Ceiling(wait))
+                        ? new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.TooSoon, "Those waves could not have come so soon.", RetryAfterSeconds: (int)Math.Ceiling(wait + 0.001))
                         : No<FurnaceHeldDto>(FurnaceError.NotBelieved, "Those waves hold more than that.");
                 }
             }
 
             int first = run.HeldWave + 1;
             var pay = new FurnacePay();
+            bool pays = false;
             if (believed >= first)
             {
                 if (!run.Paid && first <= FurnaceRules.PaidTo) run.Paid = await PaidRunsLeftAsync(realm, userId, run.Day) > 0;
-                if (run.Paid) pay = FurnaceRules.PayFor(_content.RunTuning, first, believed, Dice);
+                pays = run.Paid;
+                if (pays) pay = FurnaceRules.PayFor(_content.RunTuning, first, believed, Dice);
                 run.HeldWave = believed;
                 run.LastHeldAt = now;
             }
             if (finish) run.EndedAt = now;
 
             var (best, isBest) = await ReachAsync(realm, userId, season, run.StartWave, run.HeldWave, now);
+            // A stretch that pays held a wave, so there is a best to remember the season's first one on.
+            var uniques = pays
+                ? FurnaceRules.UniquesFor(first, believed, best?.FirstUniqueAt != null, _content.DroppableItems.ToList(), Dice, await RealmRarities.OddsAsync(_context, realm))
+                : new List<ItemSaveData>();
+            if (uniques.Count > 0 && best != null) best.FirstUniqueAt ??= now;
             await _context.SaveChangesAsync();
             await _gold.AddExperienceAsync(realm, userId, pay.Experience);
             await _wallet.GrantAsync(realm, userId, pay.Materials, $"furnace {first}-{believed}");
+            await _items.GrantAsync(realm, userId, uniques, $"furnace wave={believed}");
 
             var answer = new FurnaceHeldDto(run.Id, run.HeldWave, finish, run.Paid, pay.Experience, pay.Materials, best?.Deepest ?? 0, isBest,
-                best?.Checkpoint ?? 0, await PaidRunsLeftAsync(realm, userId, now.Date), await RealmLevels.CapAsync(_context, realm));
+                best?.Checkpoint ?? 0, await PaidRunsLeftAsync(realm, userId, now.Date), await RealmLevels.CapAsync(_context, realm), uniques);
             run.LastAsked = asked;
             run.LastAnswerJson = JsonSerializer.Serialize(answer);
             await _context.SaveChangesAsync();
             _sessionLog.Log(finish ? "FURNACE-END" : "FURNACE-CHECKPOINT",
                 $"user={userId} run={run.Id} said={request.Wave} held={run.HeldWave} kills={request.Kills} paid={run.Paid} xp={pay.Experience} " +
-                $"goods={string.Join(",", pay.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}"))}");
+                $"goods={string.Join(",", pay.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}"))} uniques={string.Join(",", uniques.Select(u => $"{u.BossInfluence}:{u.Rarity}"))}");
             return new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.None, Answer: answer);
         });
 
@@ -323,13 +335,22 @@ public class FurnaceService
         context.PlayerMaterials.RemoveRange(context.PlayerMaterials.Where(m => m.GameInstanceId == realm && m.MaterialName == FireTemperRules.Cinder));
     }
 
-    /// <summary>A player leaves the realm: this season's best goes too, or they would come back to its checkpoints. The caller saves.</summary>
+    /// <summary>
+    /// A player leaves the realm: this season's best goes too, or they would come back to its checkpoints. That its certain unique has been
+    /// had stays, or leaving and joining again would earn another. The caller saves.
+    /// </summary>
     public static async Task LeaveAsync(ApplicationDbContext context, Guid realm, string userId)
     {
         int season = await RiftbornWorldService.SeasonAsync(context, realm);
         context.FurnaceRuns.RemoveRange(context.FurnaceRuns.Where(r => r.GameInstanceId == realm && r.UserId == userId));
         context.WorkshopRanks.RemoveRange(context.WorkshopRanks.Where(r => r.GameInstanceId == realm && r.UserId == userId));
-        context.FurnaceBests.RemoveRange(context.FurnaceBests.Where(b => b.GameInstanceId == realm && b.UserId == userId && b.SeasonNumber == season));
+        var best = await context.FurnaceBests.FirstOrDefaultAsync(b => b.GameInstanceId == realm && b.UserId == userId && b.SeasonNumber == season);
+        if (best?.FirstUniqueAt == null)
+        {
+            if (best != null) context.FurnaceBests.Remove(best);
+            return;
+        }
+        (best.Deepest, best.Checkpoint, best.DeepestAt, best.SecondLookAt) = (0, 0, null, null);
     }
 
     /// <summary>Combat Debug: this season's deepest wave (0 forgets it), and none of today's paid runs used.</summary>
@@ -343,6 +364,16 @@ public class FurnaceService
         await _context.SaveChangesAsync();
         return await StateAsync(realm, userId);
     });
+
+    /// <summary>Combat Debug: a unique as that boss wave would leave it. Null when no piece fits.</summary>
+    public async Task<ItemSaveData?> DebugUniqueAsync(Guid realm, string userId, int wave, string? id)
+    {
+        wave = Math.Clamp(wave, FurnaceRules.UniqueFrom, FurnaceRules.PaidTo);
+        if (id != null && BossInfluenceRules.Find(id)?.World != OtherWorld.Furnace) return null;
+        var piece = FurnaceRules.MakeUnique(wave, _content.DroppableItems.ToList(), Dice, await RealmRarities.OddsAsync(_context, realm), id);
+        if (piece != null) await _items.GrantAsync(realm, userId, new[] { piece }, $"debug furnace unique wave={wave}");
+        return piece;
+    }
 
     private const string OldRules = "Your game is running different rules from the server.";
 

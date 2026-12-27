@@ -606,6 +606,9 @@ namespace MuggaLuggaTD.Shared
         // 2.87.0 - The way into the Furnace (furnace F10): LetterKind.FurnaceCalls, FurnaceRules.OpensAtDepth.
         // 2.89.0 - The Furnace's husks are tougher (furnace F5): FurnaceRules.HuskHealthIn(wave) in place of HuskHealth, 0.6 of a foe's health in wave 1
         //   as before, climbing to 3 times it from wave 10. The waves' sizes, levels and pay are unchanged.
-        public const string Version = "2.89.0";
+        // 2.90.0 - The Furnace's uniques (furnace F9, docs/design/furnace.md §7.3): three influences (searing, kindling, ashen-hide) left by boss waves
+        //   from 40 (FurnaceRules.UniquesFor), on slots that had one: a piece still holds one. CoopRules.Protocol 13: our burning ground is told
+        //   to the guest.
+        public const string Version = "2.90.0";
     }
 }

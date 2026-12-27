@@ -46,7 +46,10 @@ public class BossInfluenceTests : IDisposable
         Assert.Equal(ItemTypes.Helmet, Assert.Single(BossInfluenceRules.PoolOf(2)).Slot);      // the Champion
         Assert.Equal(ItemTypes.Boots, Assert.Single(BossInfluenceRules.PoolOf(3)).Slot);       // the Heart Wyrm
         Assert.Equal(BossInfluenceRules.All.Count, BossInfluenceRules.All.Select(i => i.Id).Distinct().Count());
-        Assert.Equal(BossInfluenceRules.All.Count, BossInfluenceRules.All.Select(i => i.Slot).Distinct().Count());
+        // The Furnace's are another choice for three of those slots; a piece still holds one.
+        var bosses = BossInfluenceRules.All.Where(i => i.World != OtherWorld.Furnace).ToList();
+        Assert.Equal(bosses.Count, bosses.Select(i => i.Slot).Distinct().Count());
+        Assert.Equal(new[] { ItemTypes.Weapon, ItemTypes.Gloves, ItemTypes.BodyArmor }, BossInfluenceRules.Of(OtherWorld.Furnace).Select(i => i.Slot));
     }
 
     [Theory]
