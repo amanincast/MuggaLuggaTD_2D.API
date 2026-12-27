@@ -226,8 +226,9 @@ public class FurnaceService
                 if (believed < request.Wave)
                 {
                     _sessionLog.Log("FURNACE-DOUBT", $"user={userId} run={run.Id} said={request.Wave} kills={request.Kills} after={(now - since).TotalSeconds:0}s taken={believed} wait={wait:0}");
+                    // A hair over, or a wait of whole seconds is refused again for its rounding.
                     return wait > 0
-                        ? new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.TooSoon, "Those waves could not have come so soon.", RetryAfterSeconds: (int)Math.Ceiling(wait))
+                        ? new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.TooSoon, "Those waves could not have come so soon.", RetryAfterSeconds: (int)Math.Ceiling(wait + 0.001))
                         : No<FurnaceHeldDto>(FurnaceError.NotBelieved, "Those waves hold more than that.");
                 }
             }

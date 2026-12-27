@@ -319,6 +319,7 @@ public class FurnaceTests : IDisposable
         var soon = await HeldAsync(second, 10, after: 1);
         Assert.Equal(FurnaceError.TooSoon, soon.Error);
         Assert.Equal(0, await OwnedAsync(FireTemperRules.Cinder));
+        // The wait it was given is enough, on any field (each realm has its own).
         Assert.Equal(FurnaceError.None, (await HeldAsync(second, 10, after: soon.RetryAfterSeconds!.Value)).Error);
 
         // An end takes what it can believe, and no more than the next stretch.
