@@ -107,7 +107,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public static List<BuiltPiece> Sack(string realmId, WorldRegionData region, IEnumerable<BuiltPiece> pieces, DateTime at)
         {
-            var whole = (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => !p.IsBroken && BuildingRules.Of(p.Kind)?.IsDressing != true).OrderBy(p => p.Id).ToList();
+            var whole = (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => !p.IsBroken && !BuildingRules.IsDressing(p.Kind)).OrderBy(p => p.Id).ToList();
             var dice = DeterministicRandom.ForSubject(Naming.Hash("uprising-sack:" + realmId),
                 Naming.Hash(region.RegionId + ":" + region.Seed + ":" + (region.Gathering?.StartedAtUtcTicks ?? 0)));
             var broken = new List<BuiltPiece>();

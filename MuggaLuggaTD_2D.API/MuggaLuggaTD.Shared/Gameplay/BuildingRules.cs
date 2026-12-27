@@ -196,6 +196,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>What a kind is, or null for one this build does not know.</summary>
         public static BuildInfo Of(BuildKind kind) => Infos.TryGetValue(kind, out var info) ? info : null;
 
+        /// <summary>Whether a kind is only looked at (<see cref="BuildInfo.IsDressing"/>); not one this build does not know.</summary>
+        public static bool IsDressing(BuildKind kind) => Of(kind)?.IsDressing == true;
+
         /// <summary>The Keep's level, 1 to 5: the region's entrenchment, raised by fortifying (<see cref="FortifyRules"/>).</summary>
         public static int KeepLevelOf(WorldRegionData region) =>
             Math.Max(1, Math.Min(FortifyRules.MaxLevel, region?.Entrenchment ?? 1));
@@ -320,7 +323,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// for dressing: a siege costs at least this much, so statues would price attackers out unseen (B12).
         /// </summary>
         public static Dictionary<string, int> OwedForLoss(IEnumerable<BuiltPiece> pieces) =>
-            (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => p?.Paid != null && Of(p.Kind)?.IsDressing != true).SelectMany(p => p.Paid)
+            (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => p?.Paid != null && !IsDressing(p.Kind)).SelectMany(p => p.Paid)
             .GroupBy(p => p.Key).Select(g => (g.Key, Value: (int)(g.Sum(p => (long)p.Value) * LossShare)))
             .Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
 
