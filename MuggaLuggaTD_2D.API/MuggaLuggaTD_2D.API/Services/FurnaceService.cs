@@ -42,6 +42,11 @@ public class FurnaceService
     private static readonly string World = OtherWorldRules.Key(OtherWorld.Furnace);
     private static readonly Random Dice = Random.Shared;
 
+    /// <summary>This many uniques in one UTC day are worth a look in the log. Nothing is refused: someone may honestly be at the waves for them (Mike, 2026-12-27).</summary>
+    public const int SuspectUniquesADay = 6;
+
+    private const string UniqueSource = "furnace wave=";
+
     private readonly ApplicationDbContext _context;
     private readonly IGameContentProvider _content;
     private readonly MaterialWalletService _wallet;
@@ -255,7 +260,8 @@ public class FurnaceService
             await _context.SaveChangesAsync();
             await _gold.AddExperienceAsync(realm, userId, pay.Experience);
             await _wallet.GrantAsync(realm, userId, pay.Materials, $"furnace {first}-{believed}");
-            await _items.GrantAsync(realm, userId, uniques, $"furnace wave={believed}");
+            int uniquesToday = uniques.Count > 0 ? uniques.Count + await UniquesSinceAsync(realm, userId, now.Date) : 0;
+            await _items.GrantAsync(realm, userId, uniques, $"{UniqueSource}{believed}");
 
             var answer = new FurnaceHeldDto(run.Id, run.HeldWave, finish, run.Paid, pay.Experience, pay.Materials, best?.Deepest ?? 0, isBest,
                 best?.Checkpoint ?? 0, await PaidRunsLeftAsync(realm, userId, now.Date), await RealmLevels.CapAsync(_context, realm), uniques);
@@ -265,8 +271,18 @@ public class FurnaceService
             _sessionLog.Log(finish ? "FURNACE-END" : "FURNACE-CHECKPOINT",
                 $"user={userId} run={run.Id} said={request.Wave} held={run.HeldWave} kills={request.Kills} paid={run.Paid} xp={pay.Experience} " +
                 $"goods={string.Join(",", pay.Materials.Select(m => $"{m.MaterialName}x{m.Quantity}"))} uniques={string.Join(",", uniques.Select(u => $"{u.BossInfluence}:{u.Rarity}"))}");
+            if (uniquesToday >= SuspectUniquesADay)
+            {
+                _sessionLog.Log("FURNACE-SUSPECT", $"user={userId} realm={realm} run={run.Id} uniques today={uniquesToday} held={run.HeldWave}");
+                // The server's own log too: a release may keep no session log.
+                _logger.LogWarning("FURNACE-SUSPECT: {User} in {Realm} has had {Uniques} uniques today (run {Run}, wave {Wave}).", userId, realm, uniquesToday, run.Id, run.HeldWave);
+            }
             return new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.None, Answer: answer);
         });
+
+    /// <summary>The uniques the waves left this player since then. Read from the items' stories: a ledger row goes when its piece is salvaged or sold.</summary>
+    private Task<int> UniquesSinceAsync(Guid realm, string userId, DateTime since) =>
+        _context.ItemHistories.CountAsync(h => h.GameInstanceId == realm && h.UserId == userId && h.At >= since && h.Detail.StartsWith(UniqueSource));
 
     /// <summary>The season's best, now that <paramref name="held"/> is held. Only waves fought count: a run that held none makes no row.</summary>
     private async Task<(FurnaceBest? Best, bool IsBest)> ReachAsync(Guid realm, string userId, int season, int start, int held, DateTime now)
