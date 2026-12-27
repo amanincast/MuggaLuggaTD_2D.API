@@ -718,6 +718,37 @@
       "TravelSpeed": 50
     },
     {
+      "AbilityName": "Ash Fire",
+      "Description": "An Ash Caller throws embers from its staff, at your towers first. One stings little; a row of them wears a tower down.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Ash_Fire_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.6
+      },
+      "Range": {
+        "BaseValue": 8
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 13
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
       "AbilityName": "Obsidian Slam",
       "Description": "An Obsidian Golem brings both fists down: slow, and crushing.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",

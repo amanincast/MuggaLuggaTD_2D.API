@@ -3348,7 +3348,7 @@
       },
       "UnlockableAbilities": [
         {
-          "AbilityLinkName": "Cinder_Spit_1",
+          "AbilityLinkName": "Ash_Fire_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
