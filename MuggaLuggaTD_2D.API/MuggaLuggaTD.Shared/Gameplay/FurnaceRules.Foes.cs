@@ -42,7 +42,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Sparklings come one behind another in a lane, this many to a pack.</summary>
         public const int FewestInPack = 4, MostInPack = 6;
 
-        /// <summary>A brute's blows on a wall or a ward, against its blows on a hero.</summary>
+        /// <summary>A brute's blows on a wall, against its blows on a hero.</summary>
         public const double BruteWallBlows = 3;
 
         /// <summary>Whose turn it is at a boss wave.</summary>
