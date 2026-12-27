@@ -48,12 +48,17 @@ public class FurnaceService
     private readonly ISessionLog _sessionLog;
     private readonly ILogger<FurnaceService> _logger;
     private readonly FurnaceSettings _settings;
+    private readonly LetterService? _letters;
+    private readonly WarLogService? _warLog;
 
     public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
 
     public FurnaceService(ApplicationDbContext context, IGameContentProvider content, MaterialWalletService wallet, GoldService gold,
-        ISessionLog sessionLog, ILogger<FurnaceService> logger, FurnaceSettings? settings = null)
+        ISessionLog sessionLog, ILogger<FurnaceService> logger, FurnaceSettings? settings = null,
+        LetterService? letters = null, WarLogService? warLog = null)
     {
+        _letters = letters;
+        _warLog = warLog;
         _context = context;
         _content = content;
         _wallet = wallet;
@@ -62,6 +67,51 @@ public class FurnaceService
         _logger = logger;
         _settings = settings ?? new FurnaceSettings();
     }
+
+    // -----------------------------------------------------------------
+    // The way in
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Opens the Furnace to this player if their delve has gone deep enough this season (<see cref="FurnaceRules.OpensAtDepth"/>), with its
+    /// herald's letter: both are written or neither. Asked as their worlds and their letters are read, so whoever was past it already is
+    /// called at the next read. The read stands if this fails; only a season's turn is passed on.
+    /// </summary>
+    public async Task CallAsync(Guid realm, string userId)
+    {
+        if (!_settings.Open || _letters == null) return;
+        try
+        {
+            if (!await IsDueAsync(realm, userId)) return;
+            Letter? letter = null;
+            await InTurnAsync(realm, async () =>
+            {
+                letter = null;
+                if (!await IsDueAsync(realm, userId)) return false;   // another read's, while this one waited its turn
+                int season = await RiftbornWorldService.SeasonAsync(_context, realm);
+                var now = Clock();
+                _context.PlayerOtherWorlds.Add(new PlayerOtherWorld { GameInstanceId = realm, UserId = userId, World = World, UnlockedAt = now });
+                letter = await _letters.AddAsync(realm, userId, LetterKind.FurnaceCalls, now, $"furnace:{season}:open",
+                    actorName: FurnaceRules.Herald, detail: FurnaceRules.OpensAtDepth.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                await _context.SaveChangesAsync();
+                bool first = !await _context.WarLog.AnyAsync(e => e.GameInstanceId == realm && e.SeasonNumber == season
+                    && e.Kind == nameof(WarLogKind.FurnaceOpened));
+                if (first && _warLog != null) await _warLog.RecordAsync(realm, WarLogKind.FurnaceOpened, userId, null, null, at: now);
+                _sessionLog.Log("WORLD-UNLOCK", $"user={userId} realm={realm} world={World} why=herald");
+                return true;
+            });
+            if (letter != null) await _letters.DeliverAsync(new[] { letter });
+        }
+        catch (Exception ex) when (ex is not SeasonTurnedException)
+        {
+            _context.ChangeTracker.Clear();
+            _logger.LogWarning(ex, "The Furnace's herald could not write to {User} in {Realm}.", userId, realm);
+        }
+    }
+
+    private async Task<bool> IsDueAsync(Guid realm, string userId) =>
+        await _context.PlayerDelves.AnyAsync(d => d.GameInstanceId == realm && d.UserId == userId && d.Deepest >= FurnaceRules.OpensAtDepth)
+        && !await IsOpenAsync(realm, userId);
 
     // -----------------------------------------------------------------
     // What a player sees

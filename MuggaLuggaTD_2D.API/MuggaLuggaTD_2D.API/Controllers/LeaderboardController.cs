@@ -14,9 +14,11 @@ public class LeaderboardController : ControllerBase
 {
     private readonly LeaderboardService _boards;
     private readonly IWebHostEnvironment _environment;
+    private readonly FurnaceSettings _furnace;
 
-    public LeaderboardController(LeaderboardService boards, IWebHostEnvironment environment)
+    public LeaderboardController(LeaderboardService boards, IWebHostEnvironment environment, FurnaceSettings furnace)
     {
+        _furnace = furnace;
         _boards = boards;
         _environment = environment;
     }
@@ -35,9 +37,10 @@ public class LeaderboardController : ControllerBase
     [HttpGet("delvers")]
     public Task<ActionResult<LeaderboardPage>> Delvers([FromQuery] string? view = null) => SeasonOrAllTimeAsync(view, allTime => _boards.DelversAsync(Me, allTime));
 
-    /// <summary>THE ASH LINE (furnace §8): the deepest wave of the Furnace held this season, any realm; <c>?view=alltime</c> for every season's.</summary>
+    /// <summary>THE ASH LINE (furnace §8): the deepest wave of the Furnace held this season, any realm; <c>?view=alltime</c> for every season's. Not found while the Furnace is shut to everyone: the game then shows no such board.</summary>
     [HttpGet("ashline")]
-    public Task<ActionResult<LeaderboardPage>> AshLine([FromQuery] string? view = null) => SeasonOrAllTimeAsync(view, allTime => _boards.AshLineAsync(Me, allTime));
+    public async Task<ActionResult<LeaderboardPage>> AshLine([FromQuery] string? view = null) =>
+        _furnace.Open ? await SeasonOrAllTimeAsync(view, allTime => _boards.AshLineAsync(Me, allTime)) : NotFound();
 
     private async Task<ActionResult<LeaderboardPage>> SeasonOrAllTimeAsync(string? view, Func<bool, Task<LeaderboardPage>> page)
     {

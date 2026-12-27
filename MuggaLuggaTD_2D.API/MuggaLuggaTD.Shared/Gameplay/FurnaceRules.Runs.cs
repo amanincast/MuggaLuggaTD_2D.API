@@ -16,6 +16,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
     /// </summary>
     public static partial class FurnaceRules
     {
+        /// <summary>The delve's checkpoint that brings the herald's letter: the second stratum's boss, the Crystal Matriarch (§8).</summary>
+        public const int OpensAtDepth = 2 * DelveRules.LegsPerStratum;
+
+        /// <summary>The herald whose letter opens it.</summary>
+        public const string Herald = "Cael of the Last Ward";
+
         // Checkpoints ----------------------------------------------------
 
         /// <summary>The next checkpoint after <paramref name="held"/> waves: the end of the stretch a run is paid by.</summary>

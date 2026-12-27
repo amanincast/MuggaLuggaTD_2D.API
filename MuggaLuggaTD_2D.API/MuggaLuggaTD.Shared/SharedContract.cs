@@ -603,6 +603,7 @@ namespace MuggaLuggaTD.Shared
         // 2.86.0 - The Furnace on the server (furnace F6, docs/design/furnace.md §6, §10): OtherWorld.Furnace (3), OtherWorldStyle.Defense.
         //   FurnaceRules moved here from the client, its waves unchanged, with the checkpoints, what a run is believed and paid, and the
         //   Workshop's prices. LeaderboardBoard.AshLine. Shut until the server's Furnace:Open is on.
-        public const string Version = "2.86.0";
+        // 2.87.0 - The way into the Furnace (furnace F10): LetterKind.FurnaceCalls, FurnaceRules.OpensAtDepth.
+        public const string Version = "2.87.0";
     }
 }
