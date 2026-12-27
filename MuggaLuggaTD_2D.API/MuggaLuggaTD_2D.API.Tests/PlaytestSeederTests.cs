@@ -61,6 +61,7 @@ public class PlaytestSeederTests : IDisposable
 
         string said = await Seeder().BuildSampleBaseAsync(result.RealmId, builds);
         Assert.Contains("to its defence", said);
+        Assert.DoesNotContain("adding 0 ", said);
         // How much of it fits round the Keep is the land's doing; all that fits is built.
         int standing = RegionBuildDocument.Read((await _db.RegionBuilds.SingleAsync()).Document).Pieces.Count;
         Assert.True(standing >= 10, said);

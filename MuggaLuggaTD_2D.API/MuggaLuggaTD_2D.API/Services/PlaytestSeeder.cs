@@ -186,6 +186,12 @@ public class PlaytestSeeder
             grants.Count, GoldGranted);
     }
 
+    /// <summary>How far, in squares, a sample piece may be put from where it is wanted.</summary>
+    private const int SampleReach = 8;
+
+    /// <summary>Fewer wall squares than this at the usual distance, and the sample wall is drawn at another.</summary>
+    private const int SampleWallLeast = 16;
+
     /// <summary>Frees the seat and builds a small base on it through the service, the goods for it granted first. Returns what to print.</summary>
     public async Task<string> BuildSampleBaseAsync(Guid realmId, RegionBuildService builds)
     {
@@ -203,10 +209,12 @@ public class PlaytestSeeder
         var grid = BuildGrid.For(region, hexes.Contains);
         var pieces = new List<PlacePiece>();
         var standing = new Dictionary<GridCell, BuiltPiece>();
+        bool Fits(BuildKind kind, int dx, int dy) =>
+            BuildingRules.Refuses(grid, standing, kind, grid.KeepDoor.X + dx, grid.KeepDoor.Y + dy, false, out var givesWay) == null && givesWay.Count == 0;
         void Put(BuildKind kind, int dx, int dy)
         {
+            if (!Fits(kind, dx, dy)) return;
             int x = grid.KeepDoor.X + dx, y = grid.KeepDoor.Y + dy;
-            if (BuildingRules.Refuses(grid, standing, kind, x, y, false, out var givesWay) != null || givesWay.Count > 0) return;
             pieces.Add(new PlacePiece(kind, x, y));
             foreach (var square in BuildingRules.SquaresOf(kind, x, y, false)) standing[square] = new BuiltPiece { Kind = kind, X = x, Y = y };
         }
@@ -215,14 +223,28 @@ public class PlaytestSeeder
                      (BuildKind.ArcherTower, -4, -3), (BuildKind.ArcherTower, 4, -3), (BuildKind.MageTower, -4, 4), (BuildKind.Ballista, 4, 4),
                      (BuildKind.Spikes, -1, -5), (BuildKind.FireTrap, 1, -5)
                  })
-            Put(kind, dx, dy);
-        // A wall eight squares out, with a gate wherever a road crosses it.
-        for (int i = -8; i <= 8; i++)
-            foreach (var (dx, dy) in new[] { (i, -8), (i, 8), (-8, i), (8, i) })
-            {
-                bool road = grid.GroundAt(grid.KeepDoor.X + dx, grid.KeepDoor.Y + dy) == BuildGround.Road;
-                Put(road ? BuildKind.Gate : i % 2 == 0 ? BuildKind.StoneWall : BuildKind.Palisade, dx, dy);
-            }
+        {
+            // Water or rock may lie there: then the nearest place that takes it, or a cramped Keep would come with no defence.
+            var near = from ox in Enumerable.Range(-SampleReach, (2 * SampleReach) + 1)
+                       from oy in Enumerable.Range(-SampleReach, (2 * SampleReach) + 1)
+                       orderby (ox * ox) + (oy * oy), oy, ox
+                       where Fits(kind, dx + ox, dy + oy)
+                       select (X: dx + ox, Y: dy + oy);
+            foreach (var place in near.Take(1)) Put(kind, place.X, place.Y);
+        }
+
+        // A wall eight squares out, with a gate wherever a road crosses it; nearer or further where hardly any of that can stand.
+        static IEnumerable<(int I, int X, int Y)> Ring(int away) =>
+            from i in Enumerable.Range(-away, (2 * away) + 1)
+            from at in new[] { (i, -away), (i, away), (-away, i), (away, i) }
+            select (i, at.Item1, at.Item2);
+        int Room(int away) => Ring(away).Count(at => Fits(BuildKind.Palisade, at.X, at.Y));
+        int wall = Room(8) >= SampleWallLeast ? 8 : new[] { 8, 7, 9, 6, 10, 5, 11, 12 }.MaxBy(Room);
+        foreach (var (i, dx, dy) in Ring(wall))
+        {
+            bool road = grid.GroundAt(grid.KeepDoor.X + dx, grid.KeepDoor.Y + dy) == BuildGround.Road;
+            Put(road ? BuildKind.Gate : i % 2 == 0 ? BuildKind.StoneWall : BuildKind.Palisade, dx, dy);
+        }
 
         var bill = new Dictionary<string, int>();
         foreach (var piece in pieces) BuildingRules.Add(bill, BuildingRules.PriceOf(piece.Kind));
