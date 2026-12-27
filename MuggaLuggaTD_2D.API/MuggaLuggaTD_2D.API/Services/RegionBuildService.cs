@@ -29,8 +29,8 @@ public record RegionBuildOutcome(RegionBuildError Error, RegionBaseResponse? Res
 /// <summary>The pieces of one region, as <see cref="RegionBuild.Document"/> keeps them.</summary>
 public sealed class RegionBuildDocument
 {
-    /// <summary>2: works (B6), with the gold paid for them. 3: halls (B9a), a study's subject.</summary>
-    public const int CurrentVersion = 3;
+    /// <summary>2: works (B6), with the gold paid for them. 3: halls (B9a), a study's subject. 4: dressing (B12), which an older server would let a horde break.</summary>
+    public const int CurrentVersion = 4;
 
     public int Version { get; set; } = CurrentVersion;
 

@@ -282,6 +282,26 @@ public class FurnaceTests : IDisposable
         Assert.Empty((await TakenAsync(run, 45, finish: true, from: 30)).Uniques);
     }
 
+    [Theory]
+    [InlineData(4, false), InlineData(5, true)]
+    public async Task ManyUniquesInADay_AreLogged_AndStillGiven(int before, bool logged)
+    {
+        await DeepAsync(30);
+        void Had(DateTime at, string detail, string user = TestIds.Player) => _db.ItemHistories.Add(new ItemHistory
+            { GameInstanceId = _realm, UserId = user, ItemId = Guid.NewGuid().ToString(), At = at, Kind = ItemHistoryKinds.Reward, Detail = detail });
+        // Their stories only, with no ledger rows: salvaged since, and they count all the same.
+        for (int i = 0; i < before; i++) Had(_now, "furnace wave=50");
+        Had(_now.Date.AddSeconds(-1), "furnace wave=50");   // yesterday's
+        Had(_now, "debug furnace unique wave=50");
+        Had(_now, "furnace wave=50", "another");
+        await _db.SaveChangesAsync();
+
+        Assert.Single((await TakenAsync(await BeginAsync(30), 40, from: 30)).Uniques);
+        var lines = _log.Of("FURNACE-SUSPECT").ToList();
+        Assert.Equal(logged ? 1 : 0, lines.Count);
+        if (logged) Assert.Contains("uniques today=6", lines[0]);
+    }
+
     [Fact]
     public async Task ARunThatIsNotPaid_LeavesNoUnique_AndTheFirstIsStillToCome()
     {

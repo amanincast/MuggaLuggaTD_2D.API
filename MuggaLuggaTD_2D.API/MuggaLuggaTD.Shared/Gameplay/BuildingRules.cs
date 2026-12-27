@@ -5,7 +5,7 @@ using MuggaLuggaTD.Shared.World;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
-    /// <summary>What can be built in a region. The numbers are stored: append, never renumber. Dressing joins later.</summary>
+    /// <summary>What can be built in a region. The numbers are stored: append, never renumber.</summary>
     public enum BuildKind
     {
         None = 0,
@@ -29,10 +29,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         // Halls (B9a, HallRules): one of each to a region, put up and raised over time, to V but never above the Keep.
         Barracks = 15,
         Storehouse = 16,
-        Study = 17
+        Study = 17,
+
+        // Dressing (B12): one square each, only to be looked at.
+        Banner = 18,
+        Path = 19,
+        Garden = 20,
+        Planter = 21,
+        Bench = 22,
+        Lamp = 23,
+        FireBowl = 24,
+        Statue = 25
     }
 
-    public enum BuildGroup { Wall, Tower, Trap, Work, Hall }
+    public enum BuildGroup { Wall, Tower, Trap, Work, Hall, Dressing }
 
     /// <summary>One kind of piece: what it asks for and what it is worth.</summary>
     public sealed class BuildInfo
@@ -67,11 +77,20 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public bool IsWork => Group == BuildGroup.Work;
         public bool IsHall => Group == BuildGroup.Hall;
 
-        /// <summary>What stands in a fight and counts in the defence rating: walls, towers and traps. Works and halls are only drawn.</summary>
+        /// <summary>
+        /// Only to be looked at (bases B12). It never breaks, never fights, changes no price but its own, and gives way to anything
+        /// else that is built where it stands.
+        /// </summary>
+        public bool IsDressing => Group == BuildGroup.Dressing;
+
+        /// <summary>A piece of dressing nobody walks through; the others lie flat or hang out of the way.</summary>
+        public bool Solid;
+
+        /// <summary>What stands in a fight and counts in the defence rating: walls, towers and traps. Works, halls and dressing do not.</summary>
         public bool Fights => Group == BuildGroup.Wall || Group == BuildGroup.Tower || Group == BuildGroup.Trap;
 
-        /// <summary>Towers, traps and works rise to <see cref="BuildingRules.MostLevel"/>, halls to <see cref="HallRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade).</summary>
-        public bool CanRise => !IsWall;
+        /// <summary>Towers, traps and works rise to <see cref="BuildingRules.MostLevel"/>, halls to <see cref="HallRules.MostLevel"/>; a wall does not (stone is the palisade's upgrade), nor does dressing.</summary>
+        public bool CanRise => !IsWall && !IsDressing;
 
         /// <summary>The highest level it rises to.</summary>
         public int MostLevel => IsHall ? HallRules.MostLevel : BuildingRules.MostLevel;
@@ -162,12 +181,23 @@ namespace MuggaLuggaTD.Shared.Gameplay
             new BuildInfo { Kind = BuildKind.Storehouse, Name = "Storehouse", Group = BuildGroup.Hall, Price = new[] { (Timber, 50), (Stone, 30) } },
             new BuildInfo { Kind = BuildKind.Barracks, Name = "Barracks", Group = BuildGroup.Hall, Price = new[] { (Timber, 60), (Stone, 40) }, KeepLevel = 2 },
             new BuildInfo { Kind = BuildKind.Study, Name = "Study", Group = BuildGroup.Hall, Price = new[] { (Stone, 60), (Ore, 30), (Hides, 20) }, KeepLevel = 3 },
+            new BuildInfo { Kind = BuildKind.Banner, Name = "Banner", Group = BuildGroup.Dressing, Price = new[] { (Timber, 6), (Hides, 4) } },
+            new BuildInfo { Kind = BuildKind.Path, Name = "Path", Group = BuildGroup.Dressing, Price = new[] { (Stone, 2) } },
+            new BuildInfo { Kind = BuildKind.Garden, Name = "Flower bed", Group = BuildGroup.Dressing, Price = new[] { (Timber, 8) } },
+            new BuildInfo { Kind = BuildKind.Planter, Name = "Planter", Group = BuildGroup.Dressing, Price = new[] { (Stone, 8) }, Solid = true },
+            new BuildInfo { Kind = BuildKind.Bench, Name = "Bench", Group = BuildGroup.Dressing, Price = new[] { (Timber, 8) }, Solid = true },
+            new BuildInfo { Kind = BuildKind.Lamp, Name = "Lamp", Group = BuildGroup.Dressing, Price = new[] { (Timber, 4), (Ore, 4) }, Solid = true },
+            new BuildInfo { Kind = BuildKind.FireBowl, Name = "Fire bowl", Group = BuildGroup.Dressing, Price = new[] { (Stone, 16), (Ore, 4) }, Solid = true },
+            new BuildInfo { Kind = BuildKind.Statue, Name = "Statue", Group = BuildGroup.Dressing, Price = new[] { (Stone, 60) }, Solid = true, KeepLevel = 2 },
         }.ToDictionary(i => i.Kind);
 
         public static IEnumerable<BuildInfo> All => Infos.Values;
 
         /// <summary>What a kind is, or null for one this build does not know.</summary>
         public static BuildInfo Of(BuildKind kind) => Infos.TryGetValue(kind, out var info) ? info : null;
+
+        /// <summary>Whether a kind is only looked at (<see cref="BuildInfo.IsDressing"/>); not one this build does not know.</summary>
+        public static bool IsDressing(BuildKind kind) => Of(kind)?.IsDressing == true;
 
         /// <summary>The Keep's level, 1 to 5: the region's entrenchment, raised by fortifying (<see cref="FortifyRules"/>).</summary>
         public static int KeepLevelOf(WorldRegionData region) =>
@@ -189,6 +219,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static string RaiseRefuses(BuiltPiece piece, DateTime now, WorldRegionData region = null)
         {
             var info = Of(piece.Kind);
+            if (info?.IsDressing == true) return "There is nothing to raise.";
             if (info?.CanRise != true) return "Walls are not raised: build stone.";
             if (piece.IsBroken) return "Mend it first.";
             if (info.IsHall && LevelAt(piece, now) == 0) return "It is still going up.";
@@ -288,10 +319,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The goods a player is given back for what stood on land they lost to a siege: a quarter of what was really paid for each piece,
-        /// broken or whole (bases §6.3). Added up before it is rounded down, or a long palisade would give nothing. Goods only.
+        /// broken or whole (bases §6.3). Added up before it is rounded down, or a long palisade would give nothing. Goods only, and nothing
+        /// for dressing: a siege costs at least this much, so statues would price attackers out unseen (B12).
         /// </summary>
         public static Dictionary<string, int> OwedForLoss(IEnumerable<BuiltPiece> pieces) =>
-            (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => p?.Paid != null).SelectMany(p => p.Paid)
+            (pieces ?? Enumerable.Empty<BuiltPiece>()).Where(p => p?.Paid != null && !IsDressing(p.Kind)).SelectMany(p => p.Paid)
             .GroupBy(p => p.Key).Select(g => (g.Key, Value: (int)(g.Sum(p => (long)p.Value) * LossShare)))
             .Where(p => p.Value > 0).ToDictionary(p => p.Key, p => p.Value);
 
@@ -352,8 +384,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         }
 
         /// <summary>
-        /// Why a piece cannot go here, in words for the player; null when it can. <paramref name="givesWay"/> are the walls whose
-        /// place it takes: they are taken down for it.
+        /// Why a piece cannot go here, in words for the player; null when it can. <paramref name="givesWay"/> are the walls and the
+        /// dressing whose place it takes: they are taken down for it.
         /// </summary>
         /// <param name="moving">The piece being moved, whose own squares are free to it. A moved piece takes nobody's place.</param>
         public static string Refuses(BuildGrid grid, IReadOnlyDictionary<GridCell, BuiltPiece> standing, BuildKind kind, int x, int y,
@@ -369,7 +401,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
             {
                 var ground = grid.GroundAt(square.X, square.Y);
                 if (ground == BuildGround.Blocked) return "Nothing can stand on this ground.";
-                if (ground == BuildGround.Road && !info.IsGate && !info.IsTrap) return "Only a gate or a trap may stand on the road.";
+                if (ground == BuildGround.Road && !info.IsGate && !info.IsTrap && !info.IsDressing)
+                    return "Only a gate, a trap or dressing may stand on the road.";
                 if (!standing.TryGetValue(square, out var there) || there == moving || givesWay.Contains(there)) continue;
                 if (moving != null || !GivesWay(there, info, x, y, turned)) return "Something stands here already.";
                 givesWay.Add(there);
@@ -379,11 +412,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A wall gives way to another kind of wall or to a gate, and a gate only to another gate on the same squares: half of
-        /// one taken would leave a hole, and a wall drawn across one would cut it away unasked.
+        /// one taken would leave a hole, and a wall drawn across one would cut it away unasked. Dressing gives way to all but dressing.
         /// </summary>
         private static bool GivesWay(BuiltPiece old, BuildInfo wall, int x, int y, bool turned)
         {
             var was = Of(old.Kind);
+            if (was?.IsDressing == true) return !wall.IsDressing;
             if (was == null || !was.IsWall || !wall.IsWall || was.Kind == wall.Kind) return false;
             return !was.IsGate || (wall.IsGate && old.X == x && old.Y == y && old.Turned == turned);
         }
@@ -465,7 +499,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public static int Lifted(int built, int toughened, int percent) =>
             built + (int)Math.Round(toughened * percent / 100.0, MidpointRounding.AwayFromZero);
 
-        /// <summary>What one whole piece that fights is worth at <paramref name="at"/>, in a tier 1 region's points; 0 for a work or a hall.</summary>
+        /// <summary>What one whole piece that fights is worth at <paramref name="at"/>, in a tier 1 region's points; 0 for anything else.</summary>
         public static double PointsOf(BuiltPiece piece, DateTime at)
         {
             var info = BuildingRules.Of(piece.Kind);

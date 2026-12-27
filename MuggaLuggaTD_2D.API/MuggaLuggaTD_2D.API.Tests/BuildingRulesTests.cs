@@ -55,6 +55,25 @@ public class BuildingRulesTests
         }
     }
 
+    [Fact]
+    public void Dressing_MayStandOnARoad_AndAGateTakesItsPlace()
+    {
+        var grid = Grid(Land());
+        var road = (from y in Enumerable.Range(0, BuildGrid.Height) from x in Enumerable.Range(0, BuildGrid.Width - 1)
+                    where grid.GroundAt(x, y) == BuildGround.Road && grid.GroundAt(x + 1, y) == BuildGround.Road select (X: x, Y: y)).First();
+        var none = BuildingRules.Standing(new List<BuiltPiece>());
+        foreach (var info in BuildingRules.All.Where(i => i.IsDressing))
+        {
+            Assert.Null(BuildingRules.Refuses(grid, none, info.Kind, road.X, road.Y, false, out _));
+            Assert.False(info.CanRise || info.Fights);
+            Assert.Equal(1, info.Length);
+        }
+        Assert.NotNull(BuildingRules.Refuses(grid, none, BuildKind.Palisade, road.X, road.Y, false, out _));
+        var path = Piece(BuildKind.Path, 1, road.X, road.Y);
+        Assert.Null(BuildingRules.Refuses(grid, BuildingRules.Standing(new[] { path }), BuildKind.Gate, road.X, road.Y, false, out var gone));
+        Assert.Equal(new[] { path }, gone);
+    }
+
     /// <summary>The client works the same squares out by itself. Its EditMode test pins this very number.</summary>
     [Fact]
     public void TheSquares_AreTheSameOnBothSidesOfTheWire()

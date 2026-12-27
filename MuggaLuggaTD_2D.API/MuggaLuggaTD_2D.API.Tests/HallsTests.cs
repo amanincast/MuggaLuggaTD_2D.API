@@ -339,7 +339,7 @@ public class HallsTests : IDisposable
     {
         var old = RegionBuildDocument.Read("{\"Version\":2,\"NextId\":4,\"Pieces\":[]}");
         Assert.Equal(2, old.Version);
-        Assert.Equal(3, RegionBuildDocument.Read(old.Write()).Version);
+        Assert.Equal(RegionBuildDocument.CurrentVersion, RegionBuildDocument.Read(old.Write()).Version);
     }
 
     [Fact]
