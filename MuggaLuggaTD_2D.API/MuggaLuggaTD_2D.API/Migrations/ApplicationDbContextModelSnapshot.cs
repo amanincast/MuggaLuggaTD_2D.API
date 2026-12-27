@@ -879,6 +879,122 @@ namespace MuggaLuggaTD_2D.API.Migrations
                     b.ToTable("FactionStates");
                 });
 
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FightRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Absorbed")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool?>("CoopGuest")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("CoopHeroes")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("CoopPlayers")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Dealt")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Dodges")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Downs")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Empower")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("FightKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("FormatVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("GameInstanceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GameVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("Healed")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("HeroesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<int>("Kills")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LocationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<long>("Mitigated")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<long>("Overheal")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("RecordedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SeasonNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("Seconds")
+                        .HasColumnType("double precision");
+
+                    b.Property<long>("Taken")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Tier")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("WavesCleared")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("WavesNeeded")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GameInstanceId");
+
+                    b.HasIndex("RunId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "RecordedAt");
+
+                    b.HasIndex("FightKind", "Level", "GameVersion");
+
+                    b.ToTable("FightRecords");
+                });
+
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FirstStepsProgress", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4454,6 +4570,24 @@ namespace MuggaLuggaTD_2D.API.Migrations
                         .IsRequired();
 
                     b.Navigation("GameInstance");
+                });
+
+            modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FightRecord", b =>
+                {
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.GameInstance", "GameInstance")
+                        .WithMany()
+                        .HasForeignKey("GameInstanceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("MuggaLuggaTD_2D.API.Models.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("GameInstance");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MuggaLuggaTD_2D.API.Models.FirstStepsProgress", b =>

@@ -40,7 +40,7 @@ public class RunStudiesTests : IDisposable
 
     private PveController Controller => new(_db, _hub, Pve,
         new SeasonScoreService(_db, Gold, new WorldProvisioningService(_db, NullLogger<WorldProvisioningService>.Instance), _hub, _log,
-            NullLogger<SeasonScoreService>.Instance), _log, null!, null!)
+            NullLogger<SeasonScoreService>.Instance), _log, null!, null!, null!)
     {
         ControllerContext = new ControllerContext
         {

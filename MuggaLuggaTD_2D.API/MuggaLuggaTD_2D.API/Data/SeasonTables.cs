@@ -99,6 +99,7 @@ public static class SeasonTables
         [typeof(SocialPartyMember)] = (SeasonFate.Kept, "friends stay together until someone leaves"),
         [typeof(SocialPartyInvite)] = (SeasonFate.Kept, "over in minutes by itself"),
         [typeof(BossFightRecord)] = (SeasonFate.Kept, "measurements for balance"),
+        [typeof(FightRecord)] = (SeasonFate.Kept, "measurements for balance"),
 
         [typeof(ApplicationUser)] = (SeasonFate.NotARealms, ""),
         [typeof(GameSave)] = (SeasonFate.NotARealms, ""),

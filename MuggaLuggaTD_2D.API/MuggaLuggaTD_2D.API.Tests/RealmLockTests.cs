@@ -393,7 +393,7 @@ public class RealmLockTests
         var tavern = new TavernService(db, content, Wallet(db), Gold(db), _log, NullLogger<TavernService>.Instance);
         return new PveController(db, _hub, new WorldPveService(db, content, Wallet(db), Gold(db), tavern, NullLogger<WorldPveService>.Instance, items,
                 tending: new RegionTendingService(db)),
-            Seasons(db), _log, null!, null!)
+            Seasons(db), _log, null!, null!, null!)
         {
             ControllerContext = AsPlayer(),
         };
