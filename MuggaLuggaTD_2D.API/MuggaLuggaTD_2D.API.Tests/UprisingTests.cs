@@ -212,6 +212,19 @@ public class UprisingTests : IDisposable
         Assert.Empty(UprisingRules.Sack("realm", region, new List<BuiltPiece>(), T0));
     }
 
+    /// <summary>Dressing is neither broken nor counted (B12): with thirty benches about, the same walls fall as without them.</summary>
+    [Fact]
+    public void AHorde_LeavesDressing_AndBreaksNoFewerWallsForIt()
+    {
+        var region = Gathering(Land(), T0);
+        var walls = Enumerable.Range(1, 8).Select(i => Piece(i, BuildKind.Palisade)).ToList();
+        var bare = UprisingRules.Sack("realm", region, walls, T0).Select(b => b.Id).ToList();
+        foreach (var wall in walls) wall.BrokenAtUtcTicks = 0;
+        var dressed = walls.Concat(Enumerable.Range(9, 30).Select(i => Piece(i, BuildKind.Bench))).ToList();
+        Assert.Equal(bare, UprisingRules.Sack("realm", region, dressed, T0).Select(b => b.Id));
+        Assert.DoesNotContain(dressed, p => p.Kind == BuildKind.Bench && p.IsBroken);
+    }
+
     [Fact]
     public void ABaseFightsAtItsLandsLevelOrItsGuardsBest_AndFallenLandsLetterIsReadInBothShapes()
     {

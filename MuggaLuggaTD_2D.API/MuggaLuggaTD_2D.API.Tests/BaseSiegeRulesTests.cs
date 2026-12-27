@@ -125,6 +125,16 @@ public class BaseSiegeRulesTests
         Assert.Equal(bill, BaseSiegeRules.GoodsFor(land, paid));
     }
 
+    /// <summary>Statues price nobody out, and nobody is paid for them when the land falls (B12): the one is the other's floor.</summary>
+    [Fact]
+    public void Dressing_ChangesNoSiegesPrice()
+    {
+        var land = Land(Holder, "r1", 1, 0, tier: 1);
+        var dressed = Enumerable.Range(1, 200).Select(i => Paid(i, i % 2 == 0 ? BuildKind.Statue : BuildKind.Banner)).ToList();
+        Assert.Empty(BuildingRules.OwedForLoss(dressed));
+        Assert.Equal(BaseSiegeRules.GoodsFor(land, new List<BuiltPiece>()), BaseSiegeRules.GoodsFor(land, dressed));
+    }
+
     /// <summary>A piece paid at its price.</summary>
     private static BuiltPiece Paid(int id, BuildKind kind)
     {
