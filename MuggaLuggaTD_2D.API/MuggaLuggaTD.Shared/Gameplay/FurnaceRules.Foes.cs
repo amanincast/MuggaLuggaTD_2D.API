@@ -48,6 +48,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// <summary>Whose turn it is at a boss wave.</summary>
         public static FurnaceBoss BossOf(int wave) => (FurnaceBoss)(((Math.Max(BossEvery, wave) / BossEvery) - 1) % 4);
 
+        /// <summary>The first boss wave whose boss is worse than itself.</summary>
+        public const int FirstModifierWave = 40;
+
+        /// <summary>
+        /// Which of the rift's modifiers a boss wave's boss has, on itself alone; null for none. Only these two: the others call foes the wave
+        /// doesn't count, drop what the server never gave, or need a rift's ground. The same for a run that began at a checkpoint.
+        /// </summary>
+        public static RiftMutator? ModifierOf(int seed, int wave) =>
+            wave < FirstModifierWave || wave % BossEvery != 0 ? (RiftMutator?)null
+            : DeterministicRandom.ForSubject(Naming.Hash("furnace-boss:" + seed), (ulong)wave).Next(2) == 0 ? RiftMutator.Hasted : RiftMutator.Warded;
+
         /// <summary>Who comes in <paramref name="wave"/>, one for each of its husks' places: its lanes in order, each from its front.</summary>
         public static FurnaceFoe[] FoesOf(int seed, FurnaceWave wave)
         {

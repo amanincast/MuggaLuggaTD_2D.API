@@ -6,6 +6,20 @@ namespace MuggaLuggaTD_2D.API.Tests;
 /// <summary>Who comes in the Furnace's waves, and whose turn a boss wave is (furnace F8).</summary>
 public class FurnaceFoesTests
 {
+    [Fact]
+    public void ABossFromWaveForty_IsHastedOrWarded_AndBothComeUp()
+    {
+        var seen = new HashSet<RiftMutator>();
+        for (int seed = 1; seed <= 40; seed++)
+            for (int wave = 1; wave <= 120; wave++)
+            {
+                var modifier = FurnaceRules.ModifierOf(seed, wave);
+                Assert.Equal(wave >= 40 && wave % 10 == 0, modifier.HasValue);
+                if (modifier is RiftMutator one) seen.Add(one);
+            }
+        Assert.Equal(new[] { RiftMutator.Hasted, RiftMutator.Warded }, seen.OrderBy(m => m));
+    }
+
     private static FurnaceFoe[] Foes(int seed, int wave) => FurnaceRules.FoesOf(seed, FurnaceRules.Wave(seed, wave));
 
     [Fact]
