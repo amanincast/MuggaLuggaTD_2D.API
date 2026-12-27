@@ -1,3 +1,5 @@
+using Enums;
+using Items.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,6 +12,7 @@ using MuggaLuggaTD_2D.API.DTOs;
 using MuggaLuggaTD_2D.API.Models;
 using MuggaLuggaTD_2D.API.Services;
 using MuggaLuggaTD_2D.API.Tests.TestSupport;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD_2D.API.Tests;
 
@@ -30,10 +33,11 @@ public class FurnaceTests : IDisposable
 
     private GoldService Gold(ApplicationDbContext db) => new(db, _log, NullLogger<GoldService>.Instance);
     private MaterialWalletService Wallet(ApplicationDbContext db) => new(db, _log, NullLogger<MaterialWalletService>.Instance);
+    private ItemLedgerService Items(ApplicationDbContext db) => new(db, _log, NullLogger<ItemLedgerService>.Instance);
     private FurnaceService Furnace(ApplicationDbContext db)
     {
         var letters = new LetterService(db, null, NullLogger<LetterService>.Instance, new FakeClock(_now));
-        return new(db, _content, Wallet(db), Gold(db), _log, NullLogger<FurnaceService>.Instance, _settings, letters,
+        return new(db, _content, Wallet(db), Gold(db), Items(db), _log, NullLogger<FurnaceService>.Instance, _settings, letters,
             new WarLogService(db, new FakeHubContext(), NullLogger<WarLogService>.Instance, new FakeClock(_now), letters)) { Clock = () => _now };
     }
     private PartyService Parties(ApplicationDbContext db) => new(db, new TavernService(db, _content, Wallet(db), Gold(db), _log, NullLogger<TavernService>.Instance),
@@ -204,6 +208,104 @@ public class FurnaceTests : IDisposable
         Assert.Equal(last.Experience, (await TakenAsync(run, 14, finish: true)).Experience);
         Assert.Equal(FurnaceError.Over, (await HeldAsync(run, 20)).Error);
         Assert.Equal(first.Experience + last.Experience, (await _db.PlayerGold.AsNoTracking().SingleAsync()).ExperienceEarned);
+    }
+
+    // Its uniques -------------------------------------------------------
+
+    private static readonly List<ItemTemplate> Gear = new()
+    {
+        new() { ItemName = "Cinder Blade", ItemType = ItemTypes.Weapon },
+        new() { ItemName = "Grips", ItemType = ItemTypes.Gloves },
+        new() { ItemName = "Hauberk", ItemType = ItemTypes.BodyArmor },
+        new() { ItemName = "Hood", ItemType = ItemTypes.Helmet },
+    };
+
+    [Fact]
+    public void TheSeasonsFirstUniqueIsCertain_AndThenOneBossWaveInFour()
+    {
+        Assert.Empty(FurnaceRules.UniquesFor(1, 39, false, Gear, new Random(1)));
+        Assert.Empty(FurnaceRules.UniquesFor(41, 49, false, Gear, new Random(1)));     // no boss came
+        Assert.Empty(FurnaceRules.UniquesFor(101, 200, false, Gear, new Random(1)));   // past what pays
+        for (int seed = 0; seed < 50; seed++) Assert.Single(FurnaceRules.UniquesFor(31, 40, false, Gear, new Random(seed)));
+
+        var dice = new Random(5);
+        Assert.InRange(Enumerable.Range(0, 2000).Sum(_ => FurnaceRules.UniquesFor(41, 50, true, Gear, dice).Count), 420, 580);
+    }
+
+    [Theory]
+    [InlineData(40, ItemRarityTypes.Rare, 6), InlineData(50, ItemRarityTypes.Rare, 6), InlineData(60, ItemRarityTypes.Legendary, 8), InlineData(100, ItemRarityTypes.Legendary, 8)]
+    public void AUniqueIsOneOfTheThree_OnItsSlot_NeverAWorldsOwnRarity(int wave, ItemRarityTypes least, int tier)
+    {
+        var dice = new Random(wave);
+        var made = Enumerable.Range(0, 300).Select(_ => FurnaceRules.MakeUnique(wave, Gear, dice)).ToList();
+        Assert.Equal(3, made.Select(p => p.BossInfluence).Distinct().Count());
+        Assert.All(made, p =>
+        {
+            Assert.Equal(BossInfluenceRules.Find(p.BossInfluence).Slot, p.ItemType);
+            Assert.InRange(ItemRarityRules.Rank(p.Rarity), ItemRarityRules.Rank(least), ItemRarityRules.Rank(ItemRarityTypes.Legendary));
+            Assert.True((int)p.PowerTier >= tier);
+        });
+    }
+
+    [Theory]
+    [InlineData(10, 0f, 10), InlineData(10, 5.9f, 10), InlineData(10, 6f, 9), InlineData(10, 9.5f, 6), InlineData(3, 60f, 0), InlineData(10, 9999f, 0)]
+    public void KindlingKeepsAWhile_ThenFadesOneAtATime(int kindled, float idle, int left) =>
+        Assert.Equal(left, BossInfluenceRules.KindledAfter(kindled, idle));
+
+    /// <summary>A realm whose player has held <paramref name="deepest"/> this season, with gear to be found.</summary>
+    private async Task DeepAsync(int deepest)
+    {
+        _content.DroppableItems = Gear;
+        await RealmAsync();
+        _db.FurnaceBests.Add(new FurnaceBest { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 1, Deepest = deepest, Checkpoint = deepest });
+        await _db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task TheFirstPaidBossFromForty_LeavesAPiece_InTheLedger_Once()
+    {
+        await DeepAsync(30);
+        var run = await BeginAsync(30);
+        var held = await TakenAsync(run, 40, from: 30);
+        var piece = Assert.Single(held.Uniques);
+        var grant = await _db.ItemGrants.AsNoTracking().SingleAsync();
+        Assert.Equal((piece.Id, TestIds.Player, "furnace wave=40"), (grant.ItemId, grant.UserId, grant.Source));
+        Assert.Contains(piece.BossInfluence, grant.ItemJson);
+        Assert.Equal(_now, (await _db.FurnaceBests.AsNoTracking().SingleAsync()).FirstUniqueAt);
+
+        // The answer was lost: the same piece, whole, and no second one.
+        var again = Assert.Single((await TakenAsync(run, 40, from: 30)).Uniques);
+        Assert.Equal((piece.Id, piece.BossInfluence, piece.Rarity, piece.ExplicitAttributes?.Count), (again.Id, again.BossInfluence, again.Rarity, again.ExplicitAttributes?.Count));
+        Assert.Equal(1, await _db.ItemGrants.CountAsync());
+
+        // An end short of the next boss leaves none.
+        Assert.Empty((await TakenAsync(run, 45, finish: true, from: 30)).Uniques);
+    }
+
+    [Fact]
+    public async Task ARunThatIsNotPaid_LeavesNoUnique_AndTheFirstIsStillToCome()
+    {
+        await DeepAsync(30);
+        for (int i = 0; i < FurnaceRules.PaidRunsADay; i++) await TakenAsync(await BeginAsync(30), 31, finish: true, from: 30);
+        var unpaid = await TakenAsync(await BeginAsync(30), 40, from: 30);
+        Assert.Equal((false, 0), (unpaid.Paid, unpaid.Uniques.Count));
+        Assert.Null((await _db.FurnaceBests.AsNoTracking().SingleAsync()).FirstUniqueAt);
+
+        _now = _now.AddDays(1);
+        Assert.Single((await TakenAsync(await BeginAsync(30), 40, from: 30)).Uniques);
+    }
+
+    [Fact]
+    public async Task AUniqueForTheAsking_IsOnlyForDevelopment_AndOnlyTheFurnaces()
+    {
+        await DeepAsync(0);
+        Assert.IsType<NotFoundResult>((await Asked().DebugUnique(_realm, new(40))).Result);
+        Assert.Equal(0, await _db.ItemGrants.CountAsync());
+        var asked = Asked(where: "Development");
+        Assert.IsType<NotFoundResult>((await asked.DebugUnique(_realm, new(40, BossInfluenceRules.StoneWard))).Result);
+        var given = Assert.IsType<ItemSaveData>(Assert.IsType<OkObjectResult>((await asked.DebugUnique(_realm, new(60, BossInfluenceRules.Kindling))).Result).Value);
+        Assert.Equal((BossInfluenceRules.Kindling, ItemTypes.Gloves), (given.BossInfluence, given.ItemType));
+        Assert.Equal(1, await _db.ItemGrants.CountAsync());
     }
 
     [Fact]
@@ -439,6 +541,22 @@ public class FurnaceTests : IDisposable
         await _db.SaveChangesAsync();
         Assert.Empty(_db.FurnaceRuns);
         Assert.Equal(30, (await _db.FurnaceBests.SingleAsync()).Deepest);
+    }
+
+    [Fact]
+    public async Task LeavingAndJoiningAgain_StartsOver_ButTheSeasonsFirstUniqueWasHad()
+    {
+        await RealmAsync();
+        var had = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        _db.FurnaceBests.Add(new FurnaceBest { GameInstanceId = _realm, UserId = TestIds.Player, SeasonNumber = 1, Deepest = 60, Checkpoint = 60, DeepestAt = had, SecondLookAt = had, FirstUniqueAt = had });
+        await _db.SaveChangesAsync();
+        await FurnaceService.LeaveAsync(_db, _realm, TestIds.Player);
+        await _db.SaveChangesAsync();
+        var kept = await _db.FurnaceBests.SingleAsync();
+        Assert.Equal(had, kept.FirstUniqueAt);
+        Assert.Equal((0, 0), (kept.Deepest, kept.Checkpoint));
+        Assert.Null(kept.DeepestAt);
+        Assert.Null(kept.SecondLookAt);
     }
 
     // Two at once, on the real database --------------------------------

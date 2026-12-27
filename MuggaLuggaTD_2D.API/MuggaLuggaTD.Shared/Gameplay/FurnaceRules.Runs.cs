@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using Enums;
+using Items.Models;
+using StateManagement.Models;
 
 namespace MuggaLuggaTD.Shared.Gameplay
 {
@@ -104,6 +107,44 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>A husk's experience against the same foe's in a tier IV open field.</summary>
         public const double ExperienceShare = 1.0 / 3;
+
+        /// <summary>A Furnace unique (§7.3): on boss waves from here, one in this many; the season's first is certain. <i>(tune)</i></summary>
+        public const int UniqueFrom = 40, UniqueOneIn = 4;
+
+        /// <summary>From this wave the least a unique may be is Legendary; before it, Rare.</summary>
+        public const int LegendaryUniqueFrom = 60;
+
+        public static ItemRarityTypes LeastUniqueRarity(int wave) => wave >= LegendaryUniqueFrom ? ItemRarityTypes.Legendary : ItemRarityTypes.Rare;
+
+        /// <summary>The lowest gear tier of a unique, so a deep one is worth wearing. <i>(tune)</i></summary>
+        public static int LowestUniqueTier(int wave) => wave >= LegendaryUniqueFrom ? 8 : 6;
+
+        /// <summary>
+        /// The uniques waves <paramref name="first"/> to <paramref name="last"/> leave: any of the three, never above what is found at home
+        /// (no world's own rarity). <paramref name="hadOne"/>: this season has given one, so the next is by the dice. The caller owns those.
+        /// </summary>
+        public static List<ItemSaveData> UniquesFor(int first, int last, bool hadOne, IList<ItemTemplate> templates, Random dice,
+            RarityOdds odds = RarityOdds.Worlds)
+        {
+            var left = new List<ItemSaveData>();
+            for (int wave = Math.Max(UniqueFrom, first); wave <= Math.Min(last, PaidTo); wave++)
+            {
+                if (!IsBossWave(wave) || (hadOne && dice.Next(UniqueOneIn) != 0)) continue;
+                var piece = MakeUnique(wave, templates, dice, odds);
+                if (piece == null) continue;
+                left.Add(piece);
+                hadOne = true;
+            }
+            return left;
+        }
+
+        /// <summary>The piece itself, with no chance roll; null when no template fits its slot. <paramref name="id"/>: this one, or any.</summary>
+        public static ItemSaveData MakeUnique(int wave, IList<ItemTemplate> templates, Random dice, RarityOdds odds = RarityOdds.Worlds, string id = null)
+        {
+            var any = BossInfluenceRules.Of(OtherWorld.Furnace);
+            return BossInfluenceRules.MakeWith(BossInfluenceRules.Find(id) ?? any[dice.Next(any.Count)], LevelOf(wave), templates,
+                BossInfluenceRules.RollFrom(LeastUniqueRarity(wave), dice, ItemRarityRules.BestAtHome, odds), dice, LowestUniqueTier(wave));
+        }
 
         public static int CindersOf(int wave) => CindersPerWave + wave;
 

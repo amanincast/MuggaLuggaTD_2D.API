@@ -604,6 +604,9 @@ namespace MuggaLuggaTD.Shared
         //   FurnaceRules moved here from the client, its waves unchanged, with the checkpoints, what a run is believed and paid, and the
         //   Workshop's prices. LeaderboardBoard.AshLine. Shut until the server's Furnace:Open is on.
         // 2.87.0 - The way into the Furnace (furnace F10): LetterKind.FurnaceCalls, FurnaceRules.OpensAtDepth.
-        public const string Version = "2.87.0";
+        // 2.88.0 - The Furnace's uniques (furnace F9, docs/design/furnace.md §7.3): three influences (searing, kindling, ashen-hide) left by boss waves
+        //   from 40 (FurnaceRules.UniquesFor), on slots that had one: a piece still holds one. CoopRules.Protocol 13: our burning ground is told
+        //   to the guest.
+        public const string Version = "2.88.0";
     }
 }
