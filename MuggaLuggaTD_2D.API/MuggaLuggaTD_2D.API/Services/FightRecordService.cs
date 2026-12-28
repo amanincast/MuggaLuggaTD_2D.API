@@ -106,8 +106,13 @@ public class FightRecordService
         Mitigated: Amount(hero.Mitigated), Absorbed: Amount(hero.Absorbed), Biggest: Amount(hero.Biggest),
         Downs: Tally(hero.Downs), Dodges: Tally(hero.Dodges), Kills: Tally(hero.Kills),
         AliveSeconds: Math.Clamp(Finite(hero.AliveSeconds), 0, seconds),
-        TakenFrom: (hero.TakenFrom ?? new List<FightDamageSource>()).Where(s => s != null)
-            .OrderByDescending(s => s.Amount).Take(MaxSources).Select(s => new FightDamageSource(Text(s.What), Amount(s.Amount))).ToList());
+        TakenFrom: Most(hero.TakenFrom),
+        HealedBy: Most(hero.HealedBy));
+
+    /// <summary>The largest few of what a hero was hurt or healed by.</summary>
+    private static List<FightDamageSource> Most(List<FightDamageSource>? sources) =>
+        (sources ?? new List<FightDamageSource>()).Where(s => s != null)
+            .OrderByDescending(s => s.Amount).Take(MaxSources).Select(s => new FightDamageSource(Text(s.What), Amount(s.Amount))).ToList();
 
     /// <summary>Short, and with no control letters: jsonb refuses a null one.</summary>
     private static string Text(string? text) =>

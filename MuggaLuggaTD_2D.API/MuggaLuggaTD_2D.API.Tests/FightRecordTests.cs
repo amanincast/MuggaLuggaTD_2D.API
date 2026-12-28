@@ -63,6 +63,20 @@ public class FightRecordTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatHealed_IsKept_AndAnOlderBuildsReport_StillReads()
+    {
+        var run = await RunAsync();
+        var heals = Enumerable.Range(0, 9).Select(i => new FightDamageSource("h" + i, i)).Append(new FightDamageSource("Eclipse", 700)).ToList();
+        await Records.RecordAsync(_realm, TestIds.Player, Report(run.Id, Hero(healed: 736) with { HealedBy = heals }, Hero()) with { FormatVersion = 2 }, null);
+
+        var kept = await _db.FightRecords.SingleAsync();
+        var heroes = JsonSerializer.Deserialize<List<FightHeroLine>>(kept.HeroesJson)!;
+        Assert.Equal(("Eclipse", 700L, FightRecordService.MaxSources), (heroes[0].HealedBy![0].What, heroes[0].HealedBy![0].Amount, heroes[0].HealedBy!.Count));
+        Assert.Empty(heroes[1].HealedBy!);   // format 1 said nothing of it
+        Assert.Equal(2, kept.FormatVersion);
+    }
+
+    [Fact]
     public async Task AFightTogether_IsKept_AsTheGuestsOwn()
     {
         var run = await RunAsync(with: r => { r.CoopFightId = Guid.NewGuid(); r.CoopPlayers = 2; r.CoopHeroes = 4; r.CoopGuest = true; });
