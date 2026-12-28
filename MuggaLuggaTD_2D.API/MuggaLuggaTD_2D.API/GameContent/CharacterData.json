@@ -5516,7 +5516,7 @@
           ]
         },
         {
-          "AbilityLinkName": "Wyrm_Eruption_1",
+          "AbilityLinkName": "Slag_Burst_1",
           "ValidTargetTags": [
             "Player",
             "Ally"
@@ -5574,7 +5574,7 @@
           ]
         },
         {
-          "AbilityLinkName": "Wyrm_Eruption_1",
+          "AbilityLinkName": "Slag_Burst_1",
           "ValidTargetTags": [
             "Player",
             "Ally"

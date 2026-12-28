@@ -866,6 +866,38 @@
       "TravelSpeed": 0
     },
     {
+      "AbilityName": "Slag Burst",
+      "Description": "A boss of the Furnace splits the crust: the ground round it bursts in a ring of fire.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_7_3",
+      "AbilityLinkName": "Slag_Burst_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_7_3",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 6,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 7
+      },
+      "Range": {
+        "BaseValue": 5
+      },
+      "CollisionScale": {
+        "BaseValue": 3.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 70
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
       "AbilityName": "Void Claw",
       "Description": "A Riftborn's rake: a quick melee strike in the void's own element.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",

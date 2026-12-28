@@ -613,7 +613,7 @@ namespace MuggaLuggaTD.Shared
         //   to all else, is never raised or broken (UprisingRules.Sack leaves it out), and counts in no siege's price (BuildingRules.OwedForLoss).
         // 2.92.0 - The Furnace's creatures and bosses (furnace F8): FurnaceRules.FoesOf, the Ash Caller, the Slag Brute and the Sparkling in husks' places
         //   (a wave's size, lanes, least time and pay are unchanged), and BossOf, four bosses in turn;
-        //   ModifierOf, what makes one Hasted or Warded from wave 40.
+        //   ModifierOf, what makes one Hasted or Warded from wave 40. FullHuskHealth 1.8 for 3, BossHealth, BossBlows.
         public const string Version = "2.92.0";
     }
 }
