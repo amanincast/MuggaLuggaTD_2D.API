@@ -246,13 +246,19 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// A husk's health against another foe's of its level: in the first wave, and from <see cref="FullHealthWave"/> on. Set on the bench
         /// (furnace F5, docs/systems/furnace.md, Unity repo) so that each company holds about as far as design §4.5 wants.
         /// </summary>
-        public const double FirstHuskHealth = 0.6, FullHuskHealth = 3.0;
+        public const double FirstHuskHealth = 0.6, FullHuskHealth = 1.8;
 
         public const int FullHealthWave = 10;
 
         /// <summary>A husk's health in a wave: it climbs evenly from the first to the full.</summary>
         public static double HuskHealthIn(int wave) =>
             FirstHuskHealth + ((FullHuskHealth - FirstHuskHealth) * (Math.Min(FullHealthWave, Math.Max(1, wave)) - 1) / (FullHealthWave - 1));
+
+        /// <summary>
+        /// A boss's health and blows against its wave's strength: one comes with every tenth wave, and the waves go on. Set on the bench
+        /// with the real bosses (F8); its signature takes a share of a hero's health and is not touched by it.
+        /// </summary>
+        public const double BossHealth = 0.5, BossBlows = 0.65;
 
         /// <summary>How long a husk walks before it catches fire.</summary>
         public const double SecondsToCatch = 25;

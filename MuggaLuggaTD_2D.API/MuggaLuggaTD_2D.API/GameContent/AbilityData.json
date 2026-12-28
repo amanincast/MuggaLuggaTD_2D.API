@@ -134,6 +134,33 @@
       "TravelSpeed": 100
     },
     {
+      "AbilityName": "Ember Swipe",
+      "Description": "A Sparkling's little burning hand: quick and small, but they come in packs.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
+      "AbilityLinkName": "Ember_Swipe_1",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 1.1
+      },
+      "Range": {
+        "BaseValue": 1.2
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 28
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 100
+    },
+    {
       "AbilityName": "Rock Throw",
       "Description": "A Rock Imp's thrown stone, from a few strides off.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
@@ -691,6 +718,37 @@
       "TravelSpeed": 50
     },
     {
+      "AbilityName": "Ash Fire",
+      "Description": "An Ash Caller throws embers from its staff, at your towers first. One stings little; a row of them wears a tower down.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Spell_Bolt_1",
+      "AbilityLinkName": "Ash_Fire_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Fire_Bolt_1",
+      "MovementType": 0,
+      "AnimationState": {
+        "ActivationFrameCount": 1
+      },
+      "ActivationCooldown": {
+        "BaseValue": 2.6
+      },
+      "Range": {
+        "BaseValue": 8
+      },
+      "ProjectileCount": {
+        "BaseValue": 1
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 13
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 50
+    },
+    {
       "AbilityName": "Obsidian Slam",
       "Description": "An Obsidian Golem brings both fists down: slow, and crushing.",
       "PrefabAssetLocation": "Prefabs/Abilities/Offense/Melee_Attack_1",
@@ -801,6 +859,38 @@
           "AffinityType": 1,
           "Damage": {
             "BaseValue": 120
+          }
+        }
+      ],
+      "Classification": 1,
+      "TravelSpeed": 0
+    },
+    {
+      "AbilityName": "Slag Burst",
+      "Description": "A boss of the Furnace splits the crust: the ground round it bursts in a ring of fire.",
+      "PrefabAssetLocation": "Prefabs/Abilities/Offense/Explosion_7_3",
+      "AbilityLinkName": "Slag_Burst_1",
+      "SpriteLibraryAssetLocation": "Animation/Abilities/Offense/Explosion_7_3",
+      "MovementType": 1,
+      "AnimationState": {
+        "ActivationFrameCount": 6,
+        "PreventLooping": true
+      },
+      "ActivationCooldown": {
+        "BaseValue": 7
+      },
+      "Range": {
+        "BaseValue": 5
+      },
+      "CollisionScale": {
+        "BaseValue": 3.5
+      },
+      "AnimationPrefix": "Attack",
+      "AffinityStats": [
+        {
+          "AffinityType": 1,
+          "Damage": {
+            "BaseValue": 70
           }
         }
       ],
