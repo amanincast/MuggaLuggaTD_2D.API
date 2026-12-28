@@ -315,7 +315,9 @@ public record FightHeroLine(
     long Dealt, long Taken, long Healed, long Overheal, long Mitigated, long Absorbed, long Biggest,
     int Downs, int Dodges, int Kills, double AliveSeconds,
     /// <summary>What hurt it most, largest first.</summary>
-    List<FightDamageSource>? TakenFrom = null
+    List<FightDamageSource>? TakenFrom = null,
+    /// <summary>What its healing came from, largest first; empty or absent before FormatVersion 2.</summary>
+    List<FightDamageSource>? HealedBy = null
 );
 
 public record FightDamageSource(string? What, long Amount);

@@ -649,6 +649,7 @@ nothing in the game (a reward, a board, an easing) may read it back.
   them out when judging a party alone.
 - Kind, place, empower and season come from the run, and the level too where the run has one (`FightLevel`).
 - A warband is refused (several are fought as one). A caravan is filed as `ambush`, which is how its run is opened.
+- Each hero's `HealedBy` (what its healing came from, most first) is there from `FormatVersion` 2; empty before.
 - `HeroesJson` holds client text: escape it wherever it is ever shown.
 
 ## The Crossroads Bazaar (`BazaarService`, `BazaarController`, design 12d)
