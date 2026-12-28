@@ -29,7 +29,7 @@ public class RolledLinesTests
     {
         // A new line fails here until someone says which it is.
         var gemOnly = new[] { ItemExplicitTypes.DamagePercent, ItemExplicitTypes.CooldownPercent };
-        var poolOnly = new[] { ItemExplicitTypes.AuraShield };   // cloth's
-        Assert.Equal(Enum.GetValues<ItemExplicitTypes>().OrderBy(t => t), ItemAttributeRoller.RolledTypes.Concat(gemOnly).Concat(poolOnly).OrderBy(t => t));
+        var poolOnly = new[] { ItemExplicitTypes.AuraShield, ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent };   // cloth's; leather's, mail's and the Archer's weapons'
+        Assert.Equal(Enum.GetValues<ItemExplicitTypes>().OrderBy(t => t), ItemAttributeRoller.RolledTypes.Distinct().Concat(gemOnly).Concat(poolOnly).OrderBy(t => t));
     }
 }

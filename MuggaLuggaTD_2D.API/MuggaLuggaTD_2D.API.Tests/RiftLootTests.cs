@@ -95,7 +95,7 @@ public class RiftLootTests
         };
     }
 
-    private static readonly List<ItemExplicitTypes> WeaponPool = new() { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.EvasionFlat };
+    private static readonly List<ItemExplicitTypes> WeaponPool = new() { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDamagePercent };
     private static readonly List<ItemExplicitTypes> ArmourPool = new() { ItemExplicitTypes.AffinityDefenseFlat, ItemExplicitTypes.Health };
 
     [Fact]

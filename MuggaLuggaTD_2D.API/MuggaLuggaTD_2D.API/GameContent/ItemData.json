@@ -2257,7 +2257,7 @@
             "ItemType": 11,
             "Classes": ["Archer", "Mage"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_280", "Prefix": "Iron" },
@@ -2285,7 +2285,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_281", "Prefix": "Iron" },
@@ -2313,7 +2313,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_20", "Prefix": "Iron" },
@@ -2341,7 +2341,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_24", "Prefix": "Iron" },
@@ -2369,7 +2369,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_28", "Prefix": "Iron" },
@@ -2397,7 +2397,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_282", "Prefix": "Iron" },
@@ -2425,7 +2425,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_23", "Prefix": "Iron" },
@@ -2453,7 +2453,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_34", "Prefix": "Iron" },
@@ -2481,7 +2481,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_33", "Prefix": "Iron" },
@@ -2509,7 +2509,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_283", "Prefix": "Iron" },
@@ -2537,7 +2537,7 @@
             "ItemType": 11,
             "Classes": ["Cleric", "Mage"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_246", "Prefix": "Wooden" },
@@ -2565,7 +2565,7 @@
             "ItemType": 11,
             "Classes": ["Mage"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_247", "Prefix": "Wooden" },
@@ -2593,7 +2593,7 @@
             "ItemType": 11,
             "Classes": ["Warrior", "Cleric"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_290", "Prefix": "Iron" },
@@ -2621,7 +2621,7 @@
             "ItemType": 11,
             "Classes": ["Warrior", "Cleric"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_290", "Prefix": "Iron" },
@@ -2649,7 +2649,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_289", "Prefix": "Iron" },
@@ -2733,7 +2733,7 @@
             "ItemType": 11,
             "Classes": ["Warrior"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_288", "Prefix": "Iron" },
@@ -2763,7 +2763,7 @@
             "ItemType": 12,
             "Classes": ["Warrior", "Cleric"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "IncreasedDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_259", "Prefix": "Wooden" },
@@ -2791,7 +2791,7 @@
             "ItemType": 12,
             "Classes": ["Warrior", "Cleric"],
 
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "IncreasedDefensePercent"],
             "ItemSpriteSheet": "Sprites/Items/Weapons/Item_Sheet_Weapons",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Weapons_258", "Prefix": "Wooden" },
@@ -2875,7 +2875,7 @@
             "ItemType": 12,
             "Classes": ["Mage"],
             "ImplicitPool": ["ChainingCount", "CooldownReduction"],
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Offhands/Item_Sheet_Offhands",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Offhands_28", "Prefix": "Worn" },
@@ -2903,7 +2903,7 @@
             "ItemType": 12,
             "Classes": ["Mage"],
             "ImplicitPool": ["ChainingCount", "CooldownReduction"],
-            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent", "EvasionFlat", "EvasionPercent"],
+            "ExplicitPool": ["AffinityDamageFlat", "AffinityDamagePercent"],
             "ItemSpriteSheet": "Sprites/Items/Offhands/Item_Sheet_Offhands",
             "Variants": [
                 { "Tier": 1, "ItemIcon": "Item_Sheet_Offhands_42", "Prefix": "Worn" },

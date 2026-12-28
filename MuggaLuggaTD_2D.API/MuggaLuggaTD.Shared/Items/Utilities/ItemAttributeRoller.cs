@@ -116,13 +116,15 @@ namespace Items.Utilities
         /// What a piece with no pool of its own (rings, bracelets, amulets, capes) rolls from: a list, so a new line never joins
         /// the drops by itself. They rolled from every value of the enum, so the gems' lines, added in 2.8.0, came on
         /// drops at up to 300% damage and 150% cooldown (tester, 2026-12-12).
+        /// <para>Never evasion (2.94.0, Mike 2026-12-28): everyone wears these, and they took a Warrior in plate to the dodge cap.
+        /// The resistances stand twice, in evasion's two places, so that health, Defense and damage come up as often as they did.</para>
         /// </summary>
         public static readonly ItemExplicitTypes[] RolledTypes =
         {
             ItemExplicitTypes.Health, ItemExplicitTypes.IncreasedDefensePercent,
-            ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent,
             ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDefenseFlat,
             ItemExplicitTypes.AffinityDamagePercent, ItemExplicitTypes.AffinityDefensePercent,
+            ItemExplicitTypes.AffinityDefenseFlat, ItemExplicitTypes.AffinityDefensePercent,
         };
 
         /// <summary>What a half line rolls, as a share of a full one.</summary>

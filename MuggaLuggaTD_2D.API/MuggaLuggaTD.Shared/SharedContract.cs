@@ -614,6 +614,8 @@ namespace MuggaLuggaTD.Shared
         // 2.92.0 - The Furnace's creatures and bosses (furnace F8): FurnaceRules.FoesOf, the Ash Caller, the Slag Brute and the Sparkling in husks' places
         //   (a wave's size, lanes, least time and pay are unchanged), and BossOf, four bosses in turn;
         //   ModifierOf, what makes one Hasted or Warded from wave 40. FullHuskHealth 1.8 for 3, BossHealth, BossBlows.
-        public const string Version = "2.92.0";
+        // 2.94.0 - Evasion by class (Mike 2026-12-28): only leather, mail (half), bows, crossbows and quivers roll it. Other weapons and spellbooks roll damage,
+        //   shields damage and Defense, and a piece with no pool resistances in its place (RolledTypes). Owned gear: the API's EvasionByClass migration.
+        public const string Version = "2.94.0";
     }
 }
