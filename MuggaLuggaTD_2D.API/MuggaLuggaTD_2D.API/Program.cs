@@ -87,6 +87,7 @@ builder.Services.AddSingleton(RiftSettings.From(builder.Configuration));
 builder.Services.AddSingleton(SeasonSettings.From(builder.Configuration));
 builder.Services.AddScoped<WorldPveService>();
 builder.Services.AddScoped<BossFightRecordService>();
+builder.Services.AddScoped<FightRecordService>();
 
 // The server owns world generation now: a region is validated by regenerating it from its seed,
 // which only works if the server is the one that decided the seed.

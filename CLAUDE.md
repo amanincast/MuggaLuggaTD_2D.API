@@ -637,6 +637,21 @@ It grants nothing, settles nothing, and nothing in the game may read it back.
 - The first thing to read, wipes per boss:
   `SELECT "BossKey", "Tier", "GameVersion", "Outcome", count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY "Seconds") FROM "BossFightRecords" WHERE "GameVersion" <> '1.0' GROUP BY 1,2,3,4 ORDER BY 1,2,3,4;`
 
+## Whole fight records (`FightRecordService`)
+
+`POST pve/fight` keeps how each whole fight went (`FightRecord`, one a run): what each of the player's heroes dealt, took and
+healed, their falls and what hurt them most. **The client's word, for our tuning**: it grants nothing, settles nothing, and
+nothing in the game (a reward, a board, an easing) may read it back.
+
+- Same rules as the boss records: the player's own run, open or settled; a repeat or a gone run answers OK; 300 a player a day;
+  no foreign key to the run; kept through the season reset and through leaving a realm, on purpose; `1.0` is the Editor.
+- **Fights together are kept too**, each player's own heroes under their own run (`CoopPlayers`, `CoopHeroes`, `CoopGuest`): leave
+  them out when judging a party alone.
+- Kind, place, empower and season come from the run, and the level too where the run has one (`FightLevel`).
+- A warband is refused (several are fought as one). A caravan is filed as `ambush`, which is how its run is opened.
+- Each hero's `HealedBy` (what its healing came from, most first) is there from `FormatVersion` 2; empty before.
+- `HeroesJson` holds client text: escape it wherever it is ever shown.
+
 ## The Crossroads Bazaar (`BazaarService`, `BazaarController`, design 12d)
 
 A market **open to every realm** at prices **nobody sets**. Mike's calls, 2026-10-01.

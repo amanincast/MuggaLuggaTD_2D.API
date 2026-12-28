@@ -28,6 +28,7 @@ public class PveController : ControllerBase
     private readonly BountyService _bounties;
     private readonly LetterService? _letters;
     private readonly BossFightRecordService _bossFights;
+    private readonly FightRecordService _fights;
     private readonly CoopService? _coop;
 
     public PveController(
@@ -38,11 +39,13 @@ public class PveController : ControllerBase
         ISessionLog sessionLog,
         BountyService bounties,
         BossFightRecordService bossFights,
+        FightRecordService fights,
         LetterService? letters = null,
         CoopService? coop = null)
     {
         _coop = coop;
         _bossFights = bossFights;
+        _fights = fights;
         _bounties = bounties;
         _letters = letters;
         _context = context;
@@ -434,6 +437,22 @@ public class PveController : ControllerBase
 
         if (result == BossFightRecordService.Result.Recorded)
             _sessionLog.Log("PVE-BOSS", $"user={userId} run={request.RunId} boss={request.BossKey} {request.Outcome} tier={request.Tier} seconds={request.Seconds:F0}");
+        return Ok(new { recorded = result == BossFightRecordService.Result.Recorded });
+    }
+
+    /// <summary>
+    /// How a whole fight went, for our tuning (<see cref="FightRecordService"/>). It grants nothing and settles nothing, and
+    /// answers a repeat or a run that is gone as <see cref="Boss"/> does.
+    /// </summary>
+    [HttpPost("fight")]
+    [RequestSizeLimit(16384)]
+    public async Task<IActionResult> Fight(Guid gameInstanceId, [FromBody] FightReportRequest request)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (userId == null) return Unauthorized();
+
+        var result = await _fights.RecordAsync(gameInstanceId, userId, request, Request.Headers[ClientVersionGate.Header]);
+        if (result == BossFightRecordService.Result.Invalid) return BadRequest(new { message = "Not a fight we keep." });
         return Ok(new { recorded = result == BossFightRecordService.Result.Recorded });
     }
 
