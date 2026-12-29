@@ -45,6 +45,13 @@ public class FurnaceService
     /// <summary>This many uniques in one UTC day are worth a look in the log. Nothing is refused: someone may honestly be at the waves for them (Mike, 2026-12-27).</summary>
     public const int SuspectUniquesADay = 6;
 
+    /// <summary>
+    /// A run at a checkpoint past <see cref="SuspectPaceFrom"/> that took less than this a wave, from its start, is worth a look too. On the
+    /// bench a run takes over 30; the least that is believed is about 10 to 15. The whole run is timed, not the stretch: after a checkpoint
+    /// told late, an honest one looks short. Nothing is refused: a strong company may call its waves early.
+    /// </summary>
+    public const int SuspectSecondsAWave = 25, SuspectPaceFrom = 40;
+
     private const string UniqueSource = "furnace wave=";
 
     private readonly ApplicationDbContext _context;
@@ -276,6 +283,12 @@ public class FurnaceService
                 _sessionLog.Log("FURNACE-SUSPECT", $"user={userId} realm={realm} run={run.Id} uniques today={uniquesToday} held={run.HeldWave}");
                 // The server's own log too: a release may keep no session log.
                 _logger.LogWarning("FURNACE-SUSPECT: {User} in {Realm} has had {Uniques} uniques today (run {Run}, wave {Wave}).", userId, realm, uniquesToday, run.Id, run.HeldWave);
+            }
+            double took = (now - run.StartedAt).TotalSeconds;
+            if (believed >= first && believed > SuspectPaceFrom && FurnaceRules.IsCheckpoint(believed) && took < SuspectSecondsAWave * (believed - run.StartWave))
+            {
+                _sessionLog.Log("FURNACE-SUSPECT", $"user={userId} realm={realm} run={run.Id} waves={run.StartWave + 1}-{believed} in={took:0}s");
+                _logger.LogWarning("FURNACE-SUSPECT: {User} in {Realm} held waves {First} to {Last} in {Seconds:0} s (run {Run}).", userId, realm, run.StartWave + 1, believed, took, run.Id);
             }
             return new FurnaceOutcome<FurnaceHeldDto>(FurnaceError.None, Answer: answer);
         });

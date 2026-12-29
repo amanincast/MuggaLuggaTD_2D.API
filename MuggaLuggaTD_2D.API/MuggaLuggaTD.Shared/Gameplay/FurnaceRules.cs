@@ -81,7 +81,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
         public const int LastGrowingWave = 45;
 
         /// <summary>What each wave past <see cref="LastGrowingWave"/> adds to health and damage, on top of the last.</summary>
-        public const double GrowthPast = 0.04;
+        public const double GrowthPast = 0.06;
 
         public const int FirstHusks = 8, HusksPerWave = 2;
 
@@ -220,6 +220,12 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         public const int HighestTier = 3;
 
+        /// <summary>
+        /// What a piece deals here against the same one on a base's walls. At 1 the heroes did nearly nine tenths of the killing, and a
+        /// Workshop rank, a tenth more of what was left, could not be felt (furnace F11).
+        /// </summary>
+        public const double PieceDamage = 3;
+
         /// <summary>What raising a piece to <paramref name="tier"/> (2 or 3) costs: its own price, then half as much again.</summary>
         public static int RaiseCost(FurnacePiece piece, int tier) => tier <= 2 ? Cost(piece) : Cost(piece) * 3 / 2;
 
@@ -244,9 +250,9 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// A husk's health against another foe's of its level: in the first wave, and from <see cref="FullHealthWave"/> on. Set on the bench
-        /// (furnace F5, docs/systems/furnace.md, Unity repo) so that each company holds about as far as design §4.5 wants.
+        /// (furnace F11, docs/systems/furnace.md, Unity repo) so that each company holds about as far as design §4.5 wants.
         /// </summary>
-        public const double FirstHuskHealth = 0.6, FullHuskHealth = 1.8;
+        public const double FirstHuskHealth = 1, FullHuskHealth = 2.9;
 
         public const int FullHealthWave = 10;
 

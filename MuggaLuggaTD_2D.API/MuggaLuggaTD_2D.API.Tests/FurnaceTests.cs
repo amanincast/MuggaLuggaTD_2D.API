@@ -302,6 +302,28 @@ public class FurnaceTests : IDisposable
         if (logged) Assert.Contains("uniques today=6", lines[0]);
     }
 
+    [Theory]
+    [InlineData(40, 249, true), InlineData(40, 250, false), InlineData(30, 249, false)]
+    public async Task ADeepRunHeldTooFast_IsLogged_AndStillPaid(int from, double after, bool logged)
+    {
+        await DeepAsync(from);
+        var held = await HeldAsync(await BeginAsync(from), from + 10, from: from, after: after);
+        Assert.Equal((FurnaceError.None, from + 10, true), (held.Error, held.Answer?.Wave, held.Answer?.Paid));
+        var lines = _log.Of("FURNACE-SUSPECT").ToList();
+        Assert.Equal(logged ? 1 : 0, lines.Count);
+        if (logged) Assert.Contains("waves=41-50 in=249s", lines[0]);
+    }
+
+    [Fact]
+    public async Task ACheckpointToldLate_DoesNotMakeTheNextOneSuspect()
+    {
+        await DeepAsync(40);
+        var run = await BeginAsync(40);
+        foreach (var (wave, after) in new[] { (50, 480.0), (60, 160.0) })
+            Assert.Equal(FurnaceError.None, (await HeldAsync(run, wave, from: 40, after: after)).Error);
+        Assert.Empty(_log.Of("FURNACE-SUSPECT"));
+    }
+
     [Fact]
     public async Task ARunThatIsNotPaid_LeavesNoUnique_AndTheFirstIsStillToCome()
     {

@@ -43,7 +43,7 @@ namespace MuggaLuggaTD.Shared.Gameplay
 
         /// <summary>
         /// The deepest wave that pays, and the deepest that counts at all. The server doesn't see the fight, so without an end one paid run
-        /// could report waves for hours; no company gets near the second (its husks are 430 times as strong as wave 45's).
+        /// could report waves for hours; no company gets near the second (its husks are thousands of times as strong as wave 45's).
         /// </summary>
         public const int PaidTo = 100, DeepestCounted = 200;
 
