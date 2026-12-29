@@ -2079,11 +2079,38 @@ public partial class CoopTests
 
         var two = await PlansAsync(Guest);
         var four = await PlansAsync(Guest, Stranger, Fourth);
+        // A roll may be empty (about 1 Marches roll in 2,700), so that is not asked: AnEmptyRoll_IsKept_AndNeverRolledAgain has that case.
         foreach (var id in new[] { Host, Guest })
-        {
-            Assert.NotEmpty(two[id]);
             Assert.Equal(two[id].Select(d => (Of(d), d.Draw)), four[id].Select(d => (Of(d), d.Draw)));
+    }
+
+    /// <summary>A fight that rolled nothing keeps that too: taken for "not rolled yet", going in again would be a free reroll. (A rift always drops something.)</summary>
+    [PostgresTheory]
+    [InlineData(CoopRules.Kinds.Delve)]
+    [InlineData(CoopRules.Kinds.Site)]
+    [InlineData(CoopRules.Kinds.Marches)]
+    public async Task AnEmptyRoll_IsKept_AndNeverRolledAgain(string kind)
+    {
+        await using var scratch = await ScratchPostgres.CreateAsync();
+        var rig = await Rig.CreateAsync(scratch.Context);
+        var fight = kind == CoopRules.Kinds.Delve ? rig.Fight() : rig.Fight(kind, kind switch
+        {
+            CoopRules.Kinds.Site => await rig.SiteForHostAsync(),
+            _ => await rig.MarchesForHostAsync(),
+        });
+        var (room, _) = await rig.FightOfAsync(fight, Guest);
+        await using (var db = rig.Db())
+        {
+            foreach (var run in await db.PveRuns.ToListAsync()) WorldPveService.StoreDrops(run, new List<RunDrop>());
+            await db.SaveChangesAsync();
         }
+        foreach (var id in new[] { Guest, Host }) Good(await rig.Ask(c => c.LeaveAsync(rig.Realm, room, id)));
+        rig.Rooms = new CoopRooms();
+
+        var (_, sides) = await rig.FightOfAsync(fight, Guest);
+        var runs = await rig.RunsAsync();
+
+        foreach (var side in sides.Values) Assert.Empty(WorldPveService.DropsOf(runs.Single(r => r.Id == side.RunId))!);
     }
 
     /// <summary>The realm's goal counts a party's kills once, whatever the fight; each player's own share of the day grows by theirs.</summary>
