@@ -619,6 +619,8 @@ namespace MuggaLuggaTD.Shared
         // 2.95.0 - Healing from gear (Mike 2026-12-28): HealingRules.GearShare 0.5 -> 0.25, how much of gear's % damage also heals.
         //   And health on gear: ItemRarityRules.HealthRollScale, Legendary 1.25 times a Rare line (was 2), Riftforged 1.25 times that. Owned gear:
         //   the API's SmallerLegendaryHealth migration.
-        public const string Version = "2.95.0";
+        // 2.96.0 - The Furnace's towers count (furnace F11): FurnaceRules.PieceDamage 3, so that a Workshop rank can be felt; the husks' health 1 to 2.9
+        //   times a foe's (was 0.6 to 1.8) and GrowthPast 0.06 (was 0.04) against it. The waves' sizes, levels, least time and pay are unchanged.
+        public const string Version = "2.96.0";
     }
 }
