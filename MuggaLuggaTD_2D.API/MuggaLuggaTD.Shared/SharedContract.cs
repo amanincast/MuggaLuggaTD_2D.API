@@ -616,6 +616,9 @@ namespace MuggaLuggaTD.Shared
         //   ModifierOf, what makes one Hasted or Warded from wave 40. FullHuskHealth 1.8 for 3, BossHealth, BossBlows.
         // 2.94.0 - Evasion by class (Mike 2026-12-28): only leather, mail (half), bows, crossbows and quivers roll it. Other weapons and spellbooks roll damage,
         //   shields damage and Defense, and a piece with no pool resistances in its place (RolledTypes). Owned gear: the API's EvasionByClass migration.
-        public const string Version = "2.94.0";
+        // 2.95.0 - Healing from gear (Mike 2026-12-28): HealingRules.GearShare 0.5 -> 0.25, how much of gear's % damage also heals.
+        //   And health on gear: ItemRarityRules.HealthRollScale, Legendary 1.25 times a Rare line (was 2), Riftforged 1.25 times that. Owned gear:
+        //   the API's SmallerLegendaryHealth migration.
+        public const string Version = "2.95.0";
     }
 }

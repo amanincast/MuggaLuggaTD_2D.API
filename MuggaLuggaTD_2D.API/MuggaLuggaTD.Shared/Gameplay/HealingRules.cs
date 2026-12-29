@@ -15,8 +15,8 @@ namespace MuggaLuggaTD.Shared.Gameplay
         /// </summary>
         public const float GrowthPerLevel = 0.06f;
 
-        /// <summary>What share of gear's % damage on an ability also goes to that ability's heal. There is no cap (Mike).</summary>
-        public const float GearShare = 0.5f;
+        /// <summary>What share of gear's % damage on an ability also goes to that ability's heal. No cap (Mike). Half until 2026-12-28: a geared Cleric healed far more than any fight took.</summary>
+        public const float GearShare = 0.25f;
 
         /// <summary>A heal of <paramref name="baseHealing"/> at <paramref name="level"/>, before awakening, talents and gear.</summary>
         public static long BaseAt(long baseHealing, long level) =>

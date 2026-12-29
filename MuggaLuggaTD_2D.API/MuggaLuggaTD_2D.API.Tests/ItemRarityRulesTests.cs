@@ -32,6 +32,7 @@ public class ItemRarityRulesTests
         {
             var (low, high) = (ItemRarityRules.InOrder[i - 1], ItemRarityRules.InOrder[i]);
             Assert.True(ItemRarityRules.RollScale(high) > ItemRarityRules.RollScale(low), $"{high} rolls no further than {low}");
+            Assert.True(ItemRarityRules.HealthRollScale(high) > ItemRarityRules.HealthRollScale(low), $"{high} health");
             Assert.True(ItemRarityRules.WeaponFactor(high) > ItemRarityRules.WeaponFactor(low), $"{high} weapon");
             Assert.True(ItemRarityRules.Power(high) > ItemRarityRules.Power(low), $"{high} power");
             Assert.True(ItemRarityRules.Lines(high) >= ItemRarityRules.Lines(low), $"{high} lines");

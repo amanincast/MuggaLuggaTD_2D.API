@@ -106,10 +106,8 @@ WHERE CASE WHEN ""{column}"" ~* '""explicitAttributes""'
   THEN ml_evasion_within(""{column}""::jsonb) IS DISTINCT FROM ""{column}""::jsonb ELSE false END;
 ";
 
-        protected override void Up(MigrationBuilder migrationBuilder)
-        {
-            migrationBuilder.Sql(Functions
-                + TextColumn("ItemGrants", "ItemJson")
+        /// <summary>Runs <c>ml_evasion_within</c>, or the like-named walk of another migration, over every column that holds an item.</summary>
+        internal static string Everywhere(string within) => (TextColumn("ItemGrants", "ItemJson")
                 + @"
 UPDATE ""MarketplaceListings"" SET ""ItemData"" = ml_evasion_within(""ItemData"")
 WHERE ml_evasion_within(""ItemData"") IS DISTINCT FROM ""ItemData"";
@@ -135,8 +133,11 @@ WHERE CASE WHEN jsonb_typeof(""GameData"" #> '{ItemInventory,Items}') = 'array'
                 + TextColumn("RiftbornRegions", "DropsJson") + TextColumn("RiftbornRegions", "TopDropsJson")
                 + TextColumn("RiftbornTravellers", "GateDropsJson")
                 + TextColumn("UnderworldRegions", "DropsJson") + TextColumn("UnderworldRegions", "TopDropsJson")
-                + TextColumn("FurnaceRuns", "LastAnswerJson")
-                + @"
+                + TextColumn("FurnaceRuns", "LastAnswerJson")).Replace("ml_evasion_within", within);
+
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(Functions + Everywhere("ml_evasion_within") + @"
 DROP FUNCTION ml_evasion_within(jsonb);
 DROP FUNCTION ml_evasion_by_class(jsonb);
 ");

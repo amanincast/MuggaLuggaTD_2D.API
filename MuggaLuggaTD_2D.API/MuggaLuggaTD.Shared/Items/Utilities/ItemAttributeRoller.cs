@@ -274,7 +274,7 @@ namespace Items.Utilities
         public static float MaxExplicitValue(ItemExplicitTypes type, ItemPowerTier tier, ItemRarityTypes rarity, bool influenceBonus)
         {
             float tierMultiplier = 1.0f + ((int)tier - 1) * 0.15f;
-            float max = GetRarityScaledMax(GetBaseMaxValue(type), rarity) * tierMultiplier;
+            float max = GetRarityScaledMax(type, rarity) * tierMultiplier;
             return influenceBonus ? max * 0.1f * tierMultiplier : max;
         }
 
@@ -320,8 +320,7 @@ namespace Items.Utilities
         private static float CalculateExplicitValue(ItemExplicitTypes type, ItemPowerTier tier, ItemRarityTypes rarity)
         {
             float tierMultiplier = 1.0f + ((int)tier - 1) * 0.15f;
-            float baseMax = GetBaseMaxValue(type);
-            float rarityMax = GetRarityScaledMax(baseMax, rarity);
+            float rarityMax = GetRarityScaledMax(type, rarity);
 
             // Roll between 50% and 100% of the rarity-scaled max
             float minRoll = rarityMax * 0.5f;
@@ -391,11 +390,13 @@ namespace Items.Utilities
         }
 
         /// <summary>
-        /// Scales the base max value by rarity (ItemRarityRules.RollScale).
+        /// The base max value scaled by rarity (ItemRarityRules.RollScale; health has its own, HealthRollScale).
         /// </summary>
-        private static float GetRarityScaledMax(float baseMax, ItemRarityTypes rarity)
+        private static float GetRarityScaledMax(ItemExplicitTypes type, ItemRarityTypes rarity)
         {
-            return baseMax * MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.RollScale(rarity);
+            return GetBaseMaxValue(type) * (type == ItemExplicitTypes.Health
+                ? MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.HealthRollScale(rarity)
+                : MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.RollScale(rarity));
         }
 
         /// <summary>
