@@ -14,7 +14,7 @@ namespace MuggaLuggaTD_2D.API.Tests;
 public class GearBalanceTests
 {
     private static readonly List<ItemExplicitTypes> WeaponPool = new()
-        { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDamagePercent, ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent };
+        { ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDamagePercent };
     private static readonly List<ItemExplicitTypes> ArmourPool = new()
         { ItemExplicitTypes.Health, ItemExplicitTypes.IncreasedDefensePercent, ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent,
           ItemExplicitTypes.AffinityDefenseFlat, ItemExplicitTypes.AffinityDefensePercent };

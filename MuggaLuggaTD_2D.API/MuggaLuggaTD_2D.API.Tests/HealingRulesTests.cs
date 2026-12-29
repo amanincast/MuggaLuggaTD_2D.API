@@ -57,10 +57,11 @@ public class HealingRulesTests
 
     [Theory]
     [InlineData(20, 0, 0)]
-    [InlineData(20, 10, 1)]
-    [InlineData(20, 70, 7)]
-    [InlineData(41, 1014, 208)]   // three average godlike lines: no cap
-    public void GearGivesHalfItsDamagePercent(long grownBase, double percent, long expected) =>
+    [InlineData(20, 10, 0)]   // half a point rounds to even
+    [InlineData(20, 20, 1)]
+    [InlineData(20, 70, 4)]
+    [InlineData(41, 1014, 104)]   // three average godlike lines: no cap
+    public void GearGivesAQuarterOfItsDamagePercent(long grownBase, double percent, long expected) =>
         Assert.Equal(expected, HealingRules.FromGear(grownBase, percent));
 
     [Fact]

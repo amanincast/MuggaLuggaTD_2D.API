@@ -88,6 +88,17 @@ namespace MuggaLuggaTD.Shared.Gameplay
             }
         }
 
+        /// <summary>
+        /// How far a health line may roll, against a Common's: as any line's up to Rare, then a quarter further for Legendary and again for
+        /// Riftforged, and the worlds above in step with their other lines (Mike, 2026-12-28). It doubled, and a level-24 party in Legendary
+        /// had up to three times the health its foes are tuned for. <i>(tune)</i>
+        /// </summary>
+        public static float HealthRollScale(ItemRarityTypes rarity)
+        {
+            if (!AtLeast(rarity, ItemRarityTypes.Legendary)) return RollScale(rarity);
+            return rarity == ItemRarityTypes.Legendary ? 10f : RollScale(rarity) * (12.5f / 32f);
+        }
+
         /// <summary>What a weapon's own damage is multiplied by (<see cref="WeaponRules"/>). <i>(tune)</i></summary>
         public static float WeaponFactor(ItemRarityTypes rarity)
         {

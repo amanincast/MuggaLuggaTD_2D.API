@@ -63,7 +63,7 @@ public class ArmourIdentityTests
                     float max = ItemAttributeRoller.MaxExplicitValue(line.Type, ItemPowerTier.Tier6, ItemRarityTypes.Legendary, false) * (half ? 0.5f : 1f);
                     Assert.InRange(line.Value, max * 0.499f, max * 1.001f);
                 }
-            // A ring or cape gives Defense and evasion too, whole: it has no pool to be mixed.
+            // A ring or cape gives Defense too, whole: it has no pool to be mixed.
             Assert.DoesNotContain(Rolled(null).Concat(Rolled(new())), l => l.IsHalf || l.Type == AuraShield);
         }
 

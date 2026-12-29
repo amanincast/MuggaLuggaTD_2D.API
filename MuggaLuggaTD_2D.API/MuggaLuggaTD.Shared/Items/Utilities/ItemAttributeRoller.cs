@@ -116,13 +116,15 @@ namespace Items.Utilities
         /// What a piece with no pool of its own (rings, bracelets, amulets, capes) rolls from: a list, so a new line never joins
         /// the drops by itself. They rolled from every value of the enum, so the gems' lines, added in 2.8.0, came on
         /// drops at up to 300% damage and 150% cooldown (tester, 2026-12-12).
+        /// <para>Never evasion (2.94.0, Mike 2026-12-28): everyone wears these, and they took a Warrior in plate to the dodge cap.
+        /// The resistances stand twice, in evasion's two places, so that health, Defense and damage come up as often as they did.</para>
         /// </summary>
         public static readonly ItemExplicitTypes[] RolledTypes =
         {
             ItemExplicitTypes.Health, ItemExplicitTypes.IncreasedDefensePercent,
-            ItemExplicitTypes.EvasionFlat, ItemExplicitTypes.EvasionPercent,
             ItemExplicitTypes.AffinityDamageFlat, ItemExplicitTypes.AffinityDefenseFlat,
             ItemExplicitTypes.AffinityDamagePercent, ItemExplicitTypes.AffinityDefensePercent,
+            ItemExplicitTypes.AffinityDefenseFlat, ItemExplicitTypes.AffinityDefensePercent,
         };
 
         /// <summary>What a half line rolls, as a share of a full one.</summary>
@@ -272,7 +274,7 @@ namespace Items.Utilities
         public static float MaxExplicitValue(ItemExplicitTypes type, ItemPowerTier tier, ItemRarityTypes rarity, bool influenceBonus)
         {
             float tierMultiplier = 1.0f + ((int)tier - 1) * 0.15f;
-            float max = GetRarityScaledMax(GetBaseMaxValue(type), rarity) * tierMultiplier;
+            float max = GetRarityScaledMax(type, rarity) * tierMultiplier;
             return influenceBonus ? max * 0.1f * tierMultiplier : max;
         }
 
@@ -318,8 +320,7 @@ namespace Items.Utilities
         private static float CalculateExplicitValue(ItemExplicitTypes type, ItemPowerTier tier, ItemRarityTypes rarity)
         {
             float tierMultiplier = 1.0f + ((int)tier - 1) * 0.15f;
-            float baseMax = GetBaseMaxValue(type);
-            float rarityMax = GetRarityScaledMax(baseMax, rarity);
+            float rarityMax = GetRarityScaledMax(type, rarity);
 
             // Roll between 50% and 100% of the rarity-scaled max
             float minRoll = rarityMax * 0.5f;
@@ -389,11 +390,13 @@ namespace Items.Utilities
         }
 
         /// <summary>
-        /// Scales the base max value by rarity (ItemRarityRules.RollScale).
+        /// The base max value scaled by rarity (ItemRarityRules.RollScale; health has its own, HealthRollScale).
         /// </summary>
-        private static float GetRarityScaledMax(float baseMax, ItemRarityTypes rarity)
+        private static float GetRarityScaledMax(ItemExplicitTypes type, ItemRarityTypes rarity)
         {
-            return baseMax * MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.RollScale(rarity);
+            return GetBaseMaxValue(type) * (type == ItemExplicitTypes.Health
+                ? MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.HealthRollScale(rarity)
+                : MuggaLuggaTD.Shared.Gameplay.ItemRarityRules.RollScale(rarity));
         }
 
         /// <summary>
