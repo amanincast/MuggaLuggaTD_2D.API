@@ -199,7 +199,7 @@ public class UnderworldTests : IDisposable
         Assert.Single(_db.PveRuns);
 
         var fight = (await Pve.UnderworldEncounterOfAsync(run))!;
-        Assert.Equal((3, 2, 31, 7, 4, 3), (fight.Region, fight.Place, fight.Level, fight.Empower, fight.Step, fight.Gates));
+        Assert.Equal((3, 2, 31, 9, 4, 3), (fight.Region, fight.Place, fight.Level, fight.Empower, fight.Step, fight.Gates));
         Assert.Equal(new[] { GateRule.River }, fight.Rules);
         Assert.Equal("world:underworld:r3", fight.RegionId);
         var row = await _db.PveRuns.SingleAsync();
