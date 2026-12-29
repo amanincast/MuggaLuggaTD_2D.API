@@ -30,3 +30,7 @@ echo "$(date -Iseconds) wrote $FILE ($(du -h "$FILE" | cut -f1))"
 
 find "$OUT_DIR" -name 'muggalugga-*.sql.gz' -mtime +"$RETAIN_DAYS" -delete
 find "$OUT_DIR" -name 'muggalugga-*.sql.gz.part' -mtime +1 -delete
+
+# The API's session logs, one file per start. (One still in use after 60 silent days is simply started again.)
+docker compose --env-file "$ENV_FILE" exec -T api find /app/logs -name 'session-*.txt' -mtime +"${LOG_RETAIN_DAYS:-60}" -delete \
+  || echo "$(date -Iseconds) could not clear old session logs"

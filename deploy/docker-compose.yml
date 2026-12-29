@@ -55,6 +55,10 @@ services:
       LevelCap__Lifts: ${LEVEL_CAP_LIFTS:-false}
       # The Furnace: listed, sent to and fought in.
       Furnace__Open: ${FURNACE_OPEN:-false}
+      # What the server decided, line by line (FURNACE-DOUBT, BASE-SIEGE-DOUBT and the rest), in the `logs` volume.
+      Diagnostics__SessionLog: ${SESSION_LOG:-true}
+    volumes:
+      - logs:/app/logs
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null 2>&1 || exit 1"]
       interval: 15s
@@ -84,6 +88,7 @@ services:
 
 volumes:
   pgdata:
+  logs:
 
 networks:
   internal:

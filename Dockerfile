@@ -33,6 +33,9 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_RUNNING_IN_CONTAINER=true
 
+# The session log's folder: /app is root's, so the app could not make it itself. A new volume mounted here takes this owner.
+RUN mkdir -p /app/logs && chown app:app /app/logs
+
 EXPOSE 8080
 USER app
 # Extra arguments become commands: `migrate`, `invite-codes --count 5` (see Program.cs).

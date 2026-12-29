@@ -41,6 +41,11 @@ docker compose --env-file .env exec api dotnet MuggaLuggaTD_2D.API.dll online --
 docker compose --env-file .env logs --since 24h api | grep PRESENCE                         # every join and leave
 ```
 
+**The session log** (what the server decided, one file per start; on unless `SESSION_LOG=false`):
+```bash
+docker compose --env-file .env exec api sh -c 'grep -hE "FURNACE-DOUBT|FURNACE-SUSPECT|BASE-SIEGE-DOUBT" logs/session-*.txt'
+```
+
 **Turning away old game builds:** set `CLIENT_MINIMUM_VERSION` in `.env` (builds are `0.1.<commit
 count>`), then `up -d`. Builds older than it are told to open the launcher.
 
@@ -60,6 +65,7 @@ win over the Sovereign.
     The restore steps are at the top of the script.
   - **Run it by hand before a migration that changes data:** `./backup.sh`.
   - The dumps live on the same box. An off-box copy is not set up yet.
+- `logs` volume: the API's session logs. It outlives a release; `backup.sh` clears files not written to for 60 days.
 - `DOWNLOADS_DIR` (default `deploy/downloads/`, gitignored): published game builds, written by the
   publish tool, served read-only at `/downloads/`. It holds `MuggaLuggaSetup.exe` (the launcher, which
   the download page links), `blobs/`, and one folder per channel with its `manifest.json`.

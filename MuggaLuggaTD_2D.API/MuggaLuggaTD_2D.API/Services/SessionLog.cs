@@ -5,7 +5,7 @@ namespace MuggaLuggaTD_2D.API.Services;
 /// <summary>
 /// Appends human-readable, greppable lines to a per-process session file, for reviewing that the
 /// server's gameplay decisions carried the right data. Off unless <c>Diagnostics:SessionLog</c> is
-/// true, so a release deployment writes nothing.
+/// true; the live server turns it on in <c>deploy/docker-compose.yml</c>.
 ///
 /// Format is shared with the Unity client's session log: <c>&lt;utc&gt; &lt;CATEGORY&gt; &lt;message&gt;</c>.
 /// </summary>
