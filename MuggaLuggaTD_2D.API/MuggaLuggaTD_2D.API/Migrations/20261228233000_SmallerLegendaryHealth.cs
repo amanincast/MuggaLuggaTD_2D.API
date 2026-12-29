@@ -11,7 +11,8 @@ namespace MuggaLuggaTD_2D.API.Migrations
     /// twice, and the rarities above follow (ItemRarityRules.HealthRollScale). Every such line is made smaller by the same share, so it keeps
     /// its place in its range. Rare and below, and a gem's health, are left alone.
     /// <para>Data only, over the same columns as <see cref="EvasionByClass"/>, which runs just before it. <b>Run once</b> (a second run would
-    /// shrink them again; the migration history sees to it). Not reversible, so Down does nothing: take a backup.</para>
+    /// shrink them again; the migration history sees to it). Not reversible, and undone in the history alone it would
+    /// shrink them twice, so Down refuses: restore the backup instead.</para>
     /// <para>In this order: stop the old API (it would roll the old lines), back up, run this, then start the new API.</para>
     /// </summary>
     [DbContext(typeof(ApplicationDbContext))]
@@ -65,6 +66,7 @@ DROP FUNCTION ml_smaller_health(jsonb);
 
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            throw new System.NotSupportedException("SmallerLegendaryHealth can't be undone: restore the backup taken before it.");
         }
     }
 }

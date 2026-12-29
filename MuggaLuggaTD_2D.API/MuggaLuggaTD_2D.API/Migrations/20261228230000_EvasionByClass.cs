@@ -106,7 +106,8 @@ WHERE CASE WHEN ""{column}"" ~* '""explicitAttributes""'
   THEN ml_evasion_within(""{column}""::jsonb) IS DISTINCT FROM ""{column}""::jsonb ELSE false END;
 ";
 
-        /// <summary>Runs <c>ml_evasion_within</c>, or the like-named walk of another migration, over every column that holds an item.</summary>
+        /// <summary>Runs <c>ml_evasion_within</c>, or the like-named walk of another migration, over every column that holds an item. Never change it once
+        /// released: a later column goes in the migration that needs it.</summary>
         internal static string Everywhere(string within) => (TextColumn("ItemGrants", "ItemJson")
                 + @"
 UPDATE ""MarketplaceListings"" SET ""ItemData"" = ml_evasion_within(""ItemData"")

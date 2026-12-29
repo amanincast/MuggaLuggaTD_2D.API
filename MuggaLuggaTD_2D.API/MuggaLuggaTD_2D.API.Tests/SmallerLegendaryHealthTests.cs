@@ -70,6 +70,9 @@ public class SmallerLegendaryHealthTests
         db.GameInstances.Add(new GameInstance { Id = realm, Name = "Realm", OwnerId = Player });
         db.ItemGrants.Add(new ItemGrant { GameInstanceId = realm, UserId = Player, ItemId = "a", ItemJson = gold, Source = "test" });
         db.PveRuns.Add(new PveRun { GameInstanceId = realm, UserId = Player, LocationId = "open", DropsJson = $$"""[{"kill":1,"item":{{gold}}}]""" });
+        var traveller = new RiftbornTraveller { GameInstanceId = realm, UserId = Player, GateDropsJson = $$"""[{"item":{{gold}}}]""" };
+        db.RiftbornTravellers.Add(traveller);
+        db.RiftbornRegions.Add(new RiftbornRegion { TravellerId = traveller.Id, Region = 1, DropsJson = $$"""{"0":[{"item":{{gold}}}]}""", TopDropsJson = $$"""{"0:1":{{gold}}}""" });
         await db.SaveChangesAsync();
         string save = $$"""{"InventoryItems":[{{gold}},{{purple}}]}""";
         await db.Database.ExecuteSqlAsync($"""INSERT INTO "PlayerGameData" ("Id","GameInstanceId","UserId","GameData","CreatedAt","UpdatedAt","Season") VALUES ({Guid.NewGuid()},{realm},{Player},{save}::jsonb,now(),now(),0)""");
@@ -83,6 +86,8 @@ public class SmallerLegendaryHealthTests
         Assert.Equal(200, (double)granted["ExplicitAttributes"]![0]!["Value"]!);
         Assert.True(JToken.DeepEquals(granted, saved["InventoryItems"]![0]), "a save's copy differs from the ledger's");
         Assert.True(JToken.DeepEquals(granted, run[0]!["item"]));
+        var road = await db.Database.SqlQuery<string>($"""SELECT "DropsJson" || '#' || "TopDropsJson" || '#' || (SELECT "GateDropsJson" FROM "RiftbornTravellers") AS "Value" FROM "RiftbornRegions" """).SingleAsync();
+        Assert.All(road.Split('#'), plan => Assert.Equal(200, (double)JToken.Parse(plan).SelectToken("$..ExplicitAttributes[0].Value")!));
         Assert.Equal(160, (double)saved["InventoryItems"]![1]!["ExplicitAttributes"]![0]!["Value"]!);
         Assert.Equal(0, await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_proc WHERE proname LIKE 'ml\\_%'").SingleAsync());
     }
