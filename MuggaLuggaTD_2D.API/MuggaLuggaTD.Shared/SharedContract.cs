@@ -621,6 +621,8 @@ namespace MuggaLuggaTD.Shared
         //   the API's SmallerLegendaryHealth migration.
         // 2.96.0 - The Furnace's towers count (furnace F11): FurnaceRules.PieceDamage 3, so that a Workshop rank can be felt; the husks' health 1 to 2.9
         //   times a foe's (was 0.6 to 1.8) and GrowthPast 0.06 (was 0.04) against it. The waves' sizes, levels, least time and pay are unchanged.
-        public const string Version = "2.96.0";
+        // 2.97.0 - The Underworld is harder past its first region (Mike 2026-12-29): UnderworldRules.StrengthOf, the regions' empower levels
+        //   0/4/5/8/11/14 for 0/1/3/6/9/12. Levels, gates, chests and pay are unchanged.
+        public const string Version = "2.97.0";
     }
 }

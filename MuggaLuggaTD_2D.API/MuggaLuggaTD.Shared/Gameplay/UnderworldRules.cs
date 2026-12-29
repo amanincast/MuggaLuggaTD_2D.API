@@ -59,11 +59,11 @@ namespace MuggaLuggaTD.Shared.Gameplay
         private static readonly Region[] All =
         {
             new Region("The Threshold Between Life and Death", 25, 0, 0.06, 5, 20, BiomeType.Grassland),
-            new Region("The Valley of the Dead", 28, 1, 0.07, 5, 30, BiomeType.Highland, GateRule.RiseAgain),
-            new Region("The River of the Forgotten", 31, 3, 0.08, 6, 40, BiomeType.Lakeland, GateRule.River),
-            new Region("The Fields of Lost Hope", 34, 6, 0.09, 7, 50, BiomeType.Grassland, GateRule.Darkness),
-            new Region("The Gates of Mourning", 38, 9, 0.10, 8, 60, BiomeType.Swamp, GateRule.Mourning),
-            new Region("Death's Sanctuary", 42, 12, 0.11, 9, 100, BiomeType.Volcanic),
+            new Region("The Valley of the Dead", 28, 4, 0.07, 5, 30, BiomeType.Highland, GateRule.RiseAgain),
+            new Region("The River of the Forgotten", 31, 5, 0.08, 6, 40, BiomeType.Lakeland, GateRule.River),
+            new Region("The Fields of Lost Hope", 34, 8, 0.09, 7, 50, BiomeType.Grassland, GateRule.Darkness),
+            new Region("The Gates of Mourning", 38, 11, 0.10, 8, 60, BiomeType.Swamp, GateRule.Mourning),
+            new Region("Death's Sanctuary", 42, 14, 0.11, 9, 100, BiomeType.Volcanic),
         };
 
         private static Region Of(int region) => All[Math.Max(1, Math.Min(Regions, region)) - 1];

@@ -56,11 +56,11 @@ public class UnderworldRulesTests
 
     [Theory]
     [InlineData(1, 25, 0, 5, 20, ItemRarityTypes.Legendary)]
-    [InlineData(2, 28, 1, 5, 30, ItemRarityTypes.Legendary)]
-    [InlineData(3, 31, 3, 6, 40, ItemRarityTypes.Legendary)]
-    [InlineData(4, 34, 6, 7, 50, ItemRarityTypes.Legendary)]
-    [InlineData(5, 38, 9, 8, 60, ItemRarityTypes.Riftforged)]
-    [InlineData(6, 42, 12, 9, 100, ItemRarityTypes.Deathless)]
+    [InlineData(2, 28, 4, 5, 30, ItemRarityTypes.Legendary)]
+    [InlineData(3, 31, 5, 6, 40, ItemRarityTypes.Legendary)]
+    [InlineData(4, 34, 8, 7, 50, ItemRarityTypes.Legendary)]
+    [InlineData(5, 38, 11, 8, 60, ItemRarityTypes.Riftforged)]
+    [InlineData(6, 42, 14, 9, 100, ItemRarityTypes.Deathless)]
     public void ARegion_IsAsStrong_AndPays_AsTheDesignSays(int region, int level, int empower, int tier, double points, ItemRarityTypes chest)
     {
         var plain = UnderworldRules.StrengthOf(region);
