@@ -623,6 +623,8 @@ namespace MuggaLuggaTD.Shared
         //   times a foe's (was 0.6 to 1.8) and GrowthPast 0.06 (was 0.04) against it. The waves' sizes, levels, least time and pay are unchanged.
         // 2.97.0 - The Underworld is harder past its first region (Mike 2026-12-29): UnderworldRules.StrengthOf, the regions' empower levels
         //   0/4/5/8/11/14 for 0/1/3/6/9/12. Levels, gates, chests and pay are unchanged.
-        public const string Version = "2.97.0";
+        // 2.98.0 - CoopRules.Protocol 14 (boss-field-mechanics, phase A): a boss's field mechanics are told to the guest, and it answers for its
+        //   own heroes. No other rule changes.
+        public const string Version = "2.98.0";
     }
 }
